@@ -1,11 +1,5 @@
 //go:build integration
 
-// Real runs against live services:
-//
-//	heavy go test -tags integration -run Integration -v ./internal/gateway/
-//
-// Needs network, Node.js and Chromium for Playwright
-// (npx playwright install --with-deps chromium).
 package gateway
 
 import (
@@ -27,7 +21,6 @@ import (
 
 const demoPassword = "made-up-password-value"
 
-// loginPage shows what was typed in after the login, as careless pages do.
 func loginPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == http.MethodPost && r.FormValue("user") == "tom" && r.FormValue("password") == demoPassword {
@@ -49,7 +42,6 @@ func TestIntegrationPlaywrightLoginWithSecret(t *testing.T) {
 			conn = domain.Connection{ID: "pw", ConnectionInput: c.Input}
 		}
 	}
-	// The connection exactly as the catalog creates it.
 	h.conns["pw"] = conn
 	site := httptest.NewServer(http.HandlerFunc(loginPage))
 	defer site.Close()
@@ -68,7 +60,6 @@ func TestIntegrationPlaywrightLoginWithSecret(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		// The transcript is the full JSON (every field the bot receives).
 		transcript.WriteString(allText(res))
 		var text strings.Builder
 		for _, c := range res.Content {
@@ -165,8 +156,6 @@ func TestIntegrationKernelOAuthDiscovery(t *testing.T) {
 		q.Get("resource") != "https://mcp.onkernel.com/mcp" || q.Get("response_type") != "code" {
 		t.Fatalf("bad authorization URL %s", start.URL)
 	}
-	// The authorization server accepts the request (shows a login page or
-	// redirects to one) instead of rejecting the client or parameters.
 	noRedirect := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := noRedirect.Get(start.URL)
 	if err != nil {

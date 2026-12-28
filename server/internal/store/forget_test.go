@@ -9,9 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// textsWith returns every table.column that still holds a word, also in rows
-// that nobody lists. The search tables are left out: their rows follow the
-// ones they index.
 func textsWith(t *testing.T, s *Store, word string) []string {
 	t.Helper()
 	ctx := context.Background()
@@ -43,6 +40,43 @@ func textsWith(t *testing.T, s *Store, word string) []string {
 	return out
 }
 
+func TestEveryTextOfTheDatabaseIsWipedOrLeftOnPurpose(t *testing.T) {
+	s := openTest(t)
+	left := map[string]string{
+		"memories":        "kind source",
+		"work_items":      "owner state claim_state changed_by",
+		"told":            "state reason feedback",
+		"lessons":         "kind",
+		"tasks":           "kind brain started_by report state stopped_by origin",
+		"routine_reports": "",
+		"routine_runs":    "status trigger_type detail reason",
+		"outside_marks":   "session kind",
+		"items":           "kind status author data reactions",
+		"settings":        "key",
+	}
+	tablesLeft := strings.Fields(`apple_devices apple_grants approval_requests approval_rules auto_decisions bots chiefs
+		collection_changes collection_rows collections connections devices event_accounts forgotten groups instruction_versions
+		mail_accounts mail_outbox mail_senders meeting_segments meetings notifications page_action_confirms page_action_runs
+		page_versions pages pairing_codes providers routine_triggers routines rule_suggestions runtime_sessions secrets side_chats
+		threads turns uploads usage_records`)
+	wiped := map[string]bool{}
+	for _, c := range wipeColumns {
+		wiped[c.table+"."+c.column] = true
+	}
+	texts, err := list(t.Context(), s.db, scanText, `SELECT m.name || '.' || c.name FROM sqlite_schema m JOIN pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND m.name NOT LIKE '%\_fts%' ESCAPE '\' AND c.type = 'TEXT' AND c.name <> 'id' AND c.name NOT LIKE '%\_id' ESCAPE '\'`)
+	if err != nil || len(texts) < 100 {
+		t.Fatalf("%d columns, %v", len(texts), err)
+	}
+	for _, name := range texts {
+		table, column, _ := strings.Cut(name, ".")
+		onPurpose := slices.Contains(tablesLeft, table) || slices.Contains(strings.Fields(left[table]), column)
+		if wiped[name] == onPurpose {
+			t.Errorf("%s: wiped %v, left on purpose %v; a word that a bot was told to forget must not stay where the bot reads it again", name, wiped[name], onPurpose)
+		}
+	}
+}
+
 func TestWipeReachesAllThatABotReadsAgain(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
@@ -55,11 +89,11 @@ func TestWipeReachesAllThatABotReadsAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(s.CreateMemory(ctx, domain.Memory{ID: "m1", BotID: &b.ID, Content: w, Past: domain.Past{{Until: w, SaidBy: w, Text: w}, {Text: `"` + w + `" & <more>`}}, CreatedAt: now, UpdatedAt: now}))
+	must(s.CreateMemory(ctx, domain.Memory{ID: "m1", BotID: &b.ID, Content: w, SaidBy: w, Past: domain.Past{{Until: w, SaidBy: w, Text: w}, {Text: `"` + w + `" & <more>`}}, CreatedAt: now, UpdatedAt: now}))
 	must(s.CreateMemory(ctx, domain.Memory{ID: "m2", Content: w, CreatedAt: now, UpdatedAt: now}))
 	must(s.DeleteMemory(ctx, "m2"))
 	must(s.PutWork(ctx, domain.WorkItem{ID: "w", BotID: b.ID, What: w, Who: w, Note: w, Closed: w, Claim: w, State: domain.WorkOpen,
-		Source: domain.WorkSource{By: domain.WorkByOthers, Senders: []string{"a@b.test", w}}, ClaimFrom: domain.WorkSource{By: domain.WorkByOthers, Label: w}, CreatedAt: now, UpdatedAt: now}))
+		Source: domain.WorkSource{By: domain.WorkByOthers, Senders: []string{"a@b.test", w}}, ClaimFrom: domain.WorkSource{By: domain.WorkByOthers, UntrustedLabel: w}, CreatedAt: now, UpdatedAt: now}))
 	must(s.PutTold(ctx, domain.Told{ID: "t", BotID: b.ID, Title: w, Text: w, WhyNow: w, At: now}))
 	must(s.AddLesson(ctx, domain.Lesson{ID: "l", BotID: b.ID, Text: w, CreatedAt: now}))
 	for id, owner := range map[string][2]string{"own": {b.ID, b.ID}, "asked": {b.ID, other.ID}, "helped": {other.ID, b.ID}} {
@@ -70,13 +104,12 @@ func TestWipeReachesAllThatABotReadsAgain(t *testing.T) {
 	must(s.AddRoutineReport(ctx, domain.RoutineReport{ID: "rr", RoutineID: "r", Text: w, CreatedAt: now}))
 	must(s.CreateItem(ctx, &domain.Item{ThreadID: b.ThreadID, Kind: domain.KindCompaction, Text: domain.Ptr(w), Status: domain.ItemDone}))
 	must(s.CreateRoutineRun(ctx, domain.RoutineRun{ID: "run", RoutineID: "r", Status: "failed", Senders: []string{w}, StartedAt: now}))
-	// These two are the same without the word.
 	must(s.AddOutsideMark(ctx, domain.OutsideMark{Session: domain.ChatSession(b.ID), BotID: b.ID, Kind: "mail", Senders: []string{w}, At: now}))
 	must(s.AddOutsideMark(ctx, domain.OutsideMark{Session: domain.ChatSession(b.ID), BotID: b.ID, Kind: "mail", Senders: []string{strings.ReplaceAll(w, "5093", "[forgotten]")}, At: now}))
-	must(s.AddOutsideMark(ctx, domain.OutsideMark{Session: domain.ChatSession(b.ID), BotID: b.ID, Kind: "other", Label: w, At: now}))
+	must(s.AddOutsideMark(ctx, domain.OutsideMark{Session: domain.ChatSession(b.ID), BotID: b.ID, Kind: "other", UntrustedLabel: w, At: now}))
 	must(s.SetSetting(ctx, "beside_news:"+b.ID, w))
 
-	if before := textsWith(t, s, "5093"); len(before) != 24 {
+	if before := textsWith(t, s, "5093"); len(before) != 25 {
 		t.Fatalf("the word is in %d columns: %v", len(before), before)
 	}
 	changed, err := s.Wipe(ctx, b.ID, func(s string) (string, bool) {

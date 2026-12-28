@@ -8,8 +8,6 @@ import (
 	"acorn/internal/engine"
 )
 
-// An app that hears nothing sends a message again. In a side chat, too, two
-// that come at the same moment are one message.
 func TestSideMessageSentTwiceCountsOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -26,7 +24,7 @@ func TestSideMessageSentTwiceCountsOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range ids {
 		wg.Go(func() {
-			it, err := e.eng.MessageSide(e.ctx, side.ID, engine.MessageInput{Text: "second", ClientID: "c1", Prepared: true, Others: "A mail"})
+			it, err := e.eng.MessageSide(e.ctx, side.ID, engine.MessageInput{Text: "second", ClientID: "c1", NotTypedByUser: true, WordsOfOthersIn: "A mail"})
 			if err != nil {
 				t.Error(err)
 			}

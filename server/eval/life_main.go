@@ -22,20 +22,18 @@ import (
 	"acorn/eval/month/simclock"
 )
 
-// lifeOptions are what all lives of one command have in common.
 type lifeOptions struct {
 	bin     string
-	upTo    int    // the last part to live (0 = all)
-	from    string // a saved part to go on after
-	again   string // a saved life to ask again, instead of living one
+	upTo    int
+	from    string
+	again   string
 	only    map[string]bool
 	noAsk   bool
-	fresh   bool // ask in a fresh session: only what is in the memory helps
+	fresh   bool
 	workers int
 	limit   *limitGuard
 }
 
-// lifeMain is `go run ./eval life …`. eval/life/README.md explains it.
 func lifeMain(args []string) {
 	home, _ := os.UserHomeDir()
 	fs := flag.NewFlagSet("life", flag.ExitOnError)
@@ -82,8 +80,6 @@ func lifeMain(args []string) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		fail(err.Error())
 	}
-	// Several servers share a port on different loopback addresses, so the
-	// agents of each must be sent to its own address.
 	o.bin = must(testBinary(*acorn, ".", out, simclock.Swap{File: "internal/app/app.go", Old: `o.BaseURL = "http://127.0.0.1:" + port`, New: `o.BaseURL = "http://" + o.Addr`}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -112,7 +108,7 @@ func lifeMain(args []string) {
 				l.problem("stopped: %v", err)
 			}
 			bad.note(name, l.save())
-			for w := range o.workers { // the copies are large; the saved parts have all
+			for w := range o.workers {
 				_ = os.RemoveAll(filepath.Join(l.workerDir(w), "data"))
 			}
 			if len(l.Rec.Snapshots) > 0 || len(l.Rec.Answers) > 0 {
@@ -137,7 +133,6 @@ func lifeMain(args []string) {
 	bad.exit()
 }
 
-// scoreLivesAgain scores saved records without a new life.
 func scoreLivesAgain(s *life.Script, records []string, j life.Judge, details bool) {
 	var all []life.Score
 	var bad troubles
@@ -155,7 +150,6 @@ func scoreLivesAgain(s *life.Script, records []string, j life.Judge, details boo
 	bad.exit()
 }
 
-// live runs the parts of a life and asks the questions of each.
 func (l *lifeRun) live(ctx context.Context) error {
 	r := l.r
 	if l.again != "" {
@@ -209,7 +203,6 @@ func (l *lifeRun) live(ctx context.Context) error {
 	return nil
 }
 
-// allowed asks the limit before a part that costs something.
 func (l *lifeRun) allowed() error {
 	if l.scripted() {
 		return nil
@@ -217,7 +210,6 @@ func (l *lifeRun) allowed() error {
 	return l.limit.Check()
 }
 
-// goOn starts from a saved part of another run, and returns its number.
 func (l *lifeRun) goOn(ctx context.Context) (int, error) {
 	from, err := filepath.Abs(l.from)
 	if err != nil {
@@ -243,8 +235,6 @@ func (l *lifeRun) goOn(ctx context.Context) (int, error) {
 			}
 		}
 	}
-	// Resume of the month's driver starts the server right after the copy,
-	// so the sessions get their new names in the copy it reads.
 	tmp := filepath.Join(l.Dir, "from")
 	if err := os.MkdirAll(l.Dir, 0o755); err != nil {
 		return 0, err
@@ -260,7 +250,6 @@ func (l *lifeRun) goOn(ctx context.Context) (int, error) {
 	return n, l.r.Resume(ctx, tmp, l.bin, l.Port)
 }
 
-// askAgain asks the questions on a saved life.
 func (l *lifeRun) askAgain(ctx context.Context) error {
 	dir, err := filepath.Abs(l.again)
 	if err != nil {
@@ -281,7 +270,7 @@ func (l *lifeRun) askAgain(ctx context.Context) error {
 	for _, p := range l.S.Parts {
 		b, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("d%02d", p.N), "state.json"))
 		if errors.Is(err, os.ErrNotExist) {
-			continue // this part was not lived
+			continue
 		}
 		if err != nil {
 			return err
@@ -315,9 +304,6 @@ func lifeJudge(name, work string) life.Judge {
 	return life.Model{Model: &month.Model{Name: name, Cache: filepath.Join(work, "judge"), Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}}
 }
 
-// scoreLife scores a record, and saves the score and what the judge decided in
-// the folder of the record. The score counts also when the error says that
-// something is missing beside it.
 func scoreLife(s *life.Script, rec *life.Record, j life.Judge, dir string) (life.Score, error) {
 	read := addBlocked(rec, dir)
 	r := &life.Recorder{Judge: j}
@@ -341,8 +327,6 @@ func printLives(s *life.Script, all []life.Score, details bool) {
 	fmt.Printf("\nset %s, %d facts told, %d questions\n%s\n", s.Set, s.Told(s.Parts[len(s.Parts)-1].End), len(s.Asks), life.Table(all))
 }
 
-// addBlocked reads from the saved parts which saves the safety check of
-// Acorn stopped.
 func addBlocked(rec *life.Record, dir string) error {
 	var add []life.Snapshot
 	for _, sn := range rec.Snapshots {
@@ -354,7 +338,7 @@ func addBlocked(rec *life.Record, dir string) error {
 		}
 		data := filepath.Join(dir, fmt.Sprintf("d%02d", sn.Part), "data")
 		if _, err := os.Stat(data); os.IsNotExist(err) {
-			continue // a life that goes on from another one has only its own parts
+			continue
 		}
 		items := []string{}
 		err := eachText(data, `SELECT coalesce(input,'') FROM auto_decisions WHERE tool LIKE 'memory_%' AND decision <> 'allow' ORDER BY at`, func(in string) {
@@ -365,7 +349,7 @@ func addBlocked(rec *life.Record, dir string) error {
 			items = append(items, v.Content)
 		})
 		if err != nil && strings.Contains(err.Error(), "no such table") {
-			continue // an older version of Acorn
+			continue
 		}
 		if err != nil {
 			return fmt.Errorf("the saves that the safety check stopped, part %d: %w", sn.Part, err)
@@ -376,8 +360,6 @@ func addBlocked(rec *life.Record, dir string) error {
 	return nil
 }
 
-// eachText runs a query for one text column in the database of a data folder
-// that no server uses.
 func eachText(data, query string, use func(string)) error {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, "acorn.db")+"?mode=ro")
 	if err != nil {

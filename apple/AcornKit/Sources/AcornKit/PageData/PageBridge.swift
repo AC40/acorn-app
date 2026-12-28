@@ -1,17 +1,9 @@
 import Foundation
 
-/// What a script of an HTML page can ask of the app: read and write the
-/// tables of its own page, and press the page's buttons. The page is not
-/// trusted. Every message is checked here, and again by the server; the page
-/// id never comes from the script.
 public enum PageBridge {
-    /// The message handler's name in WebKit.
     public static let handler = "acorn"
-    /// The handler that hears of real clicks, in a script world of its own.
     public static let gestureHandler = "acornGesture"
-    /// How long after a click a script may press a button.
     public static let gestureTime: TimeInterval = 2
-    /// Writes a page may make in ten seconds.
     public static let writesPerWindow = 40
 
     public enum Request: Equatable, Sendable {
@@ -35,7 +27,6 @@ public enum PageBridge {
         public init(_ message: String) { self.message = message }
     }
 
-    /// Reads a message of a page script. Anything unknown is refused, not ignored.
     public static func parse(_ body: Any) throws(Refused) -> Request {
         guard let d = body as? [String: Any], let op = d["op"] as? String else { throw Refused("This is not a request.") }
         func only(_ keys: Set<String>) throws(Refused) {
@@ -102,9 +93,6 @@ public enum PageBridge {
         }
     }
 
-    // MARK: Values for the script
-
-    /// A row as scripts see it: `{id, version, <column name>: value}`, choices by name.
     public static func row(_ r: PageDataRow, _ columns: [PageColumn]) -> JSONValue {
         var o: [String: JSONValue] = [:]
         for c in columns where !c.deleted {
@@ -128,15 +116,11 @@ public enum PageBridge {
         ])
     }
 
-    /// JSON that is safe inside a <script> element.
     static func scriptJSON(_ v: JSONValue) -> String {
         v.compactJSON.replacingOccurrences(of: "<", with: "\\u003c").replacingOccurrences(of: "\u{2028}", with: "\\u2028")
             .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
 
-    // MARK: Scripts
-
-    /// Gives the page its `acorn` object. Runs before the page's own scripts.
     public static let script = """
     (() => {
       const port = window.webkit.messageHandlers.\(handler);
@@ -155,8 +139,6 @@ public enum PageBridge {
     })();
     """
 
-    /// Runs in a world the page cannot reach: only a click or key press of
-    /// the user (`isTrusted`) counts, never one made by a script.
     public static let gestureScript = """
     for (const type of ['click', 'keydown']) {
       window.addEventListener(type, (e) => {
@@ -165,7 +147,6 @@ public enum PageBridge {
     }
     """
 
-    /// The same object for an exported file: the data as it was, read only.
     public static func snapshotScript(_ tables: [(PageCollection, [PageDataRow])]) -> String {
         let list = JSONValue.array(tables.map { describe($0.0) })
         let rows = JSONValue.object(Dictionary(uniqueKeysWithValues: tables.map { t, r in (t.name, .array(r.map { row($0, t.columns) })) }))
@@ -182,16 +163,13 @@ public enum PageBridge {
     }
 }
 
-/// Answers the scripts of one open HTML page. It knows only that page.
 @MainActor
 public final class PageBridgeSession {
     private let data: PageDataStore
-    /// Asks the user before the first press of a button; true: go on.
     private let confirm: (PageAction) async -> Bool
     private var lastGesture: Date?
     private var writes: [Date] = []
     private var asking = false
-    /// How long `acorn.action` waits for the end of a run.
     var patience: Duration = .seconds(600)
 
     public init(data: PageDataStore, confirm: @escaping (PageAction) async -> Bool) {
@@ -199,7 +177,6 @@ public final class PageBridgeSession {
         self.confirm = confirm
     }
 
-    /// The user clicked or pressed a key in the page.
     public func gesture(at now: Date = .now) { lastGesture = now }
 
     public func handle(_ body: Any, now: Date = .now) async throws(PageBridge.Refused) -> JSONValue {
@@ -230,7 +207,6 @@ public final class PageBridgeSession {
         return t
     }
 
-    /// Cells by column id, from the names a script uses.
     private func cells(_ t: PageTableStore, _ byName: PageCells) throws -> PageCells {
         var out: PageCells = [:]
         for (name, v) in byName {
@@ -264,7 +240,6 @@ public final class PageBridgeSession {
             let t = try await table(name)
             guard let old = t.row(id) else { throw PageBridge.Refused("This row does not exist any more.") }
             let new = try cells(t, values)
-            // Without a version the script means the value it can see now.
             if let version, version < old.version, new.contains(where: { old.cells[$0.key] != $0.value.orNil }) {
                 throw PageBridge.Refused("This row changed in the meantime. Read the rows again.")
             }
@@ -282,14 +257,13 @@ public final class PageBridgeSession {
             guard let g = lastGesture, now.timeIntervalSince(g) < PageBridge.gestureTime, !asking else {
                 throw PageBridge.Refused("A button works only when the user clicks it.")
             }
-            lastGesture = nil // one click, one press
+            lastGesture = nil
             if !a.confirmed {
                 asking = true
                 defer { asking = false }
                 guard await confirm(a) else { return .object(["state": "cancelled"]) }
             }
             try await data.press(a, confirm: !a.confirmed)
-            // The promise ends with the run, so that a page can show both.
             guard let run = await data.ended(a.key, within: patience) else { return .object(["state": "running"]) }
             return .object(["state": .string(run.state.rawValue), "detail": run.detail.map(JSONValue.string) ?? .null])
         }

@@ -8,19 +8,16 @@ import (
 	"acorn/internal/runtime"
 )
 
-// An agent whose tool calls come to Acorn through a hook gets full access only
-// with that hook, and no session when it cannot be held back.
 func TestSafeMode(t *testing.T) {
 	const (
-		both = "FAKE_MODES=read-only full"
-		// A mode whose name only contains that of the safe one is another mode.
+		both   = "FAKE_MODES=read-only full"
 		noSafe = "FAKE_MODES=full not-read-only"
 	)
 	for name, c := range map[string]struct {
 		env  []string
-		mode string // that the user has chosen
+		mode string
 		bare bool
-		want string // "" = the session does not open
+		want string
 	}{
 		"hook trusted":                    {env: []string{both, "FAKE_HOOK=trusted"}, want: "full"},
 		"hook trusted, other mode chosen": {env: []string{both, "FAKE_HOOK=trusted"}, mode: "auto", want: "auto"},
@@ -62,7 +59,6 @@ func TestSafeMode(t *testing.T) {
 			if got := mode(); !strings.Contains(got, "mode="+c.want+" ") {
 				t.Fatalf("want %s: %s", c.want, got)
 			}
-			// A change of the brain does not lift the safe mode.
 			if c.want == "read-only" {
 				if err := r.SetModel(context.Background(), "sonnet", map[string]string{"mode": "full"}); err != nil {
 					t.Fatal(err)

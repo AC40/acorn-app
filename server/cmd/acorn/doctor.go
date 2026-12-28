@@ -17,11 +17,7 @@ func cmdDoctor(args []string) error {
 	var c common
 	c.register(fs)
 	fs.Parse(args)
-	seeAsService() // before resolve: root may read the file, the user "acorn" not
-	if err := c.resolve(); err != nil {
-		return err
-	}
-	if err := becomeOwner(c.data, false); err != nil {
+	if err := c.enterAsService(); err != nil {
 		return err
 	}
 	fmt.Print("\n🌰 Acorn doctor\n\n")
@@ -51,8 +47,15 @@ func cmdDoctor(args []string) error {
 	return nil
 }
 
-// seeAsService takes over the settings of the installed service. The PATH of
-// this shell says nothing about what the bots find.
+func (c *common) enterAsService() error {
+	seeAsService()
+	if err := c.resolve(); err != nil {
+		return err
+	}
+	_, err := dropToOwnerOf(c.data, false)
+	return err
+}
+
 func seeAsService() {
 	file := "/etc/acorn.env"
 	if os.Geteuid() != 0 {
@@ -64,7 +67,7 @@ func seeAsService() {
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return // no installed service: this shell is all there is
+		return
 	}
 	for _, l := range strings.Split(string(b), "\n") {
 		k, v, ok := strings.Cut(l, "=")

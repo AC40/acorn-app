@@ -25,15 +25,13 @@ struct AppLockPolicyTests {
 
     @Test func withoutAMarkItLocks() { #expect(AppLockPolicy.needsUnlock(AppLockSettings(isOn: true, delay: .hour), mark: nil)) }
 
-    /// Setting the clock back, or a restart, must not open the lock.
     @Test func theClockCannotBeCheated() {
         let s = AppLockSettings(isOn: true, delay: .fiveMinutes)
         #expect(locked(s, after: -3600, uptime: 7200))
-        #expect(locked(s, after: 60, uptime: 7200)) // clock set to one minute later
-        #expect(locked(s, after: 60, uptime: -900)) // started again
+        #expect(locked(s, after: 60, uptime: 7200))
+        #expect(locked(s, after: 60, uptime: -900))
     }
 
-    /// In front, the mark is renewed; an old one is from an app that crashed.
     @Test func anAppInFrontIsOpenWhileItsMarkIsFresh() {
         let s = AppLockSettings(isOn: true, delay: .now)
         #expect(!locked(s, after: 40, left: false))
@@ -50,7 +48,7 @@ struct AppLockPolicyTests {
 
     @Test func settingsSurviveALostAppGroup() throws {
         let group = space().root, own = space().root
-        SharedSpace(root: group, ownCopy: own).write(SharedSettings(lock: AppLockSettings(isOn: true)), to: .settings)
+        SharedSpace(root: group, ownCopy: own).writeSettingsFromApp(SharedSettings(lock: AppLockSettings(isOn: true)))
         #expect(SharedSpace(root: own, isShared: false).settings.lock.isOn)
         try FileManager.default.removeItem(at: group)
         #expect(SharedSpace(root: group, ownCopy: own).settings.lock.isOn)
@@ -104,7 +102,7 @@ struct ShareOutboxTests {
         let a = try saved(s, files: 1), b = try saved(s, text: "Second")
         server.offline = true
         let first = await sender(s, server).sendWaiting()
-        #expect(first.count == 1) // the second would fail the same way
+        #expect(first.count == 1)
         #expect(ShareOutbox(space: s).items().map(\.id).sorted() == [a.id, b.id].sorted())
         #expect(ShareOutbox(space: s).item(a.id)?.isWaiting == true)
         server.offline = false
@@ -114,8 +112,6 @@ struct ShareOutboxTests {
         #expect(ShareOutbox(space: s).items().isEmpty)
     }
 
-    /// The answer got lost, the message did not: the server knows the repeat
-    /// by its id and answers with the item it has.
     @Test func aRepeatHasTheSameId() async throws {
         let s = space(), server = ScriptedServer()
         let i = try saved(s)
@@ -127,7 +123,6 @@ struct ShareOutboxTests {
         #expect(server.bodies.allSatisfy { String(decoding: $0, as: UTF8.self).contains(#""clientId":"\#(i.id)""#) })
     }
 
-    /// The server refuses the message because it has the file no more.
     @Test func aFileTheServerLostGoesUpAgain() async throws {
         let s = space(), server = ScriptedServer(), upload = "POST /api/uploads", message = "POST /api/threads/t1/messages"
         let i = try saved(s, files: 1)
@@ -156,7 +151,6 @@ struct ShareOutboxTests {
         let s = space(), i = try saved(s), box = ShareOutbox(space: s)
         let mine = try #require(box.claim(i.id))
         #expect(box.claim(i.id) == nil)
-        // The other process ended without a word.
         let later = try #require(box.claim(i.id, now: Date() + 61))
         mine.release()
         later.release()
@@ -172,12 +166,19 @@ struct ShareOutboxTests {
         #expect(ShareOutbox(space: s).items().isEmpty)
     }
 
+    @Test func aSenderDoesNotBringBackAnItemTheUserRemoved() throws {
+        let s = space(), i = try saved(s), box = ShareOutbox(space: s)
+        box.unlist(i.id)
+        box.updateIfPresent(i)
+        #expect(box.items().isEmpty)
+    }
+
     @Test func tooLargeAndFoldersAreRefusedInWords() throws {
         let stage = try ShareOutbox(space: space()).stage()
         let big = FileManager.default.temporaryDirectory.appendingPathComponent("big-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: big.path, contents: nil)
         let h = try FileHandle(forWritingTo: big)
-        try h.truncate(atOffset: UInt64(APIClient.maxUploadBytes + 1)) // takes no space
+        try h.truncate(atOffset: UInt64(APIClient.maxUploadBytes + 1))
         try h.close()
         defer { try? FileManager.default.removeItem(at: big) }
         #expect { try stage.add(copying: big) } throws: { ($0 as? AcornError)?.code == "share_too_large" }
@@ -201,6 +202,28 @@ struct ShareOutboxTests {
         #expect(ShareContent().message(note: "") == "")
     }
 
+    @Test func aControlGetsNoNameAndLoadsNoneWhileNamesAreHidden() async {
+        func hidden(_ chosen: String?) async -> ControlBot {
+            await ControlBot.find(chosen: chosen, hidesNames: true) {
+                Issue.record("The names were loaded")
+                return [GlanceChat(id: "a", name: "Ada", avatars: [])]
+            }
+        }
+        #expect(await hidden("a") == .nameless("a"))
+        #expect(await hidden(nil) == .nobody)
+    }
+
+    @Test func aControlShowsTheChosenBotOrTheFirstOne() async {
+        let team = GlanceChat(id: "g", isGroup: true, name: "Team", avatars: []), ada = GlanceChat(id: "a", name: "Ada", avatars: []), bo = GlanceChat(id: "b", name: "Bo", avatars: [])
+        let chats = [team, ada, bo]
+        func find(_ chosen: String?) async -> ControlBot { await ControlBot.find(chosen: chosen, hidesNames: false) { chats } }
+        #expect(await find("b") == .named(bo))
+        #expect(await find("gone") == .asChosen)
+        #expect(await find(nil) == .named(ada))
+        let offline = await ControlBot.find(chosen: "b", hidesNames: false) { throw CancellationError() }
+        #expect(offline == .asChosen)
+    }
+
     @Test func recentChatsComeFirst() {
         let chats = ["a", "b", "c"].map { GlanceChat(id: $0, name: $0, avatars: []) }
         var r = ShareRecents()
@@ -211,7 +234,6 @@ struct ShareOutboxTests {
         #expect(r.split(chats, recent: 1).others.map(\.id) == ["a", "c"])
     }
 
-    /// Both ways to upload, from memory and from disk.
     @Test func aFileNameCannotAddAHeader() async throws {
         let server = ScriptedServer(), name = "a\"\r\nX: 1", file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         server.on("POST /api/uploads", 201, #"{"id":"u1","name":"a","mimeType":"text/plain","size":2,"url":"/x"}"#)
@@ -259,13 +281,27 @@ struct GlanceTests {
         guard case .ready(_, isLive: true) = await load() else { Issue.record("should be live"); return }
         server.offline = true
         guard case .ready(_, isLive: false) = await load() else { Issue.record("should use the saved one"); return }
-        s.write(SharedSettings(lock: AppLockSettings(isOn: true)), to: .settings)
+        s.writeSettingsFromApp(SharedSettings(lock: AppLockSettings(isOn: true)))
         let before = server.calls.count
         #expect(await load() == .hidden)
         #expect(server.calls.count == before)
     }
 
-    /// Half an answer must not replace the whole one that is saved.
+    @Test func aLockTurnedOnDuringTheFetchHidesTheAnswer() async {
+        struct LocksMeanwhile: HTTPTransport {
+            let space: SharedSpace, server: ScriptedServer
+            func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                space.writeSettingsFromApp(SharedSettings(lock: AppLockSettings(isOn: true)))
+                return try await server.send(r)
+            }
+        }
+        let s = space(), server = ScriptedServer()
+        for (path, body) in ["bots": "[]", "approvals": "[]", "groups": "[]", "routines": "[]", "chat-list": "{}"] { server.on("GET /api/\(path)", 200, body) }
+        let loader = GlanceLoader(space: s, credentials: InMemoryCredentialStore([account]), transport: LocksMeanwhile(space: s, server: server))
+        #expect(await loader.load() == .hidden)
+        #expect((s.read(.glance) as Glance?) == nil)
+    }
+
     @Test(arguments: ["groups", "routines", "chat-list"]) func aListThatCannotBeReadKeepsTheSavedGlance(_ broken: String) async throws {
         let s = space(), server = ScriptedServer()
         s.write(Glance(accountId: account.id, chats: [GlanceChat(id: "g1", isGroup: true, name: "Team", avatars: [])]), to: .glance)
@@ -278,7 +314,6 @@ struct GlanceTests {
         #expect((s.read(.glance) as Glance?)?.chats.map(\.id) == ["g1"])
     }
 
-    /// A keychain that says no is not a device without a sign-in.
     @Test func aClosedKeychainIsNotSignedOut() async {
         struct Closed: CredentialStore {
             func readAccounts() throws -> [ServerAccount] { throw AcornError(code: "keychain_-25308", message: "No.") }

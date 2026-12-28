@@ -21,8 +21,6 @@ type meetings struct {
 func (m *meetings) Drop(string) error                { m.dropped++; return m.fail }
 func (m *meetings) Restored(context.Context, string) { m.back++ }
 
-// The sound of a meeting goes before its row, so that nothing stays on the
-// disk that nobody can find; a meeting that is not deleted keeps it.
 func TestPurgeOfAMeeting(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "acorn.db")), nil)

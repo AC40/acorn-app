@@ -6,7 +6,6 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum ScreenCapture {
-    /// Geometry of the main display (the one with the menu bar).
     static func mainDisplayGeometry() -> ScreenGeometry {
         let id = CGMainDisplayID()
         let bounds = CGDisplayBounds(id)
@@ -17,7 +16,6 @@ enum ScreenCapture {
         return ScreenGeometry(displayBounds: bounds, backingScale: scale)
     }
 
-    /// The displays and windows that can be captured.
     static func content(withoutDesktop: Bool, onScreenOnly: Bool) async throws -> SCShareableContent {
         guard ComputerPermissions.screenRecording else { throw ComputerPermissions.screenRecordingError() }
         do {
@@ -28,7 +26,6 @@ enum ScreenCapture {
         }
     }
 
-    /// In the order a person sees them, as `ui_tree` counts them. Hidden ones come last.
     static func frontFirst(_ windows: [SCWindow]) -> [SCWindow] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let order = list.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
@@ -36,11 +33,9 @@ enum ScreenCapture {
         return front + windows.filter { !order.contains($0.windowID) }
     }
 
-    /// Captures the main display at the screenshot size, without the given windows (our overlays).
     static func captureMainDisplay(geometry: ScreenGeometry, excludingWindowIDs: Set<CGWindowID>) async throws -> CGImage {
         let content = try await content(withoutDesktop: false, onScreenOnly: true)
         let mainID = CGMainDisplayID()
-        // Coordinates belong to the main display, so a picture of another one would mislead.
         guard let display = content.displays.first(where: { $0.displayID == mainID }) else {
             throw ComputerError(.failed, "The main display was not found to capture.")
         }

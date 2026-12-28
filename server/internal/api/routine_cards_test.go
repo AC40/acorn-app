@@ -20,8 +20,6 @@ func (h *harness) suggestRoutine(b domain.Bot, name string) string {
 	return it.ID
 }
 
-// The card and the routine go together: when the card cannot be changed, a
-// second tap must not find a routine that is there already.
 func TestSuggestionThatFailsLeavesNoRoutine(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -58,7 +56,6 @@ func TestRoutineSuggestionAnswers(t *testing.T) {
 	}
 	h.do("POST", "/api/items/"+id+"/routine-suggestion", map[string]any{"action": "add"}, 409, nil)
 
-	// Edited before adding.
 	id = card("Two")
 	h.do("POST", "/api/items/"+id+"/routine-suggestion", map[string]any{"action": "add", "routine": map[string]any{"name": "Two B", "prompt": "Other.",
 		"enabled": true, "notify": "never", "maxRuns": 3, "triggers": []map[string]any{{"type": "webhook"}}}}, 200, &out)
@@ -68,7 +65,6 @@ func TestRoutineSuggestionAnswers(t *testing.T) {
 	id = card("Three")
 	h.do("POST", "/api/items/"+id+"/routine-suggestion", map[string]any{"action": "dismiss"}, 200, &out)
 
-	// The bot reads both answers in the transcript of its next session.
 	var hi domain.Item
 	h.do("POST", "/api/threads/"+b.ThreadID+"/messages", map[string]any{"text": "hi"}, 201, &hi)
 	h.until("the prompt", func() bool { return h.fake.Last() != nil && len(h.fake.Last().Prompts()) == 1 })
@@ -84,7 +80,6 @@ func TestRoutineSuggestionAnswers(t *testing.T) {
 		t.Fatalf("transcript %s", all)
 	}
 
-	// Other things with an id are no suggestions, and a suggestion is no routine.
 	h.do("POST", "/api/items/"+hi.ID+"/routine-suggestion", map[string]any{"action": "add"}, 404, nil)
 	h.do("GET", "/api/routines/"+id+"/reports", nil, 404, nil)
 }

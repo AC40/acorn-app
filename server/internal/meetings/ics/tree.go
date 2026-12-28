@@ -7,29 +7,18 @@ import (
 	"unicode/utf8"
 )
 
-// This part reads a calendar as a tree of its parts and lines, for the list of
-// dates and for a change. Both must understand the zones and the times in the
-// same way: a change finds its date by the name that the list gave it.
-
 type comp struct {
 	name  string
 	lines []string
 	kids  []*comp
 }
 
-// maxDepth is more than any calendar has: an alert lies three deep. Without a
-// limit, a text of a stranger could make the reading take for ever.
 const maxDepth = 10
 
-// parseTree returns the calendars (VCALENDAR) in a text. sound is false when a
-// part has no end, or an end has no part: what is there can be read, but not
-// written back.
 func parseTree(data string) (calendars []*comp, sound bool) {
 	root := &comp{}
 	stack := []*comp{root}
 	sound = true
-	// shut closes the innermost part. One that was not at its end is left out,
-	// but not the parts in it.
 	shut := func(ended bool) {
 		c := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -72,7 +61,6 @@ func parseTree(data string) (calendars []*comp, sound bool) {
 	return root.parts("VCALENDAR"), sound
 }
 
-// parts returns the parts of a kind that lie right inside.
 func (c *comp) parts(name string) (out []*comp) {
 	for _, k := range c.kids {
 		if k.name == name {
@@ -99,7 +87,6 @@ func (c *comp) String() string {
 	return b.String()
 }
 
-// fold breaks a line at 75 bytes, never inside a letter.
 func fold(b *strings.Builder, l string) {
 	room := 75
 	for len(l) > room {
@@ -121,7 +108,6 @@ func (c *comp) clone() *comp {
 	return n
 }
 
-// nameOf is the name of a line, in capitals.
 func nameOf(line string) string {
 	i := strings.IndexAny(line, ":;")
 	if i < 0 {
@@ -151,7 +137,6 @@ func (c *comp) drop(names ...string) {
 	c.lines = slices.DeleteFunc(c.lines, func(l string) bool { return slices.Contains(names, nameOf(l)) })
 }
 
-// set puts a line in the place of those with its name.
 func (c *comp) set(line string) {
 	name := nameOf(line)
 	i := slices.IndexFunc(c.lines, func(l string) bool { return nameOf(l) == name })
@@ -162,17 +147,14 @@ func (c *comp) set(line string) {
 	c.lines = slices.Insert(c.lines, i, line)
 }
 
-// object is a calendar with its times understood.
 type object struct {
 	root  *comp
-	loc   *time.Location // of times without a zone
+	loc   *time.Location
 	now   time.Time
-	rules map[string]*comp          // the zones that the calendar describes
-	zones map[string]*time.Location // those that were looked up
+	rules map[string]*comp
+	zones map[string]*time.Location
 }
 
-// newObject reads the zones of a calendar. loc is the zone of the user; it
-// counts for times without one, unless the calendar names its own.
 func newObject(root *comp, loc *time.Location, now time.Time) object {
 	o := object{root: root, loc: loc, now: now, rules: map[string]*comp{}, zones: map[string]*time.Location{}}
 	for _, z := range root.parts("VTIMEZONE") {
@@ -186,7 +168,6 @@ func newObject(root *comp, loc *time.Location, now time.Time) object {
 	return o
 }
 
-// zone is the zone of the times in a property.
 func (o object) zone(p prop) *time.Location {
 	id := p.params["TZID"]
 	if id == "" {
@@ -198,7 +179,6 @@ func (o object) zone(p prop) *time.Location {
 	return o.zones[id]
 }
 
-// zoneOf reads the rules of a zone, nil when there are none.
 func zoneOf(c *comp) *zoneRules {
 	if c == nil {
 		return nil
@@ -231,7 +211,6 @@ func (o object) time(c *comp, name string) (t time.Time, day bool, p prop, ok bo
 
 func (o object) events() []*comp { return o.root.parts("VEVENT") }
 
-// find returns the event with the rule, and the changed date for instance.
 func (o object) find(instance string) (master, changed *comp) {
 	for _, e := range o.events() {
 		if t, day, _, ok := o.time(e, "RECURRENCE-ID"); !ok {

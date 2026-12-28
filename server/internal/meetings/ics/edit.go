@@ -10,29 +10,21 @@ import (
 	"time"
 )
 
-// This part changes a calendar object (RFC 4791: one event with all its
-// changed dates). It works on the lines, so that what Acorn does not know
-// stays as it was.
-
-// ErrNoDate: the object does not have the date (any more).
 var ErrNoDate = errors.New("this date is not there")
 
-// Change is what to change; nil leaves a field as it is, "" removes it.
 type Change struct {
 	Title, Location, Notes, URL *string
-	Alarms                      *[]int // minutes before the start
-	Rule                        *Rule  // replaces how the event repeats
+	Alarms                      *[]int
+	Rule                        *Rule
 	When                        *When
 }
 
-// Rule is how an event is to repeat.
 type Rule struct {
-	Freq     string         // DAILY, WEEKLY, MONTHLY or YEARLY
-	Interval int            // 2 is every second one; 0 is like 1
-	Days     []time.Weekday // for WEEKLY; none is the day of the start
-	// Last is midnight of the last day, for the user; zero is no last day.
-	Last  time.Time
-	Count int // 0 is no end by number
+	Freq     string
+	Interval int
+	Days     []time.Weekday
+	Last     time.Time
+	Count    int
 }
 
 // text writes an RRULE. Its end must have the kind of the start: a day for an
@@ -60,20 +52,16 @@ func (r Rule) text(wholeDays bool) string {
 	return s
 }
 
-// dayNames are the days in an RRULE, by time.Weekday.
 var dayNames = []string{"SU", "MO", "TU", "WE", "TH", "FR", "SA"}
 
-// When is a new time: moments, or for AllDay the first and the last day.
 type When struct {
 	AllDay     bool
 	Start, End time.Time
-	// Zone is used when the event has none of its own.
-	Zone *time.Location
+	Zone       *time.Location
 }
 
 var escape = strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\r\n", `\n`, "\n", `\n`, "\r", `\n`)
 
-// clean leaves out what no line may hold.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < ' ' && r != '\n' && r != '\r' && r != '\t' || r == 0x7f {
@@ -83,8 +71,6 @@ func clean(s string) string {
 	}, s)
 }
 
-// like writes a time in the form of another line: a day, UTC, or the clock of
-// the same zone.
 func like(name string, p prop, day bool, loc *time.Location, t time.Time) string {
 	switch {
 	case day:
@@ -104,8 +90,6 @@ func quote(v string) string {
 	return v
 }
 
-// place sets start and end. An event keeps its own zone, so that a repeating
-// one stays at the same time of day where it takes place.
 func (o object) place(c *comp, w When) {
 	old, _ := c.prop("DTSTART")
 	loc := o.zone(old)
@@ -134,7 +118,6 @@ func (o object) addZone(loc *time.Location, at time.Time) {
 	o.root.kids = slices.Insert(o.root.kids, 0, zoneComp(loc, at))
 }
 
-// apply changes one event of the object.
 func (o object) apply(c *comp, ch Change) {
 	text := func(name string, v *string, also ...string) {
 		if v == nil {
@@ -172,8 +155,6 @@ func (o object) apply(c *comp, ch Change) {
 	o.touch(c)
 }
 
-// touch says that an event changed: other programs keep the version with the
-// highest number.
 func (o object) touch(c *comp) {
 	n := 0
 	if p, ok := c.prop("SEQUENCE"); ok {
@@ -185,14 +166,12 @@ func (o object) touch(c *comp) {
 	c.set("LAST-MODIFIED:" + stamp)
 }
 
-// NewUID makes the name of a new event.
 func NewUID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	return fmt.Sprintf("%X-%X-%X-%X-%X", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-// Create writes a new event.
 func Create(uid string, ch Change, now time.Time) string {
 	e := &comp{name: "VEVENT", lines: []string{"UID:" + uid, "CREATED:" + now.UTC().Format("20060102T150405Z")}}
 	o := newObject(&comp{name: "VCALENDAR", lines: []string{"VERSION:2.0", "PRODID:-//Acorn//Acorn//EN", "CALSCALE:GREGORIAN"}, kids: []*comp{e}}, time.UTC, now)
@@ -218,10 +197,6 @@ func (o object) repeats(master *comp) bool {
 	return rule || dates
 }
 
-// Update changes an event, or for a repeating one the date with this
-// instance (future: and all after it). When the rest gets other times or
-// words than the dates before, the series is cut in two: next is a new object
-// for the later part, with the UID newUID. next is "" when there is none.
 func Update(data, instance string, future bool, ch Change, newUID string, loc *time.Location, now time.Time) (same, next string, err error) {
 	o, err := open(data, loc, now)
 	if err != nil {
@@ -230,7 +205,7 @@ func Update(data, instance string, future bool, ch Change, newUID string, loc *t
 	master, changed := o.find(instance)
 	if !o.repeats(master) {
 		e := master
-		if changed != nil { // an invitation to one date of a series
+		if changed != nil {
 			e = changed
 		}
 		if e == nil || instance != "" && changed == nil {
@@ -259,9 +234,9 @@ func Update(data, instance string, future bool, ch Change, newUID string, loc *t
 		o.touch(master)
 		return o.root.String(), "", nil
 	}
-	if !at.After(first) { // all of it
+	if !at.After(first) {
 		if changed != nil && ch.When != nil {
-			o.remove(changed) // the new time is also for this date
+			o.remove(changed)
 		}
 		o.whole(master, ch)
 		return o.root.String(), "", nil
@@ -269,8 +244,6 @@ func Update(data, instance string, future bool, ch Change, newUID string, loc *t
 	if changed == nil && !o.has(master, at) {
 		return "", "", ErrNoDate
 	}
-	// The later part begins at the date, with the words and the rule of the
-	// series.
 	late := newObject(o.root.clone(), loc, now)
 	base, moved := late.find(instance)
 	if moved != nil && ch.When != nil {
@@ -305,7 +278,6 @@ func Update(data, instance string, future bool, ch Change, newUID string, loc *t
 	return o.root.String(), late.root.String(), nil
 }
 
-// after adds a length; days are days, also when the clocks change.
 func after(t time.Time, d time.Duration, day bool) time.Time {
 	if day {
 		return t.AddDate(0, 0, int((d+12*time.Hour)/(24*time.Hour)))
@@ -313,9 +285,6 @@ func after(t time.Time, d time.Duration, day bool) time.Time {
 	return t.Add(d)
 }
 
-// whole changes a series from its first date on. Dates that were left out or
-// changed move with it; with another rule, or when times become days, they
-// mean nothing any more.
 func (o object) whole(master *comp, ch Change) {
 	first, wasDay, _, _ := o.time(master, "DTSTART")
 	day := wasDay
@@ -340,8 +309,6 @@ func (o object) whole(master *comp, ch Change) {
 		}
 		o.moveDates(master, old, m)
 	}
-	// What the user changes for all is also changed on the dates that differ,
-	// but not their time: it was moved on purpose.
 	ch.When = nil
 	for _, e := range o.events() {
 		if e != master {
@@ -350,8 +317,6 @@ func (o object) whole(master *comp, ch Change) {
 	}
 }
 
-// moveDates moves the dates that a series names beside its rule. old are its
-// lines from before.
 func (o object) moveDates(master *comp, old []string, m shift) {
 	_, day, p, _ := o.time(master, "DTSTART")
 	loc := o.zone(p)
@@ -372,12 +337,8 @@ func (o object) moveDates(master *comp, old []string, m shift) {
 	}
 }
 
-// shift is a move of a series: its first date was first and is start now,
-// each in the zone in which the series counts its days.
 type shift struct{ first, start time.Time }
 
-// days is how many days later the series is. It goes by days and the clock,
-// so that the change of the clocks does no harm.
 func (m shift) days() int {
 	midnight := func(t time.Time) time.Time {
 		y, mo, d := t.Date()
@@ -386,15 +347,12 @@ func (m shift) days() int {
 	return int(midnight(m.start).Sub(midnight(m.first)) / (24 * time.Hour))
 }
 
-// move gives a date of the series its new day and time.
 func (m shift) move(t time.Time) time.Time {
 	y, mo, d := t.In(m.first.Location()).Date()
 	h, mi, s := m.start.Clock()
 	return time.Date(y, mo, d+m.days(), h, mi, s, 0, m.start.Location())
 }
 
-// rule moves the days that a rule names, and its end, along with the first
-// date. wholeDays is the kind of the start now.
 func (m shift) rule(c *comp, wholeDays bool) {
 	p, ok := c.prop("RRULE")
 	if !ok {
@@ -424,8 +382,6 @@ func (m shift) rule(c *comp, wholeDays bool) {
 	c.set("RRULE:" + strings.Join(parts, ";"))
 }
 
-// end moves the UNTIL of a rule: to the new time on the day of the last date
-// it allows, so that no date is lost or added.
 func (m shift) end(until string, wholeDays bool) string {
 	t, day, ok := parseTime(until, m.first.Location())
 	if !ok {
@@ -435,7 +391,7 @@ func (m shift) end(until string, wholeDays bool) string {
 	y, mo, d := t.Date()
 	h, mi, s := m.first.Clock()
 	if !day && time.Date(y, mo, d, h, mi, s, 0, t.Location()).After(t) {
-		t = t.AddDate(0, 0, -1) // it ends before the date of that day
+		t = t.AddDate(0, 0, -1)
 	}
 	if t = m.move(t); wholeDays {
 		return t.Format("20060102")
@@ -443,9 +399,8 @@ func (m shift) end(until string, wholeDays bool) string {
 	return t.UTC().Format("20060102T150405Z")
 }
 
-// weekdays moves the days of BYDAY.
 func (m shift) weekdays(v string) string {
-	if !strings.Contains(v, ",") && len(v) > 2 && slices.Contains(dayNames, v[len(v)-2:]) { // the second Tuesday
+	if !strings.Contains(v, ",") && len(v) > 2 && slices.Contains(dayNames, v[len(v)-2:]) {
 		n := (m.start.Day()-1)/7 + 1
 		if v[0] == '-' {
 			last := time.Date(m.start.Year(), m.start.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
@@ -465,7 +420,6 @@ func (m shift) weekdays(v string) string {
 	return strings.Join(out, ",")
 }
 
-// fewer takes the dates that are gone off the COUNT of a rule.
 func fewer(line string, gone int) string {
 	parts := strings.Split(valueOf(line), ";")
 	for i, x := range parts {
@@ -478,7 +432,6 @@ func fewer(line string, gone int) string {
 	return strings.Join(parts, ";")
 }
 
-// only keeps those times of an EXDATE or RDATE line that fit.
 func (o object) only(line string, fits func(time.Time) bool) string {
 	p, _ := parseLine(line)
 	var keep []string
@@ -494,7 +447,6 @@ func (o object) only(line string, fits func(time.Time) bool) string {
 	return strings.TrimSuffix(line, p.value) + strings.Join(keep, ",")
 }
 
-// has reports whether the rule of a series has a date.
 func (o object) has(master *comp, at time.Time) bool {
 	first, _, _, _ := o.time(master, "DTSTART")
 	gone, there := false, false
@@ -511,7 +463,6 @@ func (o object) has(master *comp, at time.Time) bool {
 	return (there || first.Equal(at)) && !gone
 }
 
-// cut ends a series before a date.
 func (o object) cut(master *comp, at time.Time, day bool) {
 	for _, l := range slices.Clone(master.lines) {
 		p, _ := parseLine(l)
@@ -543,8 +494,6 @@ func (o object) cut(master *comp, at time.Time, day bool) {
 	o.touch(master)
 }
 
-// Delete takes a date (future: and all after it) out of an event. "" means
-// that nothing is left and the object can go.
 func Delete(data, instance string, future bool, loc *time.Location, now time.Time) (string, error) {
 	o, err := open(data, loc, now)
 	if err != nil {
@@ -581,7 +530,6 @@ func Delete(data, instance string, future bool, loc *time.Location, now time.Tim
 	return o.root.String(), nil
 }
 
-// zoneComp writes the rules of a time zone, as they are around a time.
 func zoneComp(loc *time.Location, at time.Time) *comp {
 	c := &comp{name: "VTIMEZONE", lines: []string{"TZID:" + loc.String()}}
 	offset := func(s int) string {
@@ -605,7 +553,7 @@ func zoneComp(loc *time.Location, at time.Time) *comp {
 	}
 	at = at.In(loc)
 	begin, end := at.ZoneBounds()
-	if begin.IsZero() || end.IsZero() { // no changes any more
+	if begin.IsZero() || end.IsZero() {
 		_, off := at.Zone()
 		start := time.Date(1970, 1, 1, 0, 0, 0, 0, loc)
 		if !begin.IsZero() {
@@ -618,7 +566,7 @@ func zoneComp(loc *time.Location, at time.Time) *comp {
 	}
 	for _, t := range []time.Time{begin.In(loc), end.In(loc)} {
 		_, from := t.Add(-time.Second).Zone()
-		wall := t.UTC().Add(time.Duration(from) * time.Second) // the clock before the change
+		wall := t.UTC().Add(time.Duration(from) * time.Second)
 		days := time.Date(wall.Year(), wall.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
 		n := (wall.Day()-1)/7 + 1
 		if wall.Day()+7 > days {
@@ -629,8 +577,6 @@ func zoneComp(loc *time.Location, at time.Time) *comp {
 	return c
 }
 
-// RuleText says in words how something repeats, with the last day as it is in
-// loc.
 func RuleText(rule string, loc *time.Location) string {
 	v := map[string]string{}
 	for _, x := range strings.Split(rule, ";") {

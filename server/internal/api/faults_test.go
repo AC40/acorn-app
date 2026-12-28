@@ -14,8 +14,6 @@ import (
 	"acorn/internal/skills"
 )
 
-// away takes a table out of the database, so that each query of it fails like
-// on a broken disk.
 func (h *harness) away(table string) {
 	h.t.Helper()
 	if _, err := h.app.Store.DB().Exec(`ALTER TABLE ` + table + ` RENAME TO ` + table + `_away`); err != nil {
@@ -23,8 +21,6 @@ func (h *harness) away(table string) {
 	}
 }
 
-// An app that gets 401 takes it for "signed out" and stops trying. So a
-// database that cannot be read for a moment is a fault, and nothing else.
 func TestAFaultOfTheDatabaseSignsNobodyOut(t *testing.T) {
 	proof := map[string]string{"nonce": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("n", 32)))}
 	for _, c := range []struct {
@@ -50,7 +46,6 @@ func TestAFaultOfTheDatabaseSignsNobodyOut(t *testing.T) {
 	}
 }
 
-// The same holds for a bot: its token is as good as before.
 func TestAFaultOfTheDatabaseIsNoWrongBotToken(t *testing.T) {
 	h := newHarness(t, nil)
 	token, err := h.app.Tokens.Token(t.Context(), h.createBot("Ada", nil).ID)
@@ -73,8 +68,6 @@ func TestAFaultOfTheDatabaseIsNoMissingAttachment(t *testing.T) {
 	say(500)
 }
 
-// A lost phone does not come in because the setting that keeps it out cannot
-// be read, and the page of the setting does not say "never".
 func TestTheTimeUntilSignOutIsNeverGuessed(t *testing.T) {
 	h := newHarness(t, nil)
 	h.do("PUT", "/api/device-settings", map[string]any{"signOutAfterDays": 30}, 200, nil)
@@ -84,8 +77,6 @@ func TestTheTimeUntilSignOutIsNeverGuessed(t *testing.T) {
 	h.do("GET", "/api/device-settings", nil, 500, nil)
 }
 
-// Only a code that is taken is worth another try. The user and the log hear
-// of every other fault.
 func TestAPairingCodeThatCannotBeStoredIsAFault(t *testing.T) {
 	h := newHarness(t, nil)
 	h.away("pairing_codes")
@@ -95,7 +86,6 @@ func TestAPairingCodeThatCannotBeStoredIsAFault(t *testing.T) {
 	}
 }
 
-// zeros posts size bytes that hold nothing.
 func (h *harness) zeros(path, kind string, size, want int) (e apiErr) {
 	h.t.Helper()
 	req := h.request(h.token, "POST", path, nil)
@@ -114,8 +104,6 @@ func TestABodyOverTheLimitSaysSo(t *testing.T) {
 	}
 }
 
-// A body that cannot be read says what is wrong with it: a long text is not
-// the fault of an old app.
 func TestABodyThatCannotBeReadSaysWhy(t *testing.T) {
 	h := newHarness(t, nil)
 	for _, c := range []struct {

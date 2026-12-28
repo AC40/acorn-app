@@ -2,9 +2,6 @@ import AcornApple
 import AcornKit
 import Foundation
 
-// Made-up data behind the same protocols as the system's stores. For tests
-// and the check tool only; never linked into the apps.
-
 public actor MemoryCalendar: CalendarSource {
     public struct Stored: Sendable {
         public var event: EventRecord
@@ -217,17 +214,14 @@ public struct FixedHealth: HealthSource {
     }
 }
 
-/// Answers like the system, without a system.
 @MainActor public final class FakePermissions: ApplePermissions {
     public var states: [AppleKind: ApplePermission]
-    /// What the user answers when asked.
     public var answers: [AppleKind: ApplePermission] = [:]
     public var asked: [AppleKind] = []
     public var opened: [AppleKind] = []
     public var send: [AppleKind: ApplePermission] = [:]
     public init(_ states: [AppleKind: ApplePermission]) { self.states = states }
     public func status(_ kind: AppleKind) -> ApplePermission { states[kind] ?? .notAsked }
-    /// Runs while the system's question is on the screen.
     public var whileAsking: (() -> Void)?
     public func request(_ kind: AppleKind) async -> ApplePermission {
         whileAsking?()
@@ -240,11 +234,9 @@ public struct FixedHealth: HealthSource {
 }
 
 #if os(macOS)
-/// Keeps what would have been sent. Nothing leaves the Mac.
 public actor RecordingScripts: ScriptRunner {
     public private(set) var sent: [(app: ScriptedApp, arguments: [String])] = []
     public var failure: AppleDataError?
-    /// Called after a send, e.g. to write the message into a test database.
     private let after: (@Sendable (ScriptedApp, [String]) -> Void)?
     public init(failure: AppleDataError? = nil, after: (@Sendable (ScriptedApp, [String]) -> Void)? = nil) {
         self.failure = failure

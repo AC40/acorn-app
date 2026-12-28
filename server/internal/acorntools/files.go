@@ -13,13 +13,11 @@ import (
 	"acorn/internal/tools"
 )
 
-// Limits of attach_file.
 const (
 	maxAttachFiles = 10
 	maxAttachMB    = 100
 )
 
-// attachTool sends files into the thread.
 func (p *Provider) attachTool(pages bool) tools.Tool {
 	hint := ""
 	if pages {
@@ -49,7 +47,6 @@ func (p *Provider) attachTool(pages bool) tools.Tool {
 			if len(paths) > maxAttachFiles {
 				return tools.Result{}, fmt.Errorf("at most %d files at a time", maxAttachFiles)
 			}
-			// In a group the files go to the group's thread.
 			bot, at, err := p.callBot(ctx, call)
 			if err != nil {
 				return tools.Result{}, err
@@ -67,8 +64,6 @@ func (p *Provider) attachTool(pages bool) tools.Tool {
 	}
 }
 
-// sendFiles copies files of a bot into uploads and puts them into its
-// thread as one files item. Nothing is sent when one path is refused.
 func (p *Provider) sendFiles(ctx context.Context, bot domain.Bot, paths []string, caption, turnID string) ([]domain.SentFile, error) {
 	type src struct {
 		root, rel string
@@ -111,7 +106,7 @@ func (p *Provider) sendFiles(ctx context.Context, bot domain.Bot, paths []string
 			return nil, err
 		}
 		if err := p.Store.CreateUpload(ctx, up); err != nil {
-			_ = p.Files.DropUpload(up.ID) // the error above says more
+			_ = p.Files.DropUpload(up.ID)
 			return nil, err
 		}
 		out = append(out, domain.SentFile{AttachmentRef: up.AttachmentRef, Source: domain.FileSource{Root: s.root, Path: s.rel}})

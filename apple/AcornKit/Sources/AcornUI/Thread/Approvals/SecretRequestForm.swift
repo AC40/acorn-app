@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A bot needs a password, token or key. The value goes from this field to
-/// the server's vault; the bot only learns that it is there.
 struct SecretRequestForm: View {
     var request: ApprovalRequest
     var bot: String
@@ -14,9 +12,10 @@ struct SecretRequestForm: View {
     @FocusState private var focused: Bool
 
     private var ask: SecretAsk? { request.secretRequest }
-    private var link: URL? {
-        // Only a web page: the address comes from the bot.
-        guard let url = ask?.url.flatMap(URL.init(string:)), url.scheme == "https", url.host() != nil else { return nil }
+    private var link: URL? { Self.safeLink(fromBot: ask?.url) }
+
+    static func safeLink(fromBot address: String?) -> URL? {
+        guard let url = address.flatMap(URL.init(string:)), url.scheme == "https", url.host()?.isEmpty == false else { return nil }
         return url
     }
 
@@ -35,7 +34,6 @@ struct SecretRequestForm: View {
                 .accessibilityLabel("Value of \(ask?.name ?? String(localized: "the secret"))")
             if let link {
                 Link(destination: link) {
-                    // The whole host, so nobody lands on a look-alike page.
                     Label("Get it at \(link.host() ?? "")", systemImage: "arrow.up.right.square")
                 }
                 .font(.acornCaption.weight(.medium))

@@ -14,20 +14,14 @@ import (
 	"acorn/internal/domain"
 )
 
-// antigravityToken is where Antigravity keeps its Google sign-in, relative to HOME.
 const antigravityToken = ".gemini/antigravity-cli/antigravity-oauth-token"
 
-// AntigravityReader reads the quota of the Google account Antigravity is
-// signed in with. It asks `antigravity usage --json`, which renews the sign-in
-// itself and does not start a conversation.
 type AntigravityReader struct {
-	Home string   // agent HOME with .gemini
-	Bin  string   // Antigravity's program
-	Env  []string // of the program
+	Home string
+	Bin  string
+	Env  []string
 }
 
-// antigravityUsage is what the command prints. A group of models shares its
-// buckets: one for five hours and one for the week.
 type antigravityUsage struct {
 	Status  string `json:"status"`
 	Command *struct {
@@ -35,11 +29,9 @@ type antigravityUsage struct {
 			Groups []struct {
 				Name    string `json:"name"`
 				Buckets []struct {
-					ID     string `json:"id"`
-					Name   string `json:"name"`
-					Window string `json:"window"` // 5h, weekly
-					// RemainingFraction is 0 for a used up bucket, and
-					// missing when Google does not say.
+					ID                string   `json:"id"`
+					Name              string   `json:"name"`
+					Window            string   `json:"window"`
 					RemainingFraction *float64 `json:"remaining_fraction"`
 					ResetTime         *string  `json:"reset_time"`
 				} `json:"buckets"`
@@ -48,7 +40,6 @@ type antigravityUsage struct {
 	} `json:"command"`
 }
 
-// Read implements Source.Read.
 func (r *AntigravityReader) Read(ctx context.Context) (Limits, error) {
 	tmp, err := os.MkdirTemp("", "acorn-antigravity-")
 	if err != nil {
@@ -120,7 +111,6 @@ func antigravityLimits(out []byte) (Limits, error) {
 	}
 	l := Limits{Status: "ok"}
 	for _, g := range u.Command.Data.Groups {
-		// "Gemini Models", "Claude and GPT models"
 		group := strings.TrimSpace(g.Name)
 		if n := len(group) - len(" models"); n > 0 && strings.EqualFold(group[n:], " models") {
 			group = group[:n]
@@ -144,11 +134,10 @@ func antigravityLimits(out []byte) (Limits, error) {
 			}
 			wins = append(wins, w)
 		}
-		// The session first, as with the other agents.
 		slices.SortStableFunc(wins, func(a, b Window) int { return antigravityOrder(a) - antigravityOrder(b) })
 		l.Windows = append(l.Windows, wins...)
 	}
-	if len(l.Windows) == 0 { // accounts of some companies
+	if len(l.Windows) == 0 {
 		return Limits{Status: "not_reported", Hint: domain.Ptr("Google does not report what is left for this Antigravity account.")}, nil
 	}
 	return l, nil

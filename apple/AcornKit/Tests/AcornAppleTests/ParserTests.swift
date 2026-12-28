@@ -55,7 +55,6 @@ import AppleFixtures
         #expect(alternative("<strong>Bad</strong>") == "Good")
         #expect(alternative("a < b") == "a < b")
         #expect(mail("Content-Type: text/plain\n\n<p>One</p>\nTwo").text == "One\n\nTwo")
-        // A mail that was cut off in the middle.
         #expect(mail("Content-Type: multipart/mixed; boundary=b\n\n--b\nContent-Type: text/plain\n\nStart of").text == "Start of")
     }
 
@@ -67,7 +66,6 @@ import AppleFixtures
         """)
         #expect(t == "Hi Anna,\n\n- one & two\n- 5 < 6 € 😀\nOpen (https://example.org/a?b=1&c=2) https://example.org\nend")
         #expect(HTMLText.plain("<p>open tag <b") == "open tag")
-        // Senders forget to escape: only a letter, "/", "!" or "?" makes "<" a tag.
         #expect(HTMLText.plain("<p>Price < 100 Euro, order now</p>") == "Price < 100 Euro, order now")
         #expect(HTMLText.plain("I <3 this<br>Next") == "I <3 this\nNext" && HTMLText.plain("a <") == "a <")
     }
@@ -101,7 +99,6 @@ import AppleFixtures
         #expect(OSAScript.error("execution error: Messages got an error: AppleEvent timed out. (-1712)", app: .messages).message.contains("not known"))
     }
 
-    /// Runs the real runner with scripts that talk to no app.
     @Test func scriptArgumentsAreOnlyText() async throws {
         let odd = "-e \"quoted\" 'x' \\ \n& quit 😀"
         let r = try await OSAScript().run("on run argv\nreturn item 1 of argv\nend run", [odd], app: .notes)
@@ -120,8 +117,6 @@ import AppleFixtures
         #expect(!FileManager.default.fileExists(atPath: mark.path))
     }
 
-    /// The scripts are valid for the apps' dictionaries. osacompile reads
-    /// the dictionary from the app's files and starts nothing.
     @Test(arguments: [AppleScripts.newNote, AppleScripts.sendMail, AppleScripts.sendMessage]) func scriptsCompile(_ script: String) throws {
         let p = Process(), err = Pipe(), out = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).scpt")
         defer { try? FileManager.default.removeItem(at: out) }

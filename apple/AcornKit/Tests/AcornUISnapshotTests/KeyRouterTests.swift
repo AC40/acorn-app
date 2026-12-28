@@ -4,11 +4,9 @@ import AppKit
 import Testing
 @testable import AcornUI
 
-/// Which window a key press belongs to, and what it does there.
 @MainActor
 @Suite("Keys of the Mac app", .serialized)
 struct KeyRouterTests {
-    /// Never on screen. A sheet over it is made up: a real one would show.
     private final class Window: NSWindow {
         var above: NSWindow?
         override var attachedSheet: NSWindow? { above }
@@ -80,13 +78,13 @@ struct KeyRouterTests {
         covered.above = window("sheet")
         #expect(try !press("l", .command, app: app, in: covered))
         #expect(try !press("h", app: app, in: covered))
+        #expect(try !press("=", .command, app: app, in: covered), "a new text size draws the window again, and the words typed in the sheet are gone")
         #expect(try !press("l", .command, app: app, in: window("settings")))
         let focus = app.composerFocusToken
         #expect(try press("l", .command, app: app, in: window()))
         #expect(app.composerFocusToken == focus + 1)
     }
 
-    /// ⌘Z takes back the delete, unless the text being typed has something to undo.
     @Test func undoBelongsToTheTextFirst() async throws {
         let app = await Stage.appWithGroup()
         let typing = window(), field = NSTextView(frame: .init(x: 0, y: 0, width: 100, height: 20))

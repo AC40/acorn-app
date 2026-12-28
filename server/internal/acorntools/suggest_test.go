@@ -32,7 +32,6 @@ func TestRoutineSuggestAndOptions(t *testing.T) {
 		!strings.Contains(domain.Deref(items[0].Text), "Morning news") {
 		t.Fatalf("data %+v", d)
 	}
-	// Not twice, and never without a start.
 	if r := call(t, ctx, suggest, b.ID, args); !r.IsError || !strings.Contains(text(r), "already in the chat") {
 		t.Fatalf("second: %s", text(r))
 	}

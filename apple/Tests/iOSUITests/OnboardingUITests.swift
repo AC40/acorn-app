@@ -1,7 +1,5 @@
 import XCTest
 
-/// End-to-end onboarding against apple/Tools/stub-server.py (run it on the Mac first;
-/// the simulator shares the Mac's network). Set ACORN_STUB to override the address.
 final class OnboardingUITests: XCTestCase {
     var stub: String { ProcessInfo.processInfo.environment["ACORN_STUB"] ?? "127.0.0.1:7799" }
 
@@ -81,7 +79,6 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "The composer should show")
         attach(app, "06-thread")
         composer.tap()
-        // The stub keeps its threads, so the answer must name this message. Digits, because the keyboard corrects words.
         let mark = String(Int.random(in: 100_000...999_999))
         composer.typeText("Thanks Pip \(mark)")
         app.buttons["composer.send"].tap()

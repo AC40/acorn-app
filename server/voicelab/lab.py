@@ -30,7 +30,7 @@ from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, OPEN, QUIET, SCENARI
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RATE = 16000
-STEP = RATE // 100  # 10 ms
+STEP = RATE // 100
 CACHE = os.path.expanduser("~/.cache/acorn-voicelab")
 VOICES = {"en": "TX3LPaxmHKxFdv7VOQHJ", "de": "TX3LPaxmHKxFdv7VOQHJ", "other": "Xb7hH8MSUJpSbSDYk0k2"}
 JUDGE = "anthropic/claude-sonnet-5.6"
@@ -40,8 +40,7 @@ SPOKEN = ("say", "answer", "barge", "sound", "near", "other")
 PIPER = {"en": "en_US-lessac-medium", "de": "de_DE-thorsten-medium", "other": "en_GB-alan-medium"}
 LOADED, LOADING = {}, threading.Lock()
 JOIN = asyncio.Lock()
-LOUD = 250  # mean level of a 10 ms frame that counts as sound
-# What the caller reads out to teach their voice.
+LOUD = 250
 LESSON = ("The sun was already low when we walked down to the harbor. A small boat came in, and two men threw the ropes to a boy on the wall. "
           "He caught the first one, missed the second one, and laughed. We bought bread, cheese and a bag of cherries, and sat on the steps until it got dark. "
           "Later a band played in front of the old theater, and nobody wanted to go home.")
@@ -61,13 +60,9 @@ def http(method, url, body=None, headers=None, timeout=60, raw=False):
 def spent(key):
     return http("GET", ROUTER + "/key", headers={"Authorization": "Bearer " + key})["data"]["usage"]
 
-
-# --- the fake brain ---
-
-
 class Brain(BaseHTTPRequestHandler):
     delay = 8.0
-    talks = False  # it plays the talking model, too
+    talks = False
 
     def log_message(self, *a): pass
 
@@ -89,7 +84,6 @@ class Brain(BaseHTTPRequestHandler):
             time.sleep(Brain.delay)
             low = re.sub(r"[\u2010-\u2015]", "-", task.lower())
             hits = [(low.rfind(k), f) for k, f in FACTS if k in low]
-            # "Lisbon, not Hamburg": the wanted one comes first
             text = min(hits)[1] if hits else "I looked, but I found nothing about that."
         try:
             if not req.get("stream"):
@@ -107,10 +101,6 @@ class Brain(BaseHTTPRequestHandler):
         if usage: d["usage"] = usage
         self.wfile.write(b"data: " + json.dumps(d).encode() + b"\n\n"); self.wfile.flush()
 
-
-# --- the server under test ---
-
-
 class Server:
     def __init__(self, a, talker, tune, brain):
         self.base = f"http://127.0.0.1:{a.port}"
@@ -120,7 +110,7 @@ class Server:
         venv = os.path.dirname(os.path.dirname(sys.executable))
         os.symlink(venv, os.path.join(self.data, "voice", "venv"))
         stamp = hashlib.sha256(open(os.path.join(HERE, "../internal/voice/agent/requirements.txt"), "rb").read()).hexdigest()
-        open(os.path.join(self.data, "voice", "venv.stamp"), "w").write(stamp)  # the lab's Python has the packages
+        open(os.path.join(self.data, "voice", "venv.stamp"), "w").write(stamp)
         self.bin = a.server or os.path.join(self.dir, "acorn")
         if not a.server:
             subprocess.run(["go", "build", "-o", self.bin, "./cmd/acorn"], cwd=os.path.join(HERE, ".."), check=True)
@@ -203,10 +193,6 @@ class Server:
             except ProcessLookupError: pass
         self.brain.shutdown()
 
-
-# --- the caller ---
-
-
 def speech(key, text, voice):
     """The caller's voice for text as samples, without silence at the ends
     (cached). Without an ElevenLabs key it is Piper."""
@@ -232,7 +218,7 @@ def free_speech(text, voice):
         with LOADING:
             if name not in LOADED:
                 LOADED[name] = PiperVoice.load(os.path.join(CACHE, "piper", name + ".onnx"))
-            said = re.sub(r"\[[^\]]*\]", "Uh-hum.", text)  # "[coughs]"
+            said = re.sub(r"\[[^\]]*\]", "Uh-hum.", text)
             chunks = list(LOADED[name].synthesize(said))
         pcm, rate = np.concatenate([c.audio_int16_array for c in chunks]).astype(np.float32), chunks[0].sample_rate
         n = int(len(pcm) * RATE / rate)
@@ -259,19 +245,19 @@ NAMES = "Pip Kit Moss Fern Juno Otis Wren Bram Cleo Nils Tess Hugo Iris Remy Lar
 class Call:
     def __init__(self, name, sc, key, bot, talker=True):
         self.name, self.sc, self.key, self.bot = name, sc, key, bot
-        self.talker = talker  # a talking model greets and hands work to the brain
-        self.record = {}  # the bot, as the server knows it
+        self.talker = talker
+        self.record = {}
         self.voice = sc.get("voice", "en")
         self.t0 = time.monotonic()
         self.out = np.zeros(0, np.int16)
         self.out_done = asyncio.Event(); self.out_done.set()
-        self.mine, self.theirs = [], []  # (time, frame)
-        self.lines = []  # {who, text, start, end}
+        self.mine, self.theirs = [], []
+        self.lines = []
         self.thread, self.m, self.grade, self.pickup = [], {}, {}, None
-        self.said = []  # {text, start, end, kind}
+        self.said = []
         self.agent_loud, self.agent_starts = -9.0, []
         self.state, self.activity, self.task_over = "", "", 0.0
-        self.open = False  # in a conversation, though it answers only by name
+        self.open = False
         self.problems, self.states = [], []
 
     def now(self): return time.monotonic() - self.t0
@@ -302,7 +288,7 @@ class Call:
                 n = min(STEP, len(self.out)); frame[:n] = self.out[:n]; self.out = self.out[n:]
                 if not len(self.out):
                     self.out_done.set()
-            if noise:  # low rumble like traffic
+            if noise:
                 w = rng.normal(0, 1, STEP)
                 b = np.empty(STEP)
                 for i, x in enumerate(w):
@@ -396,7 +382,6 @@ class Call:
                 self.problems.append(f"after {self.said[-1]['text'][:50]!r} it was " + ("not in a conversation" if s[1] else "still in a conversation"))
         elif k == "result":
             t = self.now()
-            # A corrected task ends and the new one starts right after it.
             while self.now() - t < s[1] and not (self.task_over and not self.activity and self.now() - self.task_over > 1):
                 await asyncio.sleep(0.05)
             if not self.task_over:
@@ -477,8 +462,6 @@ class Call:
         items = await asyncio.to_thread(srv.api, "GET", f"/api/threads/{bot['threadId']}/items?limit=100")
         self.thread = [(i["kind"], (i.get("text") or "")) for i in (items.get("items") or [])]
 
-    # --- numbers ---
-
     def measure(self):
         m = {"pickup": self.pickup and round(self.pickup, 2), "latency": [], "stop": []}
         for i, s in enumerate(self.said):
@@ -498,8 +481,7 @@ class Call:
         want, most = self.sc["turns"], self.sc.get("max_turns", self.sc["turns"])
         if not want <= turns <= most:
             self.problems.append(f"heard {turns} user turns, expected {want}")
-        if self.talker:  # else each answer is a turn of the brain
-            # Each turn of the brain ends with a summary; one may still run.
+        if self.talker:
             m["tasks"] = sum(k == "turn_summary" for k, _ in self.thread) + bool(self.activity)
             least, most = self.sc["tasks"]
             if not least <= m["tasks"] <= most:
@@ -529,9 +511,6 @@ class Call:
         n = max(len(a), len(b)); st = np.zeros((n, 2), np.int16); st[:len(a), 0] = a; st[:len(b), 1] = b
         with wave.open(os.path.join(folder, self.name + ".wav"), "wb") as w:
             w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(st.tobytes())
-
-
-# --- the judge ---
 
 RUBRIC = """You grade a phone call between a user and their voice assistant "{bot}". You read a transcript with start times; the user's lines are exactly what they said ("[1.3]" is a pause of 1.3 seconds). Bot lines that stop mid-sentence were cut off by the user or by the end of the call; that is fine. Speech overlaps, so times are approximate.
 
@@ -569,7 +548,6 @@ async def run_calls(jobs, a, out, done, talker="", tune=None, brain=Brain):
     exception. Recordings and logs go to out."""
     os.makedirs(out, exist_ok=True)
     calls = [Call(name, sc, a.caller_key, NAMES[i % len(NAMES)], talker != "off") for i, (name, sc) in enumerate(jobs)]
-    # All speech is made before the calls, one piece at a time (plan limits).
     for c in calls:
         for s in c.sc["steps"]:
             if s[0] in SPOKEN:
@@ -578,7 +556,7 @@ async def run_calls(jobs, a, out, done, talker="", tune=None, brain=Brain):
     openai = OpenAIStandIn(standin.calls)
 
     async def one(i, c):
-        await asyncio.sleep(0.7 * (i % a.parallel))  # people do not call in the same instant
+        await asyncio.sleep(0.7 * (i % a.parallel))
         async with gate:
             standin.calls[c.bot] = c
             await asyncio.wait_for(c.run(srv), max(150, 6 * len(c.sc["steps"])))

@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestAgent runs the tests of the Python worker, in voicelab/test_*.py. The worker's packages are
-// too large to install for a test, so it takes the Python of the server on
-// this machine, or the one in ACORN_VOICE_PYTHON.
 func TestAgent(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {

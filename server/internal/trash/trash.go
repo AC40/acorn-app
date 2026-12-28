@@ -1,5 +1,3 @@
-// Package trash brings deleted things back (undo, Settings › Storage › Recently Deleted) and
-// removes them for good when their time is over.
 package trash
 
 import (
@@ -18,19 +16,13 @@ import (
 	"acorn/internal/store"
 )
 
-// SecretUndo is how long a deleted secret can come back. It is kept only
-// in memory (still sealed): the database forgets it at once.
 const SecretUndo = 2 * time.Minute
 
-// Meetings is what the service needs of the meetings (package meetings).
 type Meetings interface {
-	// Drop removes the files of a meeting that goes for good.
 	Drop(id string) error
-	// Restored goes on with a meeting that came back.
 	Restored(ctx context.Context, id string)
 }
 
-// Service restores and purges.
 type Service struct {
 	store    *store.Store
 	bus      events.Publisher
@@ -42,7 +34,6 @@ type Service struct {
 	log      *slog.Logger
 	now      func() time.Time
 
-	// mu keeps a restore and a purge of the same thing apart.
 	mu      sync.Mutex
 	secrets map[string]heldSecret
 }
@@ -52,7 +43,6 @@ type heldSecret struct {
 	until  time.Time
 }
 
-// New returns a service.
 func New(s *store.Store, bus events.Publisher, b *bots.Service, g *groups.Service, r *routines.Service, m Meetings, l *chatlist.Service, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
@@ -60,16 +50,12 @@ func New(s *store.Store, bus events.Publisher, b *bots.Service, g *groups.Servic
 	return &Service{store: s, bus: bus, bots: b, groups: g, routines: r, meetings: m, list: l, log: log, now: domain.Now, secrets: map[string]heldSecret{}}
 }
 
-// SetClock replaces the clock (tests).
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
-// List returns what can come back, last deleted first. Deleted secrets are
-// not listed: they can only be undone right away.
 func (s *Service) List(ctx context.Context) ([]domain.DeletedThing, error) {
 	return s.store.DeletedThings(ctx)
 }
 
-// DeleteSecret removes a secret and holds it for a short undo.
 func (s *Service) DeleteSecret(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,7 +81,6 @@ func (s *Service) dropSecrets() {
 	}
 }
 
-// Restore brings a deleted thing back.
 func (s *Service) Restore(ctx context.Context, kind, id string) (domain.RestoreResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -159,14 +144,12 @@ func (s *Service) Restore(ctx context.Context, kind, id string) (domain.RestoreR
 	return out, nil
 }
 
-// republishList sends the list again: a restored chat is back in its place.
 func (s *Service) republishList(ctx context.Context) {
 	if l, err := s.list.Get(ctx); err == nil {
 		s.bus.Publish(events.TypeChatList, l)
 	}
 }
 
-// Purge removes a deleted thing for good now.
 func (s *Service) Purge(ctx context.Context, kind, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,18 +191,15 @@ func (s *Service) purge(ctx context.Context, kind, id string) error {
 		if !m.Deleted {
 			return store.ErrNotFound
 		}
-		// The files first: with the row gone, nobody would find them again.
 		if err := s.meetings.Drop(id); err != nil {
 			return err
 		}
-		return s.store.PurgeMeeting(ctx, id)
+		return s.store.PurgeMeetingRows(ctx, id)
 	default:
 		return s.store.PurgeMarked(ctx, kind, id)
 	}
 }
 
-// Sweep removes everything whose time is over and returns how many things
-// went. One that fails is tried again at the next sweep.
 func (s *Service) Sweep(ctx context.Context) int {
 	list, err := s.store.DeletedThings(ctx)
 	if err != nil {
@@ -235,14 +215,13 @@ func (s *Service) Sweep(ctx context.Context) int {
 		case err == nil:
 			n++
 			s.log.Info("trash: removed for good", "kind", d.Kind, "id", d.ID)
-		case !errors.Is(err, store.ErrNotFound): // restored meanwhile
+		case !errors.Is(err, store.ErrNotFound):
 			s.log.Error("trash: remove", "kind", d.Kind, "id", d.ID, "err", err)
 		}
 	}
 	return n
 }
 
-// Run sweeps now and every hour until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()

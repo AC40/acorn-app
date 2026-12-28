@@ -8,7 +8,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// Diagnostics is what the app needs for "Save Diagnostics…" and the detailed log.
 type Diagnostics struct {
 	Logs *diag.Logs
 	Text func(ctx context.Context) (string, error)

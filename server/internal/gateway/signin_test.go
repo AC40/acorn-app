@@ -19,8 +19,6 @@ import (
 	"acorn/internal/mcpx"
 )
 
-// signedInHarness is a gateway with one connection that is signed in, and
-// a function that signs in again.
 func signedInHarness(t *testing.T, ctx context.Context) (*harness, *fakeOAuthMCP, domain.Connection, func()) {
 	t.Helper()
 	remote := newFakeOAuthMCP(t)
@@ -45,7 +43,6 @@ func signedInHarness(t *testing.T, ctx context.Context) (*harness, *fakeOAuthMCP
 	return h, remote, conn, signIn
 }
 
-// expire makes the server refuse the token and its refresh token.
 func expire(t *testing.T, ctx context.Context, h *harness, remote *fakeOAuthMCP) {
 	t.Helper()
 	remote.access.Store("nobody-has-this")
@@ -57,7 +54,7 @@ func expire(t *testing.T, ctx context.Context, h *harness, remote *fakeOAuthMCP)
 }
 
 func TestExpiredSignInAsksAndGoesOn(t *testing.T) {
-	for _, live := range []bool{true, false} { // the token dies during a session, or before it opens
+	for _, live := range []bool{true, false} {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		h, remote, _, signIn := signedInHarness(t, ctx)
 		var asked atomic.Int32
@@ -79,7 +76,6 @@ func TestExpiredSignInAsksAndGoesOn(t *testing.T) {
 		expire(t, ctx, h, remote)
 		if !live {
 			h.svc.Invalidate("o1")
-			// A session that opens now still sees the tools.
 			tools, err := cs.ListTools(ctx, nil)
 			if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "whoami" {
 				t.Fatalf("tools while expired: %v %+v", err, tools)
@@ -114,8 +110,6 @@ func TestExpiredSignInDeclined(t *testing.T) {
 	}
 }
 
-// The user can give a connection the address of another server. The token of
-// the first one must not go there.
 func TestTokenStaysWithItsServer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -137,7 +131,6 @@ func TestTokenStaysWithItsServer(t *testing.T) {
 	}
 }
 
-// Who opens the sign-in page and closes it again keeps the sign-in that works.
 func TestAbandonedSignInChangesNothing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -149,13 +142,12 @@ func TestAbandonedSignInChangesNothing(t *testing.T) {
 	if after, _ := h.tokens.LoadOAuth(ctx, "o1"); !reflect.DeepEqual(before, after) {
 		t.Errorf("stored %+v, was %+v", after, before)
 	}
-	remote.access.Store("access-2") // only a renewal helps, with the old registration
+	remote.access.Store("access-2")
 	if st := h.svc.Test(ctx, conn); st.State != "ok" {
 		t.Errorf("%+v", st)
 	}
 }
 
-// Some servers let everybody connect and ask for the sign-in at the tool list.
 func TestSignInIsAskedForAtTheToolList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

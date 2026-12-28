@@ -34,8 +34,6 @@ class Background:
         for t in self._tasks:
             t.cancel()
 
-
-# What must end even when the call is over.
 keep = Background().keep
 
 

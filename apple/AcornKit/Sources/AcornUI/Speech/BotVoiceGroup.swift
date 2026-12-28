@@ -1,8 +1,6 @@
 import AcornSpeech
 import SwiftUI
 
-/// The voice of one bot, in its settings: for calls and reading aloud with
-/// the provider that speaks, and the voice of the device without one.
 struct BotVoiceGroup: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -16,9 +14,7 @@ struct BotVoiceGroup: View {
     private var hasKey: Bool { center.info?.canSpeak ?? false }
     private var speaker: String { center.speaker }
     private var maker: String { VoiceProvider.inSentence(speaker) }
-    /// The chosen voice, when the provider that speaks has it.
     private var voiceId: String { voice.id(for: speaker) ?? "" }
-    /// Nil until those of the provider that speaks are here.
     private var offered: ProviderVoices? { loadedVoices?.provider == speaker ? loadedVoices : nil }
     private var voices: [VoiceOption] { offered?.list ?? [] }
 
@@ -87,7 +83,6 @@ struct BotVoiceGroup: View {
         let provider = speaker
         do {
             let voices = try await ProviderVoices.load(of: provider, from: store.api)
-            // Another one speaks meanwhile: its own voices are on their way.
             if provider == speaker { loadedVoices = voices }
         } catch {
             if provider == speaker, !Task.isCancelled { loadError = AcornError.from(error) }

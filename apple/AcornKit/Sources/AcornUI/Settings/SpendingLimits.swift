@@ -1,8 +1,6 @@
 import SwiftUI
 import AcornKit
 
-/// On the Usage page: what all bots together may cost in a month, and the
-/// bots with a limit of their own.
 struct SpendingLimitsGroup: View {
     @Environment(AcornStore.self) private var store
 
@@ -19,7 +17,6 @@ struct SpendingLimitsGroup: View {
     }
 }
 
-/// The limit of one bot, in its Brain settings.
 struct BotSpendingGroup: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -39,7 +36,6 @@ struct BotSpendingGroup: View {
     }
 }
 
-/// A limit with a menu to change it, and how much of it is left.
 private struct SpendingLimitRow: View {
     var title: String
     var bot: String?
@@ -109,12 +105,10 @@ private struct SpendingLimitRow: View {
 }
 
 enum SpendingText {
-    /// "$25", "$12.50": a limit has cents only when somebody typed them.
     static func dollars(_ v: Double) -> String {
         v == v.rounded() ? UsageText.whole(v) : UsageText.money(v)
     }
 
-    /// "$21.80 left of $25 · resets Jan 1"; without a limit, or above it, "$3.20 spent this month".
     static func month(_ spent: Double, limit: Double?, resetsAt: Date?) -> String {
         guard let limit else { return String(localized: "\(UsageText.money(spent)) spent this month") }
         let text = spent <= limit ? String(localized: "\(UsageText.money(limit - spent)) left of \(dollars(limit))")

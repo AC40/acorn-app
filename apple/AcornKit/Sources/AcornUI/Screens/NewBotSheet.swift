@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Create a bot (from a template or from scratch).
 public struct NewBotSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -12,7 +11,6 @@ public struct NewBotSheet: View {
     @State private var error: AcornError?
     @State private var showsPicker = false
     @State private var importing = false
-    /// Most bots start from nothing: the templates wait behind their button.
     @State private var showsTemplates: Bool
 
     public init() { self.init(showsTemplates: false) }
@@ -23,8 +21,6 @@ public struct NewBotSheet: View {
 
     public var body: some View {
         sheet
-            // The first thing to do with a new bot is to write to it. The
-            // field takes the keyboard only when the sheet is gone.
             .onDisappear { if created { app.composerFocusToken += 1 } }
     }
 
@@ -73,8 +69,6 @@ public struct NewBotSheet: View {
                         FlowLayout(spacing: 10) {
                             if !store.templates.isEmpty {
                                 Button { withAnimation(Motion.standard) { showsTemplates.toggle() } } label: {
-                                    // Its picture takes the room of the taller one beside it, so
-                                    // that both buttons have one height.
                                     Label {
                                         HStack(spacing: 6) {
                                             Text(Self.templatesTitle(draft.template))
@@ -101,7 +95,6 @@ public struct NewBotSheet: View {
                                 }
                                 .padding(.trailing, 28)
                             }
-                            // The row runs on to the right: fade it out so the cut card reads as "more".
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.93), .init(color: .clear, location: 1)],
                                                  startPoint: .leading, endPoint: .trailing))
                             .transition(.reveal)
@@ -161,20 +154,15 @@ public struct NewBotSheet: View {
 
     private static let importSymbol = "square.and.arrow.down"
 
-    /// The button that opens the templates. It names the one that is chosen,
-    /// so that the choice shows while the row is closed.
     static func templatesTitle(_ chosen: BotTemplate?) -> String {
         guard let chosen else { return String(localized: "Start from a Template") }
         return String(localized: "Template: \(chosen.name)")
     }
 
-    /// What a new bot starts with, until the user picks another one.
     static func firstBrain(_ store: AcornStore) -> Brain? {
         usualBrain(store.bots) ?? store.readyBrains.first
     }
 
-    /// The brain most of the bots use. (The first bot in the list is the one
-    /// that spoke last, and its brain may be one the user only tried out.)
     static func usualBrain(_ bots: [Bot]) -> Brain? {
         var counts: [Brain: Int] = [:]
         for b in bots { counts[b.brain, default: 0] += 1 }

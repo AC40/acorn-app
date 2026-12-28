@@ -15,16 +15,13 @@ import (
 )
 
 const (
-	// defaultOutputLimit is the terminal output kept when the agent gives none.
 	defaultOutputLimit = 1 << 20
 	maxTerminals       = 16
 )
 
-// Terminals runs commands for the agent (terminal/* methods).
 type Terminals struct {
-	Dir string   // default cwd
-	Env []string // base environment
-	// Wrap runs terminals in the bot's sandbox (nil = no sandbox).
+	Dir  string
+	Env  []string
 	Wrap runtime.WrapFunc
 
 	mu    sync.Mutex
@@ -49,7 +46,6 @@ func (t *terminal) Write(p []byte) (int, error) {
 	t.buf = append(t.buf, p...)
 	if len(t.buf) > t.limit {
 		cut := len(t.buf) - t.limit
-		// Keep the cut on a UTF-8 character boundary.
 		for cut < len(t.buf) && !utf8.RuneStart(t.buf[cut]) {
 			cut++
 		}
@@ -68,7 +64,6 @@ func (t *terminal) status() *TerminalExitStatus {
 	}
 }
 
-// Create starts a command.
 func (ts *Terminals) Create(req CreateTerminalRequest) (string, error) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -78,7 +73,6 @@ func (ts *Terminals) Create(req CreateTerminalRequest) (string, error) {
 
 	name, args := req.Command, req.Args
 	if len(args) == 0 && strings.ContainsAny(name, " \t|&;<>$`\"'()") {
-		// A whole shell line in "command".
 		name, args = "/bin/sh", []string{"-c", req.Command}
 	}
 	name, args = ts.Wrap.Apply(name, args)
@@ -145,7 +139,6 @@ func (ts *Terminals) get(id string) (*terminal, error) {
 	return t, nil
 }
 
-// Output returns the current output.
 func (ts *Terminals) Output(id string) (TerminalOutputResponse, error) {
 	t, err := ts.get(id)
 	if err != nil {
@@ -157,7 +150,6 @@ func (ts *Terminals) Output(id string) (TerminalOutputResponse, error) {
 	return TerminalOutputResponse{Output: string(t.buf), Truncated: t.truncated, ExitStatus: st}, nil
 }
 
-// Wait blocks until the command exits.
 func (ts *Terminals) Wait(ctx context.Context, id string) (TerminalExitStatus, error) {
 	t, err := ts.get(id)
 	if err != nil {
@@ -190,7 +182,6 @@ func (t *terminal) kill() {
 	}
 }
 
-// Kill stops the command but keeps the terminal for output reads.
 func (ts *Terminals) Kill(id string) error {
 	t, err := ts.get(id)
 	if err != nil {
@@ -200,7 +191,6 @@ func (ts *Terminals) Kill(id string) error {
 	return nil
 }
 
-// Release kills the command and forgets the terminal.
 func (ts *Terminals) Release(id string) error {
 	t, err := ts.get(id)
 	if err != nil {
@@ -213,7 +203,6 @@ func (ts *Terminals) Release(id string) error {
 	return nil
 }
 
-// OutputText returns the output of a terminal for display ("" if unknown).
 func (ts *Terminals) OutputText(id string) string {
 	t, err := ts.get(id)
 	if err != nil {
@@ -224,7 +213,6 @@ func (ts *Terminals) OutputText(id string) string {
 	return string(t.buf)
 }
 
-// CloseAll kills every terminal.
 func (ts *Terminals) CloseAll() {
 	ts.mu.Lock()
 	all := ts.terms

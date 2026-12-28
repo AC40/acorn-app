@@ -89,7 +89,7 @@ func TestParse(t *testing.T) {
 
 func TestRepeat(t *testing.T) {
 	berlin, _ := time.LoadLocation("Europe/Berlin")
-	start := time.Date(2026, 1, 30, 10, 0, 0, 0, berlin) // a Friday
+	start := time.Date(2026, 1, 30, 10, 0, 0, 0, berlin)
 	for _, c := range []struct{ rule, want string }{
 		{"FREQ=DAILY;COUNT=3", "26-01-30 26-01-31 26-02-01"},
 		{"FREQ=DAILY;INTERVAL=10;UNTIL=20260301", "26-01-30 26-02-09 26-02-19 26-03-01"},
@@ -123,11 +123,9 @@ func TestRepeat(t *testing.T) {
 	}
 }
 
-// A zone that only the calendar knows: its own rules say when the clocks
-// change.
 func TestZoneOfTheCalendar(t *testing.T) {
 	const head = "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:%s\n" +
-		"BEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETTO:+0000\nEND:STANDARD\n" + // the past
+		"BEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETTO:+0000\nEND:STANDARD\n" +
 		"BEGIN:STANDARD\nDTSTART:%s\nTZOFFSETTO:%s\nRRULE:%s\nEND:STANDARD\n" +
 		"BEGIN:DAYLIGHT\nDTSTART:%s\nTZOFFSETTO:%s\nRRULE:%s\nEND:DAYLIGHT\nEND:VTIMEZONE\n" +
 		"BEGIN:VEVENT\nUID:a\nSUMMARY:A\nDTSTART;TZID=\"%s\":%s\nDTEND;TZID=\"%s\":%s\nEND:VEVENT\nEND:VCALENDAR\n"
@@ -182,7 +180,6 @@ func TestLengthsAndExtraDates(t *testing.T) {
 	}
 }
 
-// What strangers write is not always complete.
 func TestAnUntidyCalendar(t *testing.T) {
 	event := func(uid string) string { return "BEGIN:VEVENT\nUID:" + uid + "\nDTSTART:20260324T100000Z\n" }
 	for name, c := range map[string]struct {
@@ -208,8 +205,6 @@ func TestAnUntidyCalendar(t *testing.T) {
 	}
 }
 
-// A change finds a date by the name that the list gave it, whatever zones the
-// calendar describes.
 func TestAChangeFindsTheDateThatWasListed(t *testing.T) {
 	zone := func(offset string) string {
 		return "BEGIN:VTIMEZONE\nTZID:Office\nBEGIN:STANDARD\nTZOFFSETTO:" + offset + "\nEND:STANDARD\nEND:VTIMEZONE\n"

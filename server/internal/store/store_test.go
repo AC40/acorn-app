@@ -22,8 +22,6 @@ func openTest(t *testing.T) *Store {
 	return s
 }
 
-// openAt opens the database at path as the server left it that did not have
-// the migration yet that contains text.
 func openAt(t *testing.T, path, text string) *Store {
 	t.Helper()
 	at := slices.IndexFunc(migrations, func(m string) bool { return strings.Contains(m, text) })
@@ -125,8 +123,6 @@ func TestMemorySearch(t *testing.T) {
 	}
 }
 
-// A correction and the deletion of what it replaces happen together or not at
-// all: else both would stand in the prompt.
 func TestMemoryTakesThePlaceOfOthers(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -240,5 +236,29 @@ func TestProvidersAndConnections(t *testing.T) {
 	got, _ := s.Connection(ctx, c.ID)
 	if *got.URL != u || got.BotIDs != nil || got.Tools == nil {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAStatusGivesNoAccessBack(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	ada, bob := newBot(t, s, "ada"), newBot(t, s, "bob")
+	now := domain.Now()
+	c := domain.Connection{ID: "c", ConnectionInput: domain.ConnectionInput{Name: "C", Transport: "http"}, CreatedAt: now, UpdatedAt: now}
+	if err := s.CreateConnection(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	read, err := s.Connection(ctx, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetConnectionAccess(ctx, "c", AccessChange{BotID: ada.ID}); err != nil {
+		t.Fatal(err)
+	}
+	read.Status = "ok"
+	if err := s.SetConnectionStatus(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Connection(ctx, "c"); err != nil || got.Status != "ok" || !slices.Equal(got.BotIDs, []string{bob.ID}) {
+		t.Errorf("status %q, bots %v, want %s alone; %v", got.Status, got.BotIDs, bob.ID, err)
 	}
 }

@@ -21,7 +21,6 @@ struct OverlaySnapshotTests {
         }
     }
 
-    /// A bot that acts now, or acted a moment ago.
     private func safety(_ bot: ComputerBotAppearance, _ action: ComputerAction, _ params: [String: JSONValue] = [:],
                         running: Bool = false, stopped: Bool = false) throws -> ComputerSafety {
         let s = ComputerSafety(isEnabled: true)
@@ -35,7 +34,6 @@ struct OverlaySnapshotTests {
 
     private func panel(_ safety: ComputerSafety) -> some View { ComputerOverlayView(safety: safety, isStill: true, onStop: {}) }
 
-    /// The user reads from the panel what a bot does: none may look like another one.
     @Test func everyStateLooksDifferent() throws {
         let holding = try safety(nova, .type, ["text": "Quarterly report draft"], running: true)
         holding.escapeHoldProgress = 0.6
@@ -56,7 +54,6 @@ struct OverlaySnapshotTests {
         }
     }
 
-    /// The panel gets the size it asks for, so larger text makes it wider.
     @Test func thePanelGrowsWithTheText() throws {
         defer { TextScale.current = 1 }
         for stopped in [false, true] {
@@ -79,7 +76,6 @@ struct OverlaySnapshotTests {
         #expect(try !glow(stopped: false).looksLike(glow(stopped: true)))
     }
 
-    /// A glow that SwiftUI plays costs a whole core, also in a window that is hidden.
     @Test func theRenderServerPlaysTheGlow() {
         let glow = GlowHost(frame: CGRect(x: 0, y: 0, width: 640, height: 400))
         glow.show(colors: nova.colors, stopped: false)
@@ -92,7 +88,7 @@ struct OverlaySnapshotTests {
         let safety = ComputerSafety(isEnabled: true)
         let indicator = ComputerIndicator(safety: safety)
         let before = OverlayWindows.ids
-        indicator.makeGlowWindows(safety) // made, never shown
+        indicator.makeGlowWindows(safety)
         #expect(indicator.glowWindows.count == NSScreen.screens.count)
         indicator.hide()
         #expect(indicator.glowWindows.isEmpty)

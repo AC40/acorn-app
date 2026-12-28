@@ -13,11 +13,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// What a card says in words: what the bot wants to do, what is special about
-// it, and why Acorn asks. All of it comes from the tool and its input, never
-// from the bot's own description (that is Reason, shown as the bot's words).
-
-// words splits a tool name: "createIssue", "create_issue" → create, issue.
 func words(tool string) []string {
 	var out []string
 	var cur []rune
@@ -59,7 +54,6 @@ func shortPath(p string) string {
 	return p
 }
 
-// Summary finishes the sentence "<Bot> wants to …", in plain words.
 func Summary(req Request) string {
 	in := inputMap(req.Input)
 	text := func(k string) string { s, _ := in[k].(string); return strings.TrimSpace(s) }
@@ -84,7 +78,7 @@ func Summary(req Request) string {
 		return "open the website " + req.Preview + ", with its commands too"
 	}
 	if req.Kind == KindApple || req.Kind == KindMail {
-		return LowerFirst(req.Title) // names the event, contact or person
+		return LowerFirst(req.Title)
 	}
 	if req.own() {
 		switch req.Tool {
@@ -189,7 +183,6 @@ func Summary(req Request) string {
 	return ""
 }
 
-// LowerFirst writes the first letter small, for a text in the middle of a sentence.
 func LowerFirst(s string) string {
 	r := []rune(s)
 	if len(r) > 0 {
@@ -204,8 +197,6 @@ func inApp(app string) string {
 	}
 	return " in " + app
 }
-
-// --- why Acorn asks ---
 
 func ruleBecause(r domain.ApprovalRule) *domain.ApprovalBecause {
 	name := r.Description
@@ -258,8 +249,6 @@ func presetBecause(preset domain.Preset, req Request) *domain.ApprovalBecause {
 	return b
 }
 
-// --- warnings ---
-
 var (
 	readVerbs = map[string]bool{"get": true, "list": true, "search": true, "read": true, "find": true, "fetch": true, "query": true, "show": true,
 		"describe": true, "count": true, "view": true, "lookup": true, "check": true, "status": true}
@@ -273,13 +262,12 @@ var (
 	peopleKeys = []string{"to", "cc", "bcc", "recipient", "recipients", "attendees", "invitees", "emails", "email_addresses", "participants"}
 )
 
-// Warnings are the specific things to know before allowing a request.
 func Warnings(req Request) []domain.ApprovalWarning {
 	var out []domain.ApprovalWarning
 	add := func(kind, text string) {
 		for _, w := range out {
 			if w.Kind == kind {
-				return // one warning of a kind is enough
+				return
 			}
 		}
 		out = append(out, domain.ApprovalWarning{Kind: kind, Text: text})
@@ -319,7 +307,7 @@ func Warnings(req Request) []domain.ApprovalWarning {
 				}
 			}
 			add(domain.WarnSends, "Sends to "+to+" in your name")
-		case req.Kind == KindMail: // nothing is deleted for good
+		case req.Kind == KindMail:
 		case req.needsPerson(), req.destructive():
 			add(domain.WarnIrreversible, undo)
 		}
@@ -345,7 +333,6 @@ func Warnings(req Request) []domain.ApprovalWarning {
 		}
 		return out
 	}
-	// A tool of a connection: its name says what it does.
 	ws := toolWordsOf(req)
 	if onlyReads(ws) {
 		return nil
@@ -378,7 +365,6 @@ func splitPeople(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == '\n' })
 }
 
-// peopleIn collects the distinct people a tool input names as receivers.
 func peopleIn(raw json.RawMessage) []string {
 	in := inputMap(raw)
 	var out []string
@@ -415,8 +401,6 @@ func peopleIn(raw json.RawMessage) []string {
 	return out
 }
 
-// secretName reports whether a file with this name usually holds a key or a
-// password.
 func secretName(name string) bool {
 	name = strings.ToLower(name)
 	switch path.Ext(name) {
@@ -437,10 +421,6 @@ func peopleText(people []string) string {
 	return fmt.Sprintf("%d people", len(people))
 }
 
-// ReasonFrom reads why an agent makes a call from the fields that agents use
-// for it: the description of a shell command (Claude), the justification of
-// a request (Codex). Only for the agent's own tools: in the input of a
-// connection's tool these names mean something else.
 func ReasonFrom(input json.RawMessage) string {
 	in := inputMap(input)
 	for _, k := range []string{"justification", "reason", "description"} {
@@ -454,5 +434,4 @@ func ReasonFrom(input json.RawMessage) string {
 	return ""
 }
 
-// CleanReason makes one short line of what a bot gave as its reason.
 func CleanReason(s string) string { return domain.Truncate(oneLine(s), 300) }

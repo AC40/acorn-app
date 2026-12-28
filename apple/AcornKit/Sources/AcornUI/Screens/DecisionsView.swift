@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// What Acorn decided without a person: by the safety check, by a rule, or
-/// by a bot's setting. Newest first, by day.
 struct DecisionsSheet: View {
     @Environment(AcornStore.self) private var store
     @State private var filter: AutoDecisionFilter
@@ -59,7 +57,6 @@ struct DecisionsSheet: View {
             .background(AcornColor.page)
         }
         .task(id: filter) { await load() }
-        // One request when the typing pauses, not one per letter.
         .task(id: typed) {
             guard typed != filter.query else { return }
             try? await Task.sleep(for: .milliseconds(300))
@@ -162,7 +159,6 @@ struct DecisionsSheet: View {
         let asked = filter
         do {
             let page = try await store.api.autoDecisions(asked, before: before)
-            // Another filter was chosen while this one loaded.
             guard asked == filter else { return }
             let known = Set(list?.map(\.id) ?? [])
             list = (list ?? []) + page.decisions.filter { !known.contains($0.id) }
@@ -171,7 +167,6 @@ struct DecisionsSheet: View {
     }
 }
 
-/// The decisions of one day.
 struct DecisionDay: Identifiable {
     var date: Date
     var decisions: [AutoDecision]
@@ -261,14 +256,12 @@ struct DecisionRow: View {
     }
 }
 
-/// The reason, what exactly it was, and what the user can do about it.
 private struct DecisionDetail: View {
     var decision: AutoDecision
     var bot: String
     var openChat: () -> Void
     var changed: (AutoDecision) -> Void
     @Environment(AcornStore.self) private var store
-    /// The decision with the rules it can become.
     @State private var full: AutoDecision?
     @State private var making = false
     @State private var action = RuleAction.allow
@@ -324,7 +317,6 @@ private struct DecisionDetail: View {
             }
             if let full, !full.ruleChoices.isEmpty, made == nil {
                 Button("Create Rule…") {
-                    // What the user most likely wants to change about it.
                     action = decision.isBlocked ? .allow : decision.by == .review ? .allow : .ask
                     Motion.toggle(opening: true) { making = true }
                 }

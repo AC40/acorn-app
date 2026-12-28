@@ -16,41 +16,27 @@ import (
 	"acorn/internal/domain"
 )
 
-// An address can carry words out: "/entry/studio/4471" looks like any page.
-// What tells the two apart is where the address comes from. One that stands
-// in a page, a mail or a message of the user was complete before the bot
-// knew anything; one that the bot put together can hold what it knows.
-
-// linkItems is how many of the last messages and steps are looked at.
 const linkItems = 1500
 
-// linkBits is how much the choice of links may tell in a day. Forty links are
-// a table, in one mail or in forty, of one site or of many: which of them is
-// opened is a message of five bits to whoever wrote them, and the second time
-// is a second message. A link that is the only one tells nothing.
 const (
 	linkBits = 8
 	linkDay  = 24 * time.Hour
 )
 
-// gives lists Acorn's own tools whose results are texts of others. The other
-// ones can hand the bot its own words back, and so do calendars and notes.
 var gives = map[string]bool{"mailbox_search": true, "mailbox_read": true, "mail_search": true, "mail_read": true, "message_read": true, "message_search": true}
 
-// linkKinds are the items that can hold or open an address.
 var linkKinds = []domain.ItemKind{domain.KindUserMessage, domain.KindToolCall, domain.KindAssistantMessage}
 
 func (f *Finder) threadLinks(ctx context.Context, threadID string) ([]domain.Item, error) {
 	return f.store.ItemsByKind(ctx, threadID, linkKinds, 0, linkItems)
 }
 
-// linkUse is what an item does with an address.
 type linkUse int
 
 const (
 	linkAbsent linkUse = iota
-	linkGiven          // the address came to the bot in it
-	linkOwn            // the bot wrote it
+	linkGiven
+	linkOwn
 )
 
 func linkIn(s *step, link string) linkUse {
@@ -75,14 +61,14 @@ func linkIn(s *step, link string) linkUse {
 		var in any
 		_ = json.Unmarshal(d.Input, &in)
 		if mentions(allText(in), link) {
-			return linkOwn // the result can repeat it
+			return linkOwn
 		}
 		out := domain.Deref(d.Output)
 		switch {
 		case server == "acorn" && (!gives[domain.Deref(d.Tool)] || strings.Contains(out, `"draft":true`)):
 			return linkAbsent
 		case server == "" && !fetch:
-			return linkAbsent // a command can print what the bot has written
+			return linkAbsent
 		}
 		if slices.Contains(s.links, link) {
 			return linkGiven
@@ -91,14 +77,12 @@ func linkIn(s *step, link string) linkUse {
 	return linkAbsent
 }
 
-// step is a message or a tool call, read once: a thread can hold 1500 long
-// pages, and a bot waits for the answer before each address it opens.
 type step struct {
 	it    domain.Item
-	links []string // the addresses in the text, or in the result of the call
-	went  []string // the addresses that the call opened
+	links []string
+	went  []string
 	d     domain.ToolCallData
-	valid bool // d could be read
+	valid bool
 }
 
 func stepOf(it domain.Item) step {
@@ -129,7 +113,6 @@ func stepsOf(items []domain.Item) []step {
 	return out
 }
 
-// allText joins the strings of a JSON value.
 func allText(v any) string {
 	switch v := v.(type) {
 	case string:
@@ -150,8 +133,6 @@ func allText(v any) string {
 	return ""
 }
 
-// mentions reports whether the bot wrote an address, or what is behind its
-// host, in any spelling.
 func mentions(text, link string) bool {
 	u, err := url.Parse(link)
 	if err != nil {
@@ -169,7 +150,6 @@ func mentions(text, link string) bool {
 	return err == nil && plain != what && strings.Contains(text, plain)
 }
 
-// linkSign has the signs that can stand in an address.
 var linkSign = func() (is [256]bool) {
 	for c := rune(0); c < 0x7f; c++ {
 		is[c] = !strings.ContainsRune(" \t\n\f\r\"<>\\`{}|^", c)
@@ -177,9 +157,6 @@ var linkSign = func() (is [256]bool) {
 	return is
 }()
 
-// nextLink finds the next run of signs that can be an address, from a place in
-// a text on: https?:// and at least one more sign. It is not a regular
-// expression, because those took most of the time of a check.
 func nextLink(text string, from int) (start, end int, ok bool) {
 	for at := from; ; {
 		i := strings.Index(text[at:], "://")
@@ -206,10 +183,6 @@ func nextLink(text string, from int) (start, end int, ok bool) {
 
 var plainAnd = strings.NewReplacer("&amp;", "&", `\u0026`, "&")
 
-// linksOf lists the different addresses in a text. What is given, what is a
-// choice and what was opened is all read here: two readers would differ
-// somewhere. When signs at the end can belong to the address or to the
-// sentence, it is there both ways, and each way is a choice.
 func linksOf(text string) []string {
 	if !strings.Contains(text, "://") {
 		return nil
@@ -224,9 +197,8 @@ func linksOf(text string) []string {
 		from = end
 		run := text[start:end]
 		if strings.HasPrefix(text[end:], "…") {
-			continue // only its start is shown
+			continue
 		}
-		// [https://a.example](https://a.example)
 		for _, l := range strings.Split(run, "](") {
 			for range 4 {
 				if bare := bareLink(l); bare != "" {
@@ -247,14 +219,12 @@ func linksOf(text string) []string {
 
 func holdsLink(text, link string) bool { return link != "" && slices.Contains(linksOf(text), link) }
 
-// told counts what the pages, and those who write to the bot, learn from what
-// it opens, clicks and presses: all of it is one budget (linkBits).
 type told struct {
 	now                     time.Time
 	choices, ofUser, opened map[string]bool
 	bits                    float64
-	picture                 string // the last one of a page
-	move                    string // the last one, made so many times
+	picture                 string
+	move                    string
 	times                   int
 }
 
@@ -262,8 +232,6 @@ func newTold(now time.Time) *told {
 	return &told{now: now, choices: map[string]bool{}, ofUser: map[string]bool{}, opened: map[string]bool{}}
 }
 
-// tells is what opening an address tells. Which one it is tells something,
-// and that it is opened again does, too.
 func (t *told) tells(l string) float64 {
 	b := math.Log2(float64(max(1, len(t.choices))))
 	if t.opened[l] {
@@ -278,9 +246,8 @@ func (t *told) open(it domain.Item, links []string, mayFail bool) {
 	}
 	for _, l := range links {
 		if t.ofUser[l] || !t.choices[l] {
-			continue // the words of the user, or it was checked
+			continue
 		}
-		// A preview that would have told too much was not made.
 		if b := t.tells(l); !mayFail || t.bits+b <= linkBits {
 			t.bits += b
 		}
@@ -288,14 +255,12 @@ func (t *told) open(it domain.Item, links []string, mayFail bool) {
 	}
 }
 
-// moves is what a step through a page tells. A step that is made again tells
-// only how often: nine times "page down" is one long page.
 func (t *told) moves(tool string, input json.RawMessage) (name string, bits float64) {
 	name, ways := approvals.MoveOf(tool, input, func(ref string) string { return approvals.ClickLabel(t.picture, ref) })
 	if label, is := strings.CutPrefix(name, "click "); is {
 		all, same := approvals.Clickable(t.picture, label)
 		if ways = all; same > 1 {
-			name += string(input) // which of them it is
+			name += string(input)
 		}
 	}
 	switch name {
@@ -307,7 +272,6 @@ func (t *told) moves(tool string, input json.RawMessage) (name string, bits floa
 	return name, max(1, math.Log2(float64(max(1, ways))))
 }
 
-// read goes on with the next message or step.
 func (t *told) read(s *step) {
 	it := s.it
 	switch it.Kind {
@@ -323,7 +287,6 @@ func (t *told) read(s *step) {
 		t.open(it, s.went, false)
 		out := domain.Deref(d.Output)
 		if usesBrowser(d) {
-			// A step that would have told too much was checked.
 			if name, b := t.moves(domain.Deref(d.Tool), d.Input); name != "" && t.now.Sub(it.CreatedAt) <= linkDay && t.bits+b <= linkBits {
 				t.bits += b
 				if name != t.move {
@@ -346,13 +309,8 @@ func usesBrowser(d domain.ToolCallData) bool {
 	return s != "" && s != "acorn" && strings.HasPrefix(strings.ToLower(domain.Deref(d.Tool)), "browser")
 }
 
-// wasGiven reports whether a bot may open an address because it was given to
-// it: before the bot wrote it itself, and not as one choice too many out of
-// all that it was given. items go from old to new. shown: the address stands
-// in a message among them already, and that is why it is opened.
 func wasGiven(items []domain.Item, link string, now time.Time, shown bool) bool {
 	t, given, own := newTold(now), false, false
-	// The call that is judged is in the thread already: once it does not count.
 	steps, judged := stepsOf(items), -1
 	for i := range steps {
 		if s := &steps[i]; !s.d.Ended() && slices.Contains(s.went, link) {
@@ -383,7 +341,6 @@ func wasGiven(items []domain.Item, link string, now time.Time, shown bool) bool 
 	return t.bits+t.tells(link) <= linkBits
 }
 
-// mayMove makes approvals.TurnInfo.Move for a thread.
 func (f *Finder) mayMove(ctx context.Context, threadID string) func(string, json.RawMessage) bool {
 	return func(tool string, input json.RawMessage) bool {
 		if !strings.HasPrefix(strings.ToLower(tool), "browser") {
@@ -410,8 +367,6 @@ func (f *Finder) mayMove(ctx context.Context, threadID string) func(string, json
 	}
 }
 
-// fullLink is an address in one spelling. A page in a browser can read what is
-// behind the #.
 func fullLink(raw string) string {
 	return withPart(bareLink(raw), raw)
 }
@@ -423,8 +378,6 @@ func withPart(bare, raw string) string {
 	return bare
 }
 
-// bareLink is an address without what never reaches the server and without a
-// last slash.
 func bareLink(raw string) string {
 	if bare, ok := plainLink(raw); ok {
 		return bare
@@ -437,8 +390,6 @@ func bareLink(raw string) string {
 	return strings.TrimSuffix(u.String(), "/")
 }
 
-// plainSign has the signs that url.Parse and URL.String leave as they are in
-// every part of an address.
 var plainSign = func() (is [256]bool) {
 	for c := '0'; c <= 'z'; c++ {
 		is[c] = c <= '9' || c >= 'a' || c >= 'A' && c <= 'Z'
@@ -449,8 +400,6 @@ var plainSign = func() (is [256]bool) {
 	return is
 }()
 
-// plainLink is bareLink for the common address, which needs no url.Parse. ok
-// is false when that has to look at it.
 func plainLink(raw string) (bare string, ok bool) {
 	rest, ok := strings.CutPrefix(raw, "https://")
 	if !ok {
@@ -478,7 +427,6 @@ func plainLink(raw string) (bare string, ok bool) {
 	return strings.TrimSuffix(raw, "/"), true
 }
 
-// seenLink makes approvals.TurnInfo.Seen for a thread.
 func (f *Finder) seenLink(ctx context.Context, threadID string) func(string) bool {
 	return func(raw string) bool {
 		link := fullLink(raw)
@@ -493,8 +441,6 @@ func (f *Finder) seenLink(ctx context.Context, threadID string) func(string) boo
 	}
 }
 
-// LinkIsPublic reports whether the server may open a link by itself to show a
-// preview: not when a bot that has read text of others made the address up.
 func (f *Finder) LinkIsPublic(ctx context.Context, raw string) bool {
 	if _, ok := f.approvals.ReadOutside(ctx, ""); !ok {
 		return true
@@ -508,8 +454,7 @@ func (f *Finder) LinkIsPublic(ctx context.Context, raw string) bool {
 	if err != nil {
 		return false
 	}
-	slices.Reverse(items) // from old to new
-	// The words of a bot that never read text of others give an address, too.
+	slices.Reverse(items)
 	clean := map[string]bool{}
 	for _, it := range items {
 		if id := domain.Deref(it.Author.ID); it.Kind == domain.KindAssistantMessage && id != "" && holdsLink(domain.Deref(it.Text), link) {
@@ -522,8 +467,6 @@ func (f *Finder) LinkIsPublic(ctx context.Context, raw string) bool {
 			}
 		}
 	}
-	// The message with the link is the reason for the preview. What counts is
-	// whether the address was given before.
 	all, err := f.store.ItemsNaming(ctx, linkKinds, "://", linkItems)
 	if err != nil {
 		return false
@@ -542,8 +485,6 @@ func (f *Finder) LinkIsPublic(ctx context.Context, raw string) bool {
 	return wasGiven(items, link, f.now(), true)
 }
 
-// clickLabel makes approvals.TurnInfo.Label for a thread: what the last
-// picture of a page says about the thing with a mark.
 func (f *Finder) clickLabel(ctx context.Context, threadID string) func(string) string {
 	return func(ref string) string {
 		items, err := f.store.ItemsByKind(ctx, threadID, []domain.ItemKind{domain.KindToolCall}, 0, 20)

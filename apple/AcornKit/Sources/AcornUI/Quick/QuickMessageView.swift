@@ -1,15 +1,11 @@
 #if os(macOS)
 import SwiftUI
 
-/// The field of the quick message, and under it what came of it.
 struct QuickMessageView: View {
     var message: QuickMessage
-    /// The user sees it now: an answer that is complete counts as read.
     var isVisible: () -> Bool
-    /// The keyboard back, after the question of the app lock.
     var takeKeys: () -> Void
     var close: () -> Void
-    /// The content has another shape: the window's shadow follows it.
     var reshaped: () -> Void
     @Environment(AppModel.self) private var app
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
@@ -61,7 +57,6 @@ struct QuickMessageBody: View {
                 RowDivider(inset: 0)
                 ErrorMessageView(error).padding(14)
             }
-            // A message deleted here or in the chat leaves nothing to show.
             if phase != .writing {
                 RowDivider(inset: 0)
                 outcome
@@ -71,7 +66,6 @@ struct QuickMessageBody: View {
         }
         .onAppear {
             focused = true
-            // It comes back after an unlock with the answer already there.
             if isVisible() { message.markSeen(in: store) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
@@ -81,8 +75,6 @@ struct QuickMessageBody: View {
             if now == .answered, isVisible() { message.markSeen(in: store) }
         }
     }
-
-    // MARK: Field
 
     private var field: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -141,8 +133,6 @@ struct QuickMessageBody: View {
         .accessibilityValue(message.bot(in: store)?.name ?? String(localized: "None"))
     }
 
-    // MARK: What came of it
-
     private var outcome: some View {
         let answers = message.answers(in: store)
         let approvals = message.approvals(in: store)
@@ -200,8 +190,6 @@ struct QuickMessageBody: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Footer
-
     private var footer: some View {
         HStack(spacing: 14) {
             hint("↩", String(localized: "Send"))
@@ -250,7 +238,6 @@ struct QuickMessageBody: View {
     }
 }
 
-/// Settings › General: the key that works in every app.
 struct QuickMessageSettings: View {
     private var key: QuickKey { QuickMessageCenter.shared.key }
     @State private var recording = false
@@ -304,7 +291,6 @@ struct QuickMessageSettings: View {
             case .cancel: stop()
             case .remove: stop(); key.turn(on: false)
             case .combo(let combo):
-                // One that cannot work: say why and keep listening.
                 if let text = key.set(combo, keyCode: recorder.keyCode) {
                     note = text
                 } else {

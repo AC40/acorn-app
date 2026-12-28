@@ -58,7 +58,7 @@ func TestMissedRunOnceRunsLateForAll(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{})
-	f.advance(3*time.Hour + 10*time.Minute) // due at 1h, 2h and 3h
+	f.advance(3*time.Hour + 10*time.Minute)
 	f.svc.tick(ctx)
 	if f.enq.count() != 1 {
 		t.Fatalf("%d runs, want one for all", f.enq.count())
@@ -74,7 +74,6 @@ func TestMissedRunOnceRunsLateForAll(t *testing.T) {
 	if got.NextRunAt == nil || !got.NextRunAt.After(f.svc.now()) {
 		t.Fatalf("next %v", got.NextRunAt)
 	}
-	// The next run on time clears the note.
 	f.advance(time.Hour)
 	f.svc.tick(ctx)
 	if f.enq.count() != 2 || f.get(t, r.ID).MissedRuns != nil {
@@ -82,7 +81,6 @@ func TestMissedRunOnceRunsLateForAll(t *testing.T) {
 	}
 }
 
-// Two overdue schedules of one routine make one late run, not two.
 func TestMissedTwoSchedulesOneLateRun(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -125,7 +123,6 @@ func TestMissedSkip(t *testing.T) {
 	if len(f.notes(t)) != 0 {
 		t.Fatal("skip must be silent")
 	}
-	// Missed again: the counts add up. Run now clears them.
 	f.advance(2 * time.Hour)
 	f.svc.tick(ctx)
 	if m := f.get(t, r.ID).MissedRuns; m == nil || m.Count != 4 {
@@ -177,8 +174,8 @@ func TestScheduleFailuresPause(t *testing.T) {
 	for range MaxRunFailures - 1 {
 		step(bad)
 	}
-	step(RunResult{Cancelled: true})                                      // stopped by hand: not a failure
-	step(RunResult{Held: true, Reason: "The spending limit is reached."}) // no fault of the routine
+	step(RunResult{Cancelled: true})
+	step(RunResult{Held: true, Reason: "The spending limit is reached."})
 	step(RunResult{OK: true, FinalText: "fine"})
 	if s := f.get(t, r.ID).Triggers[0].State; s.Failures != 0 {
 		t.Fatalf("a good run did not clear the count: %d", s.Failures)
@@ -211,7 +208,6 @@ func TestScheduleFailuresPause(t *testing.T) {
 	if f.enq.count() != n {
 		t.Fatal("a paused schedule ran")
 	}
-	// Resume.
 	ts := got.Triggers
 	ts[0].Paused = false
 	got, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Triggers: &ts})
@@ -228,7 +224,7 @@ func TestEndsAfterRuns(t *testing.T) {
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{MaxRuns: 2})
 	for range 4 {
-		f.advance(time.Hour + 2076*time.Microsecond + 5) // a real clock is never even; the store keeps milliseconds
+		f.advance(time.Hour + 2076*time.Microsecond + 5)
 		f.svc.tick(ctx)
 	}
 	if f.enq.count() != 2 {
@@ -245,7 +241,6 @@ func TestEndsAfterRuns(t *testing.T) {
 	if d, text := f.enq.card(); d.Event != domain.NoticeEnded || !d.Quiet || !strings.Contains(text, "ran 2 times") {
 		t.Fatalf("card %+v %q", d, text)
 	}
-	// Turned on again it counts from zero.
 	got, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Enabled: domain.Ptr(true)})
 	if err != nil || got.RunCount != 0 || got.EndedAt != nil || got.NextRunAt == nil {
 		t.Fatalf("on again: %v %+v", err, got.RoutineProgress)
@@ -258,7 +253,7 @@ func TestEndDate(t *testing.T) {
 	end := f.svc.now().Add(90 * time.Minute)
 	r := f.with(t, domain.RoutineOptions{EndsAt: &end})
 	f.advance(time.Hour)
-	f.svc.tick(ctx) // the only run before the end
+	f.svc.tick(ctx)
 	if f.enq.count() != 1 || f.get(t, r.ID).Enabled {
 		t.Fatalf("%d runs, enabled %v", f.enq.count(), f.get(t, r.ID).Enabled)
 	}
@@ -269,7 +264,6 @@ func TestEndDate(t *testing.T) {
 		t.Fatalf("a past end date was taken: %v", err)
 	}
 
-	// With a webhook the routine lives until the date itself.
 	end2 := f.svc.now().Add(30 * time.Minute)
 	r2 := f.with(t, domain.RoutineOptions{EndsAt: &end2}, domain.Trigger{Type: domain.TriggerWebhook})
 	f.svc.tick(ctx)
@@ -331,8 +325,6 @@ func TestDeleteStopsRuns(t *testing.T) {
 	}
 }
 
-// A restart cuts off a run beside the chat: the thread and a notification
-// say so. A run in the chat is the engine's to finish.
 func TestLostRunBeside(t *testing.T) {
 	t.Parallel()
 	for _, beside := range []bool{true, false} {
@@ -363,8 +355,6 @@ func TestLostRunBeside(t *testing.T) {
 	}
 }
 
-// A brain that names an agent and a provider is refused when somebody picks
-// it. A routine that has one from before can still be paused.
 func TestAnOddBrainFromBeforeMayStay(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()

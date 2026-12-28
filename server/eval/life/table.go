@@ -16,8 +16,6 @@ func share(c month.Count) string {
 	return fmt.Sprintf("%.0f%% (%d/%d)", c.Share(), c.N, c.Of)
 }
 
-// Table is the report of several lives of one set. It holds no word of the
-// script, so it may be shown for the held set too.
 func Table(all []Score) string {
 	var b strings.Builder
 	row := func(name string, f func(Score) string) {

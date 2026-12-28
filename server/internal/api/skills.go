@@ -100,8 +100,6 @@ func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// --- agent commands ---
-
 func (s *Server) botCommands(w http.ResponseWriter, r *http.Request) error {
 	b, err := s.Bots.Get(r.Context(), r.PathValue("id"))
 	if err != nil {

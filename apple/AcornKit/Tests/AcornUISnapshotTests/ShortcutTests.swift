@@ -9,13 +9,11 @@ struct ShortcutTests {
             for combo in [action.defaultCombo] + action.alternates {
                 #expect(seen[combo] == nil, "\(combo.display) is used by \(seen[combo]?.rawValue ?? "") and \(action.rawValue)")
                 seen[combo] = action
-                // A shortcut must not be plain typing, and ⌘1–9 open bots.
                 #expect(combo.mods.contains(.command) || combo.mods.contains(.control))
                 #expect(!(combo.mods == .command && (1...9).contains(Int(combo.key) ?? 0)))
             }
             #expect(CustomShortcuts.problem(with: action.defaultCombo) == nil, "\(action.rawValue)")
         }
-        // Keys the system or a text field owns.
         for taken in CustomShortcuts.reserved {
             #expect(CustomShortcuts().matching(taken) == nil, "\(taken.display) belongs to the system")
         }
@@ -44,7 +42,6 @@ struct ShortcutTests {
     }
 
     @Test func approvalKeysStayWithTheCard() {
-        // The key handler lets them through to the card's buttons.
         for action in AppAction.allCases {
             #expect(action.isApprovalKey == [.approve, .allowAlways, .deny, .denyWithNote].contains(action))
         }
@@ -56,18 +53,14 @@ struct ShortcutTests {
         #expect(keys.combo(for: .palette) == KeyCombo("y", .command))
         #expect(keys.matching(KeyCombo("y", .command)) == .palette)
         #expect(keys.matching(KeyCombo("k", .command)) == nil)
-        // Taking a key that another action has leaves that action without a key.
         #expect(keys.set(KeyCombo("r", .command), for: .inbox) == .reconnect)
         #expect(keys.combo(for: .reconnect) == nil)
         #expect(keys.matching(KeyCombo("r", .command)) == .inbox)
-        // A new key drops the extra keys of the default one.
         keys.set(KeyCombo("j", [.command, .option]), for: .nextBot)
         #expect(keys.matching(KeyCombo("tab", .control)) == nil)
-        // Back to the default: nothing is saved for it.
         keys.reset(.palette)
         #expect(!keys.isCustom(.palette))
         #expect(keys.combo(for: .palette) == KeyCombo("k", .command))
-        // Removing a key.
         keys.set(nil, for: .theme)
         #expect(keys.combo(for: .theme) == nil)
         #expect(keys.isCustom(.theme))
@@ -118,7 +111,6 @@ struct ShortcutTests {
         #expect(!app.canPerform(.brain))
         #expect(!app.perform(.copyAnswer))
         #expect(app.perform(.connections))
-        // They are in Settings, not a page of the main window.
         #expect(app.selection == .inbox && app.settingsTarget == .init(.connections))
         #expect(app.perform(.nextBot))
         let first = app.store!.bots.first!.id
@@ -132,8 +124,6 @@ struct ShortcutTests {
         #expect(app.perform(.shortcuts))
         #expect(app.showsShortcuts)
         #else
-        // Without the wide iPad's columns the details are a page of their own;
-        // iPadOS shows the shortcuts itself (hold ⌘).
         let token = app.infoToken
         #expect(app.perform(.details) && app.infoToken == token + 1)
         #expect(!app.perform(.shortcuts))

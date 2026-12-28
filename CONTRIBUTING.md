@@ -51,6 +51,14 @@ cd ../AcornModules && swift test
 
 Open `apple/Acorn.xcodeproj` in Xcode to build and run the macOS or iOS targets.
 
+## Comments
+
+The code has almost none. Put a rule into a name, a type or a test. A comment stays only when something outside this repo forces the code to be odd, for example a fault in a library.
+
+`tools/check.sh lint` fails on a new comment. `tools/comments.py --remove FILE` takes it out; `tools/comments.py --allow FILE:LINE "REASON"` is for the rare one that has to stay. It takes one comment at a time and keeps the reason next to it in `tools/comments-allowed.txt`. Say in your pull request which comment you added and why.
+
+To hear about it before each commit, turn on the Git hook once per clone: `git config core.hooksPath tools/hooks`.
+
 ## Before You Send a Change
 
 ```bash

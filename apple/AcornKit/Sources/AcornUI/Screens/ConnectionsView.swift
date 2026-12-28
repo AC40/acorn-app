@@ -20,9 +20,6 @@ extension ConnectionStatus {
     }
 }
 
-/// Settings › Connections: everything outside Acorn that bots can use, by what
-/// it is: mail, the Apple apps, services (MCP servers), and the accounts whose
-/// events start routines. One button adds any of them.
 struct ConnectionsPage: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -61,7 +58,6 @@ struct ConnectionsPage: View {
         await access
     }
 
-    /// "Add Mail Account…" from the menu, or "Add Connection" of a bot.
     private func takeRequest() {
         if app.addsMailAccount {
             app.addsMailAccount = false
@@ -103,7 +99,6 @@ struct ConnectionsPage: View {
         }
     }
 
-    /// The Mail app and a mail account are two ways to the same mail.
     private func note(_ kind: AppleKind) -> String? {
         let off = store.state(of: .apple(kind)).level == .off
         if kind == .mail, off, store.mail?.accounts.isEmpty == false { return String(localized: "Off · Accounts above work without this Mac") }
@@ -131,8 +126,6 @@ struct ConnectionsPage: View {
     }
 }
 
-/// Looks at the Apple permissions again: the user may change one in the
-/// system's settings while the page is open.
 private struct WatchesPermissions: ViewModifier {
     var host: (any AppleDataHost)?
     #if os(iOS)
@@ -142,8 +135,6 @@ private struct WatchesPermissions: ViewModifier {
         content.onChange(of: phase, initial: true) { if phase == .active { host?.refresh() } }
     }
     #else
-    // System Settings stands beside the window on the Mac, so the page has to
-    // follow while Acorn is not the active app.
     func body(content: Content) -> some View {
         content.task {
             while !Task.isCancelled {
@@ -155,7 +146,6 @@ private struct WatchesPermissions: ViewModifier {
     #endif
 }
 
-/// Every sheet of the page. One at a time: the gallery turns into the next.
 enum ConnectionSheet: Identifiable {
     case gallery, custom, microsoft
     case template(ConnectionTemplate)
@@ -199,7 +189,6 @@ private struct ConnectionSheetView: View {
     }
 }
 
-/// All that can be connected, in one place, with a search field.
 private struct ConnectionGallery: View {
     var open: (ConnectionSheet) -> Void
     @Environment(AcornStore.self) private var store
@@ -274,7 +263,6 @@ private struct ConnectionGallery: View {
 
     private func found(_ tiles: [Tile]) -> [Tile] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        // "Custom MCP server" stays: it is the way when nothing fits.
         return q.isEmpty ? tiles : tiles.filter { $0.id == "custom" || ($0.title + " " + $0.text).localizedCaseInsensitiveContains(q) }
     }
 
@@ -282,7 +270,6 @@ private struct ConnectionGallery: View {
         var list = [Tile(id: "mail", title: String(localized: "Mail account"), text: String(localized: "iCloud, Gmail, Outlook, or IMAP. Syncs on the server 24/7."), icon: .symbol("envelope", AcornColor.sky), sheet: .mail(nil)),
                     Tile(id: "calendars", title: String(localized: "Calendar account"), text: String(localized: "iCloud, Fastmail, Nextcloud, or CalDAV. Syncs 24/7."), icon: .symbol("calendar", AcornColor.moss), sheet: .calendars(nil))]
         for kind in store.appleHost?.kinds ?? [] where store.appleHost?.report[kind].on == false {
-            // Beside "Mail account", the Mail app would be the wrong choice for most.
             if kind == .mail { continue }
             let info = AppleKindInfo.of(kind)
             list.append(Tile(id: kind.rawValue, title: store.title(of: .apple(kind)), text: info.can.first ?? "", icon: .symbol(info.symbol, info.tint), sheet: .apple(AppleKindRequest(kind: kind))))
@@ -301,7 +288,6 @@ private struct ConnectionGallery: View {
     }
 }
 
-/// The picture of a tile in the gallery.
 private enum TileIcon: View {
     case symbol(String, Color)
     case service(name: String, address: String?)
@@ -314,11 +300,8 @@ private enum TileIcon: View {
     }
 }
 
-/// The mark of a connection: the real logo of its service when Acorn knows
-/// it, a symbol for a plain tool (mail, files, web), else the first letter.
 struct ConnectionIcon: View {
     var name: String
-    /// The address or the command line: it names the service more surely than the user's own name for it.
     var detail: String?
     var size: CGFloat
 
@@ -369,7 +352,6 @@ private struct ConnectionTile: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
                 Text(text).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                    // Two lines always, so that the tiles of a row are equally high.
                     .lineLimit(2, reservesSpace: true)
             }
             .multilineTextAlignment(.leading)
@@ -382,7 +364,6 @@ private struct ConnectionTile: View {
     }
 }
 
-/// Status, tools, sign-in, test and delete for one connection.
 struct ConnectionDetail: View {
     var connectionId: String
     @Environment(AcornStore.self) private var store
@@ -419,14 +400,11 @@ struct ConnectionDetail: View {
                         }
                         Button { test(c) } label: { Label("Test Connection", systemImage: "bolt.horizontal") }
                         Button { editing = true } label: { Label("Edit…", systemImage: "pencil") }
-                        // Here, not under the tool list: with 60 tools it was
-                        // far out of sight.
                         Button(role: .destructive) { confirmRemove = true } label: {
                             Label("Remove Connection…", systemImage: "trash").foregroundStyle(AcornColor.rust)
                         }
                     }
                     if let error { Section { ErrorMessageView(error) } }
-                    // Before the tools: some services have 60 of them.
                     Section("Bots") { AccessToggles(item: .connection(c.id)) }
                     Section("Tools (\(c.tools.count))") {
                         if c.tools.isEmpty { Text("No tools loaded. Click Test Connection to fetch them.").foregroundStyle(AcornColor.inkSecondary) }
@@ -474,7 +452,6 @@ struct ConnectionDetail: View {
                 Haptics.success()
                 error = nil
             } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-                // User closed the sheet.
             } catch {
                 self.error = AcornError.from(error)
             }
@@ -483,14 +460,6 @@ struct ConnectionDetail: View {
     }
 }
 
-/// The browser sign-in of a connection.
-///
-/// The app listens on its own `127.0.0.1` address and offers it to the
-/// server. A server that is not reached over https uses it as the return
-/// address (sign-in services refuse plain-http addresses that are not
-/// local); the app then hands the answer to the server. A server with https
-/// receives the answer itself. Both ways end on the `acorn://oauth-done`
-/// link, which closes the sign-in sheet.
 @MainActor
 enum ConnectionSignIn {
     static func run(_ id: String, store: AcornStore, webAuth: WebAuthenticationSession) async throws {
@@ -510,7 +479,6 @@ enum ConnectionSignIn {
     }
 }
 
-/// What the hand-over to the server failed with, set from the receiver's task.
 private nonisolated final class SignInFailure: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: AcornError?
@@ -518,17 +486,16 @@ private nonisolated final class SignInFailure: @unchecked Sendable {
     func set(_ error: AcornError) { lock.lock(); stored = error; lock.unlock() }
 }
 
-/// Choose which bots may use something new: all bots, or some. nil: all, also
-/// the ones that come later. A thing that cannot be for all lists every bot instead.
 struct BotAccessPicker: View {
     @Binding var botIds: [String]?
     var canBeForAll = true
     @Environment(AcornStore.self) private var store
+    private static let allBotsAndFutureOnes: [String]? = nil
 
     var body: some View {
         let all = store.bots.map(\.id), ids = botIds ?? all
         if canBeForAll {
-            AllBotsToggle(chosen: ids, note: botIds == nil ? String(localized: "Includes future bots") : nil) { botIds = $0 ? nil : [] }
+            AllBotsToggle(chosen: ids, note: botIds == Self.allBotsAndFutureOnes ? String(localized: "Includes future bots") : nil) { botIds = $0 ? Self.allBotsAndFutureOnes : [] }
         } else if all.isEmpty {
             Text("No bots yet.").foregroundStyle(AcornColor.inkSecondary)
         } else if all.count > 1 {

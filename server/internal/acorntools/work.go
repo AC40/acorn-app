@@ -17,8 +17,6 @@ type workView struct {
 	Latest []string `json:"latest"`
 }
 
-// workTools let a front session (engine/front.go) see and steer what the bot
-// works on in its chat at the same time.
 func (p *Provider) workTools() []tools.Tool {
 	type workArgs struct {
 		ID      string `json:"id"`

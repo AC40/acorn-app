@@ -2,8 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// Pictures of a window or a part of the screen for the message field, taken
-/// with the system's own screenshot selection (the one of ⇧⌘4).
 @MainActor
 public enum ScreenGrab {
     enum Kind: String, Identifiable, Sendable {
@@ -12,13 +10,10 @@ public enum ScreenGrab {
         var title: String { self == .window ? String(localized: "Capture a Window") : String(localized: "Capture Part of the Screen") }
     }
 
-    /// Off-screen checks set this; nil asks macOS.
     public static var previewAllowed: Bool?
 
-    /// Whether macOS lets Acorn see other windows. Shows no prompt.
     static var isAllowed: Bool { previewAllowed ?? CGPreflightScreenCaptureAccess() }
 
-    /// macOS asks once; after that Acorn is in the list of System Settings.
     static func request() { if previewAllowed == nil { _ = CGRequestScreenCaptureAccess() } }
 
     static func openSettings() {
@@ -27,11 +22,9 @@ public enum ScreenGrab {
     }
 
     static func arguments(_ kind: Kind, to path: String) -> [String] {
-        // -i the user selects, -o a window without its shadow, -x no sound.
         ["-i", "-o", "-x", kind == .window ? "-w" : "-s", "-t", "png", path]
     }
 
-    /// Lets the user pick; nil when they press Escape.
     static func take(_ kind: Kind) async throws -> Data? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-capture-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -54,12 +47,9 @@ public enum ScreenGrab {
     }
 }
 
-/// Explains the Screen Recording permission before the first capture.
 struct ScreenAccessSheet: View {
     var kind: ScreenGrab.Kind
-    /// The permission is there: take the picture.
     var onAllowed: () -> Void
-    /// Keep the draft, Acorn is about to quit.
     var onReopen: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var asked = false
@@ -106,7 +96,6 @@ struct ScreenAccessSheet: View {
         .frame(width: 480)
         .background(AcornColor.canvas)
         .accessibilityIdentifier("capture.permission")
-        // Back from System Settings with the switch on: go on at once.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard ScreenGrab.isAllowed else { return }
             dismiss()

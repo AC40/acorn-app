@@ -9,15 +9,12 @@ import (
 	"path/filepath"
 )
 
-// LockTo writes the backup in file src to dst, locked with a password. It
-// reads the result back before dst gets its name, so a file at dst can
-// always be opened with this password.
 func LockTo(src, dst, password string) error {
 	dir := filepath.Dir(dst)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".locking-") // 0600
+	tmp, err := os.CreateTemp(dir, ".locking-")
 	if err != nil {
 		return err
 	}
@@ -29,8 +26,6 @@ func LockTo(src, dst, password string) error {
 	return os.Rename(tmp.Name(), dst)
 }
 
-// LockInto is LockTo for a new file that is already open: one in a folder
-// that this process may no longer write to.
 func LockInto(src string, tmp *os.File, password string) error {
 	if password == "" {
 		return &Problem{"weak_password", "A locked backup needs a password.", "Choose one."}
@@ -62,7 +57,6 @@ func LockInto(src string, tmp *os.File, password string) error {
 	return nil
 }
 
-// CheckPassword says whether a password may lock a backup.
 func CheckPassword(p string) error {
 	if p == "" {
 		return nil
@@ -77,8 +71,6 @@ func longEnough(password, hint string) error {
 	return nil
 }
 
-// IsLocked says whether a file is locked with a password. It leaves the
-// file at its start.
 func IsLocked(f io.ReadSeeker) bool {
 	head := make([]byte, len(cryptMagic))
 	_, err := io.ReadFull(f, head)
@@ -86,7 +78,6 @@ func IsLocked(f io.ReadSeeker) bool {
 	return err == nil && Locked(head)
 }
 
-// UnlockTo writes the content of a locked backup to a new file.
 func UnlockTo(f io.Reader, out, password string) error {
 	r, err := Decrypt(f, password)
 	if errors.Is(err, ErrPassword) {

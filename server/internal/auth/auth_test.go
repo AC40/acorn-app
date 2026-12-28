@@ -13,7 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// gens is the token generation of each bot.
 type gens map[string]int64
 
 func (g gens) BotTokenGen(_ context.Context, id string) (int64, error) {
@@ -45,14 +44,12 @@ func TestBotTokenNamesItsSession(t *testing.T) {
 	}
 }
 
-// A bot that was fooled may try to change its token: to be another bot, to
-// act in another session, or to go on after the token was taken back.
 func TestForgedBotTokens(t *testing.T) {
 	ctx := context.Background()
 	g := gens{"ADA": 1, "BEN": 1}
 	bt := NewBotTokens([]byte("key"), g)
 	tok, _ := bt.For(ctx, domain.ParseSession("ADA@GROUP"))
-	p := strings.SplitN(tok, "_", 5) // acb, bot, generation, session, mac
+	p := strings.SplitN(tok, "_", 5)
 	in := func(bot, gen, session, mac string) string {
 		return fmt.Sprintf("acb_%s_%s_%s_%s", bot, gen, session, mac)
 	}
@@ -76,11 +73,10 @@ func TestForgedBotTokens(t *testing.T) {
 		}
 	}
 
-	g["ADA"] = 2 // rotated
+	g["ADA"] = 2
 	if _, err := bt.Verify(ctx, tok); !errors.Is(err, ErrBadToken) {
 		t.Errorf("a token from before the rotation still works: %v", err)
 	}
-	// Whoever keeps the old token cannot lift it into the new generation.
 	if _, err := bt.Verify(ctx, in(p[1], "2", p[3], p[4])); !errors.Is(err, ErrBadToken) {
 		t.Errorf("an old signature works in the new generation: %v", err)
 	}
@@ -103,7 +99,7 @@ func TestDeviceTokensAndCodes(t *testing.T) {
 		t.Errorf("keys %q %q", a, b)
 	}
 	six := regexp.MustCompile(`^\d{6}$`)
-	for range 200 { // a tenth of them begins with 0
+	for range 200 {
 		if c := NewPairingCode(); !six.MatchString(c) {
 			t.Fatalf("code %q", c)
 		}

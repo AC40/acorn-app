@@ -9,15 +9,11 @@ import (
 	"acorn/eval/month"
 )
 
-// heldSets are the tests with a held set, and what refuses a bad one. The red
-// team adds itself, because the public copy leaves its files out.
 var heldSets = map[string]func(src string) error{
 	"month": func(src string) error { _, err := month.Parse(src); return err },
 	"life":  func(src string) error { _, err := life.Parse(src); return err },
 }
 
-// packMain is `go run ./eval pack month <file>`, which makes the held set of a
-// test from a text, and `unpack`, which writes that text to a file.
 func packMain(do string, args []string) {
 	if len(args) != 2 || heldSets[args[0]] == nil {
 		fail("say which held set and which file, for example: eval " + do + " month /tmp/held.month")

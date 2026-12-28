@@ -9,8 +9,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// A bot finds the accounts, but uses one only after the user allowed it;
-// another filter is another question.
 func TestEventTriggerTools(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)

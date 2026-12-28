@@ -45,8 +45,6 @@ func search(t *testing.T, s *Store, q string, f SearchFilter) []domain.SearchHit
 	return hs
 }
 
-// A database made before message search gets its items indexed by the
-// migration.
 func TestSearchBackfill(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "acorn.db")
 	ctx := context.Background()
@@ -74,8 +72,6 @@ func TestSearchBackfill(t *testing.T) {
 	defer s.Close()
 	hs := search(t, s, "passport", SearchFilter{})
 	if got := hitSeqs(hs); len(got) != 2 {
-		// the message and the tool title; not thinking, not tool output,
-		// not text that is still streaming
 		t.Fatalf("backfill hits %v", got)
 	}
 	if hs := search(t, s, "output", SearchFilter{}); len(hs) != 0 {
@@ -83,7 +79,6 @@ func TestSearchBackfill(t *testing.T) {
 	}
 }
 
-// The triggers index what the queries ask for.
 func TestTriggersIndexTheSearchKinds(t *testing.T) {
 	s := openTest(t)
 	in := `kind IN ('` + strings.Join(searchKinds, "', '") + `')`
@@ -107,7 +102,6 @@ func TestSearchLiveUpdates(t *testing.T) {
 	if hs := search(t, s, "dentist", SearchFilter{}); len(hs) != 1 || hs[0].ItemID != u.ID || hs[0].BotID != b.ID {
 		t.Fatalf("new item: %+v", hs)
 	}
-	// Streaming text is indexed when it is complete.
 	a := addItem(t, s, b, domain.KindAssistantMessage, domain.ItemStreaming, "I booked", nil, now)
 	a.Text = domain.Ptr("I booked the orthodontist for Friday")
 	if err := s.SaveItem(ctx, &a); err != nil {
@@ -123,7 +117,6 @@ func TestSearchLiveUpdates(t *testing.T) {
 	if hs := search(t, s, "orthodontist", SearchFilter{}); len(hs) != 1 {
 		t.Fatal("finished text not indexed")
 	}
-	// An edit replaces the old words.
 	a.Text = domain.Ptr("I booked the hygienist")
 	_ = s.SaveItem(ctx, &a)
 	if hs := search(t, s, "orthodontist", SearchFilter{}); len(hs) != 0 {
@@ -132,7 +125,6 @@ func TestSearchLiveUpdates(t *testing.T) {
 	if hs := search(t, s, "hygienist", SearchFilter{}); len(hs) != 1 {
 		t.Fatal("new text not found")
 	}
-	// Tool calls: the title, updated with the call.
 	tc := addItem(t, s, b, domain.KindToolCall, domain.ItemDone, "", map[string]any{"title": "Read calendar"}, now)
 	if hs := search(t, s, "calendar", SearchFilter{}); len(hs) != 1 || hs[0].Kind != domain.KindToolCall {
 		t.Fatal("tool title not found")
@@ -142,7 +134,6 @@ func TestSearchLiveUpdates(t *testing.T) {
 	if hs := search(t, s, "calendar", SearchFilter{}); len(hs) != 0 {
 		t.Fatal("tool output or old title found")
 	}
-	// Deleted items and deleted bots are gone from the results.
 	if _, err := s.DB().ExecContext(ctx, `DELETE FROM items WHERE id = ?`, u.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +144,6 @@ func TestSearchLiveUpdates(t *testing.T) {
 	if hs := search(t, s, "hygienist", SearchFilter{}); len(hs) != 0 {
 		t.Fatal("item of a deleted bot found")
 	}
-	// Invalid JSON in data does not break writing.
 	bad := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindToolCall, Status: domain.ItemDone, Data: json.RawMessage(`{bad`)}
 	if err := s.CreateItem(ctx, &bad); err != nil {
 		t.Fatalf("bad json: %v", err)
@@ -207,7 +197,6 @@ func TestSearchSyntaxAndSnippets(t *testing.T) {
 	if got := hitSeqs(search(t, s, "cafe", SearchFilter{})); len(got) != 1 {
 		t.Fatalf("diacritics: %v", got)
 	}
-	// Snippet ranges are UTF-16 offsets of the marked words.
 	hs := search(t, s, "bill", SearchFilter{})
 	if len(hs) != 1 || len(hs[0].Ranges) != 1 {
 		t.Fatalf("snippet: %+v", hs)
@@ -241,11 +230,9 @@ func TestSearchRankingAndFilters(t *testing.T) {
 	for i, h := range hs {
 		pos[h.ItemID] = i
 	}
-	// The same words: newer first, and a message before a tool title.
 	if pos[n.ID] > pos[o.ID] || pos[n.ID] > pos[tc.ID] {
 		t.Fatalf("order %v", hs)
 	}
-	// A much better match still wins over recency.
 	if pos[dense.ID] > pos[o.ID] {
 		t.Fatalf("dense match ranked below a weak old one: %v", hs)
 	}
@@ -287,8 +274,6 @@ func TestReactions(t *testing.T) {
 	if len(got.Reactions) != 3 || got.Reactions[2].Emoji != "✅" {
 		t.Fatalf("bot replace: %+v", got.Reactions)
 	}
-	// Reactions survive an update of the item by the engine and come back
-	// with it.
 	it.Text = domain.Ptr("done, really")
 	if err := s.SaveItem(ctx, &it); err != nil || len(it.Reactions) != 3 {
 		t.Fatalf("save: %v %+v", err, it.Reactions)
@@ -297,7 +282,6 @@ func TestReactions(t *testing.T) {
 	if len(listed[0].Reactions) != 3 {
 		t.Fatalf("list: %+v", listed[0].Reactions)
 	}
-	// Reacted-since sees user reactions only.
 	since, _ := s.ItemsReactedSince(ctx, b.ThreadID, t0.Add(500*time.Millisecond), 10)
 	if len(since) != 1 {
 		t.Fatalf("since: %d", len(since))
@@ -306,7 +290,6 @@ func TestReactions(t *testing.T) {
 	if len(since) != 0 {
 		t.Fatalf("since later: %d", len(since))
 	}
-	// Remove.
 	got, changed, _ = s.ChangeReaction(ctx, ReactionChange{ItemID: it.ID, Emoji: "👍", Author: user})
 	if !changed || len(got.Reactions) != 2 {
 		t.Fatalf("remove: %+v", got.Reactions)
@@ -319,7 +302,6 @@ func TestReactions(t *testing.T) {
 	if since, _ := s.ItemsReactedSince(ctx, b.ThreadID, time.Time{}, 10); len(since) != 0 {
 		t.Fatal("reacted_at not cleared")
 	}
-	// A limit per author.
 	for i, e := range []string{"1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"} {
 		_, _, err := s.ChangeReaction(ctx, ReactionChange{ItemID: it.ID, Emoji: e, Author: user, Add: true})
 		if (i < MaxReactionsPerAuthor) != (err == nil) || (err != nil && !errors.Is(err, ErrTooManyReactions)) {

@@ -4,7 +4,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings › Devices › Acorn for iPhone on the Mac: puts Acorn on the user's own iPhone.
 public struct PhoneSettings: View {
     @Environment(AcornStore.self) private var store
     private let given: PhoneSetup?
@@ -22,8 +21,6 @@ public struct PhoneSettings: View {
         }
         .task { await setup.watch() }
     }
-
-    // MARK: What it needs
 
     private var needs: some View {
         SettingsGroup(String(localized: "Requirements")) {
@@ -99,8 +96,6 @@ public struct PhoneSettings: View {
 
     private var hasXcode: Bool { if case .missing? = setup.xcode { false } else { setup.xcode != nil } }
 
-    // MARK: Install
-
     private var install: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             if let error = setup.error { ErrorMessageView(error) }
@@ -130,8 +125,6 @@ public struct PhoneSettings: View {
         case .installing: String(localized: "Installing…")
         }
     }
-
-    // MARK: Installed
 
     private func onPhone(_ i: PhoneInstall) -> some View {
         SettingsGroup(String(localized: "On \(i.phone.name)"), footer: i.team.isFree
@@ -166,8 +159,6 @@ public struct PhoneSettings: View {
         i.expires < .now ? String(localized: "Expired \(i.expires.formatted(date: .long, time: .omitted)). Reinstall to continue.")
             : String(localized: "Valid until \(i.expires.formatted(date: .long, time: .omitted))")
     }
-
-    // MARK: Without Xcode
 
     private var withoutXcode: some View {
         SettingsGroup(String(localized: "Without Xcode"), footer: String(localized: "Sideload with tools like AltStore or Sideloadly using your Apple account.")) {

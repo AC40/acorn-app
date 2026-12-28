@@ -7,7 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The classes that package mailaccounts gives its tools.
 var classMail = map[string]domain.ToolClass{
 	"mailbox_search": classReads, "mailbox_mark": classWorks, "mailbox_draft": classWorks, "mailbox_move": {Effect: domain.Moves},
 	"mailbox_send": classAsUser, "mailbox_reply": classAsUser,
@@ -52,7 +51,6 @@ func TestMailPresets(t *testing.T) {
 	}
 }
 
-// An allow rule of the user does not let mail out.
 func TestNoRuleSendsMail(t *testing.T) {
 	t.Parallel()
 	s, _, bot := newService(t)
@@ -71,8 +69,6 @@ func TestNoRuleSendsMail(t *testing.T) {
 	}
 }
 
-// Subjects and senders are words of strangers: the reviewer must not read
-// them.
 func TestReviewerSeesNoMail(t *testing.T) {
 	t.Parallel()
 	s, _, bot := newService(t)

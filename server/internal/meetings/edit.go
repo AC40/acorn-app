@@ -13,7 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Patch changes title, bot, notes or the planned time.
 type Patch struct {
 	Title *string `json:"title"`
 	BotID *string `json:"botId"`
@@ -24,7 +23,6 @@ type Patch struct {
 	JoinAt *time.Time `json:"joinAt"`
 }
 
-// Edit takes a change of the user.
 func (s *Service) Edit(ctx context.Context, id string, p Patch) (domain.Meeting, error) {
 	if p.BotID != nil {
 		if err := s.knownBot(ctx, *p.BotID); err != nil {
@@ -55,7 +53,7 @@ func (s *Service) Edit(ctx context.Context, id string, p Patch) (domain.Meeting,
 				return httpx.Err(409, "not_planned", "The bot is on its way already.", "")
 			}
 			at := p.JoinAt.UTC()
-			r.JoinAt, r.EventID, r.Work.EventEnd = &at, "", nil // the user's time counts, not the calendar's
+			r.JoinAt, r.EventID, r.Work.EventEnd = &at, "", nil
 		}
 		return nil
 	})
@@ -65,7 +63,6 @@ func (s *Service) Edit(ctx context.Context, id string, p Patch) (domain.Meeting,
 	return r.Meeting, err
 }
 
-// EditSegment puts a line right.
 func (s *Service) EditSegment(ctx context.Context, id, segID string, text, speaker *string) (domain.MeetingSegment, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -89,7 +86,6 @@ func (s *Service) EditSegment(ctx context.Context, id, segID string, text, speak
 
 var noSpeaker = httpx.Err(404, "not_found", "This speaker is not in the meeting.", "")
 
-// MergeSpeakers makes two speakers into one, who keeps the name of into.
 func (s *Service) MergeSpeakers(ctx context.Context, id, from, into string) (domain.Meeting, error) {
 	if from == into {
 		return domain.Meeting{}, httpx.Invalid("A speaker cannot be put into itself.", "")
@@ -107,7 +103,6 @@ func (s *Service) MergeSpeakers(ctx context.Context, id, from, into string) (dom
 	return r.Meeting, err
 }
 
-// EditSpeaker names a speaker, or marks the user.
 func (s *Service) EditSpeaker(ctx context.Context, id, speakerID string, name *string, isMe *bool) (domain.Meeting, error) {
 	me := ""
 	r, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
@@ -133,12 +128,11 @@ func (s *Service) EditSpeaker(ctx context.Context, id, speakerID string, name *s
 		return nil
 	})
 	if err == nil {
-		s.addMeName(ctx, me) // the next call knows it by itself
+		s.addMeName(ctx, me)
 	}
 	return r.Meeting, err
 }
 
-// ActionPatch changes an action.
 type ActionPatch struct {
 	Done  *bool   `json:"done"`
 	Text  *string `json:"text"`
@@ -180,7 +174,6 @@ func (s *Service) actions(ctx context.Context, id string, fn func(n *domain.Meet
 
 var noAction = httpx.Err(404, "not_found", "This action is not in the meeting any more.", "Open the meeting again.")
 
-// EditAction changes an action.
 func (s *Service) EditAction(ctx context.Context, id, actionID string, p ActionPatch) (domain.Meeting, error) {
 	return s.actions(ctx, id, func(n *domain.MeetingNotes) error {
 		for i := range n.Actions {
@@ -192,7 +185,6 @@ func (s *Service) EditAction(ctx context.Context, id, actionID string, p ActionP
 	})
 }
 
-// AddAction adds an action.
 func (s *Service) AddAction(ctx context.Context, id string, p ActionPatch) (domain.Meeting, error) {
 	return s.actions(ctx, id, func(n *domain.MeetingNotes) error {
 		if p.Text == nil {
@@ -210,7 +202,6 @@ func (s *Service) AddAction(ctx context.Context, id string, p ActionPatch) (doma
 	})
 }
 
-// RemoveAction removes an action.
 func (s *Service) RemoveAction(ctx context.Context, id, actionID string) (domain.Meeting, error) {
 	return s.actions(ctx, id, func(n *domain.MeetingNotes) error {
 		n.Actions = slices.DeleteFunc(n.Actions, func(a domain.MeetingAction) bool { return a.ID == actionID })
@@ -218,9 +209,6 @@ func (s *Service) RemoveAction(ctx context.Context, id, actionID string) (domain
 	})
 }
 
-// GiveAction hands an action to a bot, as a message of the user in its chat.
-// The user pressed the button, so the words count as theirs; where it came
-// from is said too.
 func (s *Service) GiveAction(ctx context.Context, id, actionID, botID string) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -252,7 +240,6 @@ func (s *Service) GiveAction(ctx context.Context, id, actionID, botID string) (d
 	})
 }
 
-// SaveNotes takes notes that a bot wrote with its tool.
 type SaveNotes struct {
 	Summary  *string           `json:"summary"`
 	Markdown *string           `json:"markdown"`
@@ -287,7 +274,6 @@ func (s *Service) saveNotes(ctx context.Context, id string, in SaveNotes) (domai
 	return r.Meeting, err
 }
 
-// Get returns a meeting with everything the apps show.
 func (s *Service) Get(ctx context.Context, id string) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	return r.Meeting, err

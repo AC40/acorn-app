@@ -4,7 +4,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import AcornKit
 
-/// A key the composer handles itself before the text view does.
 struct ComposerKey {
     enum Name { case `return`, up, down, tab, escape }
     var name: Name
@@ -15,12 +14,10 @@ struct ComposerKey {
     var plain: Bool { !shift && !option && !command && !control }
 }
 
-/// What the composer can ask of its text view: focus, and where the cursor is.
 @MainActor
 final class ComposerEditor {
     fileprivate weak var view: ComposerNSTextView?
 
-    /// Focus was asked for before the view was in a window.
     private var wantsFocus = false
 
     func focus() {
@@ -33,37 +30,23 @@ final class ComposerEditor {
         if wantsFocus { focus() }
     }
 
-    /// The cursor is on the first or last line as drawn (long lines wrap).
     func cursorOnFirstLine() -> Bool { view?.cursorOnEdgeLine(first: true) ?? true }
     func cursorOnLastLine() -> Bool { view?.cursorOnEdgeLine(first: false) ?? true }
 }
 
-/// The Mac message field: an AppKit text view, so that it behaves like a
-/// real editor. Several lines (⇧↩ or ⌥↩), lists that continue, Tab to
-/// nest, ⌘B ⌘I ⌘E for Markdown, undo, spelling, pasted pictures and
-/// files become attachments, a link from an address pasted over words.
 struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
-    /// The selection in UTF-16 units, as the text view reports it.
     @Binding var selection: NSRange
     var editor: ComposerEditor
     var font: NSFont = .systemFont(ofSize: 14)
     var maxLines: Int = 12
-    /// A key the composer handles; true when it did.
     var onKey: (ComposerKey) -> Bool
-    /// Files pasted or dropped in.
     var onFiles: ([URL]) -> Void
-    /// A picture pasted from the clipboard (PNG data).
     var onImage: (Data) -> Void
-    /// A long text pasted from the clipboard.
     var onLongText: (String) -> Void
     var onDropTargeted: (Bool) -> Void = { _ in }
-    /// A key that moves the thread.
     var onPage: (ThreadPage) -> Void = { _ in }
-    /// While the user dictates: the text without the dictated words. The words
-    /// change many times; all of them are one step to undo at the end.
     var dictating: String?
-    /// ⌘Z while the user dictates.
     var onUndoDictation: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -128,12 +111,10 @@ struct ComposerTextView: NSViewRepresentable {
         }
     }
 
-    /// One line high when empty, growing with the text up to `maxLines`, then it scrolls.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
         guard let view = scroll.documentView as? NSTextView, let manager = view.layoutManager, let container = view.textContainer else { return nil }
         let line = view.layoutManager?.defaultLineHeight(for: font) ?? 17
         let width = proposal.width ?? scroll.frame.width
-        // Never flexible: one line until the width is known.
         guard width.isFinite, width > 0 else { return CGSize(width: max(width.isFinite ? width : 0, 0), height: ceil(line)) }
         if abs(container.size.width - width) > 0.5 {
             container.size = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
@@ -149,11 +130,6 @@ struct ComposerTextView: NSViewRepresentable {
         var updating = false
         init(_ parent: ComposerTextView) { self.parent = parent }
 
-        /// Takes a text the composer set (a choice from the menu, a cleared
-        /// field after sending, typing that started elsewhere) into the view:
-        /// one undoable step, the cursor where the composer put it. The view
-        /// also calls this before each key, so that a key that comes before
-        /// SwiftUI's next update does not work on the old text.
         @discardableResult
         func syncFromState(_ view: NSTextView) -> Bool {
             let text = parent.text
@@ -172,12 +148,9 @@ struct ComposerTextView: NSViewRepresentable {
             return true
         }
 
-        /// The text without the words while dictation runs.
         private(set) var before: String?
         private var typedMeanwhile = false
 
-        /// When dictation ends: puts its words in again as one step, so that
-        /// ⌘Z takes them out together.
         func followDictation(_ view: NSTextView) {
             let was = before
             before = parent.dictating
@@ -185,7 +158,6 @@ struct ComposerTextView: NSViewRepresentable {
             let now = view.string, cursor = view.selectedRange()
             let typed = typedMeanwhile
             typedMeanwhile = false
-            // Steps from before no longer fit a text that was also typed in.
             if typed { view.undoManager?.removeAllActions() }
             guard now != was else { return }
             updating = true
@@ -200,12 +172,10 @@ struct ComposerTextView: NSViewRepresentable {
             updating = false
         }
 
-        /// One undoable step. False when the view refuses the change.
         @discardableResult
         private func replace(all view: NSTextView, with text: String) -> Bool {
             let whole = NSRange(location: 0, length: (view.string as NSString).length)
             guard view.shouldChangeText(in: whole, replacementString: text) else { return false }
-            // With the field's font and colour (an empty view has none to pass on).
             view.textStorage?.replaceCharacters(in: whole, with: NSAttributedString(string: text, attributes: view.typingAttributes))
             view.didChangeText()
             return true
@@ -220,7 +190,6 @@ struct ComposerTextView: NSViewRepresentable {
             attrs[.font] = parent.font
             attrs[.foregroundColor] = ink
             view.typingAttributes = attrs
-            // A new theme or font: the text already there follows.
             let style = "\(parent.font)|\(AcornTheme.current)"
             if style != lastStyle, let storage = view.textStorage, storage.length > 0 {
                 storage.addAttributes([.font: parent.font, .foregroundColor: ink], range: NSRange(location: 0, length: storage.length))
@@ -235,7 +204,6 @@ struct ComposerTextView: NSViewRepresentable {
             if parent.text != view.string { parent.text = view.string }
             if parent.selection != view.selectedRange() { parent.selection = view.selectedRange() }
             view.enclosingScrollView?.invalidateIntrinsicContentSize()
-            // The height follows the text.
             view.enclosingScrollView?.superview?.needsLayout = true
         }
 
@@ -245,8 +213,6 @@ struct ComposerTextView: NSViewRepresentable {
             if parent.selection != r { parent.selection = r }
         }
 
-        /// Pastes and drops: files and pictures are attachments; an address
-        /// over selected words is a link; anything else is plain text.
         func paste(into view: ComposerNSTextView, from board: NSPasteboard) -> Bool {
             if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
                 parent.onFiles(urls)
@@ -265,7 +231,6 @@ struct ComposerTextView: NSViewRepresentable {
                 view.apply(edit)
                 return true
             }
-            // Line ends from Windows and old Macs become plain new lines.
             let clean = string.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             if LongPaste.isLong(clean) {
                 parent.onLongText(clean)
@@ -277,22 +242,17 @@ struct ComposerTextView: NSViewRepresentable {
     }
 }
 
-/// Where the message field pastes from. The off-screen checks use a
-/// clipboard of their own, never the user's.
 @MainActor
 public enum ComposerPasteboard {
     public static var current: NSPasteboard = .general
 
-    /// Picture types the field takes (a screenshot, a copied photo or web picture).
     static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, NSPasteboard.PasteboardType("public.jpeg"),
                                                             NSPasteboard.PasteboardType("public.heic"), NSPasteboard.PasteboardType("com.compuserve.gif")]
 
-    /// The board holds a picture or a file: worth a paste even without text.
     static func hasAttachment(_ board: NSPasteboard) -> Bool {
         board.availableType(from: imageTypes + [.fileURL]) != nil
     }
 
-    /// The picture on the board as PNG, whatever form it came in.
     static func png(from board: NSPasteboard) -> Data? {
         if let data = board.data(forType: .png) { return data }
         guard board.availableType(from: imageTypes) != nil, let image = NSImage(pasteboard: board),
@@ -300,7 +260,6 @@ public enum ComposerPasteboard {
         return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
     }
 
-    /// One web or file address and nothing else.
     static func isAddressOnly(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !t.contains(where: \.isWhitespace), let url = URL(string: t), let scheme = url.scheme?.lowercased() else { return false }
@@ -308,7 +267,6 @@ public enum ComposerPasteboard {
     }
 }
 
-/// The text view behind the Mac message field.
 final class ComposerNSTextView: NSTextView {
     weak var owner: ComposerTextView.Coordinator?
 
@@ -319,7 +277,6 @@ final class ComposerNSTextView: NSTextView {
         if window != nil { owner?.parent.editor.enteredWindow() }
     }
 
-    /// Applies an edit as one undoable step, as typing would.
     func apply(_ edit: ComposerEdit) {
         if edit.range.length > 0 || !edit.text.isEmpty {
             breakUndoCoalescing()
@@ -331,7 +288,6 @@ final class ComposerNSTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        // While an input method composes (Japanese, Chinese, accents), its keys are its own.
         guard !hasMarkedText(), let owner else { return super.keyDown(with: event) }
         owner.syncFromState(self)
         let flags = event.modifierFlags
@@ -353,7 +309,6 @@ final class ComposerNSTextView: NSTextView {
         super.keyDown(with: event)
     }
 
-    /// Return, Tab and Shift-Tab in lists; Shift- and Option-Return for a new line.
     private func handleEditingKey(_ key: ComposerKey) -> Bool {
         switch key.name {
         case .return:
@@ -370,7 +325,6 @@ final class ComposerNSTextView: NSTextView {
                 ? ComposerEditing.outdent(in: string, selection: selectedRange())
                 : ComposerEditing.indent(in: string, selection: selectedRange())
             if let edit { apply(edit); return true }
-            // Outside a list Tab leaves the field, as in other Mac fields.
             if key.shift { window?.selectPreviousKeyView(nil) } else { window?.selectNextKeyView(nil) }
             return true
         default:
@@ -378,7 +332,6 @@ final class ComposerNSTextView: NSTextView {
         }
     }
 
-    /// ⌘B, ⌘I, ⌘E and ⇧⌘X write Markdown around the selection.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self, !hasMarkedText() else { return super.performKeyEquivalent(with: event) }
         owner?.syncFromState(self)
@@ -405,7 +358,6 @@ final class ComposerNSTextView: NSTextView {
         return super.performKeyEquivalent(with: event)
     }
 
-    /// Edit › Undo while the user dictates.
     @objc func undo(_ sender: Any?) { owner?.parent.onUndoDictation() }
 
     nonisolated override func responds(to selector: Selector!) -> Bool {
@@ -413,7 +365,6 @@ final class ComposerNSTextView: NSTextView {
         return super.responds(to: selector)
     }
 
-    /// A character typed over a selection that opens a pair wraps it.
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         if let s = insertString as? String, !hasMarkedText(), replacementRange.location == NSNotFound,
            let edit = ComposerEditing.wrapSelection(in: string, selection: selectedRange(), typed: s) {
@@ -448,7 +399,6 @@ final class ComposerNSTextView: NSTextView {
         super.pasteAsPlainText(sender)
     }
 
-    // Files dropped on the text are attachments, not their paths.
     private func fileURLs(_ info: NSDraggingInfo) -> [URL] {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
@@ -480,7 +430,6 @@ final class ComposerNSTextView: NSTextView {
         return super.performDragOperation(sender)
     }
 
-    /// True when the cursor is on the first (or last) line as drawn.
     func cursorOnEdgeLine(first: Bool) -> Bool {
         let length = (string as NSString).length
         guard length > 0 else { return true }
@@ -488,34 +437,28 @@ final class ComposerNSTextView: NSTextView {
         return first ? lineTop(r.location) <= lineTop(0) + 0.5 : lineTop(NSMaxRange(r)) >= lineTop(length) - 0.5
     }
 
-    /// The top of the drawn line that holds the cursor at a character offset.
     private func lineTop(_ at: Int) -> CGFloat {
         guard let manager = layoutManager, let container = textContainer else { return 0 }
         manager.ensureLayout(for: container)
         let ns = string as NSString
         if at >= ns.length {
-            // After a final new line the cursor sits on an extra, empty line.
             if ns.length == 0 || ns.character(at: ns.length - 1) == 10 { return manager.extraLineFragmentRect.minY }
             return manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: ns.length - 1), effectiveRange: nil).minY
         }
         return manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: at), effectiveRange: nil).minY
     }
 
-    /// The view is at least as tall as its scroll view, so that a click
-    /// anywhere in the field puts the cursor in it.
     override func setFrameSize(_ newSize: NSSize) {
         var size = newSize
         if let clip = enclosingScrollView?.contentView { size.height = max(size.height, clip.bounds.height) }
         super.setFrameSize(size)
     }
 
-    /// Escape is the composer's (or the window's), not word completion.
     override func doCommand(by selector: Selector) {
         if selector == #selector(cancelOperation(_:)) {
             nextResponder?.doCommand(by: selector)
             return
         }
-        // A message longer than its field scrolls itself, as in any text.
         if let page = ThreadPage(selector), let own = enclosingScrollView, frame.height <= own.contentSize.height + 1 {
             owner?.parent.onPage(page)
             return

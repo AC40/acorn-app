@@ -14,12 +14,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Side questions. The user asks a bot something without disturbing the work
-// in its chat: the question gets a thread and a session of its own (actor
-// key botID@side:<id>) that starts with what the chat holds now. The chat
-// learns nothing of it, unless the user moves it there.
-
-// ErrSideBusy: the bot still answers in the side chat.
 var ErrSideBusy = errors.New("the bot is still answering")
 
 func (e *Engine) sideOut(r store.SideRecord) domain.SideChat {
@@ -31,7 +25,6 @@ func (e *Engine) sideOut(r store.SideRecord) domain.SideChat {
 	return s
 }
 
-// Side returns the open side chat of a bot (store.ErrNotFound = none).
 func (e *Engine) Side(ctx context.Context, botID string) (domain.SideChat, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -44,8 +37,6 @@ func (e *Engine) Side(ctx context.Context, botID string) (domain.SideChat, error
 	return e.sideOut(r), nil
 }
 
-// AskSide asks a side question. A bot has one side chat at a time: while it
-// is open, the question goes there.
 func (e *Engine) AskSide(ctx context.Context, botID string, m MessageInput) (domain.SideChat, domain.Item, error) {
 	var none domain.Item
 	bot, err := e.Store.Bot(ctx, botID)
@@ -71,9 +62,7 @@ func (e *Engine) AskSide(ctx context.Context, botID string, m MessageInput) (dom
 	return e.sideOut(r), it, err
 }
 
-// MessageSide writes into a side chat.
 func (e *Engine) MessageSide(ctx context.Context, sideID string, m MessageInput) (domain.Item, error) {
-	// Not while the side chat moves or closes: the message would go with it.
 	e.sideMu.Lock()
 	defer e.sideMu.Unlock()
 	r, err := e.Store.Side(ctx, sideID)
@@ -88,13 +77,11 @@ func (e *Engine) MessageSide(ctx context.Context, sideID string, m MessageInput)
 	return it, nil
 }
 
-// CancelSide stops the answer in a side chat.
 func (e *Engine) CancelSide(botID, sideID string) bool {
 	a := e.existingActor(domain.SideSession(botID, sideID))
 	return a != nil && a.cancelTurn()
 }
 
-// CloseSide ends a side chat and removes its thread.
 func (e *Engine) CloseSide(ctx context.Context, sideID string) error {
 	e.sideMu.Lock()
 	defer e.sideMu.Unlock()
@@ -124,9 +111,6 @@ func (e *Engine) stopSide(ctx context.Context, botID, sideID string) {
 	}
 }
 
-// MoveSide puts the questions and answers of a side chat into the bot's
-// chat and closes it. The bot reads them with the user's next message. It
-// returns the first item of the chat that came from it.
 func (e *Engine) MoveSide(ctx context.Context, sideID string) (domain.Item, error) {
 	var first domain.Item
 	e.sideMu.Lock()
@@ -152,8 +136,6 @@ func (e *Engine) MoveSide(ctx context.Context, sideID string) (domain.Item, erro
 		if it.Status == domain.ItemCancelled || text == "" && it.Kind == domain.KindAssistantMessage {
 			continue
 		}
-		// A move that broke off is tried again: what the chat has already
-		// is found by its id.
 		out, err := e.Store.Item(ctx, it.ID+"-moved")
 		if errors.Is(err, store.ErrNotFound) {
 			out = domain.Item{ID: it.ID + "-moved", ThreadID: bot.ThreadID, Kind: it.Kind, Author: it.Author, Status: domain.ItemDone, Text: it.Text, Data: markSide(it.Data, r.ID)}
@@ -165,7 +147,7 @@ func (e *Engine) MoveSide(ctx context.Context, sideID string) (domain.Item, erro
 		if first.ID == "" {
 			first = out
 		}
-		_ = e.Store.MarkRead(ctx, bot.ThreadID, out.Seq) // the user read it already
+		_ = e.Store.MarkRead(ctx, bot.ThreadID, out.Seq)
 		who := "You answered"
 		if it.Kind == domain.KindUserMessage {
 			who = "The user asked"
@@ -186,7 +168,6 @@ func (e *Engine) MoveSide(ctx context.Context, sideID string) (domain.Item, erro
 	return first, nil
 }
 
-// markSide adds the id of the side chat an item came from to its data.
 func markSide(data json.RawMessage, id string) json.RawMessage {
 	m := map[string]json.RawMessage{}
 	_ = json.Unmarshal(data, &m)
@@ -199,7 +180,6 @@ func (e *Engine) publishSide(botID string, s *domain.SideChat) {
 	e.Bus.Publish(events.TypeSideUpdated, map[string]any{"botId": botID, "side": s})
 }
 
-// sideChanged tells clients how a side chat stands.
 func (a *actor) sideChanged() {
 	r, err := a.e.Store.Side(context.WithoutCancel(a.ctx), a.ID)
 	if err != nil {
@@ -209,9 +189,6 @@ func (a *actor) sideChanged() {
 	a.e.publishSide(r.BotID, &s)
 }
 
-// --- its session ---
-
-// sidePrompt says what the session of a side chat is for.
 const sidePrompt = `
 ## This session
 
@@ -222,8 +199,6 @@ The user asks you something on the side, next to your chat. You start with what 
 - Keep the answer short. What you say here does not reach the chat, unless the user moves it there.
 `
 
-// sideHandoff is what a side chat starts with: the chat as it is now, what
-// the chat is working on, and what was said in the side chat before.
 func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, beforeSeq int64) *runtime.Handoff {
 	chat, err := e.Store.Bot(ctx, bot.ID)
 	if err != nil {
@@ -256,7 +231,6 @@ func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, beforeSeq int6
 	return h
 }
 
-// chatWork says what the chat works on now.
 func (e *Engine) chatWork(ctx context.Context, chat domain.Bot, a *actor) string {
 	turn := a.currentTurnID()
 	if turn == "" {

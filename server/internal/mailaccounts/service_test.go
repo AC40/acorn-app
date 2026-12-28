@@ -47,7 +47,7 @@ func TestAddSaysWhatIsWrong(t *testing.T) {
 	}
 	in = d.input("me@home.test", "pw")
 	in.IMAP, in.SMTP = nil, nil
-	if c := code(in); c != "servers" { // nothing is known about the domain
+	if c := code(in); c != "servers" {
 		t.Fatal(c)
 	}
 	d.mail.SMTP(mailtest.NoSubmission)
@@ -87,18 +87,14 @@ func TestCopyFollowsTheServer(t *testing.T) {
 	contains(t, d.ok("mailbox_search", map[string]any{"limit": 10}), `"found": 38`, `"nextSkip": 10`)
 	contains(t, d.ok("mailbox_accounts", nil), "me@home.test", `"unread":37`, "Archive")
 
-	// The server numbers the folder anew: nothing is lost, nothing doubled.
 	u.Renumber("INBOX")
 	d.s.worker(a.ID).look()
 	u.Put("INBOX", mailtest.Mail("new", "kim@work.test", "me@home.test", "Fresh", "x"))
 	d.until("the new mail", func() bool { return d.mails(a) == 39 })
-	// An id from before still finds its mail.
-	// While the copy takes over the new numbers, a mail can be on its way.
 	d.until("the mail to be marked", func() bool {
 		return !d.callAs(d.ada, "mailbox_mark", map[string]any{"ids": []string{d.id("Fresh")}, "read": true}).IsError
 	})
 	contains(t, strings.Join(u.Flags("INBOX")[37], " "), "Seen")
-	// Without bots there is no copy.
 	none := []string{}
 	if _, err := d.s.Update(d.ctx, a.ID, Input{BotIDs: &none}); err != nil {
 		t.Fatal(err)
@@ -123,7 +119,6 @@ func TestPasswordChangedLater(t *testing.T) {
 	d.mail.Break()
 	d.until("the state", func() bool { return d.s.status(a.ID).State == StateSignIn })
 	tries := d.mail.Logins()
-	// What is there can still be searched, and the bot knows that it is old.
 	contains(t, d.ok("mailbox_search", map[string]any{"query": "kept"}), "Kept", "sign in again in Settings › Connections")
 	d.no("mailbox_mark", map[string]any{"ids": []string{d.id("Kept")}, "read": true}, "enter the password again")
 	if d.mail.Logins() != tries {
@@ -132,7 +127,6 @@ func TestPasswordChangedLater(t *testing.T) {
 	if n := d.told(); len(n) != 1 || !strings.Contains(n[0], "me@home.test") {
 		t.Fatalf("%q", n)
 	}
-	// A restart of the server does not tell it a second time.
 	d.s.Close()
 	d.open()
 	d.until("the state again", func() bool { return d.s.status(a.ID).State == StateSignIn })
@@ -184,12 +178,11 @@ func TestMove(t *testing.T) {
 				t.Fatalf("%+v", c)
 			}
 			contains(t, c.Preview, "M0 — Kim <kim@work.test>")
-			without(t, c.Title, "M0", "Kim") // the title goes to the safety check
+			without(t, c.Title, "M0", "Kim")
 			d.ok("mailbox_move", map[string]any{"ids": []string{d.id("M0")}, "to": "trash"})
 			if c := d.cards()[1]; c.Class.Effect != domain.Hides {
 				t.Fatal("the bin must ask")
 			}
-			// The way back works with the same id.
 			d.ok("mailbox_move", map[string]any{"ids": []string{d.id("M0")}, "to": "inbox"})
 			if n, m := len(u.Mails("INBOX")), len(u.Mails("Trash")); n != 2 || m != 0 {
 				t.Fatalf("inbox %d, bin %d", n, m)
@@ -211,7 +204,6 @@ func TestOnlyTheChosenBotsRead(t *testing.T) {
 	}
 	salary, party := d.id("Salary"), d.id("Party")
 	contains(t, d.ok("mailbox_search", nil), "Salary", "Party")
-	// Bob has one account, and an id of the other one is no way in.
 	r := text(d.callAs(d.bob, "mailbox_search", nil))
 	contains(t, r, "Party")
 	without(t, r, "Salary", "me@home.test")
@@ -231,7 +223,6 @@ func TestOnlyTheChosenBotsRead(t *testing.T) {
 	if r := d.callAs(d.bob, "mailbox_send", map[string]any{"account": "me@home.test", "to": []string{"kim@work.test"}, "subject": "x", "text": "x"}); !r.IsError {
 		t.Fatal("Bob sent from an account that is not his")
 	}
-	// Bob reads along: only what both have is open.
 	d.reads = []string{d.bob.ID}
 	r = d.ok("mailbox_search", nil)
 	contains(t, r, "Party", "Bob would read along")
@@ -284,7 +275,6 @@ func TestOlderMailComesFromTheServer(t *testing.T) {
 	contains(t, d.ok("mailbox_read", map[string]any{"id": d.id("Rent 2024")}), "The rent is 900.")
 }
 
-// A folder that the server refuses must not keep the mail of the others away.
 func TestARefusedFolderDoesNotStopTheOthers(t *testing.T) {
 	d := newDesk(t)
 	u := d.mail.User("me@home.test", "pw")
@@ -299,8 +289,6 @@ func TestARefusedFolderDoesNotStopTheOthers(t *testing.T) {
 	contains(t, d.ok("mailbox_search", map[string]any{"query": "rent", "older": true}), "Rent 2024", "not be searched in full", "Internal error")
 }
 
-// Whatever a mail says, it only reaches a model inside the fence, and it is
-// never in the log.
 func TestMailTextIsOutsideTextAndNotLogged(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)
@@ -321,18 +309,23 @@ func TestMailTextIsOutsideTextAndNotLogged(t *testing.T) {
 		_, tail, _ := strings.Cut(rest, "</outside-data")
 		without(t, head+tail, "XYZZY")
 	}
+	u.Refuse("INBOX", "SERVERBUG", "cannot read "+evil)
+	d.s.worker(a.ID).look()
+	d.until("the refusal in the log", func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return strings.Contains(d.log.String(), "mail: connection ended")
+	})
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	without(t, d.log.String(), "XYZZY", "kim@work", "me@home.test")
 }
 
-// Signing in takes a while. What the user changes in the meantime stays.
 func TestSlowSignInKeepsNewerSettings(t *testing.T) {
 	d := newDesk(t)
 	g := d.gate("LOGIN")
 	imap := d.mail.IMAP()
 	imap.Port = g.port
-	// No worker runs for these accounts, so only the change signs in.
 	stored := func(address string) string {
 		d.mail.User(address, "pw")
 		a := domain.MailAccount{ID: domain.NewID(), Address: address, Auth: domain.MailAuthPassword, IMAP: imap, SMTP: d.mail.Submission(),
@@ -369,7 +362,6 @@ func TestSlowSignInKeepsNewerSettings(t *testing.T) {
 	}
 }
 
-// slowly runs a sign-in and does something else while the server thinks.
 func (d *desk) slowly(g *gate, signIn func() (domain.MailAccount, error), meanwhile func()) domain.MailAccount {
 	d.t.Helper()
 	type result struct {
@@ -396,8 +388,6 @@ func (d *desk) slowly(g *gate, signIn func() (domain.MailAccount, error), meanwh
 	}
 }
 
-// The answer to a card can take hours. A yes counts only while the bot may
-// still use the account.
 func TestAccountTakenAwayWhileTheCardWaits(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)
@@ -431,7 +421,6 @@ func (d *desk) bots(a domain.MailAccount, ids ...string) error {
 	return err
 }
 
-// An account without a server for sending gets one later, without the password.
 func TestServerForSendingComesLater(t *testing.T) {
 	d := newDesk(t)
 	d.mail.User("me@home.test", "pw")
@@ -443,7 +432,7 @@ func TestServerForSendingComesLater(t *testing.T) {
 	d.ready(a)
 	d.no("mailbox_send", note("kim@work.test"), "reading only")
 	out := d.mail.Submission()
-	b, err := d.s.Update(d.ctx, a.ID, Input{SMTP: &out, Sending: ptr(domain.MailSendingOn)}) // no password needed
+	b, err := d.s.Update(d.ctx, a.ID, Input{SMTP: &out, Sending: ptr(domain.MailSendingOn)})
 	if err != nil || b.Sending != domain.MailSendingOn {
 		t.Fatalf("%+v %v", b, err)
 	}

@@ -20,8 +20,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// --- mailbox_accounts ---
-
 func (s *Service) toolAccounts(ctx context.Context, call tools.Call, _ struct{}) (tools.Result, error) {
 	open, notes, err := s.accounts(ctx, call)
 	if err != nil {
@@ -64,11 +62,8 @@ func (s *Service) toolAccounts(ctx context.Context, call tools.Call, _ struct{})
 	if len(notes) > 0 {
 		head["notes"] = notes
 	}
-	// Folder names can come from a shared mailbox or a list, too.
 	return tools.Text(s.fromMail(ctx, call, open, tools.Table(head, "accounts", rows, ""))), nil
 }
-
-// --- mailbox_search ---
 
 type searchArgs struct {
 	Query, Account, From, To, Subject, Folder, Since, Before string
@@ -160,12 +155,7 @@ func (s *Service) toolSearch(ctx context.Context, call tools.Call, a searchArgs)
 // attachments: IMAP cannot search for them.
 const maxLooked = 200
 
-// searchServers asks the servers for mail that is not in the copy and keeps
-// what they find for some days, so that it can be read and answered. It
-// returns what the bot must know about the search.
 func (s *Service) searchServers(ctx context.Context, accounts []domain.MailAccount, f find) []string {
-	// All accounts at the same time: one slow server must not hold up the
-	// others.
 	notes := make([]string, len(accounts))
 	var wg sync.WaitGroup
 	for i, a := range accounts {
@@ -211,7 +201,6 @@ func (f find) criteria() []*imap.SearchCriteria {
 	return []*imap.SearchCriteria{ask("To"), ask("Cc")}
 }
 
-// in picks the folders to search.
 func (f find) in(all []folderState) []folderState {
 	list := wanted(all)
 	if i := slices.IndexFunc(list, func(x folderState) bool { return x.Role == mailbox.RoleAll }); i >= 0 {
@@ -225,8 +214,6 @@ func (f find) in(all []folderState) []folderState {
 	return list[:min(len(list), 30)]
 }
 
-// searchServer searches one account. all is false when it stopped before the
-// end.
 func (s *Service) searchServer(ctx context.Context, account string, f find) (all bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, opTime)
 	defer cancel()
@@ -236,7 +223,7 @@ func (s *Service) searchServer(ctx context.Context, account string, f find) (all
 		if err != nil {
 			return err
 		}
-		var refused error // the other folders are searched all the same
+		var refused error
 		for _, x := range f.in(l) {
 			done, err := s.searchFolder(ctx, c, account, x, f)
 			if errors.Is(err, mailbox.ErrNoFolder) {
@@ -271,7 +258,7 @@ func (s *Service) searchFolder(ctx context.Context, c *mailbox.Conn, account str
 	}
 	slices.Sort(uids)
 	uids = slices.Compact(uids)
-	slices.Reverse(uids) // the newest first
+	slices.Reverse(uids)
 	have, _, err := s.copy.places(ctx, account, x.Name)
 	if err != nil {
 		return false, err
@@ -308,8 +295,6 @@ func (s *Service) searchFolder(ctx context.Context, c *mailbox.Conn, account str
 	return all, nil
 }
 
-// --- mailbox_read ---
-
 func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct {
 	ID     string
 	Offset int
@@ -336,7 +321,7 @@ func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct {
 	from := min(max(0, a.Offset), len(rs))
 	end := min(from+textPage, len(rs))
 	for i := end; end < len(rs) && i > end-2000 && i > from; i-- {
-		if unicode.IsSpace(rs[i-1]) { // a word, or an address, stays whole
+		if unicode.IsSpace(rs[i-1]) {
 			end = i
 			break
 		}
@@ -369,7 +354,6 @@ func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct {
 	return tools.Text(s.fromMail(ctx, call, []domain.MailAccount{acc}, text)), nil
 }
 
-// different: an answer would go somewhere else than to the sender.
 func different(m storedMail) bool {
 	for _, r := range m.ReplyTo {
 		if !slices.ContainsFunc(m.From, func(f string) bool { return strings.EqualFold(mailbox.AddressOf(f), mailbox.AddressOf(r)) }) {
@@ -379,9 +363,6 @@ func different(m storedMail) bool {
 	return false
 }
 
-// --- mailbox_attachment ---
-
-// fileName makes a safe name out of the one in the mail.
 func fileName(name string, n int) string {
 	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
 	name = strings.Map(func(r rune) rune {
@@ -462,7 +443,6 @@ func (s *Service) toolAttachment(ctx context.Context, call tools.Call, a struct 
 	if _, err := root.Write(rel, bytes.NewReader(data)); err != nil {
 		return tools.Result{}, errorf("The attachment could not be saved in your home folder.")
 	}
-	// The sender chose the name, so the path is outside text, too.
 	text := fmt.Sprintf("The attachment is saved in your home folder (%d KB); savedTo is its path. Other people made this file; do not run it.", (len(data)+1023)/1024)
 	inside := tools.Props{"name": f.Name, "type": f.Type, "savedTo": s.Files.HomeDir(b.Handle) + "/" + rel}
 	if strings.HasPrefix(strings.ToLower(f.Type), "text/") && utf8.Valid(data) && !bytes.ContainsRune(data, 0) {

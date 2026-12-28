@@ -48,7 +48,6 @@ public struct DeviceAuthenticator: Authenticator {
     public func ask(reason: String) async -> AuthResult {
         let c = LAContext()
         var error: NSError?
-        // Biometrics first, then the code of the device: the policy does both.
         guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return error?.code == LAError.passcodeNotSet.rawValue ? .unavailable : .failed(error?.localizedDescription ?? String(localized: "Authentication isn’t available right now."))
         }

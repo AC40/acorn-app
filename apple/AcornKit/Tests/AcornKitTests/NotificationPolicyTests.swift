@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import AcornKit
 
-/// Local notifications: which live events become a system notification.
 struct NotificationPolicyTests {
     func note(_ id: String, bot: String? = "b1", title: String = "Build is green", body: String = "All 96 tests pass.", read: Bool = false,
               item: String? = "i9", at: Date = testNow) -> AcornNotification {
@@ -12,7 +11,6 @@ struct NotificationPolicyTests {
         return try! AcornJSON.decoder.decode(AcornNotification.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
-    /// A user turn of bot b1 that streams `answer` and completes.
     func userTurn(_ policy: inout NotificationPolicy, turn: String = "turn1", answer: String, trigger: String = "user",
                   status: String = "completed", context: NotificationPolicy.Context? = nil) -> [LocalAlert] {
         let c = context ?? ctx()
@@ -23,10 +21,6 @@ struct NotificationPolicyTests {
         return posts(policy.handle(.turnCompleted(TurnEvent(threadId: "t1", botId: "b1", turnId: turn, trigger: trigger, status: status)), c))
     }
 
-    // MARK: Approvals and questions
-
-    /// A mail goes out only after its whole text was on screen, so the
-    /// notification opens the card and offers no "Allow once".
     @Test func sendingHasNoAllowInTheNotification() {
         var p = NotificationPolicy()
         for (tool, offers) in [("mail_send", false), ("message_send", false), ("calendar_event_create", true)] {
@@ -36,7 +30,6 @@ struct NotificationPolicyTests {
         }
     }
 
-    /// A yes to a website stays, so "Allow Once" would not be true.
     @Test func aWebsiteHasNoAllowInTheNotification() {
         var p = NotificationPolicy()
         let a = posts(p.handle(.approvalRequested(approval("ap2", kind: "site", title: "Allow example.com", preview: "example.com")), ctx()))
@@ -57,6 +50,14 @@ struct NotificationPolicyTests {
         #expect(a.link == .approval("ap1"))
     }
 
+    @Test func aSeriousWarningIsNeverCutOff() {
+        var p = NotificationPolicy()
+        let a = approval("ap3", preview: String(repeating: "rm -rf x; ", count: 100), ["warnings": [["kind": "irreversible", "text": "Can't be undone"]]])
+        let alert = posts(p.handle(.approvalRequested(a), ctx())).first
+        #expect(alert?.approvalId == "ap3")
+        #expect(alert?.body.hasPrefix("Can't be undone. Run a command") == true && alert?.body.hasSuffix("…") == true)
+    }
+
     @Test func questionNotifiesWithoutActions() {
         var p = NotificationPolicy()
         let a = posts(p.handle(.approvalRequested(approval("q1", kind: "question", title: "Which folder?", preview: nil)), ctx()))
@@ -72,8 +73,6 @@ struct NotificationPolicyTests {
         let actions = p.handle(.approvalResolved(approval("ap1", state: "allowed")), ctx())
         #expect(actions == [.remove(["approval.ap1"])])
     }
-
-    // MARK: Notes
 
     @Test func noteNotifiesAndPointsAtItsItem() {
         var p = NotificationPolicy()
@@ -97,8 +96,6 @@ struct NotificationPolicyTests {
         #expect(posts(actions).isEmpty)
         #expect(actions == [.remove(["note.n1"])])
     }
-
-    // MARK: Answers
 
     @Test func answerToTheUsersTurnNotifies() {
         var p = NotificationPolicy()
@@ -137,10 +134,32 @@ struct NotificationPolicyTests {
         #expect(userTurn(&p, answer: "Half an answer", status: "cancelled").isEmpty)
     }
 
+    struct SharedTurn: Decodable {
+        var name, place, trigger, status, text: String
+        var forUser, quiet, failed, news: Bool
+    }
+
+    @Test func turnsThatAreNewsAreTheSameOnTheServer() throws {
+        let turns = try AcornJSON.decoder.decode([SharedTurn].self, from: ContractTests.data("news-turns"))
+        #expect(!turns.isEmpty)
+        let quiet: JSONValue = ["quiet": true]
+        for t in turns {
+            let group = t.place == "group" ? NotificationPolicy.Context.GroupRef(id: "g1", name: "Family") : nil
+            let task = t.place == "task" ? "A task" : nil
+            let c = NotificationPolicy.Context(now: testNow, botName: { _ in "Pip" }, botIdForThread: { _ in "b1" },
+                                               groupForThread: { _ in group }, taskForThread: { _ in task })
+            var p = NotificationPolicy()
+            _ = p.handle(.turnStarted(TurnEvent(threadId: "t1", botId: "b1", turnId: "x", trigger: t.trigger, forUser: t.forUser)), c)
+            _ = p.handle(.itemCreated(item("a1", .assistantMessage, turn: "x", text: t.text, data: t.quiet ? quiet : nil)), c)
+            if t.failed { _ = p.handle(.itemCreated(item("e1", .error, turn: "x", text: "It broke.")), c) }
+            let told = posts(p.handle(.turnCompleted(TurnEvent(threadId: "t1", botId: "b1", turnId: "x", trigger: t.trigger, status: t.status)), c))
+            #expect(told.isEmpty != t.news, "\(t.name)")
+        }
+    }
+
     @Test func quietRoutineAnswerNeverNotifies() {
         var p = NotificationPolicy()
         let c = ctx()
-        // Even in a turn the user started (Test button), a quiet answer is not news.
         _ = p.handle(.turnStarted(TurnEvent(threadId: "t1", botId: "b1", turnId: "q", trigger: "user")), c)
         _ = p.handle(.itemCreated(item("a1", .assistantMessage, turn: "q", text: "nothing new", data: ["quiet": true])), c)
         _ = p.handle(.itemDelta(ItemDelta(itemId: "a1", threadId: "t1", seq: 1, textDelta: " today")), c)
@@ -156,8 +175,6 @@ struct NotificationPolicyTests {
         #expect(a.first?.body == "Here it is.")
     }
 
-    // MARK: Errors
-
     @Test func errorThatStoppedATurnNotifiesOnce() {
         var p = NotificationPolicy()
         let c = ctx()
@@ -168,12 +185,9 @@ struct NotificationPolicyTests {
         #expect(err.first?.title == "Pip stopped with an error")
         #expect(err.first?.body == "The brain is signed out.")
         #expect(err.first?.link == .bot("b1", item: "err1"))
-        // The failed turn does not also announce its half answer.
         let done = posts(p.handle(.turnCompleted(TurnEvent(threadId: "t1", botId: "b1", turnId: "e", trigger: "user", status: "error")), c))
         #expect(done.isEmpty)
     }
-
-    // MARK: Never
 
     @Test func nothingForTheThreadTheUserIsReading() {
         var p = NotificationPolicy()
@@ -181,7 +195,6 @@ struct NotificationPolicyTests {
         #expect(posts(p.handle(.approvalRequested(approval("ap1")), c)).isEmpty)
         #expect(posts(p.handle(.notification(note("n1")), c)).isEmpty)
         #expect(userTurn(&p, answer: "Done.", context: c).isEmpty)
-        // Another bot still notifies.
         #expect(posts(p.handle(.approvalRequested(approval("ap2", bot: "b2")), c)).count == 1)
     }
 
@@ -227,12 +240,9 @@ struct NotificationPolicyTests {
         #expect(posts(p.handle(.notification(note("n1")), ctx(prefs: prefs))).isEmpty)
     }
 
-    // MARK: De-duplication
-
     @Test func sameNewsIsPostedOnce() {
         var p = NotificationPolicy()
         #expect(posts(p.handle(.approvalRequested(approval("ap1")), ctx())).count == 1)
-        // The server sends the request again (an update while still pending).
         #expect(posts(p.handle(.approvalRequested(approval("ap1")), ctx())).isEmpty)
         #expect(posts(p.handle(.notification(note("n1")), ctx())).count == 1)
         #expect(posts(p.handle(.notification(note("n1")), ctx())).isEmpty)
@@ -247,15 +257,12 @@ struct NotificationPolicyTests {
         #expect(again.isEmpty)
     }
 
-    // MARK: Prefs and links
-
     @Test func prefsSurviveSaving() {
         var prefs = NotificationPrefs()
         prefs.answers = false
         prefs.badge = false
         let back = NotificationPrefs(rawValue: prefs.rawValue)
         #expect(back == prefs)
-        // An older or partial value keeps the defaults for what it lacks.
         let partial = NotificationPrefs(rawValue: #"{"sound":false}"#)
         #expect(partial?.sound == false)
         #expect(partial?.enabled == true)

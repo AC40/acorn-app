@@ -45,8 +45,6 @@ The call started on Tuesday, 3 March 2026 at 09:12, Europe/Berlin.
 
 RESULT = "Note: The result is in for \"{}\":\n\n{}"
 
-# name: (what was said, oldest first: u user, b bot, n note, c work it started; what must happen)
-# "task": work starts and a line is said. "talk": only talk. "tell": a result is told.
 CASES = {
     "threads": ("task", ["u Can you check the T3 threads?"]),
     "rundown": ("task", ["u Give me the short version of what the T3 threads did since yesterday, which ones are done and which aren't."]),
@@ -79,7 +77,6 @@ CASES = {
     "result_threads": ("tell", ["u Can you check the T3 threads?", "c Check the T3 threads and report what is new.", "b On it.", "n " + RESULT.format("Check the T3 threads and report what finished", "Five threads finished overnight and are merged to main: billing export, onboarding copy, two dependency updates, the flaky test fix. Two are open: `search-page` (waits for a yes/no: may it drop the old index) and `price-table` (same question, about old prices).")]),
     "result_failed": ("tell", ["u Tell both of them yes.", "b Sure.", "n " + RESULT.format("Reply yes to both T3 threads", "Could not send. Both threads run in full-access mode and tool policy denies t3_thread_send to threads with a wider runtime mode than mine. The user would have to reply in the threads.").replace("The result is in", "It did not work")]),
     "result_mail": ("tell", ["u Did Mr. Keller write back about the heating?", "b Let me look.", "n " + RESULT.format("Check whether the landlord replied", "Yes. Mr. Keller answered today at 11:20: the technician comes on Thursday between 9 and 11, and someone has to be at home.")]),
-    # Held out: written after the prompt was tuned on the cases above.
     "x_flight": ("task", ["u Is my flight on Friday still on time?"]),
     "x_translate": ("task", ["u Take the last mail from the lawyer and put it into simple words for me."]),
     "x_server": ("task", ["u The website feels super slow today, can you find out why?"]),
@@ -99,9 +96,6 @@ CASES = {
     "x_broken": ("tell", ["u Turn the hallway light off.", "b Will do.", "n " + RESULT.format("Turn off the hallway light", "HTTP 503 from the Hue bridge at 192.168.1.20 after 3 retries. Bridge appears offline. No state change.").replace("The result is in", "It did not work")]),
 }
 
-# A line said when work starts reacts to the person. "Let me check" is how
-# people talk; "Let me check the T3 threads" announces a step. So: a verb of
-# doing with an object, or the name of a means.
 FILL = r"(?:on|in|at|up|into|that|this|it|them|now|for you|you|real|quick|quickly|right|away|a|sec|second|moment|look|see|what|if|i|can|find|out|around|about|both|here|there|and|then|one|just)"
 STEP = re.compile(
     r"\b(?:i'?ll|i will|i'?m|let me|lemme|let's)(?: (?:just|quickly|go|now|going to|gonna))*"

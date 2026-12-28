@@ -1,15 +1,11 @@
 @preconcurrency import AVFoundation
 
-/// Brings the sound of a microphone into one format. The microphone may change
-/// while it runs, and with it the format that comes in. Whoever holds this lets
-/// one thread at a time use it.
 struct SoundConverter {
     let format: AVAudioFormat
     private var converter: AVAudioConverter?
 
     init(to format: AVAudioFormat) { self.format = format }
 
-    /// Nil when there is no sound in it, or none that can be converted.
     mutating func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         guard buffer.frameLength > 0 else { return nil }
         if buffer.format == format { return buffer }

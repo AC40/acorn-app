@@ -36,7 +36,6 @@ func TestJoinNames(t *testing.T) {
 	}
 }
 
-// idle is an engine in which no group works.
 type idle struct{}
 
 func (idle) GroupStatusOf(string) domain.GroupStatus {
@@ -45,7 +44,6 @@ func (idle) GroupStatusOf(string) domain.GroupStatus {
 func (idle) StopSession(domain.Session)        {}
 func (idle) StopGroup(context.Context, string) {}
 
-// setup is a service on an empty store, and a way to add a bot to it.
 func setup(t *testing.T) (*Service, func(handle string) domain.Bot) {
 	t.Helper()
 	st, err := store.Open(context.Background(), storetest.File(t, filepath.Join(t.TempDir(), "a.db")), nil)

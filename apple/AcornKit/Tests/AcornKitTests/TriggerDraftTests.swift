@@ -8,11 +8,8 @@ import Testing
 struct TriggerDraftTests {
     nonisolated static let state = #""state":{"nextRunAt":"2026-12-26T06:00:00Z","lastCheckAt":"2026-12-25T06:00:00Z","hasBaseline":true}"#
 
-    /// Saving a routine sends all of its triggers. One that nobody touched keeps
-    /// its key, what it saw last and its next run.
     @Test(arguments: [
         #"{"id":"t","type":"schedule","schedule":{"type":"cron","cron":"0 7 * * 1-5","timezone":"Asia/Tokyo"},\#(state)}"#,
-        // Hours by the clock are not hours since the last run.
         #"{"id":"t","type":"schedule","schedule":{"type":"cron","cron":"0 */4 * * *","timezone":"Europe/Berlin"},\#(state)}"#,
         #"{"id":"t","type":"schedule","schedule":{"type":"cron","cron":"0 9 * * MON","timezone":"Europe/Berlin"},\#(state)}"#,
         #"{"id":"t","type":"schedule","schedule":{"type":"interval","everySeconds":5430},\#(state)}"#,
@@ -46,7 +43,6 @@ struct TriggerDraftTests {
         #expect(try draft.trigger().watch?.source == WatchSource(kind: .mcp, connectionId: "c1", tool: "search"))
     }
 
-    /// The kind of watch was changed: the fields of the other kinds stay behind.
     @Test func onlyTheFieldsOfTheKindAreSent() throws {
         var draft = TriggerDraft(type: .watch, kind: .command)
         (draft.url, draft.command, draft.everyMinutes) = ("https://example.com", " uptime ", 1)

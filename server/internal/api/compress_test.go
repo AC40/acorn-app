@@ -95,7 +95,6 @@ func TestCompressLeavesPicturesAndEvents(t *testing.T) {
 			t.Errorf("%s: %v, %d bytes", kind, resp.Header, len(b))
 		}
 	}
-	// A text file: packed, and no longer offered in parts.
 	resp := get("/api/files/content?kind=text/markdown")
 	if resp.Header.Get("Accept-Ranges") != "" || unpacked(t, resp) != string(body) {
 		t.Errorf("text: %v", resp.Header)

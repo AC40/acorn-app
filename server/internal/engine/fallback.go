@@ -16,42 +16,27 @@ import (
 	"acorn/internal/usertz"
 )
 
-// The fallback brain. When a bot's own brain is out of quota, signed out or
-// down, the turn goes on with another brain that the user chose for this
-// (never one Acorn picks). The thread says when the fallback takes over and
-// when the bot's own brain is back.
-
 const (
-	// outPrefix + harness + "|" + model: this brain cannot work for now.
-	outPrefix = "brain_out:"
-	// standInPrefix + the session: this session runs on a fallback.
+	outPrefix     = "brain_out:"
 	standInPrefix = "fallback_state:"
-	// retryDown and retryLimit are how long a brain is left alone when
-	// nobody said when it works again.
-	retryDown  = 10 * time.Minute
-	retryLimit = 30 * time.Minute
+	retryDown     = 10 * time.Minute
+	retryLimit    = 30 * time.Minute
 )
 
-// brainOut is a brain that could not work.
 type brainOut struct {
 	Cause string    `json:"cause"`
 	Until time.Time `json:"until"`
-	// Known: Until is a time somebody gave, not Acorn's own guess.
-	Known bool `json:"known"`
+	Known bool      `json:"known"`
 }
 
-// standIn is a session that runs on a fallback brain.
 type standIn struct {
 	Primary domain.Brain `json:"primary"`
 	Brain   domain.Brain `json:"brain"`
 	Cause   string       `json:"cause"`
 	Until   *time.Time   `json:"until,omitempty"`
-	// Seq is the last item of the thread that the session of Primary knows.
-	Seq int64 `json:"seq"`
+	Seq     int64        `json:"seq"`
 }
 
-// fallbackCauses are the causes another brain can help with. For the ones
-// with true it has to be another agent or provider.
 var fallbackCauses = map[string]bool{
 	domain.CauseLimit: false, domain.CauseSignedOut: true, domain.CauseKey: true, domain.CauseNotInstalled: true, domain.CauseDown: true,
 	domain.CauseSpending: true,
@@ -60,7 +45,7 @@ var fallbackCauses = map[string]bool{
 func outKey(b domain.Brain, cause string) string {
 	k := outPrefix + domain.HarnessKey(b) + "|"
 	if cause == domain.CauseLimit {
-		k += b.Model // another model of the same plan may still work
+		k += b.Model
 	}
 	return k
 }
@@ -77,7 +62,6 @@ func (e *Engine) markOut(ctx context.Context, b domain.Brain, f failure) brainOu
 	return o
 }
 
-// outNow says whether a brain is known not to work now.
 func (e *Engine) outNow(ctx context.Context, b domain.Brain) (brainOut, bool) {
 	for _, k := range []string{outKey(b, domain.CauseLimit), outKey(b, "")} {
 		o, ok := loadState[brainOut](ctx, e, k)
@@ -92,8 +76,6 @@ func (e *Engine) outNow(ctx context.Context, b domain.Brain) (brainOut, bool) {
 	return brainOut{}, false
 }
 
-// BrainBack forgets that an agent or provider did not work (the user signed
-// in, or changed the key).
 func (e *Engine) BrainBack(ctx context.Context, b domain.Brain) {
 	all, err := e.Store.SettingsWithPrefix(ctx, outPrefix+domain.HarnessKey(b)+"|")
 	if err != nil {
@@ -102,13 +84,12 @@ func (e *Engine) BrainBack(ctx context.Context, b domain.Brain) {
 	for k, v := range all {
 		var o brainOut
 		if json.Unmarshal([]byte(v), &o) == nil && b.Kind == runtime.BrainACP && o.Cause == domain.CauseLimit {
-			continue // signing in does not end a limit
+			continue
 		}
 		e.dropState(ctx, k)
 	}
 }
 
-// FallbackOf is the brain the user chose to stand in for the bot's own one.
 func (e *Engine) FallbackOf(ctx context.Context, bot domain.Bot) *domain.Brain {
 	mode := domain.FallbackDefault
 	if bot.Fallback != nil {
@@ -123,8 +104,6 @@ func (e *Engine) FallbackOf(ctx context.Context, bot domain.Bot) *domain.Brain {
 	return e.TurnSettings(ctx).Fallback
 }
 
-// usableFallback checks the fallback for a primary brain that fails with
-// cause. note says why there is none, when the user set one.
 func (e *Engine) usableFallback(ctx context.Context, bot domain.Bot, primary domain.Brain, cause string) (fb domain.Brain, ok bool, note string) {
 	other, helps := fallbackCauses[cause]
 	p := e.FallbackOf(ctx, bot)
@@ -132,7 +111,7 @@ func (e *Engine) usableFallback(ctx context.Context, bot domain.Bot, primary dom
 		return fb, false, ""
 	}
 	if cause == domain.CauseSpending && p.Kind != runtime.BrainACP {
-		return fb, false, "" // it costs money as well
+		return fb, false, ""
 	}
 	name := e.brainName(ctx, *p)
 	if !e.CanRun(*p) || e.cfg.BrainReady != nil && !e.cfg.BrainReady(ctx, *p) {
@@ -147,7 +126,6 @@ func (e *Engine) usableFallback(ctx context.Context, bot domain.Bot, primary dom
 	return *p, true, ""
 }
 
-// whyOut says in a sentence why the brain b does not work now.
 func (e *Engine) whyOut(ctx context.Context, b domain.Brain, cause string) string {
 	if cause == domain.CauseSpending {
 		return "The spending limit is reached"
@@ -168,8 +146,6 @@ func causeWords(cause string) string {
 	}
 	return "does not answer"
 }
-
-// --- which session runs on a fallback ---
 
 func (a *actor) keepsStandIn() bool {
 	return a.Kind == domain.SessionChat || a.Kind == domain.SessionGroup
@@ -203,7 +179,6 @@ func (a *actor) saveStandIn(ctx context.Context, s *standIn) {
 	}
 }
 
-// fallbackNow is what the bot list shows.
 func (e *Engine) fallbackNow(ctx context.Context, botID string) *domain.FallbackNow {
 	s, ok := loadState[standIn](ctx, e, standInPrefix+botID)
 	if !ok {
@@ -212,8 +187,6 @@ func (e *Engine) fallbackNow(ctx context.Context, botID string) *domain.Fallback
 	return &domain.FallbackNow{Brain: s.Brain, Cause: s.Cause, Until: s.Until}
 }
 
-// chooseBrain decides at the start of a turn whether bot.Brain or its
-// fallback does it, and writes in the thread when that changes.
 func (a *actor) chooseBrain(ctx context.Context, bot *domain.Bot, turnID string, in *input) {
 	e := a.e
 	primary := bot.Brain
@@ -235,7 +208,6 @@ func (a *actor) chooseBrain(ctx context.Context, bot *domain.Bot, turnID string,
 	if s == nil {
 		return
 	}
-	// The bot's own brain is tried again.
 	a.saveStandIn(ctx, nil)
 	a.dropStandInSession(ctx, s, primary)
 	if !s.Primary.SameHarness(s.Brain) {
@@ -248,8 +220,6 @@ func (a *actor) chooseBrain(ctx context.Context, bot *domain.Bot, turnID string,
 	_ = e.Writer.Create(ctx, &it)
 }
 
-// dropStandInSession forgets the session of a fallback, unless keep uses
-// the same one. A later fallback starts from the thread again.
 func (a *actor) dropStandInSession(ctx context.Context, s *standIn, keep domain.Brain) {
 	if s.Brain.SameHarness(keep) || s.Brain.SameHarness(s.Primary) {
 		return
@@ -260,8 +230,6 @@ func (a *actor) dropStandInSession(ctx context.Context, s *standIn, keep domain.
 	_ = a.e.Store.DeleteRuntimeSessions(ctx, a.BotID, a.storedAs(s.Brain))
 }
 
-// standInStarts records that a fallback works for primary and says so in
-// the thread: why, for how long, and whether it costs money.
 func (a *actor) standInStarts(ctx context.Context, bot domain.Bot, turnID string, primary, fb domain.Brain, o brainOut, old *standIn, seq int64) {
 	e := a.e
 	s := standIn{Primary: primary, Brain: fb, Cause: o.Cause, Seq: seq}
@@ -286,9 +254,6 @@ func (a *actor) standInStarts(ctx context.Context, bot domain.Bot, turnID string
 	_ = e.Writer.Create(context.WithoutCancel(ctx), &it)
 }
 
-// promptOrFallback runs the prompt of a turn. When the bot's own brain
-// cannot do it, the turn goes on with the fallback: bot.Brain is then the
-// brain that ended it.
 func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input, t *turnState) (runtime.TurnResult, error) {
 	e := a.e
 	var res runtime.TurnResult
@@ -307,7 +272,7 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 	if !spent {
 		o = e.markOut(ctx, bot.Brain, f)
 	} else if !e.Spending.UsesFallback(ctx, bot.ID) {
-		return res, err // the error item offers the fallback
+		return res, err
 	}
 	if s := a.loadStandIn(ctx); s != nil && brainEqual(s.Brain, bot.Brain) {
 		t.fallbackNote = "This was the fallback brain."
@@ -319,8 +284,6 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 		t.fallbackNote = note
 		return res, err
 	}
-	// The same turn goes on with the other brain. It gets the thread up to
-	// now and the list of what already ran.
 	t.host.handOver(func(u runtime.Usage) { a.recordUsage(ctx, *bot, t.id, in.routine, u) }, fb)
 	a.closeRuntime()
 	seq := a.seqBefore(ctx, *bot, in)
@@ -350,8 +313,6 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 	return res, err
 }
 
-// seqBefore is the last item the session of the bot's own brain knows for
-// sure when the input in comes.
 func (a *actor) seqBefore(ctx context.Context, bot domain.Bot, in *input) int64 {
 	if in.seq > 0 && in.again == nil {
 		return in.seq - 1
@@ -360,20 +321,17 @@ func (a *actor) seqBefore(ctx context.Context, bot domain.Bot, in *input) int64 
 	return n
 }
 
-// switchFromStandIn handles a change of the brain by hand while a fallback
-// works. It returns true when nothing else is to be done.
 func (a *actor) switchFromStandIn(ctx context.Context, bot domain.Bot, sw *switchReq) bool {
 	s := a.loadStandIn(ctx)
 	if s == nil {
 		return false
 	}
 	if s.Brain.SameHarness(s.Primary) {
-		a.saveStandIn(ctx, nil) // a fallback inside one agent ends; the switch goes on as usual
+		a.saveStandIn(ctx, nil)
 		return false
 	}
 	switch {
 	case sw.to.SameHarness(s.Brain):
-		// The user stays with the fallback: its session goes on as it is.
 		_ = a.e.Store.DeleteRuntimeSessions(ctx, bot.ID, domain.HarnessKey(s.Primary))
 		if rs, err := a.e.Store.RuntimeSession(ctx, bot.ID, domain.HarnessKey(sw.to)); err == nil {
 			rs.Brain = sw.to
@@ -381,8 +339,6 @@ func (a *actor) switchFromStandIn(ctx context.Context, bot domain.Bot, sw *switc
 		}
 		a.saveStandIn(ctx, nil)
 	case sw.to.SameHarness(s.Primary):
-		// Another model of the bot's own agent. Its session still exists; the
-		// next turn goes back to it and hands over what it missed.
 	default:
 		a.saveStandIn(ctx, nil)
 		return false
@@ -397,9 +353,6 @@ func (a *actor) stopped(t *turnState) bool {
 	return t.cancelled
 }
 
-// handOver ends what the first brain left open in the turn, so that a second
-// one can go on: its use of tokens is recorded, and its tool calls keep
-// their ids to themselves.
 func (h *turnHost) handOver(record func(runtime.Usage), to domain.Brain) {
 	h.finish(false)
 	h.mu.Lock()
@@ -417,8 +370,6 @@ func (h *turnHost) handOver(record func(runtime.Usage), to domain.Brain) {
 	h.bot.Brain = to
 }
 
-// gapText is what the session of the bot's own brain missed while a
-// fallback answered.
 func (e *Engine) gapText(ctx context.Context, bot domain.Bot, after, before int64) string {
 	lines, cut := e.recentTalk(ctx, bot, before, recentMessages, func(it domain.Item) bool { return it.Seq > after })
 	if len(lines) == 0 {
@@ -434,8 +385,6 @@ func (e *Engine) gapText(ctx context.Context, bot domain.Bot, after, before int6
 	return b.String()
 }
 
-// clockWords says when t is: the time alone today, else with the day. When
-// the user's time zone is not known, it says that the time is UTC.
 func clockWords(now, t time.Time, loc *time.Location) string {
 	now, t = now.In(loc), t.In(loc)
 	layout := "Mon 2 Jan 15:04"

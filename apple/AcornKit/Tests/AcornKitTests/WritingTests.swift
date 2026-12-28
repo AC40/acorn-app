@@ -4,8 +4,6 @@ import Foundation
 
 @Suite("Writing helpers")
 struct WritingTests {
-    // MARK: Emoji
-
     @Test func everyEmojiLineIsRead() {
         #expect(EmojiNames.all.count > 1800)
         #expect(EmojiNames.all.allSatisfy { !$0.emoji.isEmpty && !$0.names.isEmpty })
@@ -19,7 +17,6 @@ struct WritingTests {
         #expect(EmojiNames.search("fire").first?.emoji == "🔥")
         #expect(EmojiNames.search("heart").first?.emoji == "❤️")
         #expect(EmojiNames.search("rocket").first?.emoji == "🚀")
-        // By what it stands for, not only by name.
         #expect(EmojiNames.search("party").contains { $0.emoji == "🎉" })
         #expect(EmojiNames.search("zzqq").isEmpty)
         #expect(EmojiNames.search("a", limit: 5).count == 5)
@@ -46,8 +43,6 @@ struct WritingTests {
         #expect(done("plain") == nil)
     }
 
-    // MARK: Long pastes
-
     @Test func longPastes() {
         #expect(!LongPaste.isLong(String(repeating: "a", count: 3999)))
         #expect(LongPaste.isLong(String(repeating: "a", count: 4000)))
@@ -66,15 +61,12 @@ struct WritingTests {
         #expect(LongPaste.inserted("", String(repeating: "word ", count: 50)) == nil)
     }
 
-    // MARK: Lines of a file
-
     @Test func linesArePicked() {
         var s = LineSelection()
         s.start(4)
         s.extend(to: 2)
         #expect(s.range == 2...4)
         #expect(s.text(in: ["a", "b", "c", "d", "e"]) == "b\nc\nd")
-        // Taps on a phone: first, last, and again.
         s = LineSelection()
         s.tap(3); #expect(s.range == 3...3)
         s.tap(6); #expect(s.range == 3...6)
@@ -96,8 +88,6 @@ struct WritingTests {
         #expect(FileRoot(queryValue: "bot:x") == .bot("x"))
         #expect(FileRoot(queryValue: "bot:") == nil)
     }
-
-    // MARK: Drafts
 
     @Test func whatADraftSays() {
         #expect(MessageDraft(text: "  \n").isEmpty)

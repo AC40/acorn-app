@@ -33,8 +33,8 @@ const home = "/srv/acorn/bots/ada/home"
 var choiceCases = []struct {
 	name string
 	req  Request
-	want string // offered choices, narrow to wide
-	std  string // what an old client makes
+	want string
+	std  string
 }{
 	{"command with subcommand", execReq("git push origin main"), "exact prefix kind", "exact"},
 	{"command without arguments", execReq("ls"), "exact kind", "exact"},
@@ -62,8 +62,6 @@ var choiceCases = []struct {
 	{"secret request", Request{BotID: "B1", Kind: KindSecretRequest, Title: "Give"}, "", ""},
 }
 
-// Every choice on a card must cover the request it is on (else "Always
-// allow" is a lie), and a narrower choice must not cover more than a wider.
 func TestRuleChoices(t *testing.T) {
 	t.Parallel()
 	var probes []Request
@@ -108,8 +106,6 @@ func TestRuleChoices(t *testing.T) {
 	}
 }
 
-// The exact choice covers its own text only: a wildcard in a command is
-// a letter of the command and no pattern.
 func TestExactRuleIsLiteral(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ made, other string }{
@@ -121,8 +117,6 @@ func TestExactRuleIsLiteral(t *testing.T) {
 			t.Errorf("rule for %q: own %v, %q %v", c.made, ruleMatches(rule, execReq(c.made)), c.other, ruleMatches(rule, execReq(c.other)))
 		}
 	}
-	// D19 holds for a literal rule too: one written by hand for a line with
-	// hidden commands allows nothing, but can deny.
 	r := domain.ApprovalRule{ID: "r", Match: domain.RuleMatch{Kind: "execute", Pattern: "echo $(id)", Exact: true}, Action: domain.ActionAllow}
 	if ruleMatches(r, execReq("echo $(id)")) {
 		t.Error("a literal allow rule covers a hidden command")
@@ -133,8 +127,6 @@ func TestExactRuleIsLiteral(t *testing.T) {
 	}
 }
 
-// A rule that says "ask" wins over a new allow rule: then nothing is
-// offered, and the card says why.
 func TestChoicesRespectOtherRules(t *testing.T) {
 	t.Parallel()
 	ask := domain.ApprovalRule{ID: "ask", BotID: domain.Ptr("B1"), Match: domain.RuleMatch{Kind: "execute", Pattern: "git push origin main", Exact: true}, Action: domain.ActionAsk}
@@ -142,7 +134,6 @@ func TestChoicesRespectOtherRules(t *testing.T) {
 	if len(cs) != 0 || !strings.Contains(why, "One of your rules") {
 		t.Fatalf("%q %q", ids(cs), why)
 	}
-	// A bot's own rule beats one for all bots, so only that is not offered.
 	ask.Match = domain.RuleMatch{Kind: "execute"}
 	cs, _ = allowChoices(stored(execReq("git push origin main")), []domain.ApprovalRule{ask})
 	if len(cs) == 0 {
@@ -202,7 +193,6 @@ func TestAlwaysWithScope(t *testing.T) {
 	if err := st.DeleteRule(ctx, rs[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	// Nothing can cover this one: "always" then counts once, without a rule.
 	ch = ask("echo $(id)")
 	r = pendingOne(t, s)
 	if len(r.RuleChoices) != 0 || r.NoRule == "" {
@@ -253,7 +243,7 @@ func TestEmailEdit(t *testing.T) {
 	ch, r := ask()
 	edit := EmailEdit{To: []string{"B@x.org"}, Subject: "Hi\r\nBcc: evil@x.org", Text: "Hello there"}
 	bad := []Answer{
-		{Decision: domain.DecisionAllowAlways, Email: &edit}, // the rule would be about other people
+		{Decision: domain.DecisionAllowAlways, Email: &edit},
 		{Decision: domain.DecisionDeny, Email: &edit},
 		{Decision: domain.DecisionAllowOnce, Email: &EmailEdit{Subject: "x", Text: "y"}},
 		{Decision: domain.DecisionAllowOnce, Email: &EmailEdit{To: []string{"nobody"}, Subject: "x", Text: "y"}},
@@ -278,7 +268,6 @@ func TestEmailEdit(t *testing.T) {
 	if rs, _ := st.Rules(ctx); len(rs) != 0 {
 		t.Fatalf("an edit made a rule: %+v", rs)
 	}
-	// The edit was for one mail: the same request asks again.
 	ch, r = ask()
 	if _, err := s.DecideWith(ctx, r.ID, Answer{Decision: domain.DecisionAllowOnce, Email: &EmailEdit{To: m.To, Subject: m.Subject, Text: m.Text}}, "x"); err != nil {
 		t.Fatal(err)
@@ -288,8 +277,6 @@ func TestEmailEdit(t *testing.T) {
 	}
 }
 
-// What an app does not know about it may not drop or add: an older one sends
-// no files and no Bcc.
 func TestEmailEditFilesAndBcc(t *testing.T) {
 	file := func(id string) EmailFile {
 		return EmailFile{AttachmentRef: domain.AttachmentRef{ID: id, Name: id, Size: 2048}, SHA256: "h" + id}

@@ -64,8 +64,6 @@ func TestDecideWithScopeAndNote(t *testing.T) {
 	}
 }
 
-// The rule editor: a rule gets an end, loses it, and an app that does not know
-// ends does not see ended rules.
 func TestRuleEndOverHTTP(t *testing.T) {
 	h := newHarness(t, nil)
 	var r domain.ApprovalRule
@@ -94,8 +92,6 @@ func TestRuleEndOverHTTP(t *testing.T) {
 	}
 }
 
-// An old client does not know "exact": when it sends a rule back, the rule
-// must not turn into a wildcard pattern.
 func TestOldClientKeepsExactRule(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -140,7 +136,6 @@ func TestSecretRequestOverHTTP(t *testing.T) {
 	if !d.Allowed || strings.Contains(raw, value) || strings.Contains(string(domain.MustJSON(d)), value) {
 		t.Fatalf("decision %+v, body %s", d, raw)
 	}
-	// Only the bot that asked can use it, also when its list was limited.
 	ctx := context.Background()
 	x, err := h.app.Store.Secret(ctx, "GH_TOKEN")
 	if err != nil {
@@ -153,7 +148,6 @@ func TestSecretRequestOverHTTP(t *testing.T) {
 	if v, _ := h.app.Store.SecretValue(ctx, "GH_TOKEN", time.Time{}); v != value {
 		t.Fatalf("stored %q", v)
 	}
-	// The value is nowhere a client or a model can read it.
 	for _, p := range []string{"/api/approvals", "/api/threads/" + b.ThreadID + "/items", "/api/secrets", "/api/bots"} {
 		if strings.Contains(string(h.do("GET", p, nil, 200, nil)), value) {
 			t.Fatalf("the value is in %s", p)
@@ -171,7 +165,6 @@ func TestSecretRequestOverHTTP(t *testing.T) {
 	}
 	h.do("POST", path+"/secret", map[string]any{"value": "again"}, 409, nil)
 
-	// A card that did not speak of replacing must not replace.
 	ch, r = ask(false)
 	h.do("POST", "/api/approvals/"+r.ID+"/secret", map[string]any{"value": "other"}, 409, nil)
 	if v, _ := h.app.Store.SecretValue(ctx, "GH_TOKEN", time.Time{}); v != value {
@@ -208,7 +201,7 @@ func TestAskAgain(t *testing.T) {
 	if r.AskedAgainAt == nil {
 		t.Fatal("not marked")
 	}
-	h.do("POST", "/api/approvals/"+all[0].ID+"/again", nil, 409, nil) // once
+	h.do("POST", "/api/approvals/"+all[0].ID+"/again", nil, 409, nil)
 	again := h.pendingApproval()
 	if again.ID == all[0].ID || domain.Deref(again.Preview) != "make release" {
 		t.Fatalf("%+v", again)

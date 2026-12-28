@@ -1,16 +1,11 @@
 import SwiftUI
 
-/// Reads a Telegram bot token out of what was pasted.
 enum TelegramToken {
-    /// The token itself, also when the whole message of @BotFather was
-    /// pasted. Nil when there is none in it.
     static func find(in text: String) -> String? {
         text.firstMatch(of: /(?:^|[^0-9A-Za-z_-])([0-9]{6,}:[A-Za-z0-9_-]{30,})/).map { String($0.1) }
     }
 }
 
-/// Make a bot at @BotFather, paste its token (or pick a vault secret), then
-/// link a chat.
 struct TelegramSetupSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -28,7 +23,6 @@ struct TelegramSetupSheet: View {
     var created: Channel? { createdId.flatMap { id in store.channels.first { $0.id == id } } }
     var usesVault: Bool { fromVault && !store.secrets.isEmpty }
     var pasted: String { token.trimmed }
-    /// Something is in the field, and it is no token.
     var looksWrong: Bool { !usesVault && !pasted.isEmpty && TelegramToken.find(in: pasted) == nil }
     var canConnect: Bool {
         !saving && !botId.isEmpty && (usesVault ? !secretName.isEmpty : TelegramToken.find(in: pasted) != nil)
@@ -143,7 +137,6 @@ struct TelegramSetupSheet: View {
     }
 }
 
-/// The one-time link that ties a Telegram chat to the channel.
 struct TelegramLinkView: View {
     var url: String
     var code: String

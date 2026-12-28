@@ -29,19 +29,16 @@ struct MeetingUITests {
         #expect(app.selection == .meeting("mtg_kitchen"))
         #expect(app.meetingTarget?.meetingId == "mtg_kitchen" && app.meetingTarget?.atMs == 104_000)
         #expect(app.pageReturn == .bot(bot.id))
-        // From one meeting to another: Back still leads to the chat.
         app.open(meeting: "mtg_file")
         #expect(app.pageReturn == .bot(bot.id))
     }
 
-    /// One strip at a time, and what runs comes before what waits.
     @Test func theStripShowsTheMostUrgentThing() async {
         let (app, _, r) = await stage()
         app.selection = .inbox
         #expect(MeetingStrips.Mode(app) == nil)
         app.recordings.show(.sending(0.2))
         #expect(MeetingStrips.Mode(app)?.kind == "sending")
-        // The Meetings page has a row for it.
         app.selection = .library(.meetings)
         #expect(MeetingStrips.Mode(app) == nil)
         app.selection = .inbox
@@ -52,7 +49,6 @@ struct MeetingUITests {
         #expect(r.call == nil)
     }
 
-    /// The server gives a call its title only when the app sends none.
     @Test func notesOfACallLeaveTheTitleToTheServer() async throws {
         let (app, store, r) = await stage()
         r.call = DetectedCall(id: "c", app: "Slack", appId: "s")
@@ -60,13 +56,11 @@ struct MeetingUITests {
         let job = try #require(app.recordings.current)
         #expect(job.title.isEmpty && job.app == "Slack" && job.shownTitle == "Slack call")
         try await until("the meeting is there") { job.meetingId != nil }
-        // The stand-in server names a meeting as the request does, else "New call".
         #expect(store.meetings.meeting(job.meetingId)?.title == "New call")
         app.recordings.discard(job)
     }
 
     #if os(macOS)
-    /// The keyboard can go at once and come back while the field opens: only a later loss ends the edit.
     @Test func theFieldOfAnActionEndsOnceWithItsWords() async throws {
         var ends: [String?] = []
         let host = NSHostingView(rootView: ActionEditor(text: "Call Mia") { ends.append($0) }.frame(width: 300, height: 60))
@@ -122,7 +116,6 @@ struct MeetingUITests {
         #expect(text[0].contains(m.speaker(lines[0].speakerId)!.shownName + ": "))
     }
 
-    /// The line at a moment is found without a look at each one before it.
     @Test func aLongTranscriptFindsItsLine() {
         let long = MeetingFixtures.longTranscript(8000).segments, short = Array(long.prefix(500))
         for i in stride(from: 0, to: long.count, by: 7) { #expect(MeetingLines.index(at: i * 3600 + 100, in: long) == i) }
@@ -130,7 +123,6 @@ struct MeetingUITests {
             fastest { for i in stride(from: 0, to: lines.count, by: lines.count / 500) { _ = MeetingLines.index(at: i * 3600 + 100, in: lines) } }
         }
         let few = find(in: short), many = find(in: long)
-        // 16 times the lines, and as many questions.
         #expect(many < few * 6, "\(few) in 500 lines, \(many) in 8000")
     }
 
@@ -142,7 +134,6 @@ struct MeetingUITests {
         #expect(app.undo?.run != nil)
     }
 
-    /// A card or a link can lead to a meeting that is gone: that is known, not an error to show.
     @Test func aMeetingTheServerDoesNotHaveIsKnownAsDeleted() async throws {
         let (_, store, _) = await stage()
         await #expect(throws: AcornError.self) { try await store.meetings.open("mtg_of_last_month") }

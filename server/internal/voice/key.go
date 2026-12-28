@@ -9,10 +9,6 @@ import (
 	"acorn/internal/native"
 )
 
-// CheckKey asks a provider of speech whether it takes its key, with a small,
-// free request that goes the way of all others. ElevenLabs keys may be limited
-// to some endpoints; listing one voice needs only "voices read", which voice
-// mode needs anyway.
 func CheckKey(ctx context.Context, rec native.ProviderRecord) error {
 	var err error
 	switch id := SpeechProvider(rec.ID); id {
@@ -25,7 +21,7 @@ func CheckKey(ctx context.Context, rec native.ProviderRecord) error {
 	}
 	var said *httpx.Error
 	if errors.As(err, &said) && said.Hint != "" {
-		return fmt.Errorf("%s %s", said.Message, said.Hint) // the settings show one line
+		return fmt.Errorf("%s %s", said.Message, said.Hint)
 	}
 	return err
 }

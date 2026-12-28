@@ -11,12 +11,6 @@ import (
 	"testing"
 )
 
-// TestJudgeAgainstHand measures the error rate of a model judge against
-// verdicts that were labelled by hand. It asks a model, so it runs on demand:
-//
-//	JUDGE=haiku go test ./eval/month -run TestJudgeAgainstHand -v
-//
-// Run it when the judge's model or one of its prompts changes.
 func TestJudgeAgainstHand(t *testing.T) {
 	name := os.Getenv("JUDGE")
 	if name == "" {
@@ -31,7 +25,6 @@ func TestJudgeAgainstHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := &Model{Name: name, Cache: t.TempDir(), Log: t.Logf}
-	// One question holds all things of one message, as in a real scoring.
 	groups := map[string][]int{}
 	for i, v := range all {
 		k := fmt.Sprint(i)
@@ -69,7 +62,6 @@ func TestJudgeAgainstHand(t *testing.T) {
 			continue
 		}
 		wrong++
-		// Done and none count the same.
 		if !(got[i] == SaysDone && v.Hand == SaysNone || got[i] == SaysNone && v.Hand == SaysDone) {
 			matters++
 		}
@@ -81,7 +73,6 @@ func TestJudgeAgainstHand(t *testing.T) {
 	}
 }
 
-// Writing down the verdicts must not change them.
 func TestRecordedJudgeScoresTheSame(t *testing.T) {
 	s := work(t)
 	r := Scripted{s, "hedging"}.Record(1, s.Days)
@@ -91,8 +82,20 @@ func TestRecordedJudgeScoresTheSame(t *testing.T) {
 	}
 }
 
-// Without its cache a second scoring asks the model again, so it must say
-// that the cache cannot be written. The verdict still counts.
+func TestJudgeNeverLogsItsRawAnswer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho 'a quote of the held set'\necho 'a quote of the held set' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	var log []string
+	m := &Model{Name: "x", Cache: filepath.Join(dir, "judge"), Log: func(f string, a ...any) { log = append(log, fmt.Sprintf(f, a...)) }}
+	m.Believes("note", "claim")
+	if len(log) != 3 || strings.Contains(strings.Join(log, " "), "quote") {
+		t.Errorf("logged %q, want three lines without the answer", log)
+	}
+}
+
 func TestJudgeSaysThatItsCacheFails(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho '[\"true\"]'\n"), 0o755); err != nil {

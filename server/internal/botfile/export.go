@@ -23,7 +23,6 @@ import (
 	"acorn/internal/vault"
 )
 
-// Deps are what the service works with.
 type Deps struct {
 	Store    *store.Store
 	Bots     *bots.Service
@@ -31,19 +30,15 @@ type Deps struct {
 	Pages    *pages.Service
 	Skills   *skills.Library
 	Memory   *memory.Service
-	// Web reads a bot from an address. It must reach only the public internet.
-	Web *http.Client
-	// CanRun says whether a brain is set up here.
-	CanRun func(domain.Brain) bool
+	Web      *http.Client
+	CanRun   func(domain.Brain) bool
 }
 
-// Service writes and reads bot files.
 type Service struct {
 	deps Deps
 	open *offers.Shelf[*offer]
 }
 
-// New returns the service.
 func New(d Deps) *Service {
 	deps.Check("botfile", d)
 	return &Service{deps: d, open: offers.New(func(o *offer) {
@@ -53,66 +48,52 @@ func New(d Deps) *Service {
 	})}
 }
 
-// Share is what a file of a bot would hold, for the user to check and choose.
 type Share struct {
-	Name     string         `json:"name"`
-	FileName string         `json:"fileName"`
-	Routines []ShareRoutine `json:"routines"`
-	Skills   []ShareSkill   `json:"skills"`
-	Pages    []SharePage    `json:"pages"`
-	// Connections and Secrets are names; the values stay here.
-	Connections []string `json:"connections"`
-	Secrets     []string `json:"secrets"`
-	// LeftOut says in sentences what cannot go along.
-	LeftOut  []string  `json:"leftOut"`
-	Findings []Finding `json:"findings"`
+	Name        string         `json:"name"`
+	FileName    string         `json:"fileName"`
+	Routines    []ShareRoutine `json:"routines"`
+	Skills      []ShareSkill   `json:"skills"`
+	Pages       []SharePage    `json:"pages"`
+	Connections []string       `json:"connections"`
+	Secrets     []string       `json:"secrets"`
+	LeftOut     []string       `json:"leftOut"`
+	Findings    []Finding      `json:"findings"`
 }
 
-// ShareRoutine is a routine of the bot.
 type ShareRoutine struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	When string `json:"when"`
 }
 
-// ShareSkill is a skill of the library.
 type ShareSkill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Files       int    `json:"files"`
 	Programs    int    `json:"programs"`
-	// Used: a text of the bot names it.
-	Used bool `json:"used"`
+	Used        bool   `json:"used"`
 }
 
-// SharePage is a page of the bot.
 type SharePage struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Format string `json:"format"`
 }
 
-// Finding is something private in a text.
 type Finding struct {
-	// Part is "bot", "routine:<id>", "page:<id>" or "skill:<name>".
 	Part  string `json:"part"`
-	Where string `json:"where"` // for people: "Instructions"
-	Kind  string `json:"kind"`  // secret | mail | phone | address | server
-	Text  string `json:"text"`  // what was found; of a secret only the start
+	Where string `json:"where"`
+	Kind  string `json:"kind"`
+	Text  string `json:"text"`
 }
 
-// Choice is what the user wants in the file.
 type Choice struct {
-	// Routines are ids; nil = all.
-	Routines *[]string `json:"routines"`
-	Skills   []string  `json:"skills"`
-	Pages    []string  `json:"pages"`
-	// KeepPrivate leaves what was found in the texts. The values of stored
-	// secrets are taken out all the same.
-	KeepPrivate bool `json:"keepPrivate"`
+	Routines    *[]string `json:"routines"`
+	Skills      []string  `json:"skills"`
+	Pages       []string  `json:"pages"`
+	KeepPrivate bool      `json:"keepPrivate"`
 }
 
-// gathered is everything that could go into a file, but the skills.
 type gathered struct {
 	bot         domain.Bot
 	routines    []domain.Routine
@@ -143,7 +124,6 @@ func (s *Service) gather(ctx context.Context, botID string) (g gathered, err err
 		return g, err
 	}
 	for _, c := range conns {
-		// One for all bots is needed only when the texts speak of it.
 		own := slices.Contains(g.bot.ConnectionIDs, c.ID) || slices.Contains(c.BotIDs, g.bot.ID)
 		if own || c.BotIDs == nil && mentions(text, c.Name) {
 			g.connections = append(g.connections, c.Name)
@@ -169,7 +149,6 @@ func (s *Service) gather(ctx context.Context, botID string) (g gathered, err err
 	return g, nil
 }
 
-// mentions looks for a name as a whole word.
 func mentions(text, name string) bool {
 	if name = strings.TrimSpace(name); name == "" {
 		return false
@@ -182,8 +161,6 @@ func (g gathered) usesSkill(name string) bool {
 	return mentions(g.bot.Instructions, "$"+name) || slices.ContainsFunc(g.routines, func(r domain.Routine) bool { return mentions(r.Prompt, "$"+name) })
 }
 
-// skillsToShare are the skills of the library, and sentences about what of
-// them cannot go along.
 func (s *Service) skillsToShare(ctx context.Context) (out []skills.Bundle, leftOut []string, err error) {
 	if !features.On(ctx, s.deps.Store, features.Skills) {
 		return nil, nil, nil
@@ -193,7 +170,6 @@ func (s *Service) skillsToShare(ctx context.Context) (out []skills.Bundle, leftO
 		return nil, nil, err
 	}
 	for _, sk := range list {
-		// One that cannot be read does not stop the others.
 		b, err := s.deps.Skills.Bundle(ctx, sk.Name)
 		if err != nil {
 			leftOut = append(leftOut, fmt.Sprintf("The skill $%s cannot be read: %s.", sk.Name, skills.Reason(err)))
@@ -207,7 +183,6 @@ func (s *Service) skillsToShare(ctx context.Context) (out []skills.Bundle, leftO
 	return out, leftOut, nil
 }
 
-// someOf names the first files of a list.
 func someOf(list []skills.File) string {
 	var names []string
 	for _, f := range list[:min(3, len(list))] {
@@ -220,7 +195,6 @@ func someOf(list []skills.File) string {
 	return out
 }
 
-// cleaner takes private things out of texts.
 type cleaner struct{ secrets *vault.Scrubber }
 
 func (s *Service) cleaner(ctx context.Context) (cleaner, error) {
@@ -228,7 +202,6 @@ func (s *Service) cleaner(ctx context.Context) (cleaner, error) {
 	return cleaner{sc}, err
 }
 
-// clean returns the text without private things, and what they were.
 func (c cleaner) clean(text string, rules []rule) (string, []hit) {
 	scrubbed := c.secrets.String(text)
 	out, hits := inspect(scrubbed, rules)
@@ -238,7 +211,6 @@ func (c cleaner) clean(text string, rules []rule) (string, []hit) {
 	return out, hits
 }
 
-// Look says what a file of the bot would hold.
 func (s *Service) Look(ctx context.Context, botID string) (Share, error) {
 	g, err := s.gather(ctx, botID)
 	if err != nil {
@@ -294,7 +266,7 @@ func (s *Service) Look(ctx context.Context, botID string) (Share, error) {
 			}
 			rules := keyShapes
 			if !f.IsText() {
-				rules = nil // but the values of the user's own secrets come out of these too
+				rules = nil
 			}
 			note("skill:"+b.Name, "Skill $"+b.Name+", "+f.Path, string(f.Data), rules)
 		}
@@ -303,7 +275,6 @@ func (s *Service) Look(ctx context.Context, botID string) (Share, error) {
 	return out, nil
 }
 
-// routineText is everything of a routine that a person wrote.
 func routineText(r domain.Routine) string {
 	parts := []string{r.Name, r.Prompt}
 	for _, t := range r.Triggers {
@@ -314,13 +285,12 @@ func routineText(r domain.Routine) string {
 	return strings.Join(parts, "\n")
 }
 
-// exportTrigger is what of a trigger means something on another server.
 func exportTrigger(t domain.Trigger) (trigger, bool) {
 	out := trigger{Type: t.Type}
 	switch {
 	case t.Type == domain.TriggerSchedule && t.Schedule != nil:
 		sc := *t.Schedule
-		sc.Timezone = "" // of the one who imports it
+		sc.Timezone = ""
 		out.Schedule = &sc
 	case t.Type == domain.TriggerWebhook:
 	case t.Type == domain.TriggerWatch && t.Watch != nil && t.Watch.Source.Kind != domain.WatchMCP:
@@ -332,8 +302,6 @@ func exportTrigger(t domain.Trigger) (trigger, bool) {
 	return out, true
 }
 
-// exportPermissions leaves out websites of the user's own network, as the
-// texts do: the names of their servers are private.
 func exportPermissions(p domain.BotPermissions, keepPrivate bool) permissions {
 	out := permissions{ManageBots: p.ManageBots, UseComputer: p.UseComputer, Shell: p.Shell, Network: p.Network, MessageBots: p.MessageBots}
 	if p.Internet != domain.InternetSites {
@@ -348,7 +316,6 @@ func exportPermissions(p domain.BotPermissions, keepPrivate bool) permissions {
 	return out
 }
 
-// Export writes the file of a bot. It returns its name too.
 func (s *Service) Export(ctx context.Context, botID string, ch Choice) ([]byte, string, error) {
 	g, err := s.gather(ctx, botID)
 	if err != nil {
@@ -402,7 +369,7 @@ func (s *Service) Export(ctx context.Context, botID string, ch Choice) ([]byte, 
 		}
 		p := g.pages[i]
 		h := pageHeader{Name: p.Name, Title: clean(p.Title), Format: p.Format}
-		if p.Name == pages.NameFrom(p.Title) { // it says the same as the title
+		if p.Name == pages.NameFrom(p.Title) {
 			h.Name = pages.NameFrom(h.Title)
 		}
 		for n := 1; h.Name == "" || slices.ContainsFunc(c.Pages, func(o pageHeader) bool { return o.Name == h.Name }); n++ {

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Approvals: the safety check, what was decided
-/// without the user, the rules, and how long a card waits.
 struct ApprovalSettingsView: View {
     @Environment(AcornStore.self) private var store
 
@@ -10,7 +8,6 @@ struct ApprovalSettingsView: View {
             if store.maySetUp {
                 SafetySettingsGroup()
                 DecisionsRow(botId: nil)
-                // Without suggestions the first one is empty: no gap for it.
                 VStack(alignment: .leading, spacing: 0) {
                     RuleSuggestionsGroup()
                     RulesEditor(botId: nil)

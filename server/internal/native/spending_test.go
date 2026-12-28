@@ -9,8 +9,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// A limit that a turn reaches stops it before its next model call, and what
-// it cost so far is still counted.
 func TestLimitStopsBetweenCalls(t *testing.T) {
 	f := &fakeAPI{t: t}
 	f.replies = append(f.replies, f.sse("openai_tool_calls.sse"), f.sse("openai_text.sse"))

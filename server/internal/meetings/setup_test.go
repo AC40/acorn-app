@@ -31,7 +31,6 @@ func TestInUse(t *testing.T) {
 	if err := r.s.Disconnect(ctx); err == nil {
 		t.Fatal("the only copy of a recording was removed")
 	}
-	// Deleted by the user, and gone at the joiner: nothing is in the way.
 	r.at.set("ended", "meeting_ended")
 	r.call("DELETE", "/api/meetings/"+rec.ID, nil, 204)
 	r.nothingLeft()
@@ -40,12 +39,10 @@ func TestInUse(t *testing.T) {
 	}
 }
 
-// One missed answer is a busy server, two are a joiner that is down; and the
-// apps hear of every change, also of one that a request of an app found.
 func TestOneMissedAnswerIsNotDown(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	r.stop() // the service also asks the joiner by itself, and an answer to that counts too
+	r.stop()
 	var down atomic.Bool
 	front(t, r, func(w http.ResponseWriter, q *http.Request, next http.Handler) {
 		if down.Load() {
@@ -56,7 +53,7 @@ func TestOneMissedAnswerIsNotDown(t *testing.T) {
 	})
 	state := func() string {
 		r.s.setup.mu.Lock()
-		r.s.setup.health.checkedAt = time.Time{}.Add(time.Hour) // long ago
+		r.s.setup.health.checkedAt = time.Time{}.Add(time.Hour)
 		r.s.setup.mu.Unlock()
 		return r.call("GET", "/api/meetings/setup", nil, 200)["joiner"].(map[string]any)["state"].(string)
 	}
@@ -93,8 +90,6 @@ func TestOneMissedAnswerIsNotDown(t *testing.T) {
 	}
 }
 
-// A list that cannot be read is not an empty list: writing it back would lose
-// what is in it.
 func TestAListThatCannotBeReadIsNotOverwritten(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -126,7 +121,6 @@ func TestAListThatCannotBeReadIsNotOverwritten(t *testing.T) {
 			t.Errorf("%s was overwritten: %s", key, raw)
 		}
 	}
-	// The end of the run must not wait for lists that stay broken.
 	for _, key := range []string{keySettings, keyLeftovers, keyMe, keyUpcoming} {
 		_ = r.st.SetSetting(ctx, key, "")
 	}
@@ -136,7 +130,7 @@ func TestTheJoinerOfTheUserIsReadAgainAfterAFailure(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	ctx := context.Background()
-	if err := r.st.SealSetting(ctx, keyRemote, string(domain.MustJSON(remoteJoiner{r.at.URL, "key"}))); err != nil {
+	if err := seal(ctx, r.st, keyRemote, string(domain.MustJSON(remoteJoiner{r.at.URL, "key"}))); err != nil {
 		t.Fatal(err)
 	}
 	r.key.broken.Store(true)
@@ -148,8 +142,6 @@ func TestTheJoinerOfTheUserIsReadAgainAfterAFailure(t *testing.T) {
 	}
 }
 
-// A setup that has only begun ends when the user takes the joiner away, and
-// does not come back as a failure.
 func TestTheJoinerIsTakenAwayDuringItsSetup(t *testing.T) {
 	t.Parallel()
 	if why := stack.Supported(); why != "" {
@@ -180,7 +172,7 @@ func TestTheJoinerIsTakenAwayDuringItsSetup(t *testing.T) {
 		if ok {
 			t.Fatal("the setup went on")
 		}
-	default: // it was stopped before it began
+	default:
 	}
 }
 
@@ -205,11 +197,10 @@ func TestTheSizeOfTheAudioIsMeasuredAgainAfterAChange(t *testing.T) {
 	}
 }
 
-// Addresses that cannot be opened any more must not lock the user out.
 func TestUnreadableCalendarAddressesCanBeRemoved(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	if err := r.st.SealSetting(context.Background(), keyFeeds, `[{"id":"a","url":"https://example.com/a.ics"}]`); err != nil {
+	if err := seal(context.Background(), r.st, keyFeeds, `[{"id":"a","url":"https://example.com/a.ics"}]`); err != nil {
 		t.Fatal(err)
 	}
 	r.key.broken.Store(true)

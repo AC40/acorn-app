@@ -8,8 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// characters cuts a text as the apps do: in Swift characters. One of them can
-// be several code points.
 func characters(all []string, p m) (text string, offset int) {
 	offset = min(int(p["offset"].(float64)), len(all))
 	end := min(offset+int(p["limit"].(float64)), len(all))
@@ -107,7 +105,7 @@ func TestReadingToolsAskWithTheirOwnName(t *testing.T) {
 }
 
 func TestRemindersThatAreLate(t *testing.T) {
-	w := newWorld(t, "Europe/Berlin", "reminders") // it is 4 March, 10:00
+	w := newWorld(t, "Europe/Berlin", "reminders")
 	w.b.answer = func(string, string, map[string]any) (any, error) {
 		return m{"lists": []string{"Home", "Work"}, "items": []m{
 			{"id": "1", "title": "yesterday", "dueDay": "2026-03-03"}, {"id": "2", "title": "today", "dueDay": "2026-03-04"},
@@ -165,7 +163,6 @@ func TestResultsOfTheOtherReadingTools(t *testing.T) {
 	w.want("contact_find", m{"query": " "}, true, "query is empty")
 }
 
-// A shared calendar can be changed, and its events hold the words of others.
 func TestAChangedEventOfOthersIsMarked(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin", "calendar")
 	w.b.answer = func(string, string, map[string]any) (any, error) {

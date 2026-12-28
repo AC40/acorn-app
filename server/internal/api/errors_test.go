@@ -10,8 +10,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// A file of more than 512 MB is too slow for a test over HTTP, and a full disk
-// cannot be made here. So this looks at the errors that come of them.
 func TestOnlyABodyOverItsLimitIsTooLarge(t *testing.T) {
 	large := fmt.Errorf("copy: %w", &http.MaxBytesError{Limit: MaxFileWrite})
 	var e *httpx.Error

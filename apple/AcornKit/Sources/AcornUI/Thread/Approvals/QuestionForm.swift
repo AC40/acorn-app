@@ -4,8 +4,6 @@ import UniformTypeIdentifiers
 import PhotosUI
 #endif
 
-/// The answer to a question of a bot: one click for a plain choice, else
-/// choices, words and files for each question, sent together.
 struct QuestionForm: View {
     var request: ApprovalRequest
     var busy: Bool
@@ -23,7 +21,6 @@ struct QuestionForm: View {
     #endif
 
     private var questions: [AskedQuestion] { request.allQuestions }
-    /// One question with one choice: a click on an option is the answer.
     private var isPlain: Bool { questions.count == 1 && !questions[0].multiple }
 
     var body: some View {
@@ -163,7 +160,6 @@ struct QuestionForm: View {
     }
 }
 
-/// A file being added to an answer.
 struct PendingAttachment: Identifiable, Equatable {
     var id = UUID()
     var name: String
@@ -171,7 +167,6 @@ struct PendingAttachment: Identifiable, Equatable {
     var error: AcornError?
 }
 
-/// Files added to an answer; each is uploaded at once.
 @MainActor @Observable final class AnswerFiles {
     var items: [PendingAttachment] = []
 

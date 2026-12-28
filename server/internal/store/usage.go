@@ -7,8 +7,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// usageMigration makes the usage table and fills it from the turn_summary
-// items of earlier turns (tokens only: they carry no cache or cost data).
 const usageMigration = `
 CREATE TABLE usage_records (
 	id                 TEXT PRIMARY KEY,
@@ -48,9 +46,6 @@ LEFT JOIN routines ro ON ro.id = json_extract(r.data, '$.routineId')
 WHERE s.kind = 'turn_summary' AND json_type(s.data, '$.usage') = 'object';
 `
 
-// UsageRecord is the token use (and cost, when known) of one model call
-// or one turn. InputTokens excludes cache reads and writes, which have
-// their own fields.
 type UsageRecord struct {
 	ID               string
 	At               time.Time
@@ -69,9 +64,9 @@ type UsageRecord struct {
 	CacheReadTokens  int64
 	CacheWriteTokens int64
 	CostUSD          *float64
-	CostSource       runtime.CostSource // "" without a cost
-	AudioSeconds     float64            // heard in a call
-	Characters       int64              // spoken in a call
+	CostSource       runtime.CostSource
+	AudioSeconds     float64
+	Characters       int64
 }
 
 const usageCols = `id, at, bot_id, bot_name, turn_id, routine_id, routine_name, source, brain_kind, agent_id, provider,
@@ -85,12 +80,10 @@ func scanUsage(row scanner) (r UsageRecord, err error) {
 	return r, rowErr("usage record", r.ID, err)
 }
 
-// InsertUsage stores a usage record.
 func (s *Store) InsertUsage(ctx context.Context, r UsageRecord) error {
 	return s.putUsage(ctx, "INSERT", r)
 }
 
-// PutUsage stores a usage record in place of the one with its id.
 func (s *Store) PutUsage(ctx context.Context, r UsageRecord) error {
 	return s.putUsage(ctx, "INSERT OR REPLACE", r)
 }
@@ -103,13 +96,11 @@ func (s *Store) putUsage(ctx context.Context, verb string, r UsageRecord) error 
 	return err
 }
 
-// UsageFilter selects usage records: from <= at < to; BotID "" = all bots.
 type UsageFilter struct {
 	From, To time.Time
 	BotID    string
 }
 
-// UsageRecords returns the records in the filter, oldest first.
 func (s *Store) UsageRecords(ctx context.Context, f UsageFilter) ([]UsageRecord, error) {
 	q, args := `SELECT `+usageCols+` FROM usage_records WHERE at >= ? AND at < ?`, []any{ms(f.From), ms(f.To)}
 	if f.BotID != "" {
@@ -118,8 +109,6 @@ func (s *Store) UsageRecords(ctx context.Context, f UsageFilter) ([]UsageRecord,
 	return list(ctx, s.db, scanUsage, q+` ORDER BY at`, args...)
 }
 
-// SpentByBot returns what each bot cost on API keys since from, real or
-// estimated. What agents say their use of a plan is worth is not in it.
 func (s *Store) SpentByBot(ctx context.Context, from time.Time) (map[string]float64, error) {
 	out := map[string]float64{}
 	return out, each(ctx, s.db, func(row scanner) error {

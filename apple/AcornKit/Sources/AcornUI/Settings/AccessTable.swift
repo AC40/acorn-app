@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// How many rows of a group show before "Show more": with 80 secrets, the
-/// page must still show what else there is.
 private let firstRows = 8
 
-/// What the user looks for on the page: by name, and by who has it.
 struct AccessFilter: Equatable {
     enum Show: String, CaseIterable, Identifiable {
         case everything, some, none
@@ -37,20 +34,16 @@ struct AccessFilter: Equatable {
     }
 }
 
-/// A group of the page as it shows now.
 struct AccessPart: Identifiable, Equatable {
     var group: AccessGroup
     var items: [AccessItem]
-    /// Behind "Show more".
     var rest: [AccessItem]
-    /// It has a last row to show more or fewer.
     var folds: Bool
     var id: AccessGroup { group }
 
     init?(_ group: AccessGroup, all: [AccessItem], open: Bool) {
         guard !all.isEmpty else { return nil }
         self.group = group
-        // One or two more rows are not worth a click.
         folds = all.count > firstRows + 2
         items = folds && !open ? Array(all.prefix(firstRows)) : all
         rest = folds && !open ? Array(all.dropFirst(firstRows)) : []
@@ -59,7 +52,6 @@ struct AccessPart: Identifiable, Equatable {
     var foldTitle: String { rest.isEmpty ? String(localized: "Show Fewer") : String(localized: "Show \(rest.count) More") }
 }
 
-/// Settings › Access: every bot and everything it may use, in one table.
 struct AccessView: View {
     @Environment(AcornStore.self) private var store
     @State private var opened: AccessItem?
@@ -145,8 +137,6 @@ struct AccessView: View {
     }
 }
 
-/// Things down, bots across. The names and "All" stay while the bots scroll
-/// sideways, and the bots stay on top while the page scrolls down.
 private struct AccessTable: View {
     var parts: [AccessPart]
     var open: (AccessItem) -> Void
@@ -156,7 +146,6 @@ private struct AccessTable: View {
     @State private var hovered: String?
     @State private var room: CGFloat = 0
 
-    /// The rows of both halves, which must agree on every height.
     private enum Row: Identifiable {
         case title(AccessGroup), item(AccessItem), fold(AccessPart)
         var id: String {
@@ -167,7 +156,6 @@ private struct AccessTable: View {
             }
         }
     }
-    /// More bots follow at the right edge.
     @State private var hasMore = false
     private var rows: [Row] { parts.flatMap { [.title($0.group)] + $0.items.map(Row.item) + ($0.folds ? [.fold($0)] : []) } }
 
@@ -175,11 +163,7 @@ private struct AccessTable: View {
     private var head: CGFloat { 44 + textScaled(32) }
     private var allWidth: CGFloat { max(44, textScaled(46)) }
 
-    /// The narrowest a bot may be. Many bots stand closer.
-    /// Ten fit in the window as it opens.
     private var least: CGFloat { store.bots.count > 6 ? max(43, textScaled(43)) : max(58, textScaled(64)) }
-    /// The width of a bot. When not all fit, half of one shows at the edge: a
-    /// clean cut there would hide that more bots follow.
     private var column: CGFloat {
         guard room > 0, CGFloat(store.bots.count) * least > room + 1 else { return least }
         return max(least, room / (max(1, (room / least - 0.5).rounded(.down)) + 0.5))
@@ -188,7 +172,6 @@ private struct AccessTable: View {
 
     var body: some View {
         let rows = rows
-        // How far the head can go down: to the last row.
         let travel = rows.reduce(0) { $0 + height($1) } - 2 * height(.title(.abilities))
         SettingsGroup(footer: String(localized: "New connections and secrets are shared with all bots by default unless restricted during setup.")) {
             HStack(alignment: .top, spacing: 0) {
@@ -230,7 +213,6 @@ private struct AccessTable: View {
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4 } action: { _, more in hasMore = more }
-                // More bots follow: the columns fade out at the edge.
                 .mask {
                     HStack(spacing: 0) {
                         Color.black
@@ -246,15 +228,12 @@ private struct AccessTable: View {
         }
     }
 
-    /// A title has no line over it: its space parts the groups.
     private func line(_ r: Row) -> Bool { if case .title = r { false } else { true } }
 
     private func hover(_ r: Row, _ over: Bool) {
         if case .title = r { return }
         if over { hovered = r.id } else if hovered == r.id { hovered = nil }
     }
-
-    // MARK: The first columns
 
     @ViewBuilder private func name(_ r: Row) -> some View {
         switch r {
@@ -300,14 +279,11 @@ private struct AccessTable: View {
         }
     }
 
-    // MARK: The bots
-
     @ViewBuilder private func cell(_ r: Row, _ bot: Bot) -> some View {
         switch r {
         case .title: Color.clear
         case .item(let item): AccessCell(item: item, bot: bot)
         case .fold(let part):
-            // What the hidden rows hold for this bot.
             let n = part.rest.count { store.allows($0, bot) }
             Text(part.rest.isEmpty ? "" : "+\(n)").font(.acornMicro).foregroundStyle(n > 0 ? AcornColor.inkSecondary : AcornColor.inkTertiary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -333,8 +309,6 @@ private struct AccessTable: View {
     }
 }
 
-/// One half of a row. The light under the pointer is a plain band, so that both
-/// halves look like one.
 private struct TableRow: ViewModifier {
     var height: CGFloat
     var line: Bool
@@ -350,7 +324,6 @@ private struct TableRow: ViewModifier {
     }
 }
 
-/// One crossing of the table: may this bot use this thing? Without a bot: all of them.
 private struct AccessCell: View {
     var item: AccessItem
     var bot: Bot?
@@ -365,7 +338,6 @@ private struct AccessCell: View {
 
     var body: some View {
         let share = share, who = bot?.name ?? String(localized: "All bots"), note = bot.flatMap { store.accessNote(item, $0) }
-        // A bot that has a part of it loses it with a click; "All" gives it to the rest.
         Button { store.setAccess(item, bot: bot, on: bot == nil ? share != .all : share == .none, wish: $wish) } label: {
             ShareMark(share: share, tint: bot == nil ? AcornColor.accent : AcornColor.moss, hovered: hovered)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

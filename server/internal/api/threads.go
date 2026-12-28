@@ -67,7 +67,6 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// messageBody is the body of a new or edited message.
 type messageBody struct {
 	Text        string                 `json:"text"`
 	Attachments []domain.AttachmentRef `json:"attachments"`
@@ -76,22 +75,19 @@ type messageBody struct {
 	Mentions    []domain.Mention       `json:"mentions"`
 	ReplyTo     *struct {
 		ItemID string `json:"itemId"`
-		Quote  string `json:"quote"` // only this part of the message
+		Quote  string `json:"quote"`
 	} `json:"replyTo"`
-	Quotes []engine.QuoteInput `json:"quotes"`
-	// Deliver (new messages only): "queue" (default), "steer" or "now";
-	// what happens when the bot is busy.
-	Deliver string `json:"deliver"`
+	Quotes  []engine.QuoteInput `json:"quotes"`
+	Deliver string              `json:"deliver"`
+	PageID  string              `json:"pageId"`
 }
 
-// messageInput checks the body and fills in the attachments from the uploads.
 func (s *Server) messageInput(r *http.Request, in *messageBody) (engine.MessageInput, error) {
 	m := engine.MessageInput{Text: in.Text, Attachments: in.Attachments, Voice: in.Voice, ClientID: in.ClientID,
 		Mentions: in.Mentions, Quotes: in.Quotes}
 	if m.Empty() {
 		return m, invalidErr("the message is empty")
 	}
-	// Attachments must be real uploads; fill in what the client left out.
 	if err := s.checkUploads(r, in.Attachments); err != nil {
 		return engine.MessageInput{}, err
 	}
@@ -101,11 +97,16 @@ func (s *Server) messageInput(r *http.Request, in *messageBody) (engine.MessageI
 		}
 		m.ReplyQuote = in.ReplyTo.Quote
 	}
+	if in.PageID != "" {
+		p, err := s.Store.Page(r.Context(), in.PageID)
+		if err != nil {
+			return engine.MessageInput{}, toNotFound(err, "page")
+		}
+		m = s.Engine.WordsOfPage(r.Context(), p, m)
+	}
 	return m, nil
 }
 
-// checkUploads makes sure that attachments are real uploads and fills in
-// what the client left out.
 func (s *Server) checkUploads(r *http.Request, atts []domain.AttachmentRef) error {
 	for i, a := range atts {
 		up, err := s.Store.Upload(r.Context(), a.ID)
@@ -146,14 +147,13 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// queueErr says why a queued message could not be changed.
 func queueErr(err error, tooLate string) error {
 	switch {
 	case errors.Is(err, engine.ErrNotQueued):
 		return httpx.Err(409, "not_queued", tooLate, "The bot already started on it. Send a new message instead.")
 	case errors.Is(err, engine.ErrCannotSteer):
 		return httpx.Err(409, "cannot_steer", "This bot cannot take a message while it works.",
-			"Leave it in the queue, or use Send now to stop the turn and send it.")
+			"Leave it in the queue, or use Interrupt to stop the turn and send it.")
 	case errors.Is(err, engine.ErrSteerNotReady):
 		return httpx.Err(409, "steer_not_ready", "The bot is still starting its turn.", "Try again in a moment.")
 	}
@@ -287,8 +287,6 @@ func (s *Server) removeQueued(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// getItem answers one item, so that a note can open its exact message: the
-// note knows the item, but not its thread or place.
 func (s *Server) getItem(w http.ResponseWriter, r *http.Request) error {
 	it, err := s.Store.Item(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -298,8 +296,6 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// react answers POST /api/items/{id}/reactions {emoji} (adds the user's
-// reaction) and DELETE /api/items/{id}/reactions?emoji= (removes it).
 func (s *Server) react(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Emoji string `json:"emoji"`

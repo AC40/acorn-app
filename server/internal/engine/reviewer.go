@@ -17,17 +17,11 @@ import (
 	"acorn/internal/usage"
 )
 
-// Sessions without tools that answer one question: the reviewers of the
-// safety check, some of them kept warm, and AskBare.
-
 const (
-	// reviewers is how many checks run at the same time.
 	reviewers = 4
-	// warmTime is how long a reviewer that nobody needed stays ready.
-	warmTime = 10 * time.Minute
+	warmTime  = 10 * time.Minute
 )
 
-// reviewer is a session that can only answer.
 type reviewer struct {
 	rt     runtime.Runtime
 	host   *reviewHost
@@ -39,15 +33,14 @@ type reviewer struct {
 type reviewPool struct {
 	mu    sync.Mutex
 	warm  map[string]*reviewer
-	busy  map[string]bool // a session for this brain is being opened
+	busy  map[string]bool
 	slots chan struct{}
 }
 
-// reviewHost gives a reviewer nothing: no tool of it is allowed.
 type reviewHost struct {
 	mu    sync.Mutex
 	usage *runtime.Usage
-	tool  string // a tool the reviewer started: its answer does not count
+	tool  string
 }
 
 func (h *reviewHost) Emit(ev runtime.Event) {
@@ -70,8 +63,6 @@ func (h *reviewHost) RequestPermission(_ context.Context, req runtime.Permission
 	return pickOption(req.Options, false)
 }
 
-// reviewBrain is what runs the check for a bot: the user's choice, else a
-// small model of the bot's own brain.
 func (e *Engine) reviewBrain(ctx context.Context, botID string) (runtime.Brain, error) {
 	if b := e.Approvals.SafetySettings(ctx).Brain; b != nil && e.CanRun(*b) {
 		return *b, nil
@@ -90,7 +81,6 @@ func reviewKey(b runtime.Brain) string {
 	return domain.HarnessKey(b) + ":" + b.Model + ":" + fmt.Sprint(b.Options)
 }
 
-// openBare opens a session that can only answer: no tools, no home of a bot.
 func (e *Engine) openBare(ctx context.Context, b runtime.Brain, system string) (*reviewer, error) {
 	f := e.factoryFor(b)
 	if f == nil {
@@ -121,8 +111,6 @@ func (e *Engine) openBare(ctx context.Context, b runtime.Brain, system string) (
 	return &reviewer{rt: rt, host: h, brain: b, system: system, since: time.Now()}, nil
 }
 
-// WarmReviewer opens a session for the next check, because an agent needs
-// some seconds to start.
 func (e *Engine) WarmReviewer(botID string) {
 	ctx := e.ctx
 	if ctx.Err() != nil {
@@ -130,7 +118,7 @@ func (e *Engine) WarmReviewer(botID string) {
 	}
 	b, err := e.reviewBrain(ctx, botID)
 	if err != nil || b.Kind != runtime.BrainACP {
-		return // an API answers at once
+		return
 	}
 	key := reviewKey(b)
 	p := &e.reviews
@@ -190,10 +178,7 @@ func (e *Engine) closeReviewers() {
 	}
 }
 
-// askOnce puts one question to a session, counts what it used under source and
-// closes the session.
 func (e *Engine) askOnce(ctx context.Context, r *reviewer, botID, prompt string, source runtime.UseSource) (string, error) {
-	// Closing an agent takes a moment; who asked need not wait for it.
 	defer func() {
 		end := func() { _ = r.rt.Close() }
 		if !e.spawn(end) {
@@ -201,7 +186,7 @@ func (e *Engine) askOnce(ctx context.Context, r *reviewer, botID, prompt string,
 		}
 	}()
 	if r.brain.Kind == runtime.BrainACP && !strings.HasPrefix(r.brain.AgentID, "claude") {
-		prompt = r.system + "\n\n" + prompt // not every agent takes a system prompt
+		prompt = r.system + "\n\n" + prompt
 	}
 	res, err := r.rt.Prompt(ctx, runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: prompt}}})
 	r.host.mu.Lock()
@@ -226,8 +211,6 @@ func (e *Engine) askOnce(ctx context.Context, r *reviewer, botID, prompt string,
 	return res.FinalText, nil
 }
 
-// AskReviewer puts one question to the reviewer of a bot, in a session that
-// is used once: nothing of an earlier check can touch the next one.
 func (e *Engine) AskReviewer(ctx context.Context, botID, prompt string) (answer, model string, err error) {
 	b, err := e.reviewBrain(ctx, botID)
 	if err != nil {
@@ -265,10 +248,6 @@ func (e *Engine) AskReviewer(ctx context.Context, botID, prompt string) (answer,
 	return answer, model, nil
 }
 
-// AskBare lets a bot's brain write something from a text that other people
-// have a say in, such as the transcript of a call. The session has no tools
-// and no access to the bot's home, so nothing in the text can make the bot
-// do anything. The bot's instructions and memories come along as background.
 func (e *Engine) AskBare(ctx context.Context, botID, system, prompt string, source runtime.UseSource) (answer string, err error) {
 	ctx, done := e.whileRunning(ctx)
 	defer func() {
@@ -304,10 +283,6 @@ func (e *Engine) AskBare(ctx context.Context, botID, system, prompt string, sour
 	return e.askOnce(ctx, r, bot.ID, prompt, source)
 }
 
-// AskPlain puts one question to a brain, with nothing of a bot in it: not its
-// instructions, not its memories. botID "" is a bot that does not exist yet;
-// then the brain is b, else the one of the bot. effort replaces the one that
-// the user chose for its chats; a brain without that setting ignores it.
 func (e *Engine) AskPlain(ctx context.Context, botID string, b domain.Brain, effort, system, prompt string, source runtime.UseSource) (answer string, err error) {
 	ctx, done := e.whileRunning(ctx)
 	defer func() {
@@ -326,7 +301,7 @@ func (e *Engine) AskPlain(ctx context.Context, botID string, b domain.Brain, eff
 	if err := e.overLimit(ctx, botID, b); err != nil {
 		return "", err
 	}
-	b.Options = maps.Clone(b.Options) // the one of the bot stays
+	b.Options = maps.Clone(b.Options)
 	if b.Options == nil {
 		b.Options = map[string]string{}
 	}

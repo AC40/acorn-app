@@ -11,7 +11,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// taskScript answers in a chat, and in a task waits when the prompt says so.
 func taskScript(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	text, answer := fakeruntime.PromptText(req), "chat answer"
 	if fakeruntime.SessionOf(r.Config()).TaskID() != "" {
@@ -45,7 +44,6 @@ func TestTasksAPI(t *testing.T) {
 	b := h.createBot("Ada", nil)
 	other := h.createBot("Bob", nil)
 
-	// Bad input is told clearly.
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "  "}, 400, nil)
 	h.do("POST", "/api/tasks", map[string]any{"botId": "nope", "prompt": "x"}, 404, nil)
 	h.do("GET", "/api/tasks?botId=nope", nil, 404, nil)
@@ -56,7 +54,6 @@ func TestTasksAPI(t *testing.T) {
 	h.do("POST", "/api/tasks/stop", map[string]any{}, 400, nil)
 	h.do("POST", "/api/tasks/stop", map[string]any{"botId": "nope"}, 404, nil)
 
-	// "Run in background" gives a task with a title, a card and a thread.
 	var task domain.Task
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "Compare train prices"}, 201, &task)
 	if task.OwnerID != b.ID || task.StartedBy != "user" || task.Title == "" || task.ThreadID == "" {
@@ -69,12 +66,10 @@ func TestTasksAPI(t *testing.T) {
 	h.waitItems(b.ThreadID, hasKind(domain.KindTasks, 1))
 	h.waitItems(task.ThreadID, hasKind(domain.KindAssistantMessage, 1))
 
-	// A message in the thread of the task goes on with it.
 	h.do("POST", "/api/threads/"+task.ThreadID+"/messages", map[string]any{"text": "and by bus?"}, 201, nil)
 	h.waitItems(task.ThreadID, hasKind(domain.KindAssistantMessage, 2))
 	h.waitTask(task.ID, domain.TaskDone)
 
-	// Lists by bot; stop one, stop all.
 	var one, two domain.Task
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "WAIT one"}, 201, &one)
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "WAIT two"}, 201, &two)
@@ -98,7 +93,6 @@ func TestTasksAPI(t *testing.T) {
 	}
 	h.waitTask(two.ID, domain.TaskStopped)
 
-	// Retry runs again; delete takes the task and its thread away.
 	h.do("POST", "/api/tasks/"+one.ID+"/retry", nil, 200, nil)
 	h.waitTask(one.ID, domain.TaskRunning)
 	h.do("DELETE", "/api/tasks/"+one.ID, nil, 204, nil)
@@ -106,8 +100,6 @@ func TestTasksAPI(t *testing.T) {
 	h.do("GET", "/api/threads/"+one.ThreadID+"/items", nil, 404, nil)
 }
 
-// A task is given the same uploads as a message: they must exist, and what
-// the server knows of a file counts, not what the client says.
 func TestTaskAttachmentsAreRealUploads(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, taskScript)

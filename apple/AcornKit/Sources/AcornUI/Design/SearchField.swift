@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The search field of a page or a panel: a glass, the text, a button to clear.
 struct SearchField: View {
     var prompt: String
     @Binding var text: String
@@ -20,7 +19,6 @@ struct SearchField: View {
                 #endif
                 .autocorrectionDisabled()
                 #if os(macOS)
-                // As in every search field of the Mac: escape empties it first.
                 .onKeyPress(.escape) {
                     guard !text.isEmpty else { return .ignored }
                     text = ""
@@ -34,7 +32,6 @@ struct SearchField: View {
             }
         }
         #if os(iOS)
-        // Inside a page; the search of a whole page is `acornSearch`.
         .padding(.horizontal, 14).padding(.vertical, 10)
         .acornPill(AcornColor.control, stroke: .clear)
         #else
@@ -45,7 +42,6 @@ struct SearchField: View {
     }
 }
 
-/// A short state on a row: "Now", "Pinned".
 struct Tag: View {
     var title: String
     var tint: Color

@@ -21,7 +21,6 @@ struct AutosaveTests {
         #expect(patch.name == nil && patch.role == "Something new" && patch.avatar == nil)
     }
 
-    /// A field that is saved when the user leaves it, like "Message when joining".
     @Test func aFieldNobodyChangedIsNotSaved() {
         var field = SavedText()
         field.load(" Hello, I take notes. ", isEditing: false)
@@ -32,7 +31,6 @@ struct AutosaveTests {
         #expect(field.text == "Hello " && field.change == "Hello", "an edit stays")
         field.text = ""
         #expect(field.change == "", "an empty field is a change too")
-        // In the field, but nothing typed: what comes from elsewhere is not written back.
         field.load("One", isEditing: false)
         field.load("Two", isEditing: true)
         #expect(field.text == "Two" && field.change == nil)
@@ -51,6 +49,16 @@ struct AutosaveTests {
         #expect(typing == "Study ", "the space before the next word stays")
     }
 
+    @Test func aConflictWaitsForTheUserButClosingThePageNeverLosesTheText() {
+        #expect(!BotInstructionsSection.shouldSave(closing: false, changedElsewhere: true))
+        #expect(BotInstructionsSection.shouldSave(closing: true, changedElsewhere: true))
+        #expect(BotInstructionsSection.shouldSave(closing: false, changedElsewhere: false))
+    }
+
+    @Test func allBotsJoinBehindTheLead() {
+        #expect(GroupEditor.keepingTheLead(of: ["c", "a"], adding: ["a", "b", "c"]) == ["c", "a", "b"])
+    }
+
     @Test func savesOneAfterTheOtherAndOnlyTheNewest() async throws {
         let saver = Autosaver()
         var sent: [Int] = []
@@ -63,8 +71,6 @@ struct AutosaveTests {
         #expect(saver.error != nil)
     }
 
-    /// The page is closed while an older save still runs, so only `onError`
-    /// can tell that the last edit was lost.
     @Test func theLastSaveOfAClosedPageReportsItsError() async throws {
         let saver = Autosaver()
         var told: [URLError.Code] = [], firstRuns = false

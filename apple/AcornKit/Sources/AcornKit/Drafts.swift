@@ -1,16 +1,12 @@
 import Foundation
 import Observation
 
-/// A file in a message that is not sent yet. Its bytes are on this device
-/// (`Outbox.url(of:)`) until the message is sent.
 public struct DraftFile: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var mimeType: String
     public var size: Int
-    /// The server's copy once it is uploaded.
     public var ref: AttachmentRef?
-    /// A long paste that became a file; one click makes it text again.
     public var pasted: Bool?
 
     public init(id: String = UUID().uuidString, name: String, mimeType: String, size: Int, ref: AttachmentRef? = nil, pasted: Bool? = nil) {
@@ -22,7 +18,6 @@ public struct DraftFile: Codable, Hashable, Identifiable, Sendable {
         self.pasted = pasted
     }
 
-    /// A file the server has already (a queued message being changed).
     public init(_ ref: AttachmentRef) {
         self.init(id: "ref-" + ref.id, name: ref.name, mimeType: ref.mimeType, size: ref.size, ref: ref)
     }
@@ -30,7 +25,6 @@ public struct DraftFile: Codable, Hashable, Identifiable, Sendable {
     public var isImage: Bool { mimeType.hasPrefix("image/") }
 }
 
-/// A quote in the message field.
 public struct DraftQuote: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var quote: MessageQuote
@@ -40,43 +34,41 @@ public struct DraftQuote: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Everything in the message field.
 public struct MessageDraft: Codable, Hashable, Sendable {
     public var text: String
     public var mentions: [Mention]
     public var files: [DraftFile]
     public var replyTo: ReplyRef?
     public var quotes: [DraftQuote]
+    public var writtenByPage: String?
 
-    public init(text: String = "", mentions: [Mention] = [], files: [DraftFile] = [], replyTo: ReplyRef? = nil, quotes: [DraftQuote] = []) {
+    public init(text: String = "", mentions: [Mention] = [], files: [DraftFile] = [], replyTo: ReplyRef? = nil, quotes: [DraftQuote] = [],
+                writtenByPage: String? = nil) {
         self.text = text
         self.mentions = mentions
         self.files = files
         self.replyTo = replyTo
         self.quotes = quotes
+        self.writtenByPage = writtenByPage
     }
 
-    /// Nothing the user would miss.
     public var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty && replyTo == nil && quotes.isEmpty
     }
 
-    /// Whether it says something: a text, a file, or a comment on a quote.
     public var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty || quotes.contains { $0.quote.hasComment }
     }
 
-    /// This draft with another one added below it, so that neither is lost
-    /// when both want the message field.
     public func adding(_ other: MessageDraft) -> MessageDraft {
         if other.isEmpty { return self }
         if isEmpty { return other }
         let texts = [text, other.text].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return MessageDraft(text: texts.joined(separator: "\n\n"), mentions: mentions + other.mentions, files: files + other.files,
-                            replyTo: replyTo ?? other.replyTo, quotes: quotes + other.quotes)
+                            replyTo: replyTo ?? other.replyTo, quotes: quotes + other.quotes,
+                            writtenByPage: writtenByPage ?? other.writtenByPage)
     }
 
-    /// One line for a list.
     public var summary: String {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !line.isEmpty { return line }
@@ -87,8 +79,6 @@ public struct MessageDraft: Codable, Hashable, Sendable {
     }
 }
 
-/// What stands unsent in the message fields, one draft per thread. Kept on
-/// this device, because the system may end the app at any time.
 @MainActor
 final class OpenDrafts {
     private(set) var drafts: [String: MessageDraft] = [:]
@@ -105,7 +95,6 @@ final class OpenDrafts {
         set {
             guard newValue != self[threadId] else { return }
             drafts[threadId] = newValue.isEmpty ? nil : newValue
-            // An empty field is saved at once: a sent message must not come back.
             if newValue.isEmpty { save(); return }
             guard saving == nil else { return }
             saving = Task { [weak self] in
@@ -123,7 +112,6 @@ final class OpenDrafts {
         try? data.write(to: url, options: .atomic)
     }
 
-    /// Writes the drafts a last time, and nothing after it.
     func stop() {
         save()
         url = nil

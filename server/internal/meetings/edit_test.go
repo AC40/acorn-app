@@ -62,7 +62,6 @@ func TestSpeakersActionsAndExports(t *testing.T) {
 	if json.Unmarshal([]byte(get("json")), &j) != nil || len(j["segments"].([]any)) != 3 {
 		t.Fatal(j)
 	}
-	// Found again, deleted, and gone from the list.
 	if h := r.call("GET", "/api/meetings?q=talked", nil, 200)["hits"].([]any); len(h) != 1 {
 		t.Fatal(h)
 	}
@@ -113,7 +112,6 @@ func TestANameHasNoLineBreak(t *testing.T) {
 	r.call("PATCH", path, map[string]any{"mergeInto": "s9"}, 404)
 }
 
-// Meetings that version 0.3.0 stored have speakers without a kind.
 func TestSpeakersOfOlderMeetings(t *testing.T) {
 	t.Parallel()
 	for label, want := range map[string]string{"speaker_3": domain.SpeakerVoice, "me": domain.SpeakerMe, "others": domain.SpeakerOthers, "Anna": domain.SpeakerPerson} {

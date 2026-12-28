@@ -9,14 +9,11 @@ import (
 	"acorn/internal/domain"
 )
 
-// Limits of the quotes in one message.
 const (
-	maxQuotes         = 20
+	MaxQuotes         = 20
 	quoteCommentRunes = 4000
 )
 
-// QuoteInput is one quote of a new message: a part of a message of the
-// thread (ItemID) or lines of a file (File), with the user's comment.
 type QuoteInput struct {
 	ItemID  string             `json:"itemId"`
 	File    *domain.QuotedFile `json:"file"`
@@ -24,8 +21,6 @@ type QuoteInput struct {
 	Comment string             `json:"comment"`
 }
 
-// Empty reports whether a message says nothing: no text, no file and
-// no comment on a quote.
 func (m MessageInput) Empty() bool {
 	if strings.TrimSpace(m.Text) != "" || len(m.Attachments) > 0 {
 		return false
@@ -38,10 +33,9 @@ func (m MessageInput) Empty() bool {
 	return true
 }
 
-// quoteRefs checks the quotes of a new message and makes what is stored.
 func (e *Engine) quoteRefs(ctx context.Context, bot domain.Bot, in []QuoteInput) ([]domain.Quote, error) {
-	if len(in) > maxQuotes {
-		return nil, fmt.Errorf("%w: at most %d quotes in one message", ErrBadReply, maxQuotes)
+	if len(in) > MaxQuotes {
+		return nil, fmt.Errorf("%w: at most %d quotes in one message", ErrBadReply, MaxQuotes)
 	}
 	var out []domain.Quote
 	for _, q := range in {
@@ -61,7 +55,7 @@ func (e *Engine) quoteRefs(ctx context.Context, bot domain.Bot, in []QuoteInput)
 			f.ToLine = max(f.FromLine, f.ToLine)
 			f.Name = path.Base(f.Path)
 			quote.File = &f
-			quote.Quote = domain.Truncate(text, replyPartRunes)
+			quote.Quote = domain.Truncate(text, ReplyPartRunes)
 			quote.Excerpt = domain.Truncate(oneLine(text), replyExcerptRunes)
 			quote.Author = domain.Author{Type: domain.AuthorSystem}
 		} else {
@@ -79,8 +73,6 @@ func (e *Engine) quoteRefs(ctx context.Context, bot domain.Bot, in []QuoteInput)
 	return out, nil
 }
 
-// quoteLines tells the brain which passages the user quotes and what they
-// say about each. "" for none.
 func (e *Engine) quoteLines(ctx context.Context, bot domain.Bot, quotes []domain.Quote) string {
 	if len(quotes) == 0 {
 		return ""
@@ -112,8 +104,6 @@ func (e *Engine) quoteLines(ctx context.Context, bot domain.Bot, quotes []domain
 	return b.String()
 }
 
-// quotedBots are the members whose messages a group message quotes, each
-// once, in the order of the quotes.
 func quotedBots(quotes []domain.Quote, members map[string]bool) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -127,8 +117,6 @@ func quotedBots(quotes []domain.Quote, members map[string]bool) []string {
 	return out
 }
 
-// sentBefore finds a message an app sends again because it never got the
-// answer to the first try.
 func (e *Engine) sentBefore(ctx context.Context, threadID, clientID string) (domain.Item, bool) {
 	if clientID == "" {
 		return domain.Item{}, false

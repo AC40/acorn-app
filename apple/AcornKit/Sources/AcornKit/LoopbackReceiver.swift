@@ -1,27 +1,12 @@
 import Foundation
 import Network
 
-/// Receives the answer of a browser sign-in on this device.
-///
-/// Sign-in servers send the browser back to a return address. Many accept
-/// only `https` addresses or an address on the device itself
-/// (`http://127.0.0.1:port/…`, RFC 8252 section 7.3). An Acorn server on a
-/// home network or a tailnet is reached over plain `http`, so it cannot be
-/// that address. The app then listens here, takes the answer and hands it to
-/// the server (`APIClient.finishOAuth`).
-///
-/// The listener accepts connections from this device only and answers one
-/// path. Everything else gets a 404.
 public final class LoopbackReceiver: Sendable {
     public enum Reply: Sendable {
-        /// Send the browser on (to the app link that closes the sign-in sheet).
         case redirect(URL)
-        /// Show a small page.
         case page(title: String, body: String)
     }
 
-    /// Tried first, so that the return address (and with it the app's
-    /// registration at the sign-in server) stays the same between sign-ins.
     public static let preferredPort: UInt16 = 47816
     public static let path = "/oauth/callback"
 
@@ -32,7 +17,6 @@ public final class LoopbackReceiver: Sendable {
     private let handler: @Sendable ([String: String]) async -> Reply
     private static let queue = DispatchQueue(label: "acorn.loopback-receiver")
 
-    /// Starts listening on the preferred port, or on any free port when it is taken.
     public static func start(handler: @escaping @Sendable ([String: String]) async -> Reply) async throws -> LoopbackReceiver {
         do {
             return try await open(port: preferredPort, handler: handler)
@@ -63,7 +47,7 @@ public final class LoopbackReceiver: Sendable {
                     break
                 }
             }
-            listener.newConnectionHandler = { $0.cancel() } // replaced below, before any browser knows the port
+            listener.newConnectionHandler = { $0.cancel() }
             listener.start(queue: queue)
         }
         let receiver = LoopbackReceiver(listener: listener, port: bound, handler: handler)
@@ -120,7 +104,6 @@ public final class LoopbackReceiver: Sendable {
         connection.send(content: Data((head + "\r\n").utf8) + payload, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    /// The query of a `GET /oauth/callback?…` request head, or nil for any other request.
     static func query(ofRequest head: String) -> [String: String]? {
         let parts = head.prefix { $0 != "\r" && $0 != "\n" }.split(separator: " ")
         guard parts.count >= 2, parts[0] == "GET",
@@ -144,7 +127,6 @@ public final class LoopbackReceiver: Sendable {
     }
 }
 
-/// True for the first caller only: a listener can report more than one state.
 private final class OneShot: @unchecked Sendable {
     private let lock = NSLock()
     private var taken = false

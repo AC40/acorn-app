@@ -28,7 +28,6 @@ func TestNightlyVersions(t *testing.T) {
 		t.Fatalf("it is there at once: %+v", st)
 	}
 
-	// The next night, without the day that a release waits.
 	r.ticks(ctx, 100)
 	if r.launched != 0 {
 		t.Fatal("not at noon")
@@ -56,8 +55,6 @@ func TestNightlyVersions(t *testing.T) {
 	}
 }
 
-// A computer that sleeps at night takes a nightly version the next day,
-// before another one starts the wait again.
 func TestNightlyVersionsByDay(t *testing.T) {
 	r, ctx := newRig(t), t.Context()
 	r.night = "0.5.0-nightly.7"
@@ -89,11 +86,10 @@ func TestWhoHasNoNightlyVersions(t *testing.T) {
 	}
 	r = newRig(t)
 	r.Way = func() Way { return Way{CanNightlies: true} }
-	r.Source.Nightly = "" // releases from another place
+	r.Source.Nightly = ""
 	if err := r.SetNightlies(ctx, true); code(err) != "not_possible" || r.Status(ctx).CanNightlies {
 		t.Fatal(err)
 	}
-	// A nightly version is no development build.
 	a := around{goos: "linux", version: "0.4.5-nightly.9", program: "/p/acorn", cgroup: userUnit, pid: 7,
 		mainPID: func(string, bool) int { return 7 }, writable: func(string) bool { return true }}
 	if w := a.way(); !w.Can || !w.CanAuto {

@@ -8,22 +8,20 @@ import UIKit
 import AppKit
 #endif
 
-/// The files in the message field. Their bytes are in the outbox on this
-/// device from the moment they are attached; the upload starts at once and
-/// the message does not wait for it.
 @MainActor
 @Observable
 final class DraftFiles {
     private(set) var list: [DraftFile] = []
     private(set) var uploading: Set<String> = []
-    /// Files the server refused.
     private(set) var problems: [String: AcornError] = [:]
-    /// Files being read from the disk or the photo library.
     private(set) var reading = 0
-    /// Tells the message field that a file could not be attached.
     @ObservationIgnored var onError: (AcornError) -> Void = { _ in }
 
     var isEmpty: Bool { list.isEmpty }
+    var picturesWidth: CGFloat? {
+        guard list.allSatisfy(\.isImage) else { return nil }
+        return CGFloat(list.count + min(reading, 1)) * (DraftFileRow.pictureSide + DraftFileRow.spacing)
+    }
 
     func set(_ files: [DraftFile], store: AcornStore) {
         list = files
@@ -31,8 +29,7 @@ final class DraftFiles {
         for f in files { upload(f, store: store) }
     }
 
-    /// Lets go of the files without deleting them: a message took them.
-    func handOver() {
+    func releaseWithoutDeleting() {
         list = []
         problems = [:]
     }
@@ -44,7 +41,6 @@ final class DraftFiles {
         store.outbox.discard([file])
     }
 
-    /// Attaches files from the disk, in the order they came.
     func add(_ urls: [URL], store: AcornStore) {
         guard !urls.isEmpty else { return }
         reading += 1
@@ -61,7 +57,6 @@ final class DraftFiles {
         }
     }
 
-    /// Attaches something that has to be read first (a photo, a dropped picture).
     func add(store: AcornStore, _ read: @escaping () async throws -> (name: String, mime: String, data: Data)) {
         reading += 1
         Task {
@@ -86,7 +81,6 @@ final class DraftFiles {
         }
     }
 
-    /// Puts a changed picture in the place of the old one.
     func replace(_ file: DraftFile, name: String, mime: String, data: Data, store: AcornStore) {
         guard let i = list.firstIndex(where: { $0.id == file.id }) else { return }
         do {
@@ -106,14 +100,12 @@ final class DraftFiles {
         Task {
             do { _ = try await store.outbox.upload(file) } catch {
                 let e = AcornError.from(error)
-                // Without a connection the file goes along with the message later.
                 if list.contains(where: { $0.id == file.id }), !e.canWait, !(error is CancellationError), e.code != "cancelled" { problems[file.id] = e }
             }
             uploading.remove(file.id)
         }
     }
 
-    /// Reads a file away from the main thread: it can be large, or still in iCloud.
     static func read(_ url: URL) async throws -> (data: Data, mime: String) {
         try await Task.detached(priority: .userInitiated) {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -132,7 +124,6 @@ final class DraftFiles {
 
 #if os(iOS)
 extension PhotosPickerItem {
-    /// The chosen photo as a JPEG, made away from the main thread.
     func jpeg() async throws -> Data {
         // The library gives HEIC and RAW, which not every model reads: never those under the name of a JPEG.
         guard let data = try await loadTransferable(type: Data.self),
@@ -144,21 +135,18 @@ extension PhotosPickerItem {
 }
 #endif
 
-// MARK: - The row above the text
-
-/// The attached files: pictures as small previews, all else as chips.
 struct DraftFileRow: View {
     var files: DraftFiles
-    /// Opens a picture to draw on it.
     var onDraw: (DraftFile) -> Void
-    /// Puts a pasted text back into the field.
     var onText: (DraftFile) -> Void
     @Environment(AcornStore.self) private var store
     @State private var preview: URL?
+    static let pictureSide: CGFloat = PlatformTouch.isTouch ? 48 : 56
+    static let spacing: CGFloat = 8
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Self.spacing) {
                 ForEach(files.list) { f in
                     Group { if f.isImage { picture(f) } else { chip(f) } }
                         .transition(.pop)
@@ -167,7 +155,6 @@ struct DraftFileRow: View {
                     ProgressView().controlSize(.small).frame(width: 28).accessibilityLabel("Reading files")
                 }
             }
-            // Room for the round buttons at the corners of the pictures.
             .padding(.top, 5).padding(.trailing, 5)
         }
         .animation(Motion.quick, value: files.list.map(\.id))
@@ -178,7 +165,7 @@ struct DraftFileRow: View {
     private func picture(_ f: DraftFile) -> some View {
         Button { onDraw(f) } label: {
             DraftThumbnail(file: f)
-                .frame(width: 56, height: 56)
+                .frame(width: Self.pictureSide, height: Self.pictureSide)
                 .overlay {
                     if files.problems[f.id] != nil {
                         Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 15)).foregroundStyle(AcornColor.rust)
@@ -196,10 +183,9 @@ struct DraftFileRow: View {
         .overlay(alignment: .topTrailing) {
             Button { files.remove(f, store: store) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .heavy))
-                    .foregroundStyle(AcornColor.onInk)
+                    .foregroundStyle(AcornColor.ink)
                     .frame(width: 17, height: 17)
-                    .background(AcornColor.ink, in: Circle())
-                    // Larger than it looks, for a finger.
+                    .acornPill(AcornColor.raised, stroke: AcornColor.hairlineStrong)
                     .padding(6).contentShape(Rectangle()).padding(-6)
             }
             .buttonStyle(.plain)
@@ -275,8 +261,6 @@ struct DraftFileRow: View {
 }
 
 extension AcornStore {
-    /// The bytes of a file in a draft: from this device, or from the server
-    /// for a file of a queued message.
     func bytes(of f: DraftFile) async throws -> Data {
         if let data = outbox.data(of: f) { return data }
         guard let ref = outbox.ref(of: f) else { throw AcornError(code: "file_gone", message: String(localized: "“\(f.name)” is no longer on this device.")) }
@@ -284,7 +268,6 @@ extension AcornStore {
     }
 }
 
-/// A small picture of an attached image, made without decoding all of it.
 struct DraftThumbnail: View {
     var file: DraftFile
     @Environment(AcornStore.self) private var store
@@ -292,7 +275,6 @@ struct DraftThumbnail: View {
     @State private var failed = false
 
     var body: some View {
-        // The picture must not decide the size: it fills what it is given.
         Color.clear
             .overlay {
                 if let image {

@@ -10,9 +10,7 @@ import (
 	"acorn/internal/domain"
 )
 
-// Found is a file a bot named in its text or in a tool call.
 type Found struct {
-	// Handle is the bot whose home the file is in; "" for the shared folder.
 	Handle string
 	File   domain.FileEntry
 	Line   int
@@ -20,16 +18,12 @@ type Found struct {
 
 var lineSuffix = regexp.MustCompile(`(?::(\d{1,7})(?::\d{1,7})?|#L(\d{1,7})(?:-L?\d{1,7})?)$`)
 
-// Find looks up a path as a bot writes it: absolute, with "~/", relative to
-// its home, as a file:// link, with a line number at the end. It finds only
-// files the files API can open: in a bot's home and in the shared folder.
 func (m *Manager) Find(handle, written string) (Found, bool) {
 	p := strings.TrimSpace(written)
 	p = strings.TrimPrefix(p, "file://")
 	if p == "" || len(p) > 1024 || strings.ContainsAny(p, "\x00\n") {
 		return Found{}, false
 	}
-	// A name may really end like a line number: the whole name goes first.
 	if f, ok := m.find(handle, p); ok {
 		return f, true
 	}
@@ -57,7 +51,6 @@ func (m *Manager) find(handle, p string) (Found, bool) {
 			handle = ""
 			break
 		}
-		// <data>/bots/<handle>/home/…
 		inBots, err := filepath.Rel(filepath.Join(m.dataDir, "bots"), clean)
 		if err != nil {
 			return Found{}, false

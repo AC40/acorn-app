@@ -13,9 +13,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// Files put in order: move, rename, new folder and zip.
-
-// maxFilePaths is how many files one request may name.
 const maxFilePaths = 1000
 
 func fileOpErr(err error) error {
@@ -108,10 +105,8 @@ func (s *Server) zipFiles(w http.ResponseWriter, r *http.Request) error {
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": z.Name}))
 	h.Set("Cache-Control", "no-store")
 	if err := z.Write(r.Context(), w); err != nil {
-		// The answer has begun: only a broken connection says that the zip
-		// is not whole.
 		s.Log.Warn("files: zip stopped", "err", err)
-		panic(http.ErrAbortHandler)
+		breakOffAnswer()
 	}
 	return nil
 }

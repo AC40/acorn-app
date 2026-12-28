@@ -34,7 +34,6 @@ func (h *harness) deleted() []domain.DeletedThing {
 	return ds
 }
 
-// say sends a message and waits for the echo.
 func (h *harness) say(b domain.Bot, text string) []domain.Item {
 	h.t.Helper()
 	h.do("POST", "/api/threads/"+b.ThreadID+"/messages", map[string]any{"text": text}, 201, nil)
@@ -84,7 +83,6 @@ func TestChatListPinsSectionsHiddenMuted(t *testing.T) {
 	if p := l.Chats[c.ID]; !p.Hidden || !p.Muted {
 		t.Fatalf("place %+v", p)
 	}
-	// Pinning a hidden chat shows it; deleting a section frees its chats.
 	l = domain.ChatList{} // Unmarshal would keep old map entries
 	h.do("PATCH", "/api/chat-list/chats/"+c.ID, map[string]any{"pinned": true, "muted": false}, 200, &l)
 	if _, ok := l.Chats[c.ID]; ok {
@@ -95,7 +93,6 @@ func TestChatListPinsSectionsHiddenMuted(t *testing.T) {
 	if len(l.Sections) != 1 || l.Chats[a.ID].SectionID != "" {
 		t.Fatalf("after delete %+v", l)
 	}
-	// A deleted bot leaves the list and comes back to its pin.
 	h.do("DELETE", "/api/bots/"+b.ID, nil, 204, nil)
 	h.do("GET", "/api/chat-list", nil, 200, &l)
 	if strings.Join(l.Pins, ",") != c.ID {
@@ -109,7 +106,7 @@ func TestChatListPinsSectionsHiddenMuted(t *testing.T) {
 	}
 }
 
-func TestSnoozeNote(t *testing.T) { // not parallel: it counts milliseconds
+func TestSnoozeNote(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	b := h.createBot("Ada", nil)
@@ -125,7 +122,6 @@ func TestSnoozeNote(t *testing.T) { // not parallel: it counts milliseconds
 	if got.SnoozedUntil == nil {
 		t.Fatal("note not snoozed")
 	}
-	// "Mark all read" leaves a snoozed note alone.
 	h.do("POST", "/api/notifications/read", map[string]any{"all": true}, 204, nil)
 	var ns []domain.Notification
 	h.until("the note to come back", func() bool {
@@ -170,7 +166,6 @@ func TestReadNotesReachTheOtherDevices(t *testing.T) {
 	if got := read(map[string]any{"ids": ids[:1]}); !slices.Equal(got, ids[:1]) {
 		t.Fatalf("one read: %v", got)
 	}
-	// The one that is read already changes nothing.
 	if got := read(map[string]any{"all": true}); len(got) != 2 || slices.Contains(got, ids[0]) {
 		t.Fatalf("all read: %v", got)
 	}
@@ -188,7 +183,7 @@ func TestMarkUnread(t *testing.T) {
 		t.Fatalf("unread %d", n)
 	}
 	h.do("POST", "/api/threads/"+b.ThreadID+"/unread", nil, 204, nil)
-	h.do("POST", "/api/threads/"+b.ThreadID+"/unread", nil, 204, nil) // twice is the same
+	h.do("POST", "/api/threads/"+b.ThreadID+"/unread", nil, 204, nil)
 	if n := h.bots()[b.ID].UnreadCount; n != 1 {
 		t.Fatalf("unread %d, want 1", n)
 	}
@@ -237,7 +232,6 @@ func TestDeletedBotComesBackWhole(t *testing.T) {
 	if len(ds) != 1 || ds[0].Kind != "bot" || ds[0].PurgeAt == nil || ds[0].Avatar == nil {
 		t.Fatalf("deleted list %+v", ds)
 	}
-	// Its schedule came due many times while it was away.
 	trig := r.Triggers[0]
 	missed := time.Now().Add(-72 * time.Hour)
 	trig.State.NextRunAt = &missed
@@ -245,7 +239,7 @@ func TestDeletedBotComesBackWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	other := h.createBot("Ada", nil) // takes the handle
+	other := h.createBot("Ada", nil)
 	if other.Handle != a.Handle {
 		t.Fatalf("handle %q", other.Handle)
 	}
@@ -282,7 +276,7 @@ func TestDeletedBotComesBackWhole(t *testing.T) {
 	if len(rules) != 1 || len(ms) != 1 || strings.Join(g.MemberIDs, ",") != a.ID+","+b.ID {
 		t.Fatalf("rules %d memories %d members %v", len(rules), len(ms), g.MemberIDs)
 	}
-	h.say(back, "still there?") // it works again
+	h.say(back, "still there?")
 }
 
 func TestPurge(t *testing.T) {
@@ -310,7 +304,7 @@ func TestPurge(t *testing.T) {
 	if _, err := h.app.Pages.CreateCollection(ctx, page, pages.NewCollection{Name: "deals", Columns: []pages.ColumnInput{{Name: "who", Type: "text"}}}, pages.UserActor("")); err != nil {
 		t.Fatal(err)
 	}
-	h.do("DELETE", "/api/deleted/bot/"+a.ID, nil, 404, nil) // live: never
+	h.do("DELETE", "/api/deleted/bot/"+a.ID, nil, 404, nil)
 	h.do("DELETE", "/api/bots/"+a.ID, nil, 204, nil)
 	if n := h.app.Trash.Sweep(ctx); n != 0 {
 		t.Fatalf("swept %d too early", n)
@@ -332,7 +326,6 @@ func TestPurge(t *testing.T) {
 	if des, _ := os.ReadDir(filepath.Join(h.app.Opts.DataDir, "archive")); len(des) != 0 {
 		t.Fatalf("archive still has %d folders", len(des))
 	}
-	// Bob is untouched, and search still works.
 	h.waitItems(b.ThreadID, hasKind(domain.KindUserMessage, 1))
 	var ms []domain.Memory
 	h.do("GET", "/api/bots/"+b.ID+"/memories?q=elephant", nil, 200, &ms)
@@ -342,7 +335,6 @@ func TestPurge(t *testing.T) {
 	if len(h.deleted()) != 0 {
 		t.Fatal("still listed")
 	}
-	// A bot deleted before this version has no end date and stays.
 	h.do("DELETE", "/api/bots/"+b.ID, nil, 204, nil)
 	if _, err := h.app.Store.DB().Exec(`UPDATE bots SET purge_at = NULL, trash = NULL WHERE id = ?`, b.ID); err != nil {
 		t.Fatal(err)
@@ -356,8 +348,6 @@ func TestPurge(t *testing.T) {
 	}
 }
 
-// The background tasks of a deleted bot hide with it, come back with it and
-// go for good with it. What it did for another bot stays there.
 func TestTasksOfDeletedBot(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -480,8 +470,7 @@ func TestDeletedGroupComesBack(t *testing.T) {
 	if strings.Join(g.MemberIDs, ",") != a.ID {
 		t.Fatalf("members %v", g.MemberIDs)
 	}
-	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{}}, 400, nil) // only deleting the bot empties a group
-	// The last member goes: the group goes and comes back with it.
+	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{}}, 400, nil)
 	h.do("DELETE", "/api/bots/"+a.ID, nil, 204, nil)
 	h.do("GET", "/api/groups/"+g.ID, nil, 404, nil)
 	h.do("POST", "/api/deleted/bot/"+a.ID+"/restore", nil, 200, nil)
@@ -518,8 +507,6 @@ func TestDuplicateBot(t *testing.T) {
 	}
 }
 
-// A one-time run that was missed for days does not start when its routine
-// comes back; one missed by seconds (a quick undo) does.
 func TestRestoredOnceRoutine(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

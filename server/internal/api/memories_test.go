@@ -11,8 +11,6 @@ import (
 	"acorn/internal/memory"
 )
 
-// The user looks over what a bot has learned, puts it right and has it
-// forgotten.
 func TestWhatWasLearnedLately(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -36,7 +34,6 @@ func TestWhatWasLearnedLately(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 
-	// The user puts the report right: one memory is left, with its past.
 	var m domain.Memory
 	h.do("PATCH", "/api/memories/"+rep.ID, map[string]any{"content": "The gym costs 27 euros"}, 200, &m)
 	if m.ID != rep.ID || m.Source != domain.SourceUser || m.Over != "" || m.Kind != "core" || len(m.Past) != 1 || !strings.HasSuffix(m.Past[0].Text, ": The gym costs 20 euros") {
@@ -44,7 +41,6 @@ func TestWhatWasLearnedLately(t *testing.T) {
 	}
 	h.do("PATCH", "/api/memories/"+base.ID, map[string]any{"content": "x"}, 404, nil)
 
-	// Forget, everywhere.
 	note := filepath.Join(h.app.Files.HomeDir(b.Handle), "CLAUDE.md")
 	if err := os.WriteFile(note, []byte("door 5093, bin Monday"), 0o600); err != nil {
 		t.Fatal(err)
@@ -63,8 +59,6 @@ func TestWhatWasLearnedLately(t *testing.T) {
 	}
 }
 
-// A fault of the server is not told as a mistake of the user, and the text of
-// the fault stays in the log.
 func TestStorageFaultIsNoBadInput(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

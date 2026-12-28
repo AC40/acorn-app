@@ -2,7 +2,6 @@
 import AcornBlob
 import SwiftUI
 
-/// The Mac's message field: files, text and buttons in one box.
 struct ComposerMacBox: View {
     @Bindable var model: ComposerModel
 
@@ -16,8 +15,6 @@ struct ComposerMacBox: View {
         }
         .padding(10)
         .background {
-            // A click anywhere in the box that is not a button puts the
-            // cursor in the field, as in T3 Code or ChatGPT.
             Color.clear.contentShape(Rectangle()).onTapGesture { model.focusField() }
         }
         .acornFloating(radius: Radius.panel)
@@ -69,7 +66,6 @@ struct ComposerMacBox: View {
             }
             if model.store.has(.voice) || model.dictation.isOn { DictateButton(isOn: model.dictation.isOn, action: model.toggleDictation) }
             if model.busy, model.canSend, model.edit == nil, model.escapeArmed == nil, let alternate = model.alternate {
-                // Both main actions, as the keys do them.
                 let sendKey = model.around.sendKey
                 ViewThatFits(in: .horizontal) {
                     Text("\(sendKey.keys) \(model.primary.title) · \(sendKey.alternateKeys) \(alternate.title)")

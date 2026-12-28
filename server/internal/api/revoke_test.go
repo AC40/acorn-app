@@ -13,8 +13,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The user lost a phone and removes it on the Mac. The phone is connected at
-// that moment: it is cut off, and hears and reads nothing any more.
 func TestRemovedDeviceLosesItsOpenWebSocket(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -43,7 +41,7 @@ func TestRemovedDeviceLosesItsOpenWebSocket(t *testing.T) {
 	}
 	defer mine.CloseNow()
 	for _, c := range []*websocket.Conn{lost, mine} {
-		if _, _, err := c.Read(ctx); err != nil { // hello
+		if _, _, err := c.Read(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -7,7 +7,6 @@ ROOT_URLCONF = "attendee.acorn_urls"
 
 _RUN_BOT = "bots.tasks.run_bot_task.run_bot"
 
-# A bot runs in a seat: a worker that does nothing else at that time.
 CELERY_TASK_ROUTES = {**CELERY_TASK_ROUTES, _RUN_BOT: {"queue": "seats"}}
 
 

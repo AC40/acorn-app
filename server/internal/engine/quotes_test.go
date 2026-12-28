@@ -35,7 +35,6 @@ func TestQuotesReachTheBrain(t *testing.T) {
 	}
 }
 
-// Quotes of two members' messages: both answer.
 func TestGroupQuotesRouteToTheirAuthors(t *testing.T) {
 	t.Parallel()
 	e, gb := newGroupEnv(t, nil)

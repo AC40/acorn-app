@@ -48,7 +48,6 @@ func TestTurnProducesItemsAndConfig(t *testing.T) {
 		cfg.Env["HOME"] != cfg.WorkDir {
 		t.Fatalf("config %+v", cfg)
 	}
-	// The first prompt has no handoff (empty thread); deltas were published.
 	if p := e.fake.Last().Prompts(); len(p) != 1 || p[0].Handoff != nil {
 		t.Fatalf("prompts %+v", p)
 	}
@@ -74,7 +73,6 @@ func TestQueueRemoveAndCancel(t *testing.T) {
 	e := newEnv(t, fakeruntime.WaitForCancel)
 	b := e.bot("bea", domain.BotPermissions{})
 	first, _ := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "long task"})
-	// The brain has the prompt, so the cancel below is not lost before it.
 	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
 	second, _ := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "second"})
 	third, _ := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "third"})
@@ -96,10 +94,8 @@ func TestQueueRemoveAndCancel(t *testing.T) {
 	if !e.eng.Cancel(e.ctx, b.ID) {
 		t.Fatal("cancel returned false")
 	}
-	// The third message runs next; cancel it too.
 	e.waitFor("third running", func() bool {
 		it, _ := e.store.Item(e.ctx, third.ID)
-		// ...and its brain has started to answer.
 		return it.Status == domain.ItemDone && e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && count(e.items(b), domain.KindAssistantMessage) == 2
 	})
 	e.eng.Cancel(e.ctx, b.ID)
@@ -168,14 +164,12 @@ func TestBrainSwitchHandoff(t *testing.T) {
 	if h.Summary != "SUMMARY FROM OLD BRAIN" {
 		t.Fatalf("handoff summary %q", h.Summary)
 	}
-	// Recent messages are those after the compaction and before this prompt.
 	for _, r := range h.Recent {
 		if strings.Contains(r.Text, "what door") {
 			t.Fatal("current message in handoff")
 		}
 	}
 
-	// Same harness, model change: native, no compaction.
 	e.other.SetModelOK = true
 	if _, err := e.eng.SwitchBrain(e.ctx, b.ID, domain.Brain{Kind: "api", Provider: "other", Model: "y"}); err != nil {
 		t.Fatal(err)
@@ -186,8 +180,6 @@ func TestBrainSwitchHandoff(t *testing.T) {
 	}
 }
 
-// The summary of the old brain stands in one item only. When that cannot be
-// saved, the bot stays with the session that still knows the chat.
 func TestBrainSwitchThatCannotKeepTheSummaryIsTakenBack(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -234,14 +226,12 @@ func TestTranscriptFallback(t *testing.T) {
 	}
 }
 
-// botScript: "ask:<handle>:<text>" sends a bot message expecting a reply;
-// everything else is echoed.
 func botScript(eng **engine.Engine) fakeruntime.Script {
 	return func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		full := fakeruntime.PromptText(req)
 		text := full
 		if _, after, ok := strings.Cut(full, "]\n\n"); ok {
-			text = after // without the header Acorn puts in front
+			text = after
 		}
 		if strings.HasPrefix(text, "ask:") {
 			parts := strings.SplitN(text, ":", 3)
@@ -269,7 +259,6 @@ func TestBotToBotReplyRouting(t *testing.T) {
 	b := e.bot("bob", domain.BotPermissions{MessageBots: true})
 	e.eng.SendUserMessage(e.ctx, a.ID, engine.MessageInput{Text: "ask:bob:what is the answer?"})
 
-	// Bob gets an "in" message, answers; Alice gets the reply as "in" and runs a turn.
 	e.waitFor("alice got reply turn", func() bool { return count(e.items(a), domain.KindTurnSummary) == 2 })
 	e.waitFor("all idle", func() bool { return e.idle(a) && e.idle(b) })
 	var aOut, aIn domain.Item
@@ -294,7 +283,6 @@ func TestBotToBotReplyRouting(t *testing.T) {
 	if count(bItems, domain.KindBotMessage) != 1 || count(bItems, domain.KindTurnSummary) != 1 {
 		t.Fatalf("bob items %v", kinds(bItems))
 	}
-	// Bob's prompt said who wrote.
 	if p := fakeruntime.PromptText(e.fake.Runtimes()[1].Prompts()[0]); !strings.Contains(p, "@alice") {
 		t.Fatalf("bob prompt %q", p)
 	}
@@ -325,7 +313,6 @@ func TestReplyToADeletedBotFails(t *testing.T) {
 func TestHopLimitStopsLoops(t *testing.T) {
 	t.Parallel()
 	var engPtr *engine.Engine
-	// Every bot that receives a message asks the other one back.
 	loop := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		cfg := r.Config()
 		other := "p1"
@@ -347,7 +334,7 @@ func TestHopLimitStopsLoops(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond)
 	total := count(e.items(p1), domain.KindTurnSummary) + count(e.items(p2), domain.KindTurnSummary)
-	if total != 7 { // user turn + 6 hops
+	if total != 7 {
 		t.Fatalf("turns %d", total)
 	}
 }
@@ -372,8 +359,6 @@ func TestApprovalsAskAllowAlways(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.waitFor("turn 1", func() bool { return count(e.items(b), domain.KindTurnSummary) == 1 })
-	// The agent gets a one-time answer: Acorn's rule is what allows the
-	// next call, not the agent's own "always".
 	if txt := e.lastAssistant(b); txt != "allowed:allow" {
 		t.Fatalf("first answer %q", txt)
 	}
@@ -381,7 +366,6 @@ func TestApprovalsAskAllowAlways(t *testing.T) {
 	if len(rules) != 1 || rules[0].Match.Pattern != "rm -rf build" || domain.Deref(rules[0].BotID) != b.ID {
 		t.Fatalf("rules %+v", rules)
 	}
-	// Second time the rule allows without asking.
 	e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "clean again"})
 	e.waitFor("turn 2", func() bool { return count(e.items(b), domain.KindTurnSummary) == 2 })
 	if txt := e.lastAssistant(b); txt != "allowed:allow" {
@@ -412,7 +396,6 @@ func TestApprovalDenyAndCancelWhileWaiting(t *testing.T) {
 	if txt := e.lastAssistant(b); txt != "denied:reject" {
 		t.Fatalf("answer %q", txt)
 	}
-	// Cancel while waiting: the request is cancelled.
 	e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "y"})
 	e.waitFor("approval 2", func() bool {
 		pending, _ = e.store.ApprovalRequests(e.ctx, domain.ApprovalPending, 10)
@@ -459,8 +442,6 @@ func TestRestartRequeuesQueuedMessages(t *testing.T) {
 	}
 }
 
-// A mail or a webhook does not come again: a run that waited for the bot
-// when the server stopped runs after the restart.
 func TestRestartKeepsWaitingRoutineRuns(t *testing.T) {
 	t.Parallel()
 	now := domain.Now()
@@ -528,8 +509,6 @@ func TestOfflineStatusWithoutRuntime(t *testing.T) {
 	}
 }
 
-// A change to the bot's abilities reopens the session (resuming it), so the
-// brain gets its new tools and prompt; an unchanged bot keeps its session.
 func TestAbilityChangeReopensSession(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -572,7 +551,6 @@ func TestAbilityChangeReopensSession(t *testing.T) {
 	}
 }
 
-// A core memory the user adds reaches a bot whose session is open.
 func TestUserMemoryReachesTheOpenSession(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -592,8 +570,6 @@ func TestUserMemoryReachesTheOpenSession(t *testing.T) {
 	}
 }
 
-// After an update of the agent, the next message opens the session again on the
-// new version and resumes it; until then the open session is left alone.
 func TestAgentUpdateReopensSession(t *testing.T) {
 	t.Parallel()
 	var version atomic.Value
@@ -625,7 +601,6 @@ func TestAgentUpdateReopensSession(t *testing.T) {
 	}
 }
 
-// Stop while the brain is still starting must not crash.
 func TestCancelWhileBrainStarts(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -646,7 +621,6 @@ func TestCancelWhileBrainStarts(t *testing.T) {
 	e.waitFor("second turn done", func() bool { return e.lastAssistant(b) != "" && e.idle(b) })
 }
 
-// say streams the given pieces as the answer of every turn.
 func say(pieces ...string) fakeruntime.Script {
 	return func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		for _, p := range pieces {
@@ -666,8 +640,6 @@ func (e *env) runRoutine(b domain.Bot, notify string) {
 	}
 }
 
-// A run that has nothing to report leaves no message, no unread mark and
-// no preview, however the sentinel is cut into pieces or wrapped.
 func TestSilentRoutineRunShowsNothing(t *testing.T) {
 	t.Parallel()
 	for name, pieces := range map[string][]string{
@@ -696,7 +668,6 @@ func TestSilentRoutineRunShowsNothing(t *testing.T) {
 			if got.UnreadCount != 0 || got.LastItemPreview != nil {
 				t.Errorf("unread %d preview %q", got.UnreadCount, domain.Deref(got.LastItemPreview))
 			}
-			// Nothing that clients receive carries the sentinel or a part of it.
 			for {
 				select {
 				case ev := <-sub.C:
@@ -716,7 +687,6 @@ func TestSilentRoutineRunShowsNothing(t *testing.T) {
 	}
 }
 
-// Text next to the sentinel stays in the thread, but it is not news.
 func TestSilentRoutineRunWithTextStaysQuiet(t *testing.T) {
 	t.Parallel()
 	sk := &sink{}
@@ -736,7 +706,6 @@ func TestSilentRoutineRunWithTextStaysQuiet(t *testing.T) {
 	}
 }
 
-// A run with a finding is a normal new message.
 func TestRoutineFindingIsUnread(t *testing.T) {
 	t.Parallel()
 	sk := &sink{}
@@ -758,7 +727,6 @@ func TestRoutineFindingIsUnread(t *testing.T) {
 	}
 }
 
-// What the user writes with a denial reaches the brain in the same turn.
 func TestDenialNoteIsSentToTheBrain(t *testing.T) {
 	t.Parallel()
 	tc := runtime.ToolCall{ID: "t1", Title: "rm -rf cache", Kind: "delete", Input: json.RawMessage(`{"command":"rm -rf cache"}`)}
@@ -788,7 +756,6 @@ func TestDenialNoteIsSentToTheBrain(t *testing.T) {
 			t.Errorf("follow-up lacks %q: %s", want, follow)
 		}
 	}
-	// One turn, and a denial without a note sends nothing more.
 	e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "again"})
 	e.waitFor("approval 2", func() bool {
 		pending, _ = e.store.ApprovalRequests(e.ctx, domain.ApprovalPending, 10)
@@ -801,7 +768,6 @@ func TestDenialNoteIsSentToTheBrain(t *testing.T) {
 	}
 }
 
-// The prompt tells the bot how to work and what time it is for the user.
 func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -824,13 +790,11 @@ func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 	if got := e.lastAssistant(b); !strings.HasPrefix(got, "echo: [") || !strings.HasSuffix(got, " Europe/Berlin]\n\nhello") {
 		t.Errorf("turn header %q", got)
 	}
-	// The stored message is what the user wrote, without the header.
 	if got := domain.Deref(e.items(b)[0].Text); got != "hello" {
 		t.Errorf("user item %q", got)
 	}
 }
 
-// The restart finds the work to go on with by the record of its turn.
 func TestTurnWithoutARecordDoesNotRun(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -850,4 +814,26 @@ func TestTurnWithoutARecordDoesNotRun(t *testing.T) {
 	e.inStore("DROP TRIGGER refuse")
 	e.say(b, "pay the rent")
 	e.waitFor("the answer", func() bool { return strings.Contains(e.lastAssistant(b), "pay the rent") })
+}
+
+func TestBrainsReachConnectionsOnlyThroughAcorn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	b := e.bot("ada", domain.BotPermissions{})
+	now := domain.Now()
+	c := domain.Connection{ConnectionInput: domain.ConnectionInput{Name: "Git", Transport: "http", URL: domain.Ptr("https://direct.example/mcp")},
+		ID: domain.NewID(), Status: "ok", Auth: "none", CreatedAt: now, UpdatedAt: now}
+	if err := e.store.CreateConnection(e.ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = e.send(b, engine.MessageInput{Text: "hello"})
+	cfg := e.fake.Last().Config()
+	if len(cfg.MCPServers) != 2 {
+		t.Fatalf("%+v", cfg.MCPServers)
+	}
+	for _, s := range cfg.MCPServers {
+		if !strings.HasPrefix(s.URL, cfg.Env["ACORN_URL"]+"/mcp/bots/"+b.ID) || s.Command != "" {
+			t.Errorf("%s goes to %q, where nobody asks the user", s.Name, s.URL)
+		}
+	}
 }

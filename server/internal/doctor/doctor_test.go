@@ -23,7 +23,7 @@ func TestChecksRunTogetherAndNeverHang(t *testing.T) {
 		if got[0].ID != "a" || got[0].State != OK || got[1].State != Warn || got[1].Name != "stuck" || got[2].State != OK {
 			t.Fatalf("%+v", got)
 		}
-		time.Sleep(time.Hour) // the stuck one ends
+		time.Sleep(time.Hour)
 	})
 }
 
@@ -47,7 +47,6 @@ func TestAKeyThatOthersCanReadIsMended(t *testing.T) {
 	if c = s.Run(t.Context()); c[0].State != OK || c[0].CanFix {
 		t.Fatalf("after: %+v", c[0])
 	}
-	// The user must do these.
 	for _, id := range []string{"data", "nothing"} {
 		if err := s.Fix(t.Context(), id); !errors.Is(err, ErrCannotFix) {
 			t.Fatalf("%s: %v", id, err)

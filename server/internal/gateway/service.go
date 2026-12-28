@@ -15,37 +15,20 @@ import (
 	"acorn/internal/mcpx"
 )
 
-// clientName is shown on the consent screens of sign-in servers.
 const clientName = "Acorn"
 
-// Options configure the Service.
 type Options struct {
-	// PublicURL is the server's base URL as the user's browser reaches it,
-	// for the OAuth redirect: PublicURL + "/oauth/callback".
-	PublicURL string
-	Version   string
-	// StdioDir is the working folder of stdio connections.
-	StdioDir string
-	// ConnectTimeout bounds starting a connection (npx may download
-	// packages first). Default 2 minutes.
+	PublicURL      string
+	Version        string
+	StdioDir       string
 	ConnectTimeout time.Duration
-	// IdleTimeout stops connections not used for this long (frees browsers
-	// and processes). They start again on the next call. Default 20 minutes.
-	IdleTimeout time.Duration
-	Logger      *slog.Logger
-	// T3Home is T3 Code's data folder, for connections to T3 Code on this
-	// machine (t3local.go). Default $T3CODE_HOME or ~/.t3; "-" turns the
-	// automatic T3 Code sign-in off.
-	T3Home string
-	// T3Command is the t3 program. Default: the one of the running T3
-	// Code version, else t3 on PATH.
-	T3Command string
-	// T3Access is what bots may do in T3 Code (one of t3Accesses).
-	// Default t3DefaultAccess.
-	T3Access string
+	IdleTimeout    time.Duration
+	Logger         *slog.Logger
+	T3Home         string
+	T3Command      string
+	T3Access       string
 }
 
-// Service is the MCP gateway.
 type Service struct {
 	opts  Options
 	hooks Hooks
@@ -55,18 +38,14 @@ type Service struct {
 	closed    bool
 	upstreams map[string]*upstream
 	pending   map[string]*pendingAuth
-	// t3Stale and t3Signed track local T3 Code keys (t3local.go).
-	t3Stale  map[string]bool
-	t3Signed map[string]time.Time
-	// t3Wait is the shortest time between two sign-ins of one connection
-	// after T3 Code refused a key (no loop of new sessions).
-	t3Wait time.Duration
+	t3Stale   map[string]bool
+	t3Signed  map[string]time.Time
+	t3Wait    time.Duration
 
 	handler  *mcpx.Handler
 	statuses chan statusChange
 	stop     chan struct{}
-	// groups are the clean-ups of the processes that connections started.
-	groups sync.WaitGroup
+	groups   sync.WaitGroup
 }
 
 type statusChange struct {
@@ -74,7 +53,6 @@ type statusChange struct {
 	status Status
 }
 
-// New returns a gateway service. Call Close to stop all connections.
 func New(opts Options, hooks Hooks) *Service {
 	deps.Check("gateway", hooks)
 	if opts.Version == "" {
@@ -106,10 +84,8 @@ func New(opts Options, hooks Hooks) *Service {
 	return s
 }
 
-// Handler serves /mcp/bots/{botId}/conn/{connId}.
 func (s *Service) Handler() http.Handler { return s.handler }
 
-// Close stops every connection and waits until their programs are gone.
 func (s *Service) Close() {
 	s.mu.Lock()
 	if s.closed {
@@ -135,8 +111,6 @@ func (s *Service) Close() {
 	}
 }
 
-// Invalidate stops a connection (after an edit or delete). The next use
-// starts it with the current settings.
 func (s *Service) Invalidate(connID string) {
 	s.mu.Lock()
 	u := s.upstreams[connID]
@@ -147,8 +121,6 @@ func (s *Service) Invalidate(connID string) {
 	}
 }
 
-// Test (re)connects and lists tools. The returned Status says in words what
-// went wrong, if anything.
 func (s *Service) Test(ctx context.Context, c domain.Connection) Status {
 	s.Invalidate(c.ID)
 	u := s.upstream(c)
@@ -164,8 +136,6 @@ func (s *Service) Test(ctx context.Context, c domain.Connection) Status {
 	return u.status
 }
 
-// upstream returns the one upstream of a connection. After Close it is one
-// that never starts.
 func (s *Service) upstream(c domain.Connection) *upstream {
 	fp := fingerprint(c)
 	s.mu.Lock()
@@ -179,7 +149,7 @@ func (s *Service) upstream(c domain.Connection) *upstream {
 		s.upstreams[c.ID] = u
 	}
 	s.mu.Unlock()
-	if old != nil { // settings changed
+	if old != nil {
 		old.close()
 	}
 	return u
@@ -198,7 +168,6 @@ func (s *Service) janitor() {
 	}
 }
 
-// closeIdle ends the sessions nobody used for a while.
 func (s *Service) closeIdle() {
 	s.mu.Lock()
 	all := make([]*upstream, 0, len(s.upstreams))
@@ -220,8 +189,6 @@ func (s *Service) closeIdle() {
 	}
 }
 
-// tell reports a status. One goroutine passes them on, so that the last one
-// is also the last to arrive.
 func (s *Service) tell(connID string, st Status) {
 	select {
 	case s.statuses <- statusChange{connID, st}:
@@ -240,12 +207,10 @@ func (s *Service) tellStatuses() {
 	}
 }
 
-// open returns a live session of a connection for a bot.
 func (s *Service) open(ctx context.Context, botID string, c domain.Connection) (*upstream, *session, error) {
 	u := s.upstream(c)
 	ses, err := u.ensure(ctx)
 	if err == errClosed {
-		// Changed or removed while it started: once more, as it is now.
 		if c, err = s.hooks.Lookup(ctx, botID, c.ID); err != nil {
 			return u, nil, err
 		}
@@ -255,7 +220,6 @@ func (s *Service) open(ctx context.Context, botID string, c domain.Connection) (
 	return u, ses, err
 }
 
-// ListTools implements mcpx.Backend.
 func (s *Service) ListTools(ctx context.Context, key mcpx.Key) ([]*mcp.Tool, error) {
 	c, err := s.hooks.Lookup(ctx, key.BotID, key.Sub)
 	if err != nil {

@@ -29,17 +29,14 @@ struct SpeechModelTests {
         d.say("Ada")
         let e1 = d.edited(to: "To Ada")
         #expect(!e1)
-        // Behind the words.
         let e2 = d.edited(to: "To Ada!")
         #expect(!e2)
         d.say("Ada and Ben")
         #expect(d.text == "To Ada and Ben!" && d.original == "To !")
-        // Before them.
         let e3 = d.edited(to: "Mail to Ada and Ben!")
         #expect(!e3)
         d.say("Ada and Bob")
         #expect(d.text == "Mail to Ada and Bob!")
-        // In them: they stay as the user left them.
         let e4 = d.edited(to: "Mail to Eda and Bob!")
         #expect(e4)
         d.say("Ada and Bob today")

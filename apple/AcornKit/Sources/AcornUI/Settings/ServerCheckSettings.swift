@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Server › Troubleshooting: the checks of "acorn doctor".
-/// Problems are in sight, the rest unfolds.
 struct ServerCheckGroup: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -87,7 +85,6 @@ struct ServerCheckGroup: View {
     }
 }
 
-/// One check, with one way to mend it.
 struct ServerCheckRow: View {
     var check: ServerCheck
     var busy: Bool
@@ -138,7 +135,6 @@ struct ServerCheckRow: View {
     }
 }
 
-/// A command for a shell of the server, with a button that copies it.
 struct CommandToCopy: View {
     var command: String
     init(_ command: String) { self.command = command }

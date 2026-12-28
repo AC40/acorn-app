@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// The chat hears of a change once. When the news cannot be read, it hears of
-// them with the next message.
 func TestNewsThatCannotBeReadComeLater(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -16,7 +14,6 @@ func TestNewsThatCannotBeReadComeLater(t *testing.T) {
 	f.now = f.now.Add(time.Hour)
 	f.call(NameMail, "work_add", map[string]any{"what": "Send the receipts for February"})
 	f.now = f.now.Add(time.Hour)
-	// The settings are read, and then the rest is not.
 	if _, err := f.st.DB().ExecContext(t.Context(), `ALTER TABLE work_items RENAME TO work_items_away`); err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +29,6 @@ func TestNewsThatCannotBeReadComeLater(t *testing.T) {
 	}
 }
 
-// The chat knows who has changed the work: a run after a mail, or the user in
-// the app. What it did itself is no news.
 func TestTheChatKnowsWhoChangedTheWork(t *testing.T) {
 	t.Parallel()
 	const fromRuns, inApp = "Changed by your runs", "the user, in the app"
@@ -62,5 +57,18 @@ func TestTheChatKnowsWhoChangedTheWork(t *testing.T) {
 	f.call(NameMail, "work_update", map[string]any{"id": open[0].ID, "note": "She has moved"})
 	if text := news(); !strings.Contains(text, "receipts") || !strings.Contains(text, fromRuns) || strings.Contains(text, inApp) {
 		t.Errorf("a change of a run: %s", text)
+	}
+}
+
+func TestTheChatIsMarkedWhenARunToldTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.on()
+	f.ChatNews(t.Context(), f.bot.ID, false)
+	f.now = f.now.Add(time.Minute)
+	f.call(NameMail, "tell_user", map[string]any{"title": "Flight", "text": "It leaves an hour earlier.", "why_now": "You have to go now.", "act_by": "2030-03-13 11:00"})
+	f.now = f.now.Add(time.Minute)
+	if text, from := f.ChatNews(t.Context(), f.bot.ID, false); text != "" || len(from) != 1 || from[0].Label != "What your runs told the user" {
+		t.Errorf("%q, from %+v", text, from)
 	}
 }

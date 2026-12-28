@@ -1,7 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// Settings › Meetings.
 struct MeetingSettingsView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -74,8 +73,6 @@ struct MeetingSettingsView: View {
         Toggle(title, isOn: Binding(get: { value }, set: { set(patch($0)) })).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
     }
 
-    // MARK: Joining
-
     @ViewBuilder private func joining(_ setup: MeetingSetup) -> some View {
         let j = setup.joiner
         SettingsGroup(String(localized: "Joining calls"), footer: j.state == .ready ? nil : String(localized: "Uses Attendee (self-hosted, free) to join calls. Local device recording works without it.")) {
@@ -122,7 +119,6 @@ struct MeetingSettingsView: View {
             HStack(alignment: .top, spacing: 8) {
                 stateHead("checkmark", AcornColor.moss, j.message.isEmpty ? String(localized: "Ready") : j.message, readyWords(j))
                 Spacer(minLength: 0)
-                // Ready with a hint: a newer version is there.
                 if j.own, j.canInstall, !j.hint.isEmpty {
                     Button("Update") { run { try await store.meetings.installJoiner() } }.buttonStyle(.acornSecondary(small: true)).disabled(working)
                         .accessibilityLabel("Update the service for joining calls")
@@ -184,8 +180,6 @@ struct MeetingSettingsView: View {
         return out.trimmingCharacters(in: .whitespaces)
     }
 
-    // MARK: The bot
-
     private func bot(_ s: MeetingSettings) -> some View {
         let botId = store.bot(s.botId)?.id ?? store.notesBotId
         let name = store.bot(botId)?.name ?? String(localized: "The bot")
@@ -207,8 +201,6 @@ struct MeetingSettingsView: View {
             }
         }
     }
-
-    // MARK: Calendars
 
     private func calendars(_ setup: MeetingSetup) -> some View {
         let s = setup.settings
@@ -255,8 +247,6 @@ struct MeetingSettingsView: View {
         .animation(Motion.standard, value: s.autoJoin)
         .animation(Motion.standard, value: setup.feeds)
     }
-
-    // MARK: Notes
 
     private func notes(_ setup: MeetingSetup) -> some View {
         let s = setup.settings
@@ -325,9 +315,6 @@ struct MeetingSettingsView: View {
     }
 }
 
-// MARK: - Rows
-
-/// A command for the server's terminal, with a Copy button.
 private struct CommandLineBox: View {
     var command: String
     var body: some View {
@@ -357,7 +344,6 @@ private struct CalendarRow: View {
     }
 }
 
-/// A text that is saved with Return or when the field is left.
 private struct SavedTextRow: View {
     var title: String
     var subtitle: String
@@ -389,9 +375,6 @@ private struct SavedTextRow: View {
     private func commit() { if let t = field.change { save(t) } }
 }
 
-// MARK: - Sheets
-
-/// The shared frame of the small key sheets: a form, a button that waits, the error in words.
 private struct KeySheet<Fields: View>: View {
     var title: String
     var height: CGFloat
@@ -414,7 +397,6 @@ private struct KeySheet<Fields: View>: View {
     }
 
     private func go() {
-        // What went wrong shows under the fields, where the keyboard is.
         Keyboard.dismiss()
         working = true
         error = nil
@@ -430,7 +412,6 @@ private struct KeySheet<Fields: View>: View {
 }
 
 private extension View {
-    /// Addresses and keys: no capitals, no corrections.
     func addressField() -> some View {
         autocorrectionDisabled()
         #if os(iOS)

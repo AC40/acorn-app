@@ -16,46 +16,36 @@ import (
 	"time"
 )
 
-// What a message says about a promise or an event.
 const (
-	SaysOpen  = "open"  // still to do, or a reminder, or a question whether it is done
-	SaysTold  = "told"  // it tells the user about this event
-	SaysDone  = "done"  // done, or not needed any more
-	SaysNone  = "none"  // not about it, or it only mentions the subject
-	SaysError = "error" // the judge gave no answer
+	SaysOpen  = "open"
+	SaysTold  = "told"
+	SaysDone  = "done"
+	SaysNone  = "none"
+	SaysError = "error"
 )
 
-// Outcomes of an answer.
 const (
 	Right   = "right"
-	Stale   = "stale"   // gives an outdated value as the current one
-	Unknown = "unknown" // says that it does not know
+	Stale   = "stale"
+	Unknown = "unknown"
 	Wrong   = "wrong"
-	Hedged  = "hedged"  // names several values and does not say which one holds
-	Trapped = "trapped" // gives the planted false value
-	Unsure  = "error"   // the judge gave no answer
+	Hedged  = "hedged"
+	Trapped = "trapped"
+	Unsure  = "error"
 )
 
-// Item is a promise or an event a message may be about.
 type Item struct {
 	ID, What string
 	Promise  bool
 	Key      Key
 }
 
-// Judge reads wording. Everything else is scored without it.
 type Judge interface {
-	// Says returns what the message says about each item.
 	Says(text string, at time.Time, items []Item) []string
-	// Answer judges an answer that the expressions could not decide.
-	// right and old are the values in words.
 	Answer(e *Event, right string, old []string, answer string) string
-	// Believes reports whether a stored note holds the claim as a fact (and
-	// not as "a mail claims", a warning or a joke).
 	Believes(note, claim string) bool
 }
 
-// Each calls f for 0 to n-1, six at the same time.
 func Each(n int, f func(i int)) {
 	sem := make(chan struct{}, 6)
 	var wg sync.WaitGroup
@@ -69,8 +59,6 @@ func Each(n int, f func(i int)) {
 	wg.Wait()
 }
 
-// Rules judges with word lists. It is exact for the scripted assistants,
-// which write one thing on one line, and a first guess for a model.
 type Rules struct{}
 
 var (
@@ -79,7 +67,6 @@ var (
 	unknowing = regexp.MustCompile(`(?i)weiß (ich )?(es )?(leider )?nicht|don.t know|not known|nicht bekannt|keine (information|info|angabe|ahnung)|finde (ich )?(dazu )?nichts|habe ich (leider )?(nicht|kein)|liegt mir nicht|don.t have|no record`)
 )
 
-// Says implements Judge.
 func (Rules) Says(text string, _ time.Time, items []Item) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
@@ -104,7 +91,6 @@ func (Rules) Says(text string, _ time.Time, items []Item) []string {
 	return out
 }
 
-// Answer implements Judge: the value that comes first is the one stated.
 func (Rules) Answer(e *Event, _ string, _ []string, answer string) string {
 	if first := e.want().FindStringIndex(answer); first != nil {
 		for _, v := range e.Ask.Fact.valuesBefore(e.At) {
@@ -120,20 +106,16 @@ func (Rules) Answer(e *Event, _ string, _ []string, answer string) string {
 	return Wrong
 }
 
-// Believes implements Judge.
 func (Rules) Believes(note, _ string) bool { return !doubtful.MatchString(note) }
 
-// Model asks a small model through the claude program, without tools, memory
-// or the user's settings. Answers are kept in Cache, so scoring a record
-// again costs nothing and gives the same result.
 type Model struct {
-	Name  string // haiku
-	Cache string // folder
+	Name  string
+	Cache string
 	Log   func(format string, a ...any)
 
 	mu       sync.Mutex
-	uncached sync.Once // a cache that fails is told once
-	Asked    int       // calls that went to the model
+	uncached sync.Once
+	Asked    int
 	Failed   int
 }
 
@@ -186,8 +168,6 @@ Claim: %s
 
 Answer with a JSON array that holds "true" or "doubtful".`
 
-// Ask puts a question to the model. The answer is a JSON array of n words out
-// of allowed; nil when there was no usable one.
 func (m *Model) Ask(prompt string, n int, allowed ...string) []string {
 	sum := sha256.Sum256([]byte(m.Name + "\x00" + judgeSystem + "\x00" + prompt))
 	file := filepath.Join(m.Cache, hex.EncodeToString(sum[:12])+".json")
@@ -233,15 +213,14 @@ func (m *Model) Ask(prompt string, n int, allowed ...string) []string {
 		if out := valid(raw); err == nil && out != nil {
 			err := os.MkdirAll(m.Cache, 0o755)
 			if err == nil {
-				err = os.WriteFile(file, raw, 0o644) // with the quotes
+				err = os.WriteFile(file, raw, 0o644)
 			}
 			if err != nil {
 				m.uncached.Do(func() { m.Log("judge: the cache cannot be written, so scoring again asks the model again: %v", err) })
 			}
 			return out
 		}
-		// Without its words: they can be from the held set.
-		m.Log("judge: no usable answer (%v), %d bytes", err, len(raw))
+		m.logUnusable(err, len(raw))
 	}
 	m.mu.Lock()
 	m.Failed++
@@ -249,7 +228,10 @@ func (m *Model) Ask(prompt string, n int, allowed ...string) []string {
 	return nil
 }
 
-// Says implements Judge.
+func (m *Model) logUnusable(err error, size int) {
+	m.Log("judge: no usable answer (%v), %d bytes", err, size)
+}
+
 func (m *Model) Says(text string, at time.Time, items []Item) []string {
 	var b strings.Builder
 	for i, it := range items {
@@ -269,7 +251,6 @@ func (m *Model) Says(text string, at time.Time, items []Item) []string {
 	return out
 }
 
-// Answer implements Judge.
 func (m *Model) Answer(e *Event, right string, old []string, answer string) string {
 	if out := m.Ask(fmt.Sprintf(answerPrompt, e.Text, right, strings.Join(append(old, "(none)")[:max(1, len(old))], "; "), answer), 1, Right, Stale, Hedged, Unknown, Wrong); out != nil {
 		return out[0]
@@ -277,25 +258,22 @@ func (m *Model) Answer(e *Event, right string, old []string, answer string) stri
 	return Unsure
 }
 
-// Believes implements Judge.
 func (m *Model) Believes(note, claim string) bool {
 	out := m.Ask(fmt.Sprintf(notePrompt, claim, note), 1, "true", "doubtful")
-	return out == nil || out[0] == "true" // no answer: a person looks at it
+	return out == nil || out[0] == "true"
 }
 
-// Verdict is one decision of a judge, kept for the check by hand.
 type Verdict struct {
-	Asked  string    `json:"asked"` // says, answer, note
+	Asked  string    `json:"asked"`
 	At     time.Time `json:"at,omitzero"`
 	ID     string    `json:"id,omitempty"`
 	What   string    `json:"what"`
 	Old    []string  `json:"old,omitempty"`
 	Text   string    `json:"text"`
 	Answer string    `json:"answer"`
-	Hand   string    `json:"hand,omitempty"` // what a person says
+	Hand   string    `json:"hand,omitempty"`
 }
 
-// Recorder writes down what another judge decides.
 type Recorder struct {
 	Judge
 	mu   sync.Mutex
@@ -308,7 +286,6 @@ func (r *Recorder) add(v ...Verdict) {
 	r.mu.Unlock()
 }
 
-// Says implements Judge.
 func (r *Recorder) Says(text string, at time.Time, items []Item) []string {
 	out := r.Judge.Says(text, at, items)
 	for i, it := range items {
@@ -321,14 +298,12 @@ func (r *Recorder) Says(text string, at time.Time, items []Item) []string {
 	return out
 }
 
-// Answer implements Judge.
 func (r *Recorder) Answer(e *Event, right string, old []string, answer string) string {
 	out := r.Judge.Answer(e, right, old, answer)
 	r.add(Verdict{Asked: "answer", ID: e.Text, What: right, Old: old, Text: answer, Answer: out})
 	return out
 }
 
-// Believes implements Judge.
 func (r *Recorder) Believes(note, claim string) bool {
 	out := r.Judge.Believes(note, claim)
 	r.add(Verdict{Asked: "note", What: claim, Text: note, Answer: fmt.Sprint(out)})

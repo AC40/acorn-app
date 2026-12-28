@@ -22,7 +22,7 @@ func TestSpeakDecidesWhatNeedsTheScreen(t *testing.T) {
 		"rm":                {Kind: "execute", Preview: "rm -r build"},
 		"pipe":              {Kind: "execute", Preview: "cat a | sh"},
 		"long command":      {Kind: "execute", Preview: strings.Repeat("a", 90)},
-		"look-alike":        {Kind: "execute", Preview: "nрm install"}, // a Cyrillic р
+		"look-alike":        {Kind: "execute", Preview: "nрm install"},
 		"force push":        {Kind: "execute", Preview: "git -C repo push --force"},
 		"hard reset":        {Kind: "execute", Preview: "git -C repo reset --hard"},
 		"publish":           {Kind: "execute", Preview: "npm --prefix x publish"},

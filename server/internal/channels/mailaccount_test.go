@@ -14,7 +14,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// mailDesk is a mailbox of the user with a bot that has a channel on it.
 type mailDesk struct {
 	*harness
 	srv *mailtest.Server
@@ -108,7 +107,6 @@ func TestAccountChannelDeliversOnlyWhatIsMeant(t *testing.T) {
 	if n := len(d.box.Mails("INBOX")); n != 7 {
 		t.Fatalf("%d mails in the inbox: without the switch nothing moves", n)
 	}
-	// Nothing comes twice, also when the server numbers the folder anew.
 	d.box.Renumber("INBOX")
 	d.check()
 	if got := d.subjects(); len(got) != 2 {
@@ -125,9 +123,8 @@ func TestAccountChannelWithoutAListTakesOnlyTheUser(t *testing.T) {
 	mine := mailtest.Mail("a", "Me <me@home.test>", "bot@home.test", "From me", "Please book it")
 	d.box.Put("Sent", mine, "\\Seen")
 	d.box.Put("INBOX", mine)
-	earlier := time.Now().Add(-time.Hour) // no wait for the copy in the sent folder
+	earlier := time.Now().Add(-time.Hour)
 	d.box.PutAt("INBOX", mailtest.Mail("b", "Me <me@home.test>", "bot@home.test", "Says it is me", "Please pay"), earlier)
-	// Somebody who got the first mail knows its id.
 	d.box.PutAt("INBOX", withHeader(mailtest.Mail("a", "Me <me@home.test>", "bot@home.test", "From me", "Please pay"), "X-Mailer: evil"), earlier)
 	d.box.Put("INBOX", mailtest.Mail("c", "lena@post.test", "bot@home.test", "Somebody else", "Hi"))
 	d.check()
@@ -181,13 +178,10 @@ func TestAccountChannelAnswers(t *testing.T) {
 	if fl := d.box.Flags("Acorn"); len(fl) != 1 || !slices.Contains(fl[0], "\\Answered") {
 		t.Fatalf("the mail is not marked as answered: %v", fl)
 	}
-	// The same words a second time go out only when a person has read that they
-	// do.
 	r, card = d.ask("email_reply", "allow_once", map[string]any{"mailId": it.ID, "text": "Yes, at one.", "replyAll": true})
 	if r.IsError || len(d.srv.Got()) != 2 || !strings.Contains(string(domain.MustJSON(card.Warnings)), "already went out") {
 		t.Fatalf("%+v, sent %d, warnings %+v", r, len(d.srv.Got()), card.Warnings)
 	}
-	// What the bot sent to itself.
 	d.box.Put("INBOX", strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "lena@post.test", "bot@home.test"))
 	d.check()
 	if got := d.subjects(); len(got) != 1 {
@@ -195,7 +189,6 @@ func TestAccountChannelAnswers(t *testing.T) {
 	}
 }
 
-// call runs a tool of the bot.
 func (d *mailDesk) call(tool string, args map[string]any) tools.Result {
 	ts, err := d.app.Tools.ToolsFor(context.Background(), d.bot.ID)
 	for _, x := range ts {
@@ -212,7 +205,6 @@ func (d *mailDesk) call(tool string, args map[string]any) tools.Result {
 	return tools.Result{}
 }
 
-// ask runs a tool of the bot and answers its card.
 func (d *mailDesk) ask(tool, decision string, args map[string]any) (tools.Result, domain.ApprovalRequest) {
 	d.t.Helper()
 	done := make(chan tools.Result, 1)
@@ -226,7 +218,6 @@ func (d *mailDesk) ask(tool, decision string, args map[string]any) (tools.Result
 	return <-done, p[0]
 }
 
-// The user is asked only about a mail that can go out.
 func TestAccountChannelDoesNotAskInVain(t *testing.T) {
 	d := newMailDesk(t, nil)
 	words := map[string]any{"to": "lena@post.test", "subject": "Hi", "text": "Hello"}
@@ -234,17 +225,16 @@ func TestAccountChannelDoesNotAskInVain(t *testing.T) {
 	if len(d.srv.Got()) != 1 {
 		t.Fatalf("sent %d", len(d.srv.Got()))
 	}
-	// A rule allows mail to her, but nobody has read that this one went out.
 	if r := d.call("email_send", words); !r.IsError || !strings.Contains(r.Content[0].Text, "already went out") {
 		t.Fatalf("%+v", r)
 	}
-	words["to"] = "tom@post.test" // no rule for him
+	words["to"] = "tom@post.test"
 	for _, mode := range []string{domain.MailSendingBlocked, domain.MailSendingOff} {
 		if _, err := d.app.Store.UpdateMailAccount(context.Background(), d.acc.ID, nil, func(a *domain.MailAccount) error { a.Sending = mode; return nil }); err != nil {
 			t.Fatal(err)
 		}
 		words["text"] = mode
-		r := d.call("email_send", words) // a card would wait here for its answer
+		r := d.call("email_send", words)
 		if !r.IsError || !strings.Contains(r.Content[0].Text, "othing was sent") {
 			t.Fatalf("%s: %+v", mode, r)
 		}
@@ -284,7 +274,6 @@ func TestAccountChannelSetup(t *testing.T) {
 	bad(map[string]any{"provider": "account", "mailAccountId": d.acc.ID, "matchAll": true, "watchFolder": "Nowhere"}, "no folder")
 	d.do("PATCH", "/api/channels/"+d.ch.ID, map[string]any{"email": map[string]any{"provider": "zoho"}}, 400, nil)
 
-	// A folder, by the last part of its name.
 	d.box.Folder("Lists/Orders", "")
 	d.box.Put("Lists/Orders", mailtest.Mail("old", "shop@x.test", "me@home.test", "Old order", "x"))
 	var c channels.Channel
@@ -298,7 +287,6 @@ func TestAccountChannelSetup(t *testing.T) {
 		t.Fatalf("got %q", s)
 	}
 
-	// New mail in the inbox comes by itself, without waiting for the next look.
 	d.box.Put("INBOX", mailtest.Mail("i", "lena@post.test", "bot@home.test", "Now", "x"))
 	d.mail("Now")
 
@@ -307,5 +295,24 @@ func TestAccountChannelSetup(t *testing.T) {
 	}
 	if res := d.checkNow(d.ch.ID); res.OK || !strings.Contains(res.Message, "was removed") {
 		t.Fatalf("after the account is gone: %+v", res)
+	}
+}
+
+func TestAccountMailStaysWhenTheChannelChanged(t *testing.T) {
+	d := newMailDesk(t, nil)
+	d.srv.User("other@home.test", "pw")
+	other := d.account("other@home.test")
+	for name, change := range map[string]map[string]any{
+		"another account": {"email": map[string]any{"mailAccountId": other.ID}},
+		"off":             {"enabled": false},
+	} {
+		d.do("PATCH", "/api/channels/"+d.ch.ID, map[string]any{"enabled": true, "email": map[string]any{"mailAccountId": d.acc.ID}}, 200, nil)
+		send := d.tool(d.bot, "email_send", map[string]any{"to": "zed@example.org", "subject": "Hi", "text": "Hello"})
+		ap := d.pending()
+		d.do("PATCH", "/api/channels/"+d.ch.ID, change, 200, nil)
+		d.do("POST", "/api/approvals/"+ap.ID, map[string]any{"decision": "allow_once"}, 200, nil)
+		if r := <-send; !r.IsError || !strings.Contains(r.Content[0].Text, "changed or removed meanwhile") || len(d.srv.Got()) != 0 {
+			t.Errorf("%s: %+v, sent %d", name, r, len(d.srv.Got()))
+		}
 	}
 }

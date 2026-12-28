@@ -20,18 +20,14 @@ var brainHosts = map[string][]string{
 	"cursor":             {"cursor.sh"},
 }
 
-// BrainHosts returns them. ok is false for an agent Acorn does not know.
 func BrainHosts(id string) (hosts []string, ok bool) {
 	hosts, ok = brainHosts[id]
 	return hosts, ok
 }
 
-// sideHosts are asked by the agents on the side: numbers for their makers and
-// looking for updates. An agent works without them.
 var sideHosts = []string{"datadoghq.com", "browser-intake-us5-datadoghq.com", "sentry.io", "statsig.com", "statsigapi.net",
 	"featuregates.org", "downloads.claude.ai", "play.googleapis.com"}
 
-// SideHosts returns them.
 func SideHosts() []string { return sideHosts }
 
 // limitEnv changes the environment of an agent for a bot with limited internet.

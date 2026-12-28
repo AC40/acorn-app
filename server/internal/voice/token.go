@@ -8,13 +8,10 @@ import (
 	"time"
 )
 
-// Grant is what a LiveKit access token allows.
 type Grant struct {
-	Identity string
-	Name     string
-	Room     string
-	// AgentName and AgentMetadata dispatch an agent to the room when the
-	// participant joins (explicit dispatch through the token).
+	Identity      string
+	Name          string
+	Room          string
 	AgentName     string
 	AgentMetadata string
 	TTL           time.Duration
@@ -47,8 +44,6 @@ type claims struct {
 	RoomConfig *roomConfig `json:"roomConfig,omitempty"`
 }
 
-// Token signs a LiveKit access token (a JWT with HS256) with the API key
-// and secret of the LiveKit server.
 func Token(apiKey, apiSecret string, g Grant) (string, error) {
 	now := time.Now()
 	c := claims{Iss: apiKey, Sub: g.Identity, Name: g.Name, Nbf: now.Add(-10 * time.Second).Unix(), Exp: now.Add(g.TTL).Unix(),

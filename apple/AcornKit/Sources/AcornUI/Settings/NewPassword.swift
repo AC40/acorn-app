@@ -1,27 +1,22 @@
 import SwiftUI
 
-/// A new password that locks a file, typed twice.
 struct NewPassword {
     var text = ""
     var again = ""
 
-    /// As short as the server takes it.
-    private static let shortest = 8
+    private static let serverMinPassword = 8
 
-    var isReady: Bool { text.count >= Self.shortest && text == again }
+    var isReady: Bool { text.count >= Self.serverMinPassword && text == again }
 
-    /// What is wrong with it so far; nil while nothing is.
     var problem: String? {
-        if !text.isEmpty, text.count < Self.shortest { return String(localized: "Use at least 8 characters.") }
+        if !text.isEmpty, text.count < Self.serverMinPassword { return String(localized: "Use at least 8 characters.") }
         if !again.isEmpty, again != text { return String(localized: "Passwords don’t match.") }
         return nil
     }
 }
 
-/// The two fields of a new password, in a form.
 struct NewPasswordFields: View {
     @Binding var password: NewPassword
-    /// The start of the names for tests and VoiceOver.
     var identifier: String
 
     var body: some View {

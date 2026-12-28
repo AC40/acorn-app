@@ -4,8 +4,6 @@ import UniformTypeIdentifiers
 import AppKit
 #endif
 
-/// A backup file on its way to or from the server. It goes on when the page
-/// is closed.
 @MainActor
 @Observable
 final class BackupTransfer {
@@ -15,7 +13,6 @@ final class BackupTransfer {
     private(set) var direction: Direction?
     private(set) var progress: Double = 0
     private(set) var error: AcornError?
-    /// What the last transfer did, in words.
     private(set) var done: String?
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -39,22 +36,18 @@ final class BackupTransfer {
         }
     }
 
-    /// Mac: `target` is where the user wants the file. iPhone: the share
-    /// sheet opens when the file is here.
     func download(_ backup: Backup, password: String, target: URL?, api: APIClient) {
         run(.down) {
-            // Without a password the file holds every secret in readable form:
-            // it goes away as soon as it is saved or shared. What a crash
-            // leaves behind goes with the previews at the next start.
-            let folder = FilePreviewLoader.tempURL(name: String(localized: "Backup"))
-            let file = try await api.downloadBackup(backup, password: password, to: folder) { self.progress = $0 }
+            let readableSecrets = FilePreviewLoader.urlDeletedAtNextLaunch(name: String(localized: "Backup"))
+            func deleteReadableSecrets() { try? FileManager.default.removeItem(at: readableSecrets) }
+            let file = try await api.downloadBackup(backup, password: password, to: readableSecrets) { self.progress = $0 }
             #if os(macOS)
-            defer { try? FileManager.default.removeItem(at: folder) }
+            defer { deleteReadableSecrets() }
             guard let target else { return nil }
             try await FileExport.put(file, at: target)
             return String(localized: "Saved as \(target.lastPathComponent).")
             #else
-            FileExport.share([file]) { try? FileManager.default.removeItem(at: folder) }
+            FileExport.share([file]) { deleteReadableSecrets() }
             return nil
             #endif
         }
@@ -71,7 +64,6 @@ final class BackupTransfer {
     }
 }
 
-/// Settings › Backups.
 struct BackupSettingsView: View {
     @Environment(AcornStore.self) private var store
     @State private var error: AcornError?
@@ -101,7 +93,6 @@ struct BackupSettingsView: View {
             }
         }
         .animation(Motion.standard, value: store.backups?.job == nil)
-        // Again when the connection is back. While it is away, what the page has stays.
         .task(id: store.streamState == .connected) {
             if store.backups == nil || store.streamState == .connected { await load() }
         }
@@ -118,7 +109,6 @@ struct BackupSettingsView: View {
     private func load() async {
         do { try await store.refreshBackups(); error = nil } catch {
             let e = AcornError.from(error)
-            // Another load has begun.
             guard e.code != "cancelled" else { return }
             self.error = e
         }
@@ -130,8 +120,6 @@ struct BackupSettingsView: View {
             do { store.setBackups(try await work()) } catch { self.error = AcornError.from(error) }
         }
     }
-
-    // MARK: Now
 
     private func now(_ o: BackupOverview) -> some View {
         SettingsGroup {
@@ -177,8 +165,6 @@ struct BackupSettingsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Schedule
-
     private func schedule(_ o: BackupOverview) -> some View {
         let s = o.settings
         func set(_ change: (inout BackupSettings) -> Void) {
@@ -217,7 +203,6 @@ struct BackupSettingsView: View {
                     .accessibilityIdentifier("backup.keep")
                 }
             }
-            // Without a schedule it matters only when it stops a backup.
             if s.every != .off || o.used > s.maxBytes / 2 {
                 RowDivider()
                 SettingsRow(title: String(localized: "Storage limit"), subtitle: String(localized: "\(Self.size(o.used)) used by all backups")) {
@@ -234,10 +219,7 @@ struct BackupSettingsView: View {
         return String(localized: "Next: \(at.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))")
     }
 
-    // MARK: List
-
     @ViewBuilder private func list(_ o: BackupOverview) -> some View {
-        // Four with the row that shows the rest is no shorter than four.
         let folds = o.backups.count > 4, inset = 24 + textScaled(28)
         if !o.backups.isEmpty || transfer.direction == .down || transfer.done != nil {
             SettingsGroup(String(localized: "Backups")) {
@@ -297,16 +279,13 @@ struct BackupSettingsView: View {
         }
     }
 
-    // MARK: Words
-
-    /// Seconds would be wrong a moment later: the page does not count along.
     private static func ago(_ date: Date) -> String {
         date.timeIntervalSinceNow > -60 ? String(localized: "just now") : date.formatted(.relative(presentation: .named))
     }
 
     static func size(_ bytes: Int64) -> String {
         let f = ByteCountFormatter()
-        f.allowsNonnumericFormatting = false // "0 bytes", not "Zero KB"
+        f.allowsNonnumericFormatting = false
         return f.string(fromByteCount: bytes)
     }
     static func limit(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory) }
@@ -323,11 +302,9 @@ struct BackupSettingsView: View {
         guard p.count == 2, let d = Calendar.current.date(bySettingHour: p[0], minute: p[1], second: 0, of: .now) else { return time }
         return d.formatted(date: .omitted, time: .shortened)
     }
-    /// Every hour, half past, and the chosen time.
     static func times(with chosen: String) -> [String] { Set((0..<24).map { String(format: "%02d:30", $0) } + [chosen]).sorted() }
 }
 
-/// What runs now: a backup or a restore, with its step.
 struct BackupJobRow: View {
     var job: BackupJob
     var cancel: () -> Void
@@ -440,9 +417,6 @@ extension Backup.Kind {
     }
 }
 
-// MARK: - Sheets
-
-/// Says what a restore does and asks once more.
 struct BackupRestoreSheet: View {
     var backup: Backup
     var restore: () -> Void
@@ -503,8 +477,6 @@ struct BackupRestoreSheet: View {
     }
 }
 
-/// Asks for a password for a downloaded copy; without one it is readable by
-/// anyone who has the file.
 struct BackupDownloadSheet: View {
     var backup: Backup
     @Environment(AcornStore.self) private var store

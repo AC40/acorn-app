@@ -5,7 +5,6 @@ public enum ScheduleType: String, OpenEnum {
     public static var unknownValue: Self { .cron }
 }
 
-/// `{type:"cron", cron, timezone} | {type:"interval", everySeconds} | {type:"once", at}`.
 public struct Schedule: Codable, Hashable, Sendable {
     public var type: ScheduleType
     public var cron: String?
@@ -40,12 +39,10 @@ public struct RoutineInput: Codable, Hashable, Sendable {
     @Lenient public var botId: String
     public var name: String
     public var prompt: String
-    /// How a bot template of a server up to 0.3.0 says when it starts. It goes back to that server as it came; everything else uses `triggers`.
     public var schedule: Schedule?
     public var triggers: [RoutineTrigger]?
     @Lenient public var enabled: Bool
     @Lenient public var notify: RoutineNotify
-    // Options (see `RoutineOptions`); nil = the default.
     public var brain: Brain?
     public var beside: Bool?
     public var missed: MissedPolicy?
@@ -67,8 +64,6 @@ public struct RoutineInput: Codable, Hashable, Sendable {
     }
 }
 
-/// `{enabled}` only: turning a routine on or off must not send its trigger
-/// list back (a watch may have paused itself meanwhile).
 public struct RoutineEnabledPatch: Codable, Hashable, Sendable {
     public var enabled: Bool
     public init(enabled: Bool) { self.enabled = enabled }
@@ -89,7 +84,6 @@ public struct Routine: Codable, Hashable, Identifiable, Sendable {
     public var botId: String
     public var name: String
     public var prompt: String
-    /// The first schedule trigger's schedule (nil without one).
     public var schedule: Schedule?
     @Lenient public var triggers: [RoutineTrigger]
     @Lenient public var enabled: Bool
@@ -99,23 +93,17 @@ public struct Routine: Codable, Hashable, Identifiable, Sendable {
     public var nextRunAt: Date?
     public var lastStatus: RunStatus?
     @Lenient public var humanSchedule: String
-    /// A run is queued or running.
     @Lenient public var running: Bool
-    // Options (see `RoutineOptions`); nil = the default.
     public var brain: Brain?
     public var beside: Bool?
     public var missed: MissedPolicy?
     public var endsAt: Date?
     public var maxRuns: Int?
     public var remember: Bool?
-    /// Runs that its triggers started ("Run now" does not count).
     @Lenient public var runCount: Int
-    /// Runs that did not happen, until the next one.
     public var missedRuns: MissedRuns?
-    /// Set when it came to its end.
     public var endedAt: Date?
     public var endedReason: RoutineEnd?
-    /// How many reports it remembers.
     @Lenient public var reportCount: Int
 
     public var input: RoutineInput {
@@ -125,15 +113,11 @@ public struct Routine: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-// MARK: Triggers
-
 public enum TriggerType: String, OpenEnum, CaseIterable {
     case schedule, webhook, watch, event, unknown
     public static var unknownValue: Self { .unknown }
 }
 
-/// What starts a routine: a schedule, a webhook call, a watched source that
-/// changed, or something that happened in an app. `id` is empty for a trigger the server has not seen yet.
 public struct RoutineTrigger: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var id: String
     public var type: TriggerType
@@ -160,18 +144,14 @@ public struct RoutineTrigger: Codable, Hashable, Identifiable, Sendable {
     public init(watch: WatchConfig) { self.init(type: .watch, watch: watch) }
     public init(event: EventConfig) { self.init(type: .event, event: event) }
 
-    /// A short line under the trigger: the next run, the last check, an error.
     public var pausedReason: String? { state?.pausedReason }
 }
 
 public struct WebhookInfo: Codable, Hashable, Sendable {
-    /// Absolute, or a path on the server ("/hooks/routines/…") when the
-    /// server does not know its public address.
     @Lenient public var url: String
     @Lenient public var keyHint: String
     @Lenient public var signed: Bool
 
-    /// The URL to call, with the app's server address in front of a path.
     public func fullURL(server: URL?) -> String {
         ServerAddress.full(url, server: server)
     }
@@ -222,28 +202,22 @@ public struct WatchConfig: Codable, Hashable, Sendable {
     }
 }
 
-/// Kept by the server; sent back unchanged or left out.
 public struct TriggerState: Codable, Hashable, Sendable {
     public var nextRunAt: Date?
     public var pausedReason: String?
-    /// The card in the thread that says so.
     public var pausedItemId: String?
     public var lastCheckAt: Date?
     public var lastChangeAt: Date?
     public var lastError: String?
     @Lenient public var failures: Int
     @Lenient public var hasBaseline: Bool
-    /// How many events wait for a run.
     @Lenient public var waiting: Int
 }
 
-/// `{key, signingSecret}` of a webhook trigger.
 public struct WebhookSecrets: Codable, Hashable, Sendable {
     @Lenient public var key: String
     public var signingSecret: String?
 }
-
-// MARK: Runs
 
 public enum RunTrigger: String, OpenEnum {
     case schedule, webhook, watch, event, manual
@@ -257,14 +231,11 @@ public struct RoutineRun: Codable, Hashable, Identifiable, Sendable {
     public var finishedAt: Date?
     @Lenient public var status: RunStatus
     public var itemId: String?
-    /// The thread position of the item, to load older pages up to it.
     public var itemSeq: Int?
     public var scheduledFor: Date?
     @Lenient public var trigger: RunTrigger
     public var triggerId: String?
-    /// More about the start: "pull_request · JSON, 2.1 KB", "3 lines added".
     public var detail: String?
-    /// Why it failed or was skipped.
     public var reason: String?
 
     public var duration: TimeInterval? { finishedAt.map { $0.timeIntervalSince(startedAt) } }

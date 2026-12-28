@@ -1,9 +1,7 @@
 import Foundation
 
-/// An emoji with the names people type for it (`:smile:`).
 public struct NamedEmoji: Hashable, Sendable {
     public var emoji: String
-    /// Its short names, the usual one first.
     public var names: [String]
     var about: String
     var words: [String]
@@ -11,7 +9,6 @@ public struct NamedEmoji: Hashable, Sendable {
     public var name: String { names.first ?? "" }
 }
 
-/// Finds emoji by name, for `:` in the message field.
 public enum EmojiNames {
     public static let all: [NamedEmoji] = EmojiData.text.split(separator: "\n").compactMap { line in
         guard let space = line.firstIndex(of: " ") else { return nil }
@@ -27,12 +24,8 @@ public enum EmojiNames {
         return out
     }()
 
-    /// The emoji with exactly this short name.
     public static func emoji(named name: String) -> String? { byName[name.lowercased()] }
 
-    /// The best matches: a short name that starts with the text first (the
-    /// ones people use most before the rest), then a word in a name, then
-    /// what the emoji shows or stands for.
     public static func search(_ query: String, limit: Int = 24) -> [NamedEmoji] {
         let q = query.lowercased()
         guard !q.isEmpty else { return [] }
@@ -48,7 +41,6 @@ public enum EmojiNames {
         var best = 0
         for n in e.names {
             if n == q { best = max(best, 100) }
-            // The shorter name is nearer to what was typed.
             else if n.hasPrefix(q) { best = max(best, 80 - min(n.count - q.count, 20)) }
             else if n.contains("_" + q) { best = max(best, 45) }
         }
@@ -57,7 +49,6 @@ public enum EmojiNames {
         return best > 0 ? best : nil
     }
 
-    /// Often used, so they come before others that match as well.
     private static let common: Set<String> = [
         "😄", "😀", "😊", "🙂", "😉", "😂", "🤣", "😍", "😘", "😅", "😎", "🤔", "😢", "😭", "😡", "😱", "🥳", "🙄", "😴", "🤯", "😬", "🙈",
         "👍", "👎", "👏", "🙏", "💪", "👋", "👌", "🤝", "✌️", "🤞", "❤️", "💔", "🔥", "✨", "🎉", "🚀", "✅", "❌", "⚠️", "💡", "⭐", "💯",

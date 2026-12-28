@@ -47,7 +47,6 @@ struct InboxDigestTests {
     }
 }
 
-/// Keeps what was posted; answers from the fixtures.
 private actor Posted {
     var bodies: [String: [[String: Any]]] = [:]
     func add(_ path: String, _ body: Data?) {
@@ -66,7 +65,6 @@ nonisolated private struct RecordingTransport: HTTPTransport {
     let posted: Posted
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         if request.httpMethod == "POST" { await posted.add(request.url!.lastPathComponent, request.httpBody) }
-        // Two items of routine runs: one in the bot's own thread, one in a group.
         let threads = ["/api/items/run1": "thr_pip", "/api/items/run2": "thr_group"]
         if let thread = threads[request.url!.path] {
             return (Data(#"{"id":"run","threadId":"\#(thread)","seq":1,"kind":"routine_run","author":{"type":"system"},"createdAt":"2026-12-21T08:00:00Z","updatedAt":"2026-12-21T08:00:00Z","status":"done","data":{}}"#.utf8),
@@ -98,7 +96,6 @@ struct InboxReplyTests {
         #expect(await posted.strings("read", "ids") == ["n1", "n0"])
     }
 
-    /// Nothing to point at: no item, one of a group's thread, one the server does not have.
     @Test(arguments: [nil, "run2", "gone"]) func aNoteWithoutAMessageIsNamedInTheReply(item: String?) async throws {
         let posted = Posted()
         let store = AcornStore(account: Fixtures.account, transport: RecordingTransport(posted: posted))

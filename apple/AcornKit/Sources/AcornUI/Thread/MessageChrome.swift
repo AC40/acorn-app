@@ -1,21 +1,14 @@
 import SwiftUI
 
-/// What every message gets: the quote of a reply above it, reaction chips
-/// under it, a menu (right click / long press), on the Mac actions on
-/// hover and a bar on selected text, on the iPhone swipe right to reply, and a glow after a jump.
 struct MessageChrome: ViewModifier {
     var item: Item
     var bot: Bot
-    /// Where the chips line up: trailing under the user's bubble.
     var trailing: Bool
-    /// Leading space of the bot's content (the avatar column on the Mac).
     var inset: CGFloat = 0
 
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @Environment(AcornStore.self) private var store
-    /// The pointer is on the message's row or on the bar.
     @State private var hovering = false
-    /// "More Reactions…" of the menu: the bar shows, for the picker to hang on.
     @State private var wantsPicker = false
     @State private var showsPicker = false
     @State private var swipe: CGFloat = 0
@@ -38,17 +31,11 @@ struct MessageChrome: ViewModifier {
         // The whole row counts, also the empty space beside short lines:
         // without this the pointer had to be on a letter.
         .background { Color.clear.contentShape(Rectangle()) }
-        // At the top right corner, half above the message. The bar overlaps
-        // its row, so the way to it has no gap, and it never lies on the
-        // next message (where it looked like that one's). Of a message that
-        // starts above the window it stays at the top of what is in view.
         .overlay(alignment: .topTrailing) {
             if showsBar {
                 hoverBar
                     .offset(y: Self.barOffset)
                     .visualEffect { bar, g in
-                        // The scroll view's space starts under the window's
-                        // bar, where the text fades out for 28 points.
                         let hidden = 26 - (g.frame(in: .scrollView(axis: .vertical)).minY + Self.barOffset)
                         let room = (g.bounds(of: .named(TextPick.space))?.maxY ?? 0) - g.size.height - Self.barOffset
                         return bar.offset(y: max(0, min(hidden, room)))
@@ -60,7 +47,6 @@ struct MessageChrome: ViewModifier {
         .overlay(alignment: .topLeading) { pickBar }
         .coordinateSpace(.named(TextPick.space))
         #endif
-        // Chips open in place, at the pace of a message; nothing jumps.
         .animation(Motion.standard, value: item.reactions)
         .background {
             if focus?.flashItemId == item.id {
@@ -99,8 +85,6 @@ struct MessageChrome: ViewModifier {
         EmojiPicker(selected: { item.hasUserReaction($0) }) { toggle($0) }
     }
 
-    // MARK: Menu
-
     @ViewBuilder private var menu: some View {
         #if os(macOS)
         // A palette in a Mac context menu draws its emoji as tinted template
@@ -136,7 +120,6 @@ struct MessageChrome: ViewModifier {
         copyOnly
     }
 
-    /// A message the server does not have yet: nobody can answer it.
     @ViewBuilder private var unsentMenu: some View {
         UnsentActions(item: item)
         Divider()
@@ -151,11 +134,8 @@ struct MessageChrome: ViewModifier {
     }
 
     #if os(macOS)
-    /// How far the bar reaches above the message.
     nonisolated static let barOffset: CGFloat = -20
 
-    /// A routine's marker is a line in the thread, not a message to act on:
-    /// its actions are in its menu.
     private var showsBar: Bool {
         guard item.isMessage, item.unsentId == nil, focus?.picked?.source.itemId != item.id else { return false }
         return (hovering && item.kind != .routineRun) || wantsPicker || showsPicker
@@ -189,7 +169,6 @@ struct MessageChrome: ViewModifier {
 
     @State private var pickBarWidth: CGFloat = 140
 
-    /// Quote and Copy, just above selected text (as in T3 Code).
     @ViewBuilder private var pickBar: some View {
         if let pick = focus?.picked, pick.source.itemId == item.id {
             ActionBar {
@@ -240,7 +219,6 @@ struct MessageChrome: ViewModifier {
 private struct ReplySwipe: UIGestureRecognizerRepresentable {
     var isEnabled: Bool
     var onMove: (CGFloat) -> Void
-    /// False: it was broken off.
     var onEnd: (Bool) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -275,8 +253,6 @@ private struct ReplySwipe: UIGestureRecognizerRepresentable {
 }
 #endif
 
-/// A task's thread is work to look at, and a side question is kept apart: their messages have only
-/// "Copy" (no reactions, no reply).
 private struct ThreadChrome: ViewModifier {
     var item: Item
     var bot: Bot
@@ -309,7 +285,6 @@ private struct ThreadChrome: ViewModifier {
             }
         }
         #if os(iOS)
-        // A long press is for the whole message (its menu), not for one paragraph of it.
         .environment(\.selectsTextInPlace, false)
         #endif
     }

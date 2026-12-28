@@ -11,7 +11,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// currentHops is the chain length of the input a bot is working on.
 func (e *Engine) currentHops(ctx context.Context, botID string) int {
 	if a := e.existingActor(callerSession(ctx, botID, "")); a != nil {
 		if in := a.currentInput(); in != nil {
@@ -21,9 +20,6 @@ func (e *Engine) currentHops(ctx context.Context, botID string) int {
 	return 0
 }
 
-// SendBotMessage sends text from one bot to another. It writes an "out"
-// item in the sender's thread and an "in" item in the receiver's thread,
-// and queues a turn for the receiver.
 func (e *Engine) SendBotMessage(ctx context.Context, fromBotID, to, text string, expectReply bool) (domain.Item, error) {
 	from, err := e.Store.Bot(ctx, fromBotID)
 	if err != nil {
@@ -72,9 +68,6 @@ func (e *Engine) SendBotMessage(ctx context.Context, fromBotID, to, text string,
 	return out, nil
 }
 
-// BotReply answers a bot message (an "in" bot_message item of the replying
-// bot's thread) explicitly. The automatic reply for that message is then
-// skipped.
 func (e *Engine) BotReply(ctx context.Context, botID, toItemID, text string) (domain.Item, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -123,12 +116,8 @@ func (e *Engine) BotReply(ctx context.Context, botID, toItemID, text string) (do
 	return out, nil
 }
 
-// hopLimit is the longest chain of bot-to-bot messages.
 const hopLimit = 6
 
-// deliverReply puts a reply from `from` into the recipient's thread
-// (replyToItemID is the recipient's original out item) and queues a turn,
-// unless the chain is too long.
 func (e *Engine) deliverReply(ctx context.Context, from domain.Bot, toBotID, text, replyToItemID, peerItemID string, hops int) error {
 	to, err := e.Store.Bot(ctx, toBotID)
 	if err != nil {

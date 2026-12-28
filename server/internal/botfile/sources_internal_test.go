@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// targz packs pairs of a path and a text.
 func targz(t *testing.T, pairs ...string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -104,7 +103,7 @@ func TestWhereAHermesAgentLies(t *testing.T) {
 	for name, tc := range map[string]struct {
 		data []byte
 		from hermesFrom
-		want string // the name, "" = it is refused
+		want string
 	}{
 		"a repository":             {targz(t, "helper-main/SOUL.md", soul, "helper-main/README.md", "x"), hermesFrom{name: "helper", repository: true}, "helper"},
 		"its manifest says more":   {targz(t, "helper-main/SOUL.md", soul, "helper-main/distribution.yaml", "name: 'Desk Helper'\n"), hermesFrom{name: "helper", repository: true}, "Desk Helper"},
@@ -129,7 +128,6 @@ func TestWhereAHermesAgentLies(t *testing.T) {
 	}
 }
 
-// grokTestPage is a page in the form of the marketplace, with words of its own.
 const grokTestPage = `<!DOCTYPE html><html><head><title>Desk Owl · Bot Marketplace | Grok</title>
 <meta name="description" content="Keeps the team desk tidy. Sorts what comes in, and asks before it sends anything."/>
 <meta property="og:title" content="Desk Owl · Bot Marketplace | Grok"/></head><body>
@@ -179,7 +177,6 @@ func TestAGrokPageIsRead(t *testing.T) {
 		t.Errorf("apps %q, notes %q", c.Connections, c.notes)
 	}
 
-	// A long text stands in a row of its own there. Its length counts bytes.
 	long := "Grüße to the desk: " + strings.Repeat("a long note ", 30)
 	row := fmt.Sprintf("62:T%x,%s", len(long), long)
 	quoted, _ := json.Marshal(row + "5:[\"$\",\"$L60\",null,{\"notes\":[\"Short.\",\"$62\"]}]\n")
@@ -191,7 +188,6 @@ func TestAGrokPageIsRead(t *testing.T) {
 		t.Errorf("a note that points nowhere: %q, %v", c.memories, err)
 	}
 
-	// Without the data for "Show all" it is what shows.
 	c, err = fromGrok([]byte(strings.Replace(grokTestPage, `\"notes\"`, `\"other\"`, 1)), "")
 	if err != nil || len(c.memories) != 2 {
 		t.Errorf("only what shows: %q, %v", c.memories, err)
@@ -257,7 +253,6 @@ func TestAnAnswerIsRead(t *testing.T) {
 	}
 }
 
-// For the tests that go through the service.
 var (
 	HermesExport = hermesExport
 	Targz        = targz
@@ -265,8 +260,6 @@ var (
 
 const GrokTestPage = grokTestPage
 
-// The page that the link of a shared bot leads to: a name, a maker and what
-// the bot is for. The data for the browser has the whole name of the maker.
 const grokSharePage = `<!DOCTYPE html><html><head><title>Lantern by Mira</title>
 <meta name="description" content="Keeps a reading list. It finds what is new each week, and says why it..."/></head>
 <body><section><h1>Lantern</h1><p>by Mira</p><p>Keeps a reading list. It finds what is new each week, and says why it matters.</p>
@@ -290,17 +283,14 @@ func TestTheLinkOfASharedGrokBotIsRead(t *testing.T) {
 	if c.from != (Source{Kind: SourceGrok, URL: "https://grok.com/product/bot/Ab3_xY-9kQ", Author: "Mira Stone"}) {
 		t.Errorf("%+v", c.from)
 	}
-	// The page has no more, and the user reads that.
 	if len(c.memories)+len(c.Routines)+len(c.Connections) != 0 || len(c.notes) != 1 || !strings.Contains(c.notes[0], "not public") {
 		t.Errorf("%v %v %v %q", c.memories, c.Routines, c.Connections, c.notes)
 	}
 
-	// Without the data, what the page shows is enough.
 	plain := strings.Replace(grokSharePage, grokShareData, "", 1)
 	if c, err = fromGrokShare([]byte(plain), ""); err != nil || c.Bot.Name != "Lantern" || c.from.Author != "Mira" || c.Bot.Instructions != about {
 		t.Errorf("without the data: %+v %+v %v", c.Bot, c.from, err)
 	}
-	// The data of another bot does not count.
 	other := strings.Replace(grokSharePage, `botName\":\"Lantern`, `botName\":\"Somebody Else`, 1)
 	if c, err = fromGrokShare([]byte(other), ""); err != nil || c.Bot.Name != "Lantern" || c.from.Author != "Mira" {
 		t.Errorf("the data of another bot: %+v %+v %v", c.Bot, c.from, err)

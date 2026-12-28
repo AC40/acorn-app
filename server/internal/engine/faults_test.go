@@ -14,8 +14,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// A restart in the middle of a round: the member whose turn it was goes on,
-// and those behind it still answer, each once.
 func TestGroupRoundGoesOnAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	s := startSrv(t, dir, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -48,7 +46,6 @@ func TestGroupRoundGoesOnAfterRestart(t *testing.T) {
 	}
 }
 
-// An ended card of a side chat comes back in the side chat, not in the chat.
 func TestAskAgainInASideChat(t *testing.T) {
 	tc := runtime.ToolCall{ID: "t1", Title: "Deploy", Kind: "delete", Input: json.RawMessage(`{"command":"deploy now"}`)}
 	asked := false

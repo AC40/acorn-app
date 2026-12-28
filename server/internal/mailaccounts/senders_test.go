@@ -8,10 +8,6 @@ import (
 	people "acorn/internal/senders"
 )
 
-// The database looks for a piece of text, and an address can be the end or the
-// beginning of another one. A stranger with such an address must not count as
-// the person the user wrote to, who can close work (chief: isPartner with a
-// name and no address).
 func TestPartOfAnAddressIsNotTheAddress(t *testing.T) {
 	for name, c := range map[string]struct{ anna, eve string }{
 		"the end of the name, at a free provider": {"anna.muster@gmail.com", "muster@gmail.com"},

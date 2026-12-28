@@ -8,8 +8,6 @@ import (
 	"acorn/internal/store"
 )
 
-// What still works in the background when the server stops can write its last
-// words: the database closes after it.
 func TestCloseWaitsForTheBackgroundWork(t *testing.T) {
 	t.Parallel()
 	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer()})

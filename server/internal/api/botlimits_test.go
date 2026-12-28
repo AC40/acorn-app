@@ -9,7 +9,7 @@ import (
 )
 
 func TestBotLimits(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "") // the watch, not the systemd of the developer
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	h := newHarness(t, nil)
 	var st botlimits.State
 	h.do("GET", "/api/bot-limits", nil, 200, &st)
@@ -31,7 +31,7 @@ func TestBotLimits(t *testing.T) {
 	path := "/api/bots/" + b.ID
 	h.do("PATCH", path, map[string]any{"limits": map[string]any{"memory": 5}}, 400, nil)
 	h.do("PATCH", path, map[string]any{"limits": map[string]any{"memory": 1 << 30}}, 200, &b)
-	h.do("PATCH", path, map[string]any{"role": "x"}, 200, &b) // stays
+	h.do("PATCH", path, map[string]any{"role": "x"}, 200, &b)
 	l, err := h.app.BotLimits.For(t.Context(), b.ID)
 	if err != nil || b.Limits == nil || *l.Memory != 1<<30 || *l.Processes != 0 || *l.CPU != 0 {
 		t.Fatalf("own %+v, together %+v", b.Limits, l)
@@ -44,7 +44,6 @@ func TestBotLimits(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	// What a limit did stands in the thread, and the bot learns it.
 	if err := h.app.Engine.PostLimit(auth.WithBot(t.Context(), b.ID), b.ID, "limit_memory", "Too much.", "You took too much."); err != nil {
 		t.Fatal(err)
 	}

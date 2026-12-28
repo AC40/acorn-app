@@ -4,12 +4,10 @@ import QuickLook
 import AppKit
 #endif
 
-/// A text file to show with line numbers.
 struct FileReading: Identifiable, Hashable {
     var root: FileRoot
     var path: String
     var name: String
-    /// Lines to go to and mark (a quote that was opened).
     var lines: ClosedRange<Int>?
     var id: String { "\(root.queryValue)|\(path)" }
 
@@ -21,11 +19,8 @@ struct FileReading: Identifiable, Hashable {
     }
 }
 
-/// Reads a text file. Lines picked here go into a message as a quote with
-/// the file's name and the line numbers.
 struct TextFileView: View {
     var file: FileReading
-    /// The bot or group whose message gets the quote; nil asks.
     var target: String?
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app: AppModel?
@@ -35,8 +30,6 @@ struct TextFileView: View {
     @State private var selection = LineSelection()
     @State private var preview: URL?
     #if os(macOS)
-    /// Where the drawn lines are, for a drag over them. Not state: a change
-    /// must not draw anything.
     @State private var frames = LineFrames()
 
     private static let space = "file-lines"
@@ -83,7 +76,6 @@ struct TextFileView: View {
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    // Side by side where the words fit on one line, else the button below.
                     let words = Text(status).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
@@ -125,8 +117,6 @@ struct TextFileView: View {
         let picked = r.count == 1 ? String(localized: "Line \(r.lowerBound)") : String(localized: "Lines \(r.lowerBound)–\(r.upperBound)")
         return long ? String(localized: "\(picked). Only the first \(ReplyRef.maxQuote.formatted()) characters are quoted.") : picked
     }
-
-    // MARK: Lines
 
     @ViewBuilder private var content: some View {
         if let lines {
@@ -209,8 +199,6 @@ struct TextFileView: View {
     }
     #endif
 
-    // MARK: Quote
-
     @ViewBuilder private var quoteButton: some View {
         if app != nil {
             if let target = target ?? owner {
@@ -223,7 +211,6 @@ struct TextFileView: View {
                     .help("Puts these lines into your message to \(name(target))")
                     .accessibilityIdentifier("file.quote")
             } else {
-                // A shared file belongs to no bot in particular.
                 Menu {
                     ForEach(store.chats) { chat in Button(name(chat.id)) { quote(to: chat.id) } }
                 } label: { Text("Quote in Message to…") }
@@ -234,7 +221,6 @@ struct TextFileView: View {
         }
     }
 
-    /// The bot whose folder the file is in.
     private var owner: String? {
         if case .bot(let id) = file.root, store.bot(id) != nil { return id }
         return nil
@@ -271,11 +257,9 @@ struct TextFileView: View {
 }
 
 #if os(macOS)
-/// The places of the lines on screen.
 final class LineFrames {
     var rows: [Int: CGRect] = [:]
 
-    /// The line at a height; above and below the text, the nearest one.
     func line(at y: CGFloat) -> Int? {
         if let hit = rows.first(where: { $0.value.minY <= y && y < $0.value.maxY }) { return hit.key }
         return rows.min { abs($0.value.midY - y) < abs($1.value.midY - y) }?.key
@@ -284,7 +268,6 @@ final class LineFrames {
 #endif
 
 extension AppModel {
-    /// Puts a quote into the message to a bot or group, and shows its thread.
     public func quote(_ q: MessageQuote, in chat: String) {
         composerQuote = ComposerQuote(chat: chat, quote: q)
         let shown = selectedBot?.id ?? selectedGroup?.id
@@ -296,7 +279,6 @@ extension AppModel {
         #endif
     }
 
-    /// A quote on its way to the message field of a thread.
     struct ComposerQuote: Equatable, Sendable {
         var chat: String
         var quote: MessageQuote

@@ -34,7 +34,6 @@ func TestNotesThatFailAndAreWrittenAgain(t *testing.T) {
 	r.mu.Unlock()
 	r.call("POST", "/api/meetings/"+id+"/notes", map[string]any{"instructions": "as a poem"}, 202)
 	r.until("notes", func() bool { return r.meeting(id).Notes.State == domain.PartReady })
-	// What was ticked off stays so when they are written once more.
 	a := r.meeting(id).Notes.Actions[0].ID
 	r.call("PATCH", "/api/meetings/"+id+"/actions/"+a, map[string]any{"done": true}, 200)
 	at := *r.meeting(id).Notes.UpdatedAt
@@ -68,7 +67,6 @@ func TestLongCallsAreReadInParts(t *testing.T) {
 	}
 }
 
-// The bot may name a call only while its title is one that Acorn made up.
 func TestATitleThatSaysNothingIsReplaced(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -182,7 +180,7 @@ func TestALongTextIsCutBetweenLines(t *testing.T) {
 	}{
 		{"short", []string{"short"}},
 		{"aaaa\nbbbb\ncc", []string{"aaaa", "bbbb\ncc"}},
-		{strings.Repeat("ä", 7), []string{"äää", "äää", "ä"}}, // 7 bytes would cut the fourth one in half
+		{strings.Repeat("ä", 7), []string{"äää", "äää", "ä"}},
 	} {
 		if got := splitText(c.in, 7); !slices.Equal(got, c.want) {
 			t.Errorf("%q: %q", c.in, got)

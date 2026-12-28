@@ -1,23 +1,16 @@
 import Foundation
 
-/// What Siri, Shortcuts and the Action button do: the same requests as the
-/// app makes, so the server checks them in the same way. It never answers
-/// an approval.
 public struct BotService: Sendable {
     public enum Reply: Hashable, Sendable {
         case answer(String, item: String)
-        /// The turn ended without words (it only did something).
         case done
-        /// It works longer than we may wait.
         case working
-        /// It waits for the user's OK.
         case needsApproval(id: String, text: String)
         case failed(String)
     }
 
     public let account: ServerAccount
     let api: APIClient
-    /// The time between two looks at the thread.
     var pause: Duration = .milliseconds(800)
 
     public init(account: ServerAccount, transport: any HTTPTransport = URLSessionTransport.brief) {
@@ -32,20 +25,17 @@ public struct BotService: Sendable {
 
     public func run(routine id: String) async throws { try await api.runRoutine(id) }
 
-    /// Sends a question and waits for the answer, at most `limit`.
     public func ask(_ text: String, chat: GlanceChat, waiting limit: Duration = .seconds(25)) async throws -> Reply {
         let sent = try await send(text, to: chat)
         let end = ContinuousClock.now + limit
         while ContinuousClock.now < end {
             try await Task.sleep(for: pause)
-            // A request that fails here is only one look: the question is on its way.
             guard let page = try? await api.items(thread: chat.threadId, after: sent.seq - 1, limit: 200) else { continue }
             if let reply = Self.reply(in: page.items, to: sent.id) { return reply }
         }
         return .working
     }
 
-    /// Reads the outcome of the message's turn from the thread. Nil: not yet.
     static func reply(in items: [Item], to question: String) -> Reply? {
         guard let mine = items.first(where: { $0.id == question }) else { return nil }
         if mine.status == .cancelled { return .failed(String(localized: "The message was removed before it started.")) }

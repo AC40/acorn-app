@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Writes THIRD-PARTY.txt: the licenses of the code that the server contains.
-# Run it after a change of server/go.mod. The licenses of the apps (LiveKit,
-# WebRTC, the icons) stand in tools/third-party-apps.txt and change by hand.
 set -euo pipefail
 cd "$(dirname "$0")/../server"
 {

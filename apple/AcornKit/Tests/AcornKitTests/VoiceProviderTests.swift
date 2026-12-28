@@ -20,7 +20,7 @@ struct VoiceProviderTests {
         let providers = #","providers":[{"id":"elevenlabs","name":"ElevenLabs","ready":true,"exact":true},{"id":"openai","name":"OpenAI","ready":false},{"id":"voice-server","name":"Own server","ready":true,"exact":true}]"#
         var i = try info(#","listenWith":"openai","speakWith":"voice-server","openaiVoice":"marin","serverVoice":"af_heart""#, providers: providers)
         #expect(i.settings.voiceNow == "af_heart" && i.missingProvider == "openai")
-        #expect(i.canSpeak) // reading aloud works while calls lack a key
+        #expect(i.canSpeak)
         i.settings.speakWith = "openai"
         #expect(i.settings.voiceNameNow == "Marin" && !i.canSpeak)
 

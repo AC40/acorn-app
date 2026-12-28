@@ -3,7 +3,6 @@ import Foundation
 @testable import AcornKit
 import AcornFixtures
 
-/// A server with side questions and turn settings; everything else is the fixtures.
 nonisolated struct TurnsTransport: HTTPTransport {
     static let status = #"{"state":"working","detail":null,"queueLength":0,"currentTurnId":"tu","queue":[],"canSteer":false}"#
     static let side = #"{"id":"sd1","botId":"BOT","threadId":"th-side","createdAt":"2026-12-22T10:00:00Z","status":\#(status)}"#
@@ -51,7 +50,6 @@ struct TurnsTests {
         guard case .error(let d) = try item("error", full).payload, let r = d.recovery else { throw CancellationError() }
         #expect(r.cause == .limit && r.state == .waiting && r.canRetry && r.ran == 2 && r.actions == ["Send the mail"] && r.unclear == [])
         #expect(r.resumeAt != nil && r.source.isAgent)
-        // A cause and a state of a newer server.
         guard case .error(let n) = try item("error", full.replacingOccurrences(of: #""cause":"limit""#, with: #""cause":"moon""#).replacingOccurrences(of: "waiting", with: "dreaming")).payload
         else { throw CancellationError() }
         #expect(n.recovery?.cause == .unknown && n.recovery?.state == .open)
@@ -99,7 +97,7 @@ struct TurnsTests {
         bot.fallback = BrainFallback(mode: .off)
         #expect(store.fallbackBrain(for: bot) == nil)
         bot.fallback = .own(bot.brain)
-        #expect(store.fallbackBrain(for: bot) == nil)   // itself is no help
+        #expect(store.fallbackBrain(for: bot) == nil)
         let patch = String(decoding: try AcornJSON.encoder.encode(BotPatch(fallback: BrainFallback(mode: .off))), as: UTF8.self)
         #expect(patch == #"{"fallback":{"mode":"off"}}"#)
         #expect(String(decoding: try AcornJSON.encoder.encode(BotPatch(name: "A")), as: UTF8.self) == #"{"name":"A"}"#)
@@ -112,20 +110,16 @@ struct TurnsTests {
         #expect(store.turnSettings == TurnSettings(autoResume: true))
     }
 
-    /// "Nothing is lost" would switch the brain without the question.
     @Test func aSwitchWithoutAnAnswerIsAnError() async throws {
         let store = await loaded()
         await #expect(throws: AcornError.self) { try await store.previewSwitch(botId: "b", to: Brain(kind: .api, provider: "p", model: "m")) }
     }
 
-    /// The first question opens the side chat; its message is there at once
-    /// in the real thread, and the draft is empty for the next one.
     @Test func theFirstQuestionOpensTheSideChat() async throws {
         let store = await loaded()
         let bot = try #require(store.bot("scout"))
         let draft = store.side(of: bot.id)
         #expect(draft.isDraft && store.standIn(for: draft).name == bot.name)
-        // As the thread view asks for it: by the stand-in.
         let thread = store.thread(for: store.standIn(for: draft))
         #expect(thread.loaded && thread.items.isEmpty)
         try thread.post(MessageDraft(text: "why?"))
@@ -143,7 +137,6 @@ struct TurnsTests {
         #expect(store.sides.isEmpty)
     }
 
-    /// The bot was deleted while this app was offline: its side chat is not asked for, which would be an error.
     @Test func aSideChatEndsWithItsBot() async throws {
         let store = await loaded()
         store.apply(try event("side.updated", #"{"botId":"gone","side":\#(TurnsTransport.side.replacingOccurrences(of: "BOT", with: "gone"))}"#))

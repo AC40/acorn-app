@@ -37,7 +37,6 @@ struct EmptyStateView<Actions: View>: View {
     }
 }
 
-/// The page of a new server, where nothing works before there is a bot.
 struct FirstBotState: View {
     var symbol: String
     var message: String
@@ -54,7 +53,6 @@ struct FirstBotState: View {
     }
 }
 
-/// Shimmering placeholder blocks while content loads.
 struct SkeletonBlock: View {
     var width: CGFloat?
     var height: CGFloat = 12
@@ -70,7 +68,6 @@ struct SkeletonBlock: View {
     }
 }
 
-/// Placeholder rows for a list that is loading.
 struct SkeletonRows: View {
     var count: Int = 5
     var avatar: Bool = true

@@ -95,7 +95,6 @@ func TestLibrary(t *testing.T) {
 	if _, err := l.Create(ctx, pdf, SourceUser); !errors.Is(err, ErrExists) {
 		t.Fatalf("duplicate: %v", err)
 	}
-	// A folder dropped in by hand counts too; broken ones are left out.
 	_ = os.MkdirAll(filepath.Join(dir, "hand-made"), 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "hand-made", FileName), []byte("---\nname: hand-made\ndescription: By hand.\n---\n"), 0o644)
 	_ = os.MkdirAll(filepath.Join(dir, "broken"), 0o755)
@@ -140,8 +139,6 @@ func TestLibrary(t *testing.T) {
 	}
 }
 
-// The index holds who added a skill. A change must not write a new one over an
-// index that cannot be read.
 func TestABrokenIndexIsKept(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

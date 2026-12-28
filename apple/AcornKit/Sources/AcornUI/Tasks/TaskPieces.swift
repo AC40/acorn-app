@@ -1,9 +1,6 @@
 import SwiftUI
 import AcornKit
 
-// Small pieces that every view of a background task shares: the sign of its
-// state, its time, its row, its actions.
-
 extension TaskState {
     var symbol: String {
         switch self {
@@ -27,7 +24,6 @@ extension TaskState {
     }
 }
 
-/// The state as a round sign: a turning ring while it works, else a symbol.
 struct TaskStateIcon: View {
     var state: TaskState
     var size: CGFloat = 22
@@ -49,7 +45,6 @@ struct TaskStateIcon: View {
     }
 }
 
-/// How long the task has worked; it counts while the task is open.
 struct TaskClock: View {
     var task: BotTask
 
@@ -58,7 +53,6 @@ struct TaskClock: View {
             if task.finishedAt == nil && task.state.isOpen {
                 TimelineView(.periodic(from: .now, by: 1)) { t in text(t.date) }
             } else {
-                // It stands still, so it needs no even width: "1m", not "1m 00s".
                 Text(DurationWords.short((task.duration(now: task.finishedAt ?? task.updatedAt) ?? 0).rounded(.down))).monospacedDigit()
             }
         }
@@ -68,7 +62,6 @@ struct TaskClock: View {
         Text(Self.format(task.duration(now: now) ?? 0)).monospacedDigit()
     }
 
-    /// "8s", "3m 05s", "1h 20m".
     static func format(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
         func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
@@ -78,9 +71,7 @@ struct TaskClock: View {
     }
 }
 
-/// "2 of 3 done", "3 tasks running", "1 needs you": the words for several tasks.
 enum TaskWords {
-    /// For the line above the message field and the lists of bots.
     static func open(_ tasks: [BotTask]) -> String {
         let waiting = tasks.filter { $0.state == .waiting }.count
         let queued = tasks.filter { $0.state == .queued }.count
@@ -92,7 +83,6 @@ enum TaskWords {
         return parts.joined(separator: " · ")
     }
 
-    /// For a card: what became of its tasks.
     static func summary(_ tasks: [BotTask]) -> String {
         let count = { (s: TaskState) in tasks.filter { $0.state == s }.count }
         let open = tasks.filter(\.state.isOpen).count
@@ -110,10 +100,8 @@ enum TaskWords {
     }
 }
 
-/// One task in a card, the strip or a list. A click opens it.
 struct TaskRow: View {
     var task: BotTask
-    /// The bot's face instead of only the state (lists over all bots).
     var showsBot = false
     var lines = 1
     var isSelected = false
@@ -143,7 +131,6 @@ struct TaskRow: View {
                 VStack(alignment: .trailing, spacing: 1) {
                     TaskClock(task: task).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     if showsBot, let end = task.finishedAt {
-                        // "1h 56m" above is how long it took.
                         TimelineView(.everyMinute) { _ in Text(end.ago()) }.font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     }
                 }
@@ -157,7 +144,6 @@ struct TaskRow: View {
         .buttonStyle(.acornRow)
         .animation(Motion.quick, value: task.line)
         .contextMenu { TaskMenuItems(task: task) }
-        // On the button itself: an element of its own around it was read twice.
         .accessibilityLabel("\(task.title), \(task.state.label), \(line)")
         .accessibilityHint("Opens the task")
         .accessibilityIdentifier("task.\(task.id)")
@@ -169,10 +155,8 @@ struct TaskRow: View {
     }
 }
 
-/// What can be done with a task: its context menu and its "…" menu.
 struct TaskMenuItems: View {
     var task: BotTask
-    /// In the task's own view: no "Open".
     var inside = false
     var onDelete: (() -> Void)?
     @Environment(AppModel.self) private var app
@@ -202,7 +186,6 @@ struct TaskMenuItems: View {
 }
 
 extension AcornStore {
-    /// Runs a call and shows its error in the window's error toast.
     func attempt(_ call: @escaping @MainActor (AcornStore) async throws -> Void) {
         Task {
             do { try await call(self) } catch { report(error) }
@@ -211,13 +194,10 @@ extension AcornStore {
 }
 
 extension EnvironmentValues {
-    /// False in a thread that shows beside another one.
     @Entry var threadTakesCommands = true
 }
 
 extension BotTask {
-    /// The task as thread rows need it, without what changes while it works:
-    /// a new activity must not draw every row again.
     var forRows: BotTask {
         var t = self
         t.state = .running
@@ -238,7 +218,6 @@ extension BotTask {
 }
 
 extension AppModel {
-    /// "All" in a bot's page on the iPhone: the Tasks page of the Library.
     func showTasksOnPhone() {
         #if os(iOS)
         guard !isWide else { return }

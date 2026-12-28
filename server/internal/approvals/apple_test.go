@@ -29,7 +29,6 @@ func TestApplePresets(t *testing.T) {
 	}
 }
 
-// Neither a rule nor "Always allow" lets a mail or a delete go out alone.
 func TestSendingNeedsAPersonEachTime(t *testing.T) {
 	t.Parallel()
 	svc, st, b := newService(t)

@@ -1,7 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// Markdown of a message, folded to its start when it is very long.
 struct FoldableMarkdown: View {
     var text: String
     var item: Item
@@ -18,7 +17,6 @@ struct FoldableMarkdown: View {
                 MarkdownView(open ? text : head, size: size, fills: fills)
                     .mask {
                         if open { Rectangle() } else {
-                            // The last lines fade: there is more.
                             VStack(spacing: 0) {
                                 Rectangle()
                                 LinearGradient(colors: [.black, .black.opacity(0.25)], startPoint: .top, endPoint: .bottom).frame(height: textScaled(44))
@@ -47,8 +45,6 @@ struct FoldableMarkdown: View {
 
     private var words: String { text.split(whereSeparator: \.isWhitespace).count.formatted() }
 
-    /// An answer that is new, or was the last one when the thread opened, is
-    /// there to be read: it stays whole.
     private func folds(_ focus: ThreadFocus) -> Bool {
         guard item.kind == .assistantMessage else { return true }
         return item.status != .streaming && item.seq < focus.foldsBefore

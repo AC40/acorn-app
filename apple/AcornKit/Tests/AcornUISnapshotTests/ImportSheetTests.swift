@@ -20,7 +20,6 @@ struct MemoryImportStepTests {
         let changed = step.checklist?.drafts
         step.goBack()
         #expect(step.checklist == nil)
-        // The rows that fade out still ask for theirs.
         #expect(step.drafts == changed)
         let returned = step.returns(to: source)
         #expect(returned && step.checklist?.drafts == changed)
@@ -42,7 +41,6 @@ struct MemoryImportStepTests {
 @MainActor
 @Suite("Opening a bot file")
 struct BotFileOpeningTests {
-    /// Answers when it is told to, and notes what it was asked.
     private actor Server: HTTPTransport {
         private(set) var calls: [String] = []
         private var waiting: CheckedContinuation<Void, Never>?
@@ -79,7 +77,6 @@ struct BotFileOpeningTests {
         #expect(await server.calls.count == 1)
     }
 
-    /// Only the copy that the system left is Acorn's to delete.
     @Test func aFolderOfTheUserWithTheSameNameIsNotAcorns() throws {
         let documents = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let own = documents.appending(path: "Inbox"), users = documents.appending(path: "Work/Inbox")

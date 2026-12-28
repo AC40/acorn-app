@@ -32,7 +32,6 @@ func schema(t *testing.T, path string) (out []string) {
 	return out
 }
 
-// The copy is what the migrations make, and nothing is left beside it.
 func TestFileIsANewDatabase(t *testing.T) {
 	dir := t.TempDir()
 	path := File(t, filepath.Join(dir, "copy.db"))

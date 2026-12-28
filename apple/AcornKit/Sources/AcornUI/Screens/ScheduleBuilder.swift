@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Every N hours / daily at / weekdays / custom cron, with a live preview.
 struct ScheduleBuilder: View {
     @Binding var draft: ScheduleDraft
 
@@ -30,7 +29,6 @@ struct ScheduleBuilder: View {
         case .once(let date):
             DatePicker("On", selection: Binding(get: { date }, set: { draft = .once($0) }), in: Date()...)
         }
-        // An interval says everything in its own row; a time of day also needs the zone.
         if !draft.isInterval {
         HStack(spacing: 6) {
             Image(systemName: "calendar.badge.clock").foregroundStyle(AcornColor.accent)
@@ -65,7 +63,7 @@ struct ScheduleBuilder: View {
 struct WeekdayPicker: View {
     @Binding var days: Set<Int>
     var body: some View {
-        let symbols = Calendar.current.veryShortWeekdaySymbols // Sunday first
+        let symbols = Calendar.current.veryShortWeekdaySymbols
         HStack(spacing: 6) {
             ForEach(1...7, id: \.self) { d in
                 let on = days.contains(d)

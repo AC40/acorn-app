@@ -1,7 +1,3 @@
-// Package pages keeps the pages of bots: Markdown or HTML documents a bot
-// writes and keeps up to date. Each change makes a new version (the last
-// store.PageVersionsKept are kept); a change a bot makes in a turn shows in
-// its thread as a page card (one per page and turn).
 package pages
 
 import (
@@ -22,23 +18,20 @@ import (
 	"acorn/internal/threads"
 )
 
-// Limits.
 const (
-	MaxContent  = 512 << 10 // bytes of content
-	MaxTitle    = 200       // characters
+	MaxContent  = 512 << 10
+	MaxTitle    = 200
 	MaxName     = 64
 	MaxPerBot   = 200
 	MaxEdits    = 50
 	excerptRune = 280
 )
 
-// InvalidError says what is wrong with an input.
 type InvalidError struct {
-	Message string // for people and bots
-	ForBot  string // which of its tools helps a bot; people do not have them
+	Message string
+	ForBot  string
 }
 
-// Error is the text for a bot.
 func (e *InvalidError) Error() string {
 	if e.ForBot == "" {
 		return e.Message
@@ -55,7 +48,6 @@ func (e *InvalidError) forBot(text string) *InvalidError {
 	return e
 }
 
-// inRow says which of many rows an error is about.
 func inRow(n int, err error) error {
 	if bad, ok := errors.AsType[*InvalidError](err); ok {
 		return invalid("row %d: %s", n, bad.Message).forBot(bad.ForBot)
@@ -63,32 +55,25 @@ func inRow(n int, err error) error {
 	return err
 }
 
-// Service changes pages and tells clients.
 type Service struct {
 	Store  *store.Store
 	Bus    events.Publisher
 	Writer *threads.Writer
 	log    *slog.Logger
 
-	// dataMu puts changes of page data and their events in one order.
 	dataMu  sync.Mutex
 	runners map[string]ActionRunner
-	poke    chan struct{} // wakes FollowActions
+	poke    chan struct{}
 }
 
-// New returns a service. runners are what its buttons can do, by the kind of
-// button.
 func New(s *store.Store, bus events.Publisher, w *threads.Writer, runners map[string]ActionRunner, log *slog.Logger) *Service {
 	return &Service{Store: s, Bus: bus, Writer: w, log: log, runners: runners, poke: make(chan struct{}, 1)}
 }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// ValidName reports whether name is lowercase letters, digits and single
-// hyphens, at most MaxName characters.
 func ValidName(name string) bool { return len(name) <= MaxName && nameRe.MatchString(name) }
 
-// NameFrom makes a page name from a title ("Open deals" → "open-deals").
 func NameFrom(title string) string {
 	var b strings.Builder
 	dash := false
@@ -141,15 +126,12 @@ func checkContent(c string) error {
 	return nil
 }
 
-// WriteInput creates or replaces a page.
 type WriteInput struct {
 	BotID, Name, Title, Format, Content string
-	TurnID                              string // the bot's turn ("" = no card)
-	ThreadID                            string // where the card goes ("" = the bot's own thread)
+	TurnID                              string
+	ThreadID                            string
 }
 
-// Write creates the bot's page called Name, or replaces its title, format
-// and content. It returns the page and whether it was created.
 func (s *Service) Write(ctx context.Context, in WriteInput) (domain.Page, bool, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -194,7 +176,7 @@ func (s *Service) Write(ctx context.Context, in WriteInput) (domain.Page, bool, 
 		}
 		p.Title, p.Format, p.Content, p.UpdatedAt, p.UpdatedBy = title, format, &content, now, "bot"
 		if err := s.Store.SavePage(ctx, p, "write", nil); errors.Is(err, store.ErrConflict) {
-			continue // someone else wrote it at the same moment: read again
+			continue
 		} else if err != nil {
 			return p, false, err
 		}
@@ -207,27 +189,21 @@ func (s *Service) Write(ctx context.Context, in WriteInput) (domain.Page, bool, 
 	return domain.Page{}, false, errors.New("the page changed while it was written; try again")
 }
 
-// Edit replaces one piece of text (Find must occur exactly once).
 type Edit struct {
 	Find    string `json:"find"`
 	Replace string `json:"replace"`
 }
 
-// UpdateInput changes part of a page.
 type UpdateInput struct {
-	BotID, Name string
-	Title       string // "" = keep
-	Edits       []Edit
-	// Section is the heading (Markdown) or element id (HTML) whose content
-	// SectionContent replaces.
+	BotID, Name    string
+	Title          string
+	Edits          []Edit
 	Section        string
 	SectionContent *string
 	TurnID         string
-	ThreadID       string // where the card goes ("" = the bot's own thread)
+	ThreadID       string
 }
 
-// Apply returns p with the changes of in, without storing it (the approval
-// card shows the result before it is written).
 func Apply(p domain.Page, in UpdateInput) (domain.Page, error) {
 	if len(in.Edits) == 0 && in.Section == "" && strings.TrimSpace(in.Title) == "" {
 		return p, invalid("nothing to change: give edits, a section with content, or a title")
@@ -275,8 +251,6 @@ func Apply(p domain.Page, in UpdateInput) (domain.Page, error) {
 	return p, nil
 }
 
-// Update applies edits, a section replacement and a new title to a page,
-// all or nothing.
 func (s *Service) Update(ctx context.Context, in UpdateInput) (domain.Page, error) {
 	for range 3 {
 		p, err := s.Store.PageByName(ctx, in.BotID, in.Name)
@@ -301,7 +275,6 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (domain.Page, erro
 	return domain.Page{}, errors.New("the page changed while it was updated; try again")
 }
 
-// Restore makes a kept version the current one again (as a new version).
 func (s *Service) Restore(ctx context.Context, pageID string, version int) (domain.Page, error) {
 	for range 3 {
 		p, err := s.Store.Page(ctx, pageID)
@@ -324,8 +297,6 @@ func (s *Service) Restore(ctx context.Context, pageID string, version int) (doma
 	return domain.Page{}, errors.New("the page changed while it was restored; try again")
 }
 
-// Delete removes a page with its history. Its cards stay in the thread and
-// show it as deleted.
 func (s *Service) Delete(ctx context.Context, p domain.Page) error {
 	if err := s.Store.DeletePage(ctx, p.ID); err != nil {
 		return err
@@ -334,9 +305,6 @@ func (s *Service) Delete(ctx context.Context, p domain.Page) error {
 	return nil
 }
 
-// changed fills the excerpt, publishes page.updated and puts a card into
-// the thread of the turn (only for a change in a turn; action "" = no
-// card). threadID "" is the bot's own thread; in a group, the group's.
 func (s *Service) changed(ctx context.Context, p domain.Page, action, turnID, threadID string) domain.Page {
 	p.Excerpt = Excerpt(p.Title, p.Format, domain.Deref(p.Content))
 	p.Size = len(domain.Deref(p.Content))
@@ -348,9 +316,6 @@ func (s *Service) changed(ctx context.Context, p domain.Page, action, turnID, th
 	return p
 }
 
-// card puts a page card into the thread (the bot's own when threadID is
-// ""), or brings the card of the same turn up to date. The page is stored
-// already, so a card that cannot be written is only logged.
 func (s *Service) card(ctx context.Context, p domain.Page, action, turnID, threadID string) {
 	if err := s.putCard(ctx, p, action, turnID, threadID); err != nil {
 		s.log.Error("pages: card", "page", p.ID, "err", err)
@@ -387,7 +352,6 @@ func (s *Service) putCard(ctx context.Context, p domain.Page, action, turnID, th
 	return s.Writer.Update(ctx, &it)
 }
 
-// Summary is a page without its content.
 func Summary(p domain.Page) domain.Page {
 	if p.Excerpt == "" && p.Content != nil {
 		p.Excerpt = Excerpt(p.Title, p.Format, *p.Content)
@@ -398,8 +362,6 @@ func Summary(p domain.Page) domain.Page {
 	p.Content = nil
 	return p
 }
-
-// --- excerpts ---
 
 var (
 	reScript   = regexp.MustCompile(`(?is)<(script|style|head|template|svg)\b.*?</(script|style|head|template|svg)\s*>`)
@@ -413,8 +375,6 @@ var (
 	reTableSep = regexp.MustCompile(`^\s*\|?\s*:?-{2,}`)
 )
 
-// Excerpt is the start of a page as plain text: up to three lines, at most
-// about 280 characters. A first line that only repeats the title is left out.
 func Excerpt(title, format, content string) string {
 	var lines []string
 	if format == domain.PageHTML {
@@ -464,8 +424,6 @@ func Excerpt(title, format, content string) string {
 	return out
 }
 
-// --- sections ---
-
 var reHeading = regexp.MustCompile(`^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$`)
 
 func headingKey(s string) string {
@@ -473,9 +431,6 @@ func headingKey(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(strings.TrimLeft(strings.TrimSpace(s), "#")), " "))
 }
 
-// ReplaceMarkdownSection replaces what is under the heading whose text is
-// heading (case and # marks do not matter), up to the next heading of the
-// same or a higher level. The heading line itself stays.
 func ReplaceMarkdownSection(content, heading, body string) (string, error) {
 	want := headingKey(heading)
 	lines := strings.Split(content, "\n")
@@ -507,7 +462,6 @@ func ReplaceMarkdownSection(content, heading, body string) (string, error) {
 
 func joinSection(head []string, body string, tail []string) string {
 	body = strings.Trim(body, "\n")
-	// A body that repeats the heading line: keep one.
 	if bl, _, _ := strings.Cut(body, "\n"); len(head) > 0 && headingKey(bl) == headingKey(head[len(head)-1]) && reHeading.MatchString(bl) {
 		head = head[:len(head)-1]
 	}
@@ -527,7 +481,6 @@ func joinSection(head []string, body string, tail []string) string {
 
 var reOpenTag = regexp.MustCompile(`(?is)<([a-z][a-z0-9-]*)\b[^>]*>`)
 
-// ReplaceHTMLSection replaces the inner HTML of the element whose id is id.
 func ReplaceHTMLSection(content, id, inner string) (string, error) {
 	id = strings.TrimPrefix(strings.TrimSpace(id), "#")
 	idRe := regexp.MustCompile(`(?i)\sid\s*=\s*("` + regexp.QuoteMeta(id) + `"|'` + regexp.QuoteMeta(id) + `'|` + regexp.QuoteMeta(id) + `[\s>/])`)
@@ -546,8 +499,6 @@ func ReplaceHTMLSection(content, id, inner string) (string, error) {
 	return "", invalid("there is no element with id %q on the page", id)
 }
 
-// closingTag finds the start of the </name> that closes an element whose
-// start tag ends at from, counting nested elements of the same name.
 func closingTag(s string, from int, name string) (int, bool) {
 	re := regexp.MustCompile(`(?i)<(/?)` + regexp.QuoteMeta(name) + `\b[^>]*>`)
 	depth := 1

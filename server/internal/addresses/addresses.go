@@ -1,5 +1,3 @@
-// Package addresses finds out under which addresses paired apps can reach this
-// server, so that they still find it from another network.
 package addresses
 
 import (
@@ -11,31 +9,24 @@ import (
 	"strings"
 )
 
-// Kind says where an address works from.
 type Kind string
 
-// Kinds.
 const (
-	Home      Kind = "home"      // the same network
-	Tailscale Kind = "tailscale" // the user's tailnet
+	Home      Kind = "home"
+	Tailscale Kind = "tailscale"
 	Internet  Kind = "internet"
 )
 
-// Address is one way to this server.
 type Address struct {
 	URL  string `json:"url"`
 	Kind Kind   `json:"kind"`
 }
 
-// most bounds the list: apps try them all when the last one does not answer.
 const most = 8
 
-// List is what this machine knows: the address the user has set, and the ones
-// of its networks. An address on the open internet without https is only there
-// when the user has set it.
 func List(listen, public string) []Address {
 	var ips []netip.Addr
-	if os.Getenv("ACORN_IN_IMAGE") == "" { // the networks of a container are not those of its machine
+	if os.Getenv("ACORN_IN_IMAGE") == "" {
 		ips = localIPs()
 	}
 	return list(listen, public, ips)
@@ -57,11 +48,10 @@ func list(listen, public string, ips []netip.Addr) []Address {
 	if err != nil {
 		return out
 	}
-	// It listens on one address only, or on all of them.
 	if only, err := netip.ParseAddr(host); err == nil && !only.IsUnspecified() {
 		ips = []netip.Addr{only}
 	} else if host != "" && err != nil {
-		return out // a name, such as localhost
+		return out
 	}
 	for _, ip := range ips {
 		if kind := kindOf(ip); kind == Home || kind == Tailscale {
@@ -73,7 +63,6 @@ func list(listen, public string, ips []netip.Addr) []Address {
 
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
 
-// kindOf is "" for an address of this machine only.
 func kindOf(ip netip.Addr) Kind {
 	switch ip = ip.Unmap(); {
 	case ip.IsLoopback(), ip.IsUnspecified(), ip.IsLinkLocalUnicast(), ip.IsMulticast():
@@ -102,8 +91,6 @@ func kindOfHost(host string) Kind {
 	return Internet
 }
 
-// localIPs are the IPv4 addresses of the real networks: those of containers
-// and virtual machines lead nowhere from outside.
 func localIPs() []netip.Addr {
 	ifs, err := net.Interfaces()
 	if err != nil {

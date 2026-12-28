@@ -1,10 +1,6 @@
 import Foundation
 
-/// Makes an .m4a from AAC packets, with the index at the front, so that it
-/// starts to play at once while it is still being loaded. Nothing is packed
-/// again: three hours take about a second.
 enum M4AFile {
-    /// `samples`: the length to play; `priming`: what to leave out before it.
     static func write(packets: [Range<Int>], of data: Data, padding: Data, count: Int, samples: Int, priming: Int, to url: URL) throws {
         let own = min(packets.count, count)
         var sizes = packets.prefix(own).map { UInt32($0.count) }
@@ -13,8 +9,6 @@ enum M4AFile {
         guard count > 0, bytes < Int(UInt32.max) - 16 * 1024 * 1024 else { throw RecorderProblem.empty }
 
         let type = box("ftyp", ascii("M4A ") + u32(0) + ascii("M4A ") + ascii("mp42") + ascii("isom"))
-        // The place of the sound depends on the size of the index, which does
-        // not depend on the place: make it twice.
         let size = moov(sizes, first: 0, samples: samples, priming: priming).count
         let first = type.count + size + 8
         let head = type + moov(sizes, first: UInt32(first), samples: samples, priming: priming) + u32(UInt32(bytes + 8)) + ascii("mdat")
@@ -45,8 +39,6 @@ enum M4AFile {
         }
     }
 
-    // MARK: Boxes (ISO/IEC 14496-12 and -14)
-
     private static func moov(_ sizes: [UInt32], first: UInt32, samples: Int, priming: Int) -> Data {
         let rate = UInt32(Track.rate)
         let media = UInt64(sizes.count * AACEncoder.packetSamples)
@@ -64,7 +56,6 @@ enum M4AFile {
         let smhd = box("smhd", u32(0), u32(0))
         let dinf = box("dinf", box("dref", u32(0), u32(1), box("url ", u32(1))))
 
-        // AAC LC, 48 kHz, one channel.
         let config = Data([0x11, 0x88])
         let bit = UInt32(AACEncoder.bitRate)
         let decoder = descriptor(4, Data([0x40, 0x15, 0, 0, 0]) + u32(bit * 2) + u32(bit) + descriptor(5, config))
@@ -73,7 +64,6 @@ enum M4AFile {
         let stsd = box("stsd", u32(0), u32(1), mp4a)
         let stts = box("stts", u32(0), u32(1), u32(UInt32(sizes.count)), u32(UInt32(AACEncoder.packetSamples)))
 
-        // One chunk for about a second: players jump by chunks.
         let per = 47
         let chunks = (sizes.count + per - 1) / per
         let rest = sizes.count % per

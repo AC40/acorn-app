@@ -1,16 +1,13 @@
 import Foundation
 
-/// What is known about a recording, in `recording.json` beside its sound.
 struct Manifest: Codable, Equatable {
     var version = 1
     var id: String
     var startedAt: Date
     var parts: [RecordingPart]
     var priming: Int
-    /// Set when it was stopped in order: the length in samples (48 kHz).
     var samples: Int?
     var endedAt: Date?
-    /// All .m4a files are there.
     var finished = false
 
     static let name = "recording.json"
@@ -31,20 +28,16 @@ struct Manifest: Codable, Equatable {
     }
 }
 
-/// The recordings on this device, one folder each. What was recorded stays here
-/// until the app says that the server has it (`remove`).
 public struct RecordingStore: Sendable {
     public let directory: URL
 
     public init(directory: URL) { self.directory = directory }
 
-    /// `Application Support/<bundle id>/Recordings`: not in backups, not purged.
     public static var standard: RecordingStore {
         let base = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Acorn")
         return RecordingStore(directory: base.appending(path: "Recordings"))
     }
 
-    /// An id from outside must not lead to another folder.
     func folder(_ id: String) -> URL {
         let safe = String(id.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) ? $0 : "_" })
         return directory.appending(path: safe.isEmpty ? "_" : safe, directoryHint: .isDirectory)
@@ -59,7 +52,6 @@ public struct RecordingStore: Sendable {
             var v = URLResourceValues()
             v.isExcludedFromBackup = true
             try? d.setResourceValues(v)
-            // Never over an older recording with the same id.
             if FileManager.default.fileExists(atPath: f.path) { throw RecorderProblem.diskFailed(String(localized: "There is a recording with this id already.")) }
             try FileManager.default.createDirectory(at: f, withIntermediateDirectories: false)
             FileCare.protect(f)
@@ -67,7 +59,6 @@ public struct RecordingStore: Sendable {
         return f
     }
 
-    /// Everything that is here, oldest first.
     public func all() -> [StoredRecording] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return folders.compactMap { f in
@@ -81,14 +72,10 @@ public struct RecordingStore: Sendable {
         .sorted { $0.startedAt < $1.startedAt }
     }
 
-    /// Deletes it. Call it when the server has everything, or to throw it away.
     public func remove(_ id: String) {
         try? FileManager.default.removeItem(at: folder(id))
     }
 
-    /// Makes the .m4a files. Safe to call again: after a crash, a full disk, or
-    /// when they are there already. The sound as it was recorded is deleted
-    /// only when its .m4a is whole.
     public func finish(_ id: String) async throws -> FinishedRecording {
         try await Task.detached(priority: .userInitiated) { try finishNow(id) }.value
     }
@@ -100,18 +87,15 @@ public struct RecordingStore: Sendable {
             let left = m.parts.filter { !FileManager.default.fileExists(atPath: f.appending(path: "\($0.rawValue).m4a").path) }
             var sound: [RecordingPart: (data: Data, packets: [Range<Int>])] = [:]
             for p in left {
-                // Never silence in place of sound that is there and cannot be read now.
                 do {
                     let d = try Data(contentsOf: f.appending(path: "\(p.rawValue).aac"), options: .alwaysMapped)
                     sound[p] = (d, ADTS.packets(d))
                 } catch { throw RecorderProblem.disk(error) }
             }
             if m.samples == nil {
-                // Cut off: the longest part counts, the others get silence.
                 let longest = sound.values.map(\.packets.count).max() ?? 0
                 m.samples = max(0, longest * AACEncoder.packetSamples - m.priming)
                 let end = (try? FileManager.default.attributesOfItem(atPath: f.appending(path: "mix.aac").path)[.modificationDate] as? Date) ?? m.startedAt
-                // Whole seconds, as in the file.
                 m.endedAt = Date(timeIntervalSince1970: end.timeIntervalSince1970.rounded(.down))
                 try m.save(in: f)
             }

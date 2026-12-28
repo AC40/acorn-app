@@ -12,6 +12,15 @@ import (
 	"acorn/internal/store"
 )
 
+func ownerOf(t *testing.T, data string) ownerProcess {
+	t.Helper()
+	owner, err := dropToOwnerOf(data, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owner
+}
+
 func TestRestoreLeavesTheDataOfARunningServer(t *testing.T) {
 	t.Setenv("ACORN_MASTER_KEY", "")
 	ctx, dir := context.Background(), t.TempDir()
@@ -19,7 +28,7 @@ func TestRestoreLeavesTheDataOfARunningServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	newDB(t, dir)
-	file, err := makeBackup(ctx, dir)
+	file, err := makeBackup(ctx, ownerOf(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +60,6 @@ func TestRestoreLeavesTheDataOfARunningServer(t *testing.T) {
 	if waits, err := applyRestore(ctx, dir); err != nil || !waits || later() != "1" {
 		t.Fatalf("beside a server: waits %v, %v, data %q", waits, err, later())
 	}
-	// Its address is never used: the lock stops it before the restore and the port.
 	if err := cmdServe([]string{"--data", dir, "--addr", "none"}); !errors.Is(err, errServerRuns) || later() != "1" {
 		t.Fatalf("acorn serve beside a server: %v, data %q", err, later())
 	}
@@ -61,8 +69,6 @@ func TestRestoreLeavesTheDataOfARunningServer(t *testing.T) {
 	}
 }
 
-// The installer lets the new program make the backup when the old one is
-// broken. The database must stay as the old one can read it.
 func TestCommandsLeaveAnOlderDatabase(t *testing.T) {
 	t.Setenv("ACORN_MASTER_KEY", "")
 	ctx, dir := context.Background(), t.TempDir()
@@ -75,7 +81,7 @@ func TestCommandsLeaveAnOlderDatabase(t *testing.T) {
 		st.Close()
 		t.Error("acorn pair would work with a database of another version")
 	}
-	file, err := makeBackup(ctx, dir)
+	file, err := makeBackup(ctx, ownerOf(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,8 +112,6 @@ func TestNothingSetUp(t *testing.T) {
 	}
 }
 
-// Root may read a backup that the user of the server may not. The command
-// opened it as root and goes on as the server.
 func TestRestoreFromAFileOfTheCaller(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
@@ -121,7 +125,7 @@ func TestRestoreFromAFileOfTheCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if p, clean, err := unlocked(data, f, ""); err != nil || p != src {
+	if p, clean, err := unlocked(ownerOf(t, data), f, ""); err != nil || p != src {
 		t.Fatalf("a file that can be read is used as it is: %q %v", p, err)
 	} else {
 		clean()
@@ -129,7 +133,7 @@ func TestRestoreFromAFileOfTheCaller(t *testing.T) {
 	if err := os.Chmod(src, 0); err != nil {
 		t.Fatal(err)
 	}
-	p, clean, err := unlocked(data, f, "")
+	p, clean, err := unlocked(ownerOf(t, data), f, "")
 	if err != nil {
 		t.Fatal(err)
 	}

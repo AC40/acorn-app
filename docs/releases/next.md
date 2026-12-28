@@ -12,6 +12,7 @@
 - New Bot starts with the bot itself. The templates are behind "Start from a Template".
 - Dictation on the iPhone happens in the message field itself. Your words, the sound and the microphone have the whole width, with ✕ to cancel and ✓ when you are done.
 - The server and each Mac choose nightly versions on their own. When you turn them on for the server, your Mac asks whether it should follow.
+- Sign In on a brain goes straight to the sign-in with your account. Other ways are folded away, and those that cannot work are gone. Google Antigravity works this way, too.
 - Settings is simpler, with shorter texts and fewer options on each page. Server, Devices, Backups and Storage are now separate pages. Features has every switch in one place.
 - Devices you have not used for a week are folded away. Acorn can also sign out unused devices by itself.
 - Backups are your choice. Acorn no longer warns you when automatic backups are off.
@@ -27,3 +28,4 @@
 - The Settings window on the Mac has no gray band at the top any more. The page fades out below the title when you scroll.
 - Updating the Mac app while a dialog was open installed the new version but did not restart Acorn, and the next try said that the version was "not signed by the maker of this one". Acorn now waits until the dialog is closed, says so, and then restarts.
 - "Reopen Acorn" in the dialog about screenshots now reopens Acorn. It did nothing before.
+- When the Mac app loses the server, the yellow bar stays below the title bar. Its color no longer runs up behind the name of the chat.

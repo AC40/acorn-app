@@ -13,13 +13,10 @@ public struct Secret: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var useCount: Int
 }
 
-/// `POST /api/secrets` and `PATCH /api/secrets/{id}` (value optional on patch).
 public struct SecretInput: Encodable, Sendable {
     public var name: String
     public var label: String
-    /// Nil keeps the value.
     public var value: String?
-    /// Empty takes the notes away.
     public var description: String
     public var botIds: [String]?
 
@@ -39,6 +36,6 @@ public struct SecretInput: Encodable, Sendable {
         try c.encode(label, forKey: .label)
         try c.encodeIfPresent(value, forKey: .value)
         try c.encode(description, forKey: .description)
-        try c.encode(botIds, forKey: .botIds) // null = all bots
+        try c.encode(botIds, forKey: .botIds)
     }
 }

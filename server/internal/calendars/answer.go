@@ -16,12 +16,8 @@ import (
 	"acorn/internal/store"
 )
 
-// This part answers the calendar tools (apple.Accounts). An error that the
-// model should read is an apple.Error.
-
 func no(format string, a ...any) error { return apple.Error{What: fmt.Sprintf(format, a...)} }
 
-// call is one request to one account.
 type call struct {
 	s   *Service
 	a   account
@@ -29,7 +25,6 @@ type call struct {
 	loc *time.Location
 }
 
-// ask runs a request to an account and keeps how the contact went.
 func ask[T any](ctx context.Context, s *Service, id string, do func(call) (T, error)) (T, error) {
 	var none T
 	a, err := s.fresh(ctx, id)
@@ -53,7 +48,6 @@ func ask[T any](ctx context.Context, s *Service, id string, do func(call) (T, er
 	return out, nil
 }
 
-// words says an error to the model, and to the user when Acorn itself asked.
 func words(a account, err error) error {
 	_, open := errors.AsType[unsure](err)
 	_, half := errors.AsType[twice](err)
@@ -87,7 +81,6 @@ func words(a account, err error) error {
 	return err
 }
 
-// Calendars lists the calendars of an account.
 func (s *Service) Calendars(ctx context.Context, id string) ([]apple.CalendarRow, error) {
 	return ask(ctx, s, id, func(k call) ([]apple.CalendarRow, error) {
 		std, _ := k.a.standard()
@@ -99,7 +92,6 @@ func (s *Service) Calendars(ctx context.Context, id string) ([]apple.CalendarRow
 	})
 }
 
-// named returns the calendars with a name, all for "".
 func (k call) named(name string) ([]Calendar, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -119,7 +111,6 @@ func (k call) named(name string) ([]Calendar, error) {
 	return out, nil
 }
 
-// Events gives the events of a range. notRead names what is missing in it.
 func (s *Service) Events(ctx context.Context, id string, q apple.EventQuery) (l []apple.Event, notRead []string, err error) {
 	l, err = ask(ctx, s, id, func(k call) (l []apple.Event, err error) {
 		l, notRead, err = k.events(ctx, q)
@@ -156,7 +147,7 @@ func (k call) events(ctx context.Context, q apple.EventQuery) (all []apple.Event
 	}
 	for i, p := range parts {
 		switch gone := errors.Is(p.err, errNotFound) || errors.Is(p.err, errRefused); {
-		case p.err != nil && gone && len(cals) > 1: // no reason to show nothing of the others
+		case p.err != nil && gone && len(cals) > 1:
 			leftOut(cals[i], p.err.Error())
 		case p.err != nil && gone:
 			return nil, nil, no("%s does not give the calendar %q any more: %v. Tell the user.", k.a.Name, cals[i].Name, p.err)
@@ -174,8 +165,6 @@ func (k call) events(ctx context.Context, q apple.EventQuery) (all []apple.Event
 	return all, notRead, nil
 }
 
-// holds reports whether an event has a text (in small letters) that a person
-// would look for.
 func holds(e apple.Event, text string) bool {
 	all := e.Title + "\n" + e.Location + "\n" + e.Notes + "\n" + e.Organizer
 	for _, p := range e.Attendees {
@@ -184,8 +173,6 @@ func holds(e apple.Event, text string) bool {
 	return strings.Contains(strings.ToLower(all), text)
 }
 
-// between reads the dates in one calendar. broken counts the events that
-// cannot be read.
 func (k call) between(ctx context.Context, cal Calendar, from, to time.Time) (out []apple.Event, broken int, err error) {
 	u, err := url.Parse(cal.URL)
 	if err != nil {
@@ -208,7 +195,6 @@ func (k call) between(ctx context.Context, cal Calendar, from, to time.Time) (ou
 
 var answers = map[string]string{"ACCEPTED": "accepted", "DECLINED": "declined", "TENTATIVE": "maybe", "NEEDS-ACTION": "no answer yet"}
 
-// event writes an event as a device does.
 func (k call) event(cal Calendar, o object, e ics.Event) apple.Event {
 	id := base64.RawURLEncoding.EncodeToString([]byte(o.at.EscapedPath()))
 	w := apple.Event{ID: id, Version: o.tag, Title: e.Title, Start: e.Start.UTC(), End: e.End.UTC(), AllDay: e.AllDay,
@@ -252,16 +238,12 @@ func (k call) me(mail string) bool {
 	return mail != "" && (strings.EqualFold(mail, k.a.User) || slices.Contains(k.a.Addresses, strings.ToLower(mail)))
 }
 
-// spot is what an event id leads to: an object in a calendar, and for a
-// repeating event one of its dates.
 type spot struct {
 	cal      Calendar
 	o        object
 	instance string
 }
 
-// find reads the object behind an id. The id came through a model, so it must
-// name a file right inside a calendar of the account, and never a calendar.
 func (k call) find(ctx context.Context, id string) (spot, error) {
 	id, instance, _ := strings.Cut(id, "@")
 	raw, err := base64.RawURLEncoding.DecodeString(id)
@@ -295,13 +277,11 @@ func fileName(escaped string) bool {
 	return err == nil && name != "" && name != "." && name != ".." && !strings.ContainsAny(escaped, "?#") && !strings.ContainsAny(name, `/\`)
 }
 
-// All dates that a calendar of a person can have.
 var (
 	firstOfAll = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 	lastOfAll  = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
 )
 
-// date picks the date out of an object.
 func (k call) date(at spot) (apple.Event, error) {
 	from, to := firstOfAll, lastOfAll
 	if at.instance != "" {
@@ -309,7 +289,7 @@ func (k call) date(at spot) (apple.Event, error) {
 		if err != nil {
 			return apple.Event{}, ics.ErrNoDate
 		}
-		from, to = day.AddDate(-1, 0, 0), day.AddDate(1, 0, 0) // the date may have been moved
+		from, to = day.AddDate(-1, 0, 0), day.AddDate(1, 0, 0)
 	}
 	_, l, err := ics.Parse(at.o.data, from, to, k.loc)
 	if err != nil {
@@ -323,7 +303,6 @@ func (k call) date(at spot) (apple.Event, error) {
 	return apple.Event{}, ics.ErrNoDate
 }
 
-// Event reads one event.
 func (s *Service) Event(ctx context.Context, account, id string) (apple.Event, error) {
 	return ask(ctx, s, account, func(k call) (apple.Event, error) {
 		at, err := k.find(ctx, id)
@@ -339,7 +318,6 @@ var (
 	weekdays = map[string]time.Weekday{"mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday, "thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday, "sun": time.Sunday}
 )
 
-// change reads what a draft wants to change. The tool has checked it.
 func (k call) change(p apple.EventDraft) ics.Change {
 	ch := ics.Change{Title: p.Title, Location: p.Location, Notes: p.Notes, URL: p.URL, Alarms: p.AlarmMinutes}
 	if p.AllDay != nil {
@@ -362,7 +340,6 @@ func (k call) change(p apple.EventDraft) ics.Change {
 	return ch
 }
 
-// CreateEvent adds an event.
 func (s *Service) CreateEvent(ctx context.Context, account string, p apple.EventDraft) (apple.Event, error) {
 	return ask(ctx, s, account, func(k call) (apple.Event, error) {
 		cal, err := k.target(p.Calendar)
@@ -376,7 +353,7 @@ func (s *Service) CreateEvent(ctx context.Context, account string, p apple.Event
 		uid := ics.NewUID()
 		o := object{at: base.JoinPath(uid + ".ics"), data: ics.Create(uid, k.change(p), s.Now())}
 		err = k.c.put(ctx, o.at, o.data, "")
-		if errors.Is(err, errNotFound) || errors.Is(err, errChanged) { // the event is new, so this is about the calendar
+		if errors.Is(err, errNotFound) || errors.Is(err, errChanged) {
 			return apple.Event{}, no("%s does not have the calendar %q any more, so nothing was added. Tell the user.", k.a.Name, cal.Name)
 		}
 		if err != nil {
@@ -386,7 +363,6 @@ func (s *Service) CreateEvent(ctx context.Context, account string, p apple.Event
 	})
 }
 
-// target is the calendar for a new event.
 func (k call) target(name string) (Calendar, error) {
 	l, err := k.named(name)
 	if err != nil {
@@ -399,8 +375,6 @@ func (k call) target(name string) (Calendar, error) {
 	return cal, nil
 }
 
-// after shows what the server has now. The change is done; when it cannot be
-// read back, what was sent is shown.
 func (k call) after(ctx context.Context, at spot) apple.Event {
 	if got, err := k.c.get(ctx, at.o.at); err == nil {
 		at.o = got
@@ -408,7 +382,6 @@ func (k call) after(ctx context.Context, at spot) apple.Event {
 	if e, err := k.date(at); err == nil {
 		return e
 	}
-	// The first date of a series, or one whose time changed.
 	_, l, _ := ics.Parse(at.o.data, firstOfAll, lastOfAll, k.loc)
 	if len(l) == 0 {
 		return apple.Event{}
@@ -416,8 +389,6 @@ func (k call) after(ctx context.Context, at spot) apple.Event {
 	return k.event(at.cal, at.o, l[0])
 }
 
-// changeable reads the object of a change and checks that it is still the one
-// the user was asked about.
 func (k call) changeable(ctx context.Context, p apple.EventDraft) (spot, error) {
 	at, err := k.find(ctx, p.ID)
 	if err != nil {
@@ -433,7 +404,6 @@ func (k call) changeable(ctx context.Context, p apple.EventDraft) (spot, error) 
 	return at, err
 }
 
-// UpdateEvent changes an event.
 func (s *Service) UpdateEvent(ctx context.Context, account string, p apple.EventDraft) (apple.Event, error) {
 	return ask(ctx, s, account, func(k call) (apple.Event, error) {
 		at, err := k.changeable(ctx, p)
@@ -461,22 +431,16 @@ func (s *Service) UpdateEvent(ctx context.Context, account string, p apple.Event
 	})
 }
 
-// twice is the error of a series that was only half split: its later dates
-// are in a new object, and the old one may still have them.
 type twice struct{ err error }
 
 func (t twice) Error() string { return t.err.Error() }
 func (t twice) Unwrap() error { return t.err }
 
-// split stores the later part of a series as an object of its own and ends the
-// old one before it. The later part goes first: when something breaks off,
-// dates are there twice and not lost. It is taken back only when the old
-// series is known to be as it was.
 func (k call) split(ctx context.Context, at spot, old string, later object) error {
-	ctx = context.WithoutCancel(ctx) // half of it is worse than some more seconds
+	ctx = context.WithoutCancel(ctx)
 	if err := k.c.put(ctx, later.at, later.data, ""); err != nil {
 		if u, open := errors.AsType[unsure](err); open && k.takeBack(ctx, later) {
-			return u.err // nothing is there now
+			return u.err
 		}
 		return err
 	}
@@ -499,9 +463,6 @@ func (k call) takeBack(ctx context.Context, o object) bool {
 	return false
 }
 
-// shorten stores the old part of a series. After an unclear answer it asks
-// once more: the same change with the same condition does no harm, and a
-// server that made it already says that the object is another one now.
 func (k call) shorten(ctx context.Context, at spot, data string) error {
 	first := k.c.put(ctx, at.o.at, data, at.o.tag)
 	if _, open := errors.AsType[unsure](first); !open {
@@ -519,15 +480,14 @@ func (k call) shorten(ctx context.Context, at spot, data string) error {
 		return first
 	}
 	switch _, err = k.date(spot{at.cal, now, at.instance}); {
-	case errors.Is(err, ics.ErrNoDate): // the old series ends before the date
+	case errors.Is(err, ics.ErrNoDate):
 		return nil
-	case err == nil: // somebody else changed it
+	case err == nil:
 		return errChanged
 	}
 	return first
 }
 
-// DeleteEvent removes an event, or dates of a repeating one.
 func (s *Service) DeleteEvent(ctx context.Context, account string, p apple.EventDraft) error {
 	_, err := ask(ctx, s, account, func(k call) (struct{}, error) {
 		at, err := k.changeable(ctx, p)

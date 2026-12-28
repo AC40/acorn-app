@@ -62,14 +62,12 @@ func TestSkillImportAPI(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 	h.sendRaw("POST", "/api/skill-imports", "application/zip", []byte("junk"), 400, nil)
-	// The real client of the server does not go into the user's own network.
 	if b := h.do("POST", "/api/skill-imports", map[string]any{"url": "https://127.0.0.1/a.zip"}, 400, nil); !strings.Contains(string(b), "public internet") {
 		t.Fatalf("%s", b)
 	}
 	h.do("POST", "/api/skills/haiku/check-update", nil, 400, nil)
 }
 
-// sendRaw sends bytes as they are.
 func (h *harness) sendRaw(method, path, contentType string, body []byte, want int, out any) []byte {
 	h.t.Helper()
 	req, _ := http.NewRequest(method, h.srv.URL+path, bytes.NewReader(body))

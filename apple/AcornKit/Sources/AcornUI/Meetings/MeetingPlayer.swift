@@ -3,23 +3,18 @@ import AVFoundation
 import MediaPlayer
 import SwiftUI
 
-/// Plays the sound of a meeting from the server. One for the whole app: it
-/// goes on while the user reads a chat, and on the iPhone with a locked screen.
 @MainActor
 @Observable
 final class MeetingPlayer {
     private(set) var meetingId: String?
     private(set) var title = ""
     private(set) var isPlaying = false
-    /// It wants to play and has no sound yet.
     private(set) var isLoading = false
     private(set) var time: Double = 0
     private(set) var duration: Double = 0
-    /// The line that is spoken now.
     private(set) var line: String?
     var error: AcornError?
     @ObservationIgnored private var api: APIClient?
-    /// The page of this meeting is on screen: it has its own controls.
     var pageOnScreen: String?
     private var placesTick = 0
 
@@ -32,29 +27,22 @@ final class MeetingPlayer {
     static let step: Double = 15
     static let rateKey = "meetings.rate", placesKey = "meetings.places"
 
-    /// Checks play without a sound: somebody may work at that Mac.
     @ObservationIgnored var isSilent = false
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var ticks: Any?
     @ObservationIgnored private var watch: [NSKeyValueObservation] = []
     @ObservationIgnored private var notes: [NSObjectProtocol] = []
     @ObservationIgnored private var lines: MeetingLines?
-    /// The jump that is under way: the clock shows its goal, not where the sound still is.
-    /// The answer to an earlier one, or of the player before, changes nothing.
     @ObservationIgnored private var jump: UUID?
     @ObservationIgnored private var remote: [(MPRemoteCommand, Any)] = []
     @ObservationIgnored private var savedAt = Date.distantPast
 
-    // MARK: What a page shows
-
     func isOpen(_ id: String) -> Bool { meetingId == id }
-    /// Where the user is in it: now, or when they last heard it.
     func place(_ m: Meeting) -> Double {
         _ = placesTick
         return meetingId == m.id ? time : Self.places()[m.id] ?? 0
     }
 
-    /// The user looks at another moment: Play begins there.
     func setPlace(_ id: String, _ seconds: Double) {
         if meetingId == id, player != nil { seek(to: seconds); return }
         var all = Self.places()
@@ -62,8 +50,6 @@ final class MeetingPlayer {
         UserDefaults.standard.set(all, forKey: Self.placesKey)
         placesTick += 1
     }
-
-    // MARK: Controls
 
     func toggle(_ m: Meeting, lines: MeetingLines, api: APIClient) {
         if meetingId == m.id, player != nil, error == nil {
@@ -75,7 +61,6 @@ final class MeetingPlayer {
 
     func play(_ m: Meeting, lines: MeetingLines, api: APIClient, from seconds: Double) {
         if meetingId != m.id || player == nil || error != nil { open(m, lines: lines, api: api) }
-        // Near the end it starts again: nobody wants the last second.
         let total = max(duration, Double(m.durationMs) / 1000)
         seek(to: total > 0 && seconds > total - 2 ? 0 : seconds)
         resume()
@@ -126,7 +111,6 @@ final class MeetingPlayer {
         tellSystem()
     }
 
-    /// Ends it: another server, a deleted meeting, the user closed it.
     func stop() {
         guard meetingId != nil else { return }
         keepPlace()
@@ -140,8 +124,6 @@ final class MeetingPlayer {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
     }
-
-    // MARK: Opening
 
     private func open(_ m: Meeting, lines: MeetingLines, api: APIClient) {
         if meetingId != nil { keepPlace() }
@@ -157,9 +139,7 @@ final class MeetingPlayer {
             return
         }
         guard let url = request.url else { return }
-        // The token goes with every request, also with those for a part (Range).
         var options: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": request.allHTTPHeaderFields ?? [:]]
-        // The address has no file name that says what it is.
         if let type = m.audio?.contentType, !type.isEmpty { options[AVURLAssetOverrideMIMETypeKey] = type }
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
         item.audioTimePitchAlgorithm = .timeDomain
@@ -220,7 +200,6 @@ final class MeetingPlayer {
             isPlaying = false
             isLoading = false
             error = AcornError(code: "audio", message: String(localized: "The sound could not be played."), hint: problem)
-            // The system says little; the server knows why (the file is gone, no connection).
             Task { [weak self, api] in
                 guard let why = await api?.meetingAudioProblem(id), let self, self.meetingId == id, self.error != nil else { return }
                 self.error = why
@@ -242,13 +221,10 @@ final class MeetingPlayer {
         tellSystem()
     }
 
-    /// Tells the transcript which line is spoken; only when it changed.
     private func follow() {
         let now = lines.flatMap { l in MeetingLines.index(at: Int(time * 1000) + 150, in: l.segments).map { l.segments[$0].id } }
         if now != line { line = now }
     }
-
-    // MARK: The place is kept
 
     private static func places() -> [String: Double] { UserDefaults.standard.dictionary(forKey: placesKey) as? [String: Double] ?? [:] }
 
@@ -256,13 +232,10 @@ final class MeetingPlayer {
         guard let id = meetingId else { return }
         savedAt = Date()
         var all = Self.places()
-        // Heard to the end: next time from the start.
         all[id] = time < 5 || (duration > 0 && time > duration - 5) ? nil : time
         if all.count > 100, let any = all.keys.first(where: { $0 != id }) { all[any] = nil }
         UserDefaults.standard.set(all, forKey: Self.placesKey)
     }
-
-    // MARK: Lock screen, headphones, media keys
 
     private func listen() {
         guard remote.isEmpty else { return }
@@ -307,9 +280,6 @@ final class MeetingPlayer {
     }
 }
 
-// MARK: - The bar
-
-/// Play, 15 seconds back and forward, the place, the speed.
 struct PlayerBar: View {
     var meeting: Meeting
     var lines: MeetingLines
@@ -340,7 +310,6 @@ struct PlayerBar: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        // A bar over the page stays a bar, as those of the system do.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .acornFloating(radius: Radius.xl)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -403,7 +372,6 @@ struct PlayerBar: View {
     }
 }
 
-/// The place in the sound: a thin line with a knob, chapters as small gaps.
 struct Scrubber: View {
     var value: Double
     var total: Double
@@ -458,7 +426,6 @@ struct Scrubber: View {
 
 #if DEBUG
 extension AppModel {
-    /// Off-screen checks: works the player and says where it is.
     public func drivePlayer(_ what: String, to seconds: Double = 0) -> String {
         let p = meetingPlayer
         p.isSilent = true

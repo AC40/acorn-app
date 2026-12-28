@@ -10,7 +10,6 @@ extension EventApp {
         }
     }
 
-    /// "When something happens in GitHub", as a menu entry.
     var addTitle: String {
         switch self {
         case .email: return String(localized: "New mail")
@@ -20,7 +19,6 @@ extension EventApp {
         }
     }
 
-    /// The account its events need. Nil: none of its own.
     var account: EventAccountKind? {
         switch self {
         case .email: .mailbox
@@ -42,12 +40,9 @@ enum EventAccountKind {
     }
 }
 
-/// An app Acorn signs in to with a token the user makes there.
 struct TokenApp {
-    /// As the server calls it.
     var source: String
     var title: String
-    /// What the app calls the token, and how one starts.
     var word: String
     var prompt: String
     var help: String
@@ -64,11 +59,8 @@ struct TokenApp {
         link: String(localized: "Open Linear's settings"), page: URL(string: "https://linear.app/settings/account/security")!) }
 }
 
-/// Signs in to an app whose events start routines: a mailbox with the same
-/// sheet as in Settings › Connections, the others with a token.
 struct EventAccountSheet: View {
     var account: EventAccountKind
-    /// The id of the account.
     var connected: (String) -> Void
 
     init(_ account: EventAccountKind, connected: @escaping (String) -> Void) {
@@ -84,7 +76,6 @@ struct EventAccountSheet: View {
     }
 }
 
-/// The token goes to the server once and never comes back.
 private struct EventTokenSheet: View {
     var app: TokenApp
     var connected: (String) -> Void
@@ -154,8 +145,6 @@ private struct EventTokenSheet: View {
     }
 }
 
-/// The tokens for GitHub and Linear, whose events start routines, with a way
-/// out. A mailbox does it too, but it is a mail account and stands there.
 struct EventAccountsGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var connecting: EventApp?

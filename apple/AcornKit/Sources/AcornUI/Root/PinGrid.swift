@@ -4,13 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 #endif
 
-/// The pinned chats as tiles, as many beside each other as there is room for.
 struct PinGrid: View {
     var entries: [ChatEntry]
     #if os(macOS)
-    /// The rows' ⌘ numbers, while ⌘ is held.
     var numbers: [String: Int] = [:]
-    /// How many tiles are in a row, for the arrow keys.
     @Binding var columns: Int
     #endif
     @Environment(AppModel.self) private var app
@@ -24,7 +21,6 @@ struct PinGrid: View {
     private static let tile: CGFloat = 96
     #endif
 
-    /// What an adaptive grid makes of this width.
     static func columns(in width: CGFloat, tile: CGFloat, spacing: CGFloat) -> Int {
         max(1, Int((width + spacing) / (tile + spacing)))
     }
@@ -70,17 +66,13 @@ struct PinGrid: View {
     #endif
 }
 
-/// The arrow keys among the tiles, and between them and the rows above and
-/// below: the list itself knows only its rows.
 struct PinSteps {
     enum Key { case up, down, left, right }
     var above: SidebarItem
     var pins: [SidebarItem]
-    /// The first row under the tiles.
     var below: SidebarItem?
     var columns: Int
 
-    /// Where the key leads, or nil: that is not a matter of the tiles.
     func step(_ key: Key, from item: SidebarItem?) -> SidebarItem? {
         guard let item, let last = pins.indices.last else { return nil }
         let columns = max(1, columns), lastRow = last / columns
@@ -99,7 +91,6 @@ struct PinSteps {
 }
 
 #if os(macOS)
-/// A pinned chat on its way to another place. Anywhere else it is its name.
 struct DraggedChat: Codable, Transferable {
     var id: String
     var name: String
@@ -110,7 +101,6 @@ struct DraggedChat: Codable, Transferable {
     }
 }
 
-/// A tile that is dropped on another one takes its place.
 private struct PinDrag: ViewModifier {
     var entry: ChatEntry
     var shown: [String]

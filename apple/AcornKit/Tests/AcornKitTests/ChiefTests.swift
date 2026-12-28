@@ -35,7 +35,6 @@ import Testing
         #expect(try work(nil).dueText(now: now, calendar: c, locale: us) == nil && (try work(nil)).detail(now: now) == "Anna Berg")
     }
 
-    /// A day counts until it is over; finished work is never late.
     @Test func late() throws {
         let c = Self.calendar
         #expect(try work("2030-03-13T08:00:00Z").isLate(now: now, calendar: c))

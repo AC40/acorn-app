@@ -9,8 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The turn summaries of a server that did not count usage become usage
-// records with the bot, routine and brain.
 func TestUsageBackfill(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "acorn.db")
@@ -20,7 +18,6 @@ func TestUsageBackfill(t *testing.T) {
 	r := domain.Routine{ID: domain.NewID(), BotID: bot.ID, Name: "Morning news", Prompt: "p",
 		Schedule: domain.Schedule{Type: "interval", EverySeconds: 3600}, Enabled: true, Notify: domain.NotifyAlways,
 		CreatedBy: "user", CreatedAt: now, UpdatedAt: now}
-	// Plain SQL: this database is older than what the store writes.
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO bots (id, handle, name, avatar, brain, permissions, approval_preset, thread_id, created_at, updated_at, last_activity_at)
 		VALUES ('b1', 'ada', 'ada', '{}', '{}', '{}', 'balanced', 't1', 0, 0, 0)`); err != nil {
 		t.Fatal(err)
@@ -44,7 +41,7 @@ func TestUsageBackfill(t *testing.T) {
 	add(domain.KindTurnSummary, &t1, domain.TurnSummaryData{Brain: brain, Usage: &domain.UsageTotal{InputTokens: 100, OutputTokens: 7}})
 	add(domain.KindRoutineRun, &t2, domain.RoutineRunData{RoutineID: r.ID, RoutineName: r.Name})
 	add(domain.KindTurnSummary, &t2, domain.TurnSummaryData{Brain: domain.Brain{Kind: "acp", AgentID: "claude-acp"}, Usage: &domain.UsageTotal{InputTokens: 50, OutputTokens: 5}})
-	add(domain.KindTurnSummary, &t3, domain.TurnSummaryData{Brain: brain}) // no usage: skipped
+	add(domain.KindTurnSummary, &t3, domain.TurnSummaryData{Brain: brain})
 	s.Close()
 
 	s, err := Open(ctx, path, NewDevSealer())
@@ -70,7 +67,6 @@ func TestUsageBackfill(t *testing.T) {
 	if b.AgentID != "claude-acp" || b.RoutineID != r.ID || b.RoutineName != "Morning news" || b.InputTokens != 50 {
 		t.Fatalf("routine record = %+v", b)
 	}
-	// Bot filter.
 	recs, _ = s.UsageRecords(ctx, UsageFilter{From: now.Add(-time.Hour), To: now.Add(time.Hour), BotID: "other"})
 	if len(recs) != 0 {
 		t.Fatalf("filtered = %d", len(recs))

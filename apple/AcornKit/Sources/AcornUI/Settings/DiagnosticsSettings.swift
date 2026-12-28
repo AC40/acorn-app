@@ -1,13 +1,11 @@
 import SwiftUI
 
 extension FeedbackReport.About {
-    /// This app on this device.
     @MainActor static func current(server: String?) -> Self {
         .init(version: "\(DeviceFacts.appVersion) (\(DeviceFacts.build))", system: "\(DeviceFacts.systemName) \(DeviceFacts.systemVersion)", device: AuthKind.device, server: server)
     }
 }
 
-/// Settings › Server › Troubleshooting › Diagnostics.
 struct DiagnosticsGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var detailed: Bool?
@@ -51,15 +49,12 @@ struct DiagnosticsGroup: View {
     }
 }
 
-/// The whole text, before it is saved or goes into a feedback.
 struct DiagnosticsSheet: View {
-    /// nil: it is saved as a file.
     var add: ((String) -> Void)?
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var text: String?
     @State private var error: AcornError?
-    /// A text that was added before is only shown.
     private let isAdded: Bool
 
     init(text: String? = nil, isAdded: Bool = false, add: ((String) -> Void)? = nil) {
@@ -131,7 +126,6 @@ struct DiagnosticsSheet: View {
                 let day = Date.now.formatted(.iso8601.year().month().day())
                 try await FileExport.saveOrShare(FileExport.temporaryFile(Data(text.utf8), name: "Acorn Diagnostics \(day).txt"))
                 #if os(macOS)
-                // Only now: without a server nothing else could say that it failed.
                 dismiss()
                 #endif
             } catch { self.error = AcornError.from(error) }

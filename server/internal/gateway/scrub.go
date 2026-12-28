@@ -10,15 +10,10 @@ import (
 	"acorn/internal/vault"
 )
 
-// scrubResult takes secrets out of every text of a tool result: all its
-// content, structured content and _meta. A result that cannot be checked is
-// kept back.
 func scrubResult(sc *vault.Scrubber, res *mcp.CallToolResult) *mcp.CallToolResult {
 	if sc.Empty() {
 		return res
 	}
-	// Pictures and sound are checked as they are: in their base64 form a
-	// short secret can appear by chance.
 	bare := *res
 	bare.Content = slices.Clone(res.Content)
 	data := make([][]byte, len(bare.Content))

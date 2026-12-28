@@ -1,17 +1,11 @@
 import SwiftUI
 
-// What can be done with an entry of the inbox besides reading and answering
-// it. The cards themselves are in `InboxView`.
-
-/// Mark as unread, snooze and delete, at the end of a card's menu. An entry
-/// can stand for several runs of a routine: they go together.
 struct NoteMenuItems: View {
     var notes: [AcornNotification]
     @Environment(AppModel.self) private var app
 
     var body: some View {
         if let newest = notes.first, notes.allSatisfy(\.read) {
-            // The newest only: one entry, one thing to come back to.
             Button("Mark as Unread", systemImage: "envelope.badge") { app.store?.attempt { try await $0.markNotificationsUnread([newest.id]) } }
         }
         Divider()
@@ -20,7 +14,6 @@ struct NoteMenuItems: View {
     }
 }
 
-/// The notes that come back later, folded at the end of the inbox.
 struct SnoozedNotes: View {
     @Binding var replies: [String: String]
     @Environment(AcornStore.self) private var store

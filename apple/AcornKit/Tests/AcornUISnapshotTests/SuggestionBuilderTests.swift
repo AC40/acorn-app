@@ -4,7 +4,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// The rows of the menu above the message field.
 @MainActor
 struct SuggestionBuilderTests {
     private func builder(_ handle: String = "pip", _ kind: ThreadKind = .chat) async throws -> SuggestionBuilder {
@@ -27,8 +26,6 @@ struct SuggestionBuilderTests {
         return brain
     }
 
-    // MARK: Commands
-
     @Test func aChatHasEveryCommandAndOtherThreadsAFew() async throws {
         let chat = try await builder()
         #expect(Set(AcornCommand.allCases.filter(chat.isAvailable)) == Set(AcornCommand.allCases))
@@ -42,7 +39,6 @@ struct SuggestionBuilderTests {
     }
 
     @Test func aCommandNeedsSomethingToWorkOn() async throws {
-        // Fern is idle and its model has no levels.
         var b = try await builder("fern")
         #expect(!b.isAvailable(.stop))
         #expect(!b.isAvailable(.effort))
@@ -51,7 +47,6 @@ struct SuggestionBuilderTests {
         #expect(b.isAvailable(.dictate))
     }
 
-    /// `/clear` is another name of Acorn's `/fresh`: the agent's would never be reached.
     @Test func anAgentCommandBehindOneOfAcornsIsNotListed() async throws {
         let b = try await builder()
         b.store.apply(.botCommands(BotCommandsEvent(botId: b.bot.id, commands: [AgentCommand(name: "compact"), AgentCommand(name: "clear"), AgentCommand(name: "review")])))
@@ -63,13 +58,10 @@ struct SuggestionBuilderTests {
     @Test func theBestMatchComesFirstAndWithoutAQueryTheListsOwnOrder() async throws {
         let b = try await builder()
         #expect(groups(b, .command).first?.items.map(\.title) == AcornCommand.allCases.map { "/" + $0.rawValue })
-        // "/settings" starts with it, "/files" only holds the letters.
         let s = try #require(groups(b, .command, "s").first).items
         #expect(s.prefix(3).map(\.title) == ["/side", "/stop", "/settings"])
         #expect(groups(b, .command, "zzz").isEmpty)
     }
-
-    // MARK: Members
 
     @Test func aGroupListsEveryoneThenItsMembersTheLeadFirst() async throws {
         let b = try await builder("pip", .group(group("scout", "pip")))
@@ -79,8 +71,6 @@ struct SuggestionBuilderTests {
         #expect(!rows[2].subtitle.hasPrefix("Leads"))
         #expect(groups(b, .mention, "pi").flatMap(\.items).map(\.title) == ["Pip"])
     }
-
-    // MARK: Models and levels
 
     @Test func theFavoritesThenTheBotsOwnSource() async throws {
         let list = groups(try await builder("scout"), .argument(command: "model"))
@@ -108,7 +98,6 @@ struct SuggestionBuilderTests {
         #expect(current() == ["effort:default"])
     }
 
-    /// The hint is a word of the agent. It may be any, also "current".
     @Test func anAgentsHintDoesNotMarkARow() async throws {
         let b = try await builder()
         b.store.apply(.botCommands(BotCommandsEvent(botId: b.bot.id, commands: [AgentCommand(name: "diff", hint: "current")])))
@@ -121,7 +110,6 @@ struct SuggestionBuilderTests {
         let b = try await builder()
         #expect(b.bestModel("opus")?.model == "claude-opus-5-5")
         #expect(b.bestModel("GPT-5.2")?.model == "gpt-5.2")
-        // Claude Agent and Anthropic both have it.
         #expect(b.bestModel("claude-sonnet-5-5") == nil)
         #expect(b.bestModel("zzz") == nil)
     }

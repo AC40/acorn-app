@@ -10,9 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// forgottenMigration keeps what the user told a bot to forget. The words are
-// sealed like a secret: a list of forgotten things must not be the place
-// where they can still be read.
 const forgottenMigration = `
 CREATE TABLE forgotten (
 	id      TEXT PRIMARY KEY,
@@ -25,18 +22,14 @@ CREATE TABLE forgotten (
 CREATE INDEX forgotten_bot ON forgotten(bot_id);
 `
 
-// Forgotten is one thing the user told a bot to forget. The chat keeps the
-// messages for the user; the bot no longer gets to see the words in what is
-// older than At, or belongs to the turn in which it was forgotten.
 type Forgotten struct {
 	ID, BotID string
 	Words     []string
-	Items     []string // messages that are hidden as a whole
+	Items     []string
 	TurnID    string
 	At        time.Time
 }
 
-// AddForgotten stores one.
 func (s *Store) AddForgotten(ctx context.Context, f Forgotten) error {
 	sealed, err := s.seal(domain.MustJSON(domain.NonNil(f.Words)))
 	if err != nil {
@@ -47,7 +40,6 @@ func (s *Store) AddForgotten(ctx context.Context, f Forgotten) error {
 	return err
 }
 
-// ForgottenBy lists what a bot was told to forget.
 func (s *Store) ForgottenBy(ctx context.Context, botID string) ([]Forgotten, error) {
 	return list(ctx, s.db, func(row scanner) (f Forgotten, err error) {
 		var sealed []byte
@@ -62,22 +54,18 @@ func (s *Store) ForgottenBy(ctx context.Context, botID string) ([]Forgotten, err
 	}, `SELECT id, bot_id, words, items, turn_id, at FROM forgotten WHERE bot_id = ? ORDER BY at`, botID)
 }
 
-// wipeColumn is a text that Acorn or a bot wrote, and that a bot reads again.
 type wipeColumn struct {
 	what, table, column, where string
 	wipe                       func(value string, clean cleaner) (string, bool, error)
 }
 
-// cleaner takes words out of a text, and says whether they were in it.
 type cleaner func(string) (string, bool)
 
-// plain is for a column that is one text.
 func plain(value string, clean cleaner) (string, bool, error) {
 	s, ok := clean(value)
 	return s, ok, nil
 }
 
-// wipeJSON cleans the texts in a JSON column, and never the form around them.
 func wipeJSON[T any](texts func(*T) []*string) func(string, cleaner) (string, bool, error) {
 	return func(value string, clean cleaner) (string, bool, error) {
 		var v T
@@ -110,11 +98,11 @@ func listTexts(l *[]string) (out []*string) {
 	return out
 }
 
-func sourceTexts(s *sourceRow) []*string { return append(listTexts(&s.Senders), &s.Label) }
+func sourceTexts(s *sourceRow) []*string { return append(listTexts(&s.Senders), &s.UntrustedLabel) }
 
-// The same words of the user in the chat are not here: they stay as they are.
 var wipeColumns = []wipeColumn{
 	{"memory", "memories", "content", "bot_id = ?1 OR bot_id IS NULL", plain},
+	{"memory", "memories", "said_by", "bot_id = ?1 OR bot_id IS NULL", plain},
 	{"memory", "memories", "past", "bot_id = ?1 OR bot_id IS NULL", wipeJSON(pastTexts)},
 	{"work", "work_items", "what", "bot_id = ?1", plain},
 	{"work", "work_items", "who", "bot_id = ?1", plain},
@@ -140,9 +128,6 @@ var wipeColumns = []wipeColumn{
 	{"news", "settings", "value", "key IN ('beside_news:' || ?1)", plain},
 }
 
-// Wipe passes everything a bot keeps for itself through clean and stores what
-// comes back changed, also in the bin. It returns the ids of the changed
-// rows by what they are.
 func (s *Store) Wipe(ctx context.Context, botID string, clean cleaner) (map[string][]string, error) {
 	out := map[string][]string{}
 	return out, s.tx(ctx, func(tx *sql.Tx) error {
@@ -184,8 +169,6 @@ func (s *Store) Wipe(ctx context.Context, botID string, clean cleaner) (map[stri
 	})
 }
 
-// OthersRemember names the bots, besides one, whose own memory holds a text
-// for which has says yes.
 func (s *Store) OthersRemember(ctx context.Context, botID string, has func(string) bool) ([]string, error) {
 	var out []string
 	return out, each(ctx, s.db, func(row scanner) error {

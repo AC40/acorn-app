@@ -21,7 +21,6 @@ typealias PlatformView = UIView
 typealias PlatformRepresentable = UIViewRepresentable
 #endif
 
-/// A view that is one `LayerHostView`: it says how to fill it, the rest is here.
 protocol LayerView: PlatformRepresentable {
     associatedtype Host: LayerHostView
     func update(_ host: Host)
@@ -44,7 +43,6 @@ extension LayerView {
     #endif
 }
 
-/// A platform view that knows whether it is shown in dark mode.
 class LayerHostView: PlatformView {
     override required init(frame: CGRect) { super.init(frame: frame) }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -77,9 +75,6 @@ class LayerHostView: PlatformView {
         #endif
     }
 
-    /// Called when the size, the window or the appearance changed. Core
-    /// Animation drops the animations of a layer that left the screen, so
-    /// subclasses start them again here.
     func refresh() {}
 
     #if os(macOS)
@@ -102,7 +97,6 @@ class LayerHostView: PlatformView {
         #endif
     }
 
-    /// Changes layers at once: Core Animation would fade each change.
     func still(_ change: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -111,7 +105,6 @@ class LayerHostView: PlatformView {
     }
 }
 
-/// A ring that grows out of a status dot and fades, again and again.
 struct PulseRing: LayerView {
     var color: Color
     var dot: CGFloat
@@ -158,8 +151,6 @@ struct PulseRing: LayerView {
     }
 }
 
-/// A turning ring for work that goes on. The system's small spinner on the
-/// Mac takes no colour and cannot be seen in dark.
 struct SpinnerRing: View {
     var color: Color
     var size: CGFloat
@@ -201,7 +192,7 @@ private struct SpinnerLayer: LayerView {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = 0
             #if os(macOS)
-            turn.toValue = -2 * Double.pi   // y points up: this is clockwise
+            turn.toValue = -2 * Double.pi
             #else
             turn.toValue = 2 * Double.pi
             #endif
@@ -219,7 +210,6 @@ private struct SpinnerLayer: LayerView {
     }
 }
 
-/// The light that runs over a placeholder while its content loads.
 struct SkeletonShimmer: LayerView {
     final class Host: LayerHostView {
         private let band = CAGradientLayer()
@@ -244,7 +234,6 @@ struct SkeletonShimmer: LayerView {
             sweep.duration = 1.4
             sweep.repeatCount = .infinity
             sweep.isRemovedOnCompletion = false
-            // The blocks of a list appear one after the other and shine together.
             sweep.beginTime = (CACurrentMediaTime() / sweep.duration).rounded(.down) * sweep.duration
             band.add(sweep, forKey: "sweep")
         }
@@ -253,7 +242,6 @@ struct SkeletonShimmer: LayerView {
     func update(_ host: Host) { host.refresh() }
 }
 
-/// Three dots that hop one after the other.
 struct TypingDotsLayer: LayerView {
     var color: Color
 
@@ -274,7 +262,6 @@ struct TypingDotsLayer: LayerView {
                     d.bounds = CGRect(x: 0, y: 0, width: 6, height: 6)
                     d.cornerRadius = 3
                     d.backgroundColor = fill
-                    // Three 6 pt dots with 4 pt between them, on the lower edge.
                     #if os(macOS)
                     let y: CGFloat = isFlipped ? bounds.height - 3 : 3
                     #else
@@ -291,7 +278,6 @@ struct TypingDotsLayer: LayerView {
             #endif
             let now = CACurrentMediaTime()
             for (i, d) in dots.enumerated() {
-                // One hop in the first half of the period, then rest.
                 let fade = CAKeyframeAnimation(keyPath: "opacity")
                 fade.values = [0.35, 1, 0.35, 0.35]
                 let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
@@ -318,8 +304,6 @@ struct TypingDotsLayer: LayerView {
     }
 }
 
-/// A bright copy of a text, seen only through a band that moves across it.
-/// Put it over the same text in a dim colour to get a moving shine.
 struct ShineLayer: LayerView {
     var text: String
     var font: Font
@@ -353,7 +337,6 @@ struct ShineLayer: LayerView {
             let newKey = "\(text)|\(isDark)|\(pixelScale)|\(bounds.size)"
             if newKey != key {
                 key = newKey
-                // The same text, drawn once by SwiftUI in the bright colour.
                 let renderer = ImageRenderer(content:
                     Text(text).font(font).foregroundStyle(color).fixedSize()
                         .frame(width: bounds.width, height: bounds.height, alignment: .leading)

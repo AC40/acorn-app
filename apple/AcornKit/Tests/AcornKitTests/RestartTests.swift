@@ -4,7 +4,6 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// What a server that stops refuses is asked again when it is back.
 @Suite("A server that stops")
 @MainActor
 struct RestartTests {
@@ -19,7 +18,6 @@ struct RestartTests {
     }
     private func asked(_ call: String) -> Int { server.calls.filter { $0 == call }.count }
 
-    /// Refused, then away, then a new server: one wait is told, and it is done once.
     @Test func asksAgainWhenTheServerIsBack() async throws {
         let store = store
         let (info, _) = try await FixtureTransport().send(URLRequest(url: #require(URL(string: "http://acorn.test/api/info"))))
@@ -36,7 +34,6 @@ struct RestartTests {
         #expect(asked("GET /api/info") == 4)
     }
 
-    /// Whether it was done is not known, so it is not asked again.
     @Test func aBrokenConnectionIsNotRepeated() async throws {
         let store = store
         server.on(Self.compact, fails: .networkConnectionLost)
@@ -44,7 +41,6 @@ struct RestartTests {
         #expect(asked(Self.compact) == 1)
     }
 
-    /// A server that does not come back is an error in the end.
     @Test func givesUp() async throws {
         let store = store
         store.outbox.backoff.cap = 0.01

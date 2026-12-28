@@ -37,7 +37,6 @@ import (
 	"acorn/internal/voice"
 )
 
-// fakeAttendee answers like Attendee. Tests move its bot along.
 type fakeAttendee struct {
 	*httptest.Server
 	mu      sync.Mutex
@@ -54,7 +53,6 @@ type fakeAttendee struct {
 	queued  bool
 }
 
-// sent are the orders for bots so far.
 func (f *fakeAttendee) sent() []map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -152,13 +150,11 @@ func newAttendee(t *testing.T) *fakeAttendee {
 }
 
 type fakeSpeech struct {
-	mu    sync.Mutex
-	ready bool
-	fail  error
-	asked []voice.ScribeRequest
-	// by the name of the file
-	out map[string]voice.ScribeResult
-	// during runs while a recording is being written down
+	mu     sync.Mutex
+	ready  bool
+	fail   error
+	asked  []voice.ScribeRequest
+	out    map[string]voice.ScribeResult
 	during func()
 }
 
@@ -187,7 +183,6 @@ func (f *fakeSpeech) requests() []voice.ScribeRequest {
 	return slices.Clone(f.asked)
 }
 
-// said makes a result: "speaker|second|words".
 func said(lang string, lines ...string) voice.ScribeResult {
 	r := voice.ScribeResult{Language: lang}
 	for _, l := range lines {
@@ -202,8 +197,6 @@ func said(lang string, lines ...string) voice.ScribeResult {
 	return r
 }
 
-// testSealer cannot open anything while broken is set, as after a restore
-// with another key.
 type testSealer struct{ broken atomic.Bool }
 
 func (*testSealer) Seal(b []byte) ([]byte, error) { return append([]byte("x"), b...), nil }
@@ -225,25 +218,23 @@ type rig struct {
 	bot    domain.Bot
 	h      http.Handler
 
-	mu      sync.Mutex
-	inbox   []string
-	told    []string
-	given   []string
-	asked   []string
-	answer  func(system, prompt string) (string, error)
-	dates   []appevents.Appointment
-	dateErr error
-	// accounts are the dates in the calendar accounts, by id.
+	mu          sync.Mutex
+	inbox       []string
+	told        []string
+	given       []string
+	asked       []string
+	answer      func(system, prompt string) (string, error)
+	dates       []appevents.Appointment
+	dateErr     error
 	accounts    map[string][]appevents.Appointment
 	accountsErr error
 	user        []string
-	readers     []string // the bots that see what a tool brings, besides the caller
-	// requests are the questions to the user, allow is the answer to all.
-	requests []approvals.Request
-	marks    []outside.Source
-	allow    bool
-	stop     func()
-	fullDisk logged
+	readers     []string
+	requests    []approvals.Request
+	marks       []outside.Source
+	allow       bool
+	stop        func()
+	fullDisk    logged
 }
 
 const goodNotes = `{"title":"Budget for spring","summary":"They set the budget.","notes":"### Budget\n- 40,000","actions":[{"text":"Send the plan","owner":"Speaker 1","due":"Friday"}],"chapters":[{"at":"0:00","title":"Hello"},{"at":"0:20","title":"Budget"}],"speakers":{"Speaker 1":"Anna"}}`
@@ -300,8 +291,6 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-// AskBare and the next four are what the engine does for the service. The calls
-// of these tests name their turn themselves.
 func (r *rig) AskBare(_ context.Context, _, system, prompt string, _ runtime.UseSource) (string, error) {
 	r.mu.Lock()
 	r.asked = append(r.asked, prompt)
@@ -332,7 +321,6 @@ func (r *rig) MarkOutside(_ context.Context, src outside.Source) {
 	r.marks = append(r.marks, src)
 }
 
-// Check answers the questions that go to the user.
 func (r *rig) Check(_ context.Context, req approvals.Request) approvals.Decision {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -348,7 +336,6 @@ func (r *rig) start() {
 	r.stop = func() { cancel(); <-done }
 }
 
-// logged counts the lines of the log that name a full disk.
 type logged struct{ atomic.Int64 }
 
 func (l *logged) Write(line []byte) (int, error) {
@@ -358,8 +345,6 @@ func (l *logged) Write(line []byte) (int, error) {
 	return len(line), nil
 }
 
-// failWrites lets every write to a meeting fail, as on a full disk, until the
-// returned function is called.
 func (r *rig) failWrites() (heal func()) {
 	r.t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(r.s.DataDir, "acorn.db")+"?_pragma=busy_timeout(20000)")
@@ -386,7 +371,6 @@ func makeBot(t *testing.T, st *store.Store, name string) domain.Bot {
 
 func (r *rig) until(what string, ok func() bool) {
 	r.t.Helper()
-	// Long, because the race detector on a busy machine is slow.
 	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if ok() {
 			return
@@ -451,7 +435,6 @@ func (r *rig) recorded(client string, res voice.ScribeResult) string {
 	return id
 }
 
-// front puts a proxy before the fake Attendee that a test can hook.
 func front(t *testing.T, r *rig, hook func(w http.ResponseWriter, q *http.Request, next http.Handler)) {
 	u, _ := url.Parse(r.at.URL)
 	p := httputil.NewSingleHostReverseProxy(u)
@@ -473,8 +456,6 @@ func (r *rig) live() string {
 	return id
 }
 
-// open counts the meetings that are planned or run. Join makes one before it
-// returns, so nothing has to be waited for.
 func (r *rig) open() int {
 	r.t.Helper()
 	list, err := r.st.Meetings(context.Background(), store.MeetingFilter{Phase: store.OpenMeetings})

@@ -2,9 +2,6 @@ import AcornKit
 import Foundation
 import UniformTypeIdentifiers
 
-/// Takes what another app shares: text, links, pictures, films and files.
-/// Files are copied to the item's folder at once, one after another, so that
-/// a large one never has to fit in memory.
 public struct ShareExtractor {
     let stage: ShareOutbox.Stage
 
@@ -24,7 +21,6 @@ public struct ShareExtractor {
         return out
     }
 
-    /// One attachment, in the most useful form it has.
     private func take(_ p: NSItemProvider, title: String, into out: inout ShareContent) async {
         let types = p.registeredTypeIdentifiers.compactMap { UTType($0) }
         func has(_ t: UTType) -> Bool { types.contains { $0.conforms(to: t) } }
@@ -54,7 +50,6 @@ public struct ShareExtractor {
         out.problems.append(String(localized: "Acorn can't take “\(p.suggestedName ?? String(localized: "this item"))”."))
     }
 
-    /// Things that are files for the user. Text and links are not.
     static func isFile(_ t: UTType) -> Bool {
         guard t.conforms(to: .data) || t.conforms(to: .package) else { return false }
         if t.conforms(to: .url) || t == .plainText || t == .utf8PlainText || t == .text || t == .rtf || t.identifier.hasPrefix("com.apple.webarchive") || t == .html { return false }
@@ -70,7 +65,6 @@ public struct ShareExtractor {
     private func addText(_ text: String, to out: inout ShareContent) {
         guard !out.texts.contains(text) else { return }
         guard text.utf8.count > ShareContent.longText else { return out.texts.append(text) }
-        // A whole book in the message field helps nobody.
         do { out.files.append(try stage.add(Data(text.utf8), name: String(localized: "Shared text.txt"), mimeType: "text/plain")) } catch { note(error, name: String(localized: "Shared text"), &out) }
     }
 
@@ -78,8 +72,6 @@ public struct ShareExtractor {
         let e = AcornError.from(error)
         out.problems.append(e.code.hasPrefix("share_") || e.code == "disk" ? [e.message, e.hint].compactMap { $0 }.joined(separator: " ") : String(localized: "“\(name ?? String(localized: "A file"))” could not be read."))
     }
-
-    // MARK: Item providers
 
     private func url(_ p: NSItemProvider) async -> URL? {
         await withCheckedContinuation { cont in
@@ -114,7 +106,6 @@ public struct ShareExtractor {
         return try stage.add(copying: url, name: name, mimeType: mimeType)
     }
 
-    /// The name the other app gives, with the ending of the file.
     nonisolated static func name(_ suggested: String?, file: URL, type: UTType) -> String {
         let ending = file.pathExtension.isEmpty ? type.preferredFilenameExtension ?? "" : file.pathExtension
         guard let s = suggested?.trimmingCharacters(in: .whitespaces), !s.isEmpty else {

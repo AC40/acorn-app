@@ -42,7 +42,7 @@ class Used:
         long as over (joinTime in service.go)."""
         try:
             await self.acorn.post("/usage", {"uses": self.uses()})
-        except Exception as e:  # the next report has these numbers, too
+        except Exception as e:
             logger.warning("could not report what the call used: %s", e)
 
     def start(self) -> None:

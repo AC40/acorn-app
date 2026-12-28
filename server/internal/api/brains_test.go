@@ -8,8 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// An agent can take a minute to tell its models. The picker shows what is
-// known at once, and the agent is asked one time, not on every look.
 func TestBrainsDoNotWaitForAnAgent(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -38,7 +36,6 @@ func TestBrainsDoNotWaitForAnAgent(t *testing.T) {
 	}
 }
 
-// silentProviders do not know their models before they are asked.
 type silentProviders struct {
 	storeProviders
 	ask func() []domain.ModelInfo
@@ -52,8 +49,6 @@ func (p silentProviders) Models(context.Context, string) ([]domain.ModelInfo, er
 	return p.ask(), nil
 }
 
-// An agent that tells its models while a provider is asked has them in the
-// answer: the event about them came before it, so an older list would win.
 func TestBrainsHaveWhatAnAgentToldMeanwhile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

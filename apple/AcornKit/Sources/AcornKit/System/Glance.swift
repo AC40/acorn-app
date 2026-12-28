@@ -1,9 +1,5 @@
 import Foundation
 
-// What the widgets, the share sheet, Siri and the Live Activity show of the
-// server: small copies of a few fields, no messages.
-
-/// A bot or a group, in short.
 public struct GlanceChat: Codable, Hashable, Identifiable, Sendable {
     public enum State: String, OpenEnum {
         case idle, working, waiting, offline, error
@@ -15,16 +11,13 @@ public struct GlanceChat: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     @Lenient public var handle: String
     @Lenient public var role: String
-    /// A bot's own; a group has those of its first members.
     @Lenient public var avatars: [Avatar]
     public var threadId: String
     @Lenient public var state: State
-    /// What it does now ("Reading 3 files"), when it says so.
     public var detail: String?
     @Lenient public var unread: Int
     public var preview: String?
     public var activeAt: Date?
-    /// Hidden in the list.
     @Lenient public var away: Bool
 
     public init(id: String, isGroup: Bool = false, name: String, handle: String = "", role: String = "", avatars: [Avatar], threadId: String = "",
@@ -52,19 +45,14 @@ public struct GlanceApproval: Codable, Hashable, Identifiable, Sendable {
     public var chatId: String
     public var botName: String
     public var avatar: Avatar?
-    /// Finishes "<Bot> wants to …", or the question itself.
     public var text: String
     @Lenient public var isQuestion: Bool
     @Lenient public var isSerious: Bool
-    /// What it is about (the command, the address), when `text` does not say it.
     public var target: String?
-    /// What to be careful about.
     public var note: String?
-    /// `text`, `target` and `note` are complete, and a yes or no is enough.
     @Lenient public var canAnswer: Bool
     public var createdAt: Date
     public var expiresAt: Date?
-    /// A line of its own, below the bot's name.
     public var line: String { isQuestion ? text : String(localized: "Wants to \(text)") }
 
     public init(id: String, chatId: String, botName: String, avatar: Avatar?, text: String, isQuestion: Bool = false, isSerious: Bool = false,
@@ -113,18 +101,12 @@ public struct GlanceRoutine: Codable, Hashable, Identifiable, Sendable {
     public var link: DeepLink { .routine(id) }
 }
 
-/// Everything the widgets show, at one moment.
-public struct Glance: Codable, Hashable, Sendable {
+public struct Glance: Codable, Hashable, Sendable, TokenFreeContent {
     public var accountId: String
     public var date: Date
-    /// Most recently active first, as in the list of bots.
     @Lenient public var chats: [GlanceChat]
-    /// Oldest first: it has waited longest.
     @Lenient public var approvals: [GlanceApproval]
-    /// By their next run; those without one come last.
     @Lenient public var routines: [GlanceRoutine]
-    /// This device may answer requests from a widget. Only the server knows,
-    /// so it is nil in what the app saves.
     public var mayApprove: Bool?
 
     public init(accountId: String, date: Date = Date(), chats: [GlanceChat] = [], approvals: [GlanceApproval] = [], routines: [GlanceRoutine] = [], mayApprove: Bool? = nil) {
@@ -136,22 +118,18 @@ public struct Glance: Codable, Hashable, Sendable {
         self.mayApprove = mayApprove
     }
 
-    /// Chats with news, without the hidden ones.
     public var unread: [GlanceChat] { chats.filter { $0.unread > 0 && !$0.away } }
     public var unreadCount: Int { unread.reduce(0) { $0 + $1.unread } }
     public func chat(_ id: String) -> GlanceChat? { chats.first { $0.id == id } }
 
-    /// Routines that will run by themselves, the next one first.
     public func upcoming(at now: Date = Date()) -> [GlanceRoutine] {
         routines.filter { $0.isOn && ($0.isRunning || ($0.nextRunAt.map { $0 > now } ?? false)) }
     }
 
-    /// Requests that wait for the user. One that ran out waits for nobody.
     public func openApprovals(at now: Date) -> [GlanceApproval] {
         approvals.filter { ($0.expiresAt ?? .distantFuture) > now }
     }
 
-    /// The same things are shown, also when it was made at another time.
     public func looksLike(_ other: Glance?) -> Bool {
         guard var o = other else { return false }
         o.date = date
@@ -204,7 +182,6 @@ extension Glance {
                   }.sorted { ($0.nextRunAt ?? .distantFuture, $0.name) < ($1.nextRunAt ?? .distantFuture, $1.name) })
     }
 
-    /// One short line: the files stay small, and a widget shows no more.
     static let lineLength = 180
     static func line(_ text: String?) -> String? {
         guard let text else { return nil }
@@ -214,26 +191,16 @@ extension Glance {
 }
 
 extension AcornStore {
-    /// What the widgets show of this store.
     public var glance: Glance {
         Glance(accountId: account.id, bots: bots, groups: groups, approvals: pendingApprovals, routines: routines, chatList: chatList)
     }
 }
 
-// MARK: - Loading
-
-/// What a widget has to show.
 public enum GlanceResult: Hashable, Sendable {
-    /// `isLive` is false when the server could not be reached: the glance is
-    /// then the last one the app or a widget saved.
     case ready(Glance, isLive: Bool)
-    /// No server is paired.
     case signedOut
-    /// The server refused this device.
     case refused
-    /// The app lock hides everything.
     case hidden
-    /// No server or no way to the sign-in, and nothing saved.
     case unreachable
 
     public var glance: Glance? {
@@ -261,14 +228,11 @@ public struct GlanceLoader: Sendable {
             guard let active = try SharedAccount.active(in: space, credentials: credentials) else { return .signedOut }
             account = active
         } catch {
-            // The keychain is closed until the first unlock after a restart.
             return saved(space.settings.activeAccount) ?? .unreachable
         }
         do {
             var glance = try await Self.fetch(account, transport: transport, now: now)
-            // The user may have turned the lock on meanwhile.
             guard !space.settings.lock.hidesOutside else { return .hidden }
-            // With the app lock on, a decision needs the unlocked app.
             if space.settings.lock.isOn { glance.mayApprove = false }
             space.write(glance, to: .glance)
             return .ready(glance, isLive: true)
@@ -283,7 +247,6 @@ public struct GlanceLoader: Sendable {
         return .ready(g, isLive: false)
     }
 
-    /// Reads the lists, all or none: a missing one would look like an empty one.
     public static func fetch(_ account: ServerAccount, transport: any HTTPTransport, now: Date = Date()) async throws -> Glance {
         let api = APIClient(account: account, transport: transport)
         async let groups = api.groups()
@@ -297,7 +260,6 @@ public struct GlanceLoader: Sendable {
         return glance
     }
 
-    /// Empty on a device that may only chat: it has no routines.
     private static func routines(_ api: APIClient) async throws -> [Routine] {
         do { return try await api.routines() } catch {
             guard AcornError.from(error).isDeviceLimit else { throw error }
@@ -307,7 +269,6 @@ public struct GlanceLoader: Sendable {
 }
 
 extension URLSessionTransport {
-    /// For extensions and intents: they have only seconds to answer.
     public static let brief: URLSessionTransport = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 10
@@ -317,8 +278,7 @@ extension URLSessionTransport {
     }()
 }
 
-/// The names for the picker of the share sheet, when the server is away.
-public struct ShareChats: Codable, Hashable, Sendable {
+public struct ShareChats: Codable, Hashable, Sendable, TokenFreeContent {
     public var accountId: String
     @Lenient public var chats: [GlanceChat]
     public init(accountId: String, chats: [GlanceChat]) {

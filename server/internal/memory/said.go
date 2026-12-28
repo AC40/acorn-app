@@ -9,17 +9,13 @@ import (
 	"acorn/internal/domain"
 )
 
-// Said is a statement to remember, with whose words it is.
 type Said struct {
-	BotID   string // "" = shared by all bots
+	BotID   string
 	Kind    domain.MemoryKind
 	Content string
-	// By names the other people who said it ("" = the user, or the bot from
-	// its own work).
-	By string
+	By      string
 }
 
-// Tell stores a new memory.
 func (s *Service) Tell(ctx context.Context, in Said) (domain.Memory, error) {
 	if in.By == "" {
 		return s.Save(ctx, in.BotID, in.Kind, in.Content, domain.SourceBot)
@@ -28,10 +24,6 @@ func (s *Service) Tell(ctx context.Context, in Said) (domain.Memory, error) {
 		Source: domain.SourceOutside, SaidBy: who(in.By)})
 }
 
-// Correct changes a memory. What other people say never replaces what the
-// user or the bot itself stored: it goes next to it, as a newer report, once
-// for each memory. The user's word replaces both. It returns the memory that
-// holds the statement now.
 func (s *Service) Correct(ctx context.Context, id, content, by string) (domain.Memory, error) {
 	m, err := s.store.Memory(ctx, id)
 	if err != nil {
@@ -64,9 +56,6 @@ func (s *Service) Correct(ctx context.Context, id, content, by string) (domain.M
 	return m, s.store.UpdateMemory(ctx, m)
 }
 
-// newIn leaves of a report what the older memory does not say already. A bot
-// likes to write the whole entry again with one thing changed; then all the
-// old things in it would look new, and said by who only changed the one.
 func newIn(report, old string) string {
 	key := func(s string) string { return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), ".!?;")) }
 	have := map[string]bool{}
@@ -80,13 +69,11 @@ func newIn(report, old string) string {
 		}
 	}
 	if len(out) == 0 {
-		return report // the same again: they confirm it
+		return report
 	}
 	return strings.Join(out, " ")
 }
 
-// sentenceEnd wants a word of three letters before the stop and a capital
-// after it, so that "Dr. Weber" and "1. April" stay in one piece.
 var (
 	sentenceEnd = regexp.MustCompile(`(\p{L}{3,}|\))[.!?;]+\s+\p{Lu}|\n+`)
 	shortForms  = regexp.MustCompile(`(?i)\b(prof|str|tel|bzw|usw|etc|mrs|inkl|ca|vgl|evtl|jan|feb|mar|apr|jun|jul|aug|sep|sept|okt|oct|nov|dez|dec)[.]\s+\p{Lu}$`)
@@ -110,7 +97,6 @@ func sentences(s string) []string {
 	return append(out, s[last:])
 }
 
-// Forget removes a memory and the reports about it.
 func (s *Service) Forget(ctx context.Context, id string) error {
 	reports, err := s.store.MemoriesOver(ctx, []string{id})
 	if err != nil {
@@ -123,7 +109,6 @@ func (s *Service) Forget(ctx context.Context, id string) error {
 	return s.store.DeleteMemory(ctx, id, ids...)
 }
 
-// WithReports adds the newer reports about the memories of a list.
 func (s *Service) WithReports(ctx context.Context, list []domain.Memory) ([]domain.Memory, error) {
 	have := map[string]bool{}
 	ids := make([]string, 0, len(list))

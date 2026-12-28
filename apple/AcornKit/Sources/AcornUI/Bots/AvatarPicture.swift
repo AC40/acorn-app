@@ -2,16 +2,11 @@ import AcornTangram
 import CoreGraphics
 import Foundation
 
-/// A picture that the user chose, made ready for an avatar: the square in its
-/// middle, small, and without what cameras write into a file, such as the place.
 nonisolated struct AvatarPicture: Sendable {
     var jpeg: Data
-    /// A color theme that goes with it, for the tiles.
     var colors: [String]
 
-    /// Three pixels for each point of the usual large avatar.
     static let side = 320
-    /// The server takes 60 KB.
     static let maxBytes = 48 << 10
 
     init?(_ data: Data) {
@@ -28,7 +23,6 @@ nonisolated struct AvatarPicture: Sendable {
 
     private static func square(_ image: CGImage, side: Int) -> CGImage? {
         guard image.width > 0, image.height > 0, let c = context(side) else { return nil }
-        // Behind a picture with clear parts, such as a logo.
         c.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
         c.fill(CGRect(x: 0, y: 0, width: side, height: side))
         let k = Double(side) / Double(min(image.width, image.height)), w = Double(image.width) * k, h = Double(image.height) * k
@@ -37,14 +31,12 @@ nonisolated struct AvatarPicture: Sendable {
         return c.makeImage()
     }
 
-    /// The strongest color of the picture, as a theme. A gray picture gives a gray one.
     static func colors(_ image: CGImage) -> [String] {
         let n = 32
         guard let c = context(n) else { return [] }
         c.interpolationQuality = .medium
         c.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
         guard let bytes = c.data?.assumingMemoryBound(to: UInt8.self) else { return [] }
-        // Twelve kinds of color, and all together for a picture without one.
         var sums = [(r: Double, g: Double, b: Double, weight: Double)](repeating: (0, 0, 0, 0), count: 13)
         for i in 0..<(n * n) {
             let r = Double(bytes[i * 4]) / 255, g = Double(bytes[i * 4 + 1]) / 255, b = Double(bytes[i * 4 + 2]) / 255

@@ -26,7 +26,6 @@ struct MailAccountFormTests {
         #expect(try form.changes(from: a) == MailAccountInput(name: "", password: "new one"))
     }
 
-    /// The usual port goes with the encryption; a port of the user's own stays.
     @Test func thePortGoesWithTheEncryption() throws {
         var form = try MailAccountForm(account())
         form.imap.choose(.starttls)
@@ -50,7 +49,6 @@ struct MailAccountFormTests {
         var form = try MailAccountForm(account())
         form.smtp.host = " "
         #expect(throws: AcornError.self) { try form.changes(from: account()) }
-        // Nobody asks for the server of an account that does not send.
         form.sends = false
         #expect(try form.changes(from: account()) == MailAccountInput(sending: .off))
     }
@@ -59,7 +57,6 @@ struct MailAccountFormTests {
         var form = MailAccountForm()
         (form.address, form.password) = (" anna@example.com ", "secret")
         #expect(try form.input(lookup: lookup(), botIds: ["b"]) == MailAccountInput(address: "anna@example.com", password: "secret", botIds: ["b"]))
-        // Only another port: for the server that was found.
         form.imap.port = "1993"
         form.sends = false
         form.smtp.port = "wrong"
@@ -73,8 +70,6 @@ struct MailAccountFormTests {
         for s in ["", "anna", "anna@", "@example.com", "anna@example", "anna@example.", "a@b@example.com"] { #expect(!isOne(s), "\(s)") }
     }
 
-    /// An address the server could not look up can be tried again, and the
-    /// answer for the address before it is gone.
     @Test func aLookupThatFailedCanBeTriedAgain() async throws {
         let server = FaultTests.Server { _, _, n in n == 2 ? nil : #"{"address":"\#(n)@example.com","provider":"Example","found":true}"# }
         let api = APIClient(baseURL: Fixtures.serverURL, token: "t", transport: server), lookup = MailAddressLookup()

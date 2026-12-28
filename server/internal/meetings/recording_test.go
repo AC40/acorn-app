@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +46,7 @@ func TestARecordingOfAMac(t *testing.T) {
 	if e := put("mix", []byte("f"), 5, 6, 409); e["error"].(map[string]any)["details"].(map[string]any)["received"] != 3.0 {
 		t.Fatal(e)
 	}
-	put("mix", []byte("bcdef"), 1, 6, 200) // overlaps with what is there
+	put("mix", []byte("bcdef"), 1, 6, 200)
 	if got, _ := os.ReadFile(filepath.Join(r.s.Dir(id), "mix.m4a")); string(got) != "abcdef" {
 		t.Fatalf("%q", got)
 	}
@@ -67,7 +69,7 @@ func TestARecordingOfAMac(t *testing.T) {
 	if m.Notes.Actions[0].Owner != "Anna" || m.DurationMs != 60000 || m.App != "Slack" || m.CardItemID == "" {
 		t.Fatalf("%+v", m)
 	}
-	r.call("POST", "/api/meetings/"+id+"/finish", finish, 200) // a repeated request changes nothing
+	r.call("POST", "/api/meetings/"+id+"/finish", finish, 200)
 	if r.meeting(id).State != domain.MeetingDone {
 		t.Fatal("it began again")
 	}
@@ -85,4 +87,54 @@ func TestLinesOfADeviceAreCheckedFirst(t *testing.T) {
 		raw, _ := json.Marshal(m)
 		t.Fatal(string(raw))
 	}
+}
+
+func TestAStartRemovesPartialDownloadsAndKeepsFoldersWithoutAMeeting(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.stop()
+	audio, part := filepath.Join(r.s.Dir("restored"), "mix.mp3"), filepath.Join(r.s.Dir("restored"), "mix.part")
+	if err := os.MkdirAll(r.s.Dir("restored"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{audio, part} {
+		if err := os.WriteFile(f, []byte("sound"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.start()
+	r.until("the partial download is gone", func() bool { _, err := os.Stat(part); return os.IsNotExist(err) })
+	r.stop()
+	if _, err := os.Stat(audio); err != nil {
+		t.Fatal("the audio of an unknown meeting is gone:", err)
+	}
+}
+
+func TestAStartKeepsTheDownloadThatItBegins(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	id := r.live()
+	r.stop()
+	kept := make(chan bool, 10)
+	front(t, r, func(w http.ResponseWriter, q *http.Request, next http.Handler) {
+		if strings.HasSuffix(q.URL.Path, "/recording") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"url": "http://" + q.Host + "/file", "start_timestamp_ms": time.Now().UnixMilli()})
+			return
+		}
+		if q.URL.Path == "/file" {
+			time.Sleep(300 * time.Millisecond)
+			_, err := os.Stat(filepath.Join(r.s.Dir(id), "mix.part"))
+			kept <- err == nil
+		}
+		next.ServeHTTP(w, q)
+	})
+	r.at.mu.Lock()
+	r.at.audio = []byte("sound")
+	r.at.mu.Unlock()
+	r.at.set("ended", "meeting_ended")
+	r.start()
+	if !<-kept {
+		t.Fatal("the start removed the file of a running download")
+	}
+	r.reach(id, domain.MeetingDone)
 }

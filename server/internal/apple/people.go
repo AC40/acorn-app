@@ -33,8 +33,6 @@ type wireContact struct {
 	Me           bool      `json:"isTheUser,omitempty"`
 }
 
-// contactDraft is what a device gets to add or change a contact. A field that
-// is missing stays as it is; an empty one is removed.
 type contactDraft struct {
 	target
 	GivenName    *string    `json:"givenName,omitempty"`
@@ -48,7 +46,7 @@ type contactDraft struct {
 
 type contactArgs struct {
 	contactDraft
-	ID     string `json:"id"` // with the tag of the device
+	ID     string `json:"id"`
 	Device string `json:"device"`
 }
 
@@ -61,7 +59,6 @@ func contactProps() tools.Props {
 		"phones": values("Phone numbers with country code."), "emails": values("Email addresses."), "birthday": tools.Str("1990-03-05, or --03-05 without the year.")}
 }
 
-// birthdayText is a birthday as people write it on the card.
 func birthdayText(v string) string {
 	if v == "" {
 		return "(removed)"
@@ -77,7 +74,6 @@ func birthdayText(v string) string {
 
 var birthday = regexp.MustCompile(`^(\d{4}|-)-\d{2}-\d{2}$`)
 
-// lines checks the fields and describes them for the card.
 func (c contactDraft) lines() ([]string, error) {
 	var lines []string
 	text := func(label string, v *string) {
@@ -210,7 +206,6 @@ func (s *Service) contactUpdate(ctx context.Context, call tools.Call, a contactA
 	if a.contactDraft == (contactDraft{}) {
 		return tools.Result{}, errorf("Nothing to change: give at least one field besides id.")
 	}
-	// The lists are replaced: the card names what goes away.
 	gone := func(label string, old []labeled, now *[]labeled) {
 		if now == nil {
 			return
@@ -240,7 +235,6 @@ func deref(p *string) string {
 	return *p
 }
 
-// address checks one email address and returns it without a name.
 func address(v string) (string, error) {
 	a, err := mail.ParseAddress(strings.TrimSpace(v))
 	if err != nil || strings.ContainsAny(v, "\r\n") {
@@ -248,8 +242,6 @@ func address(v string) (string, error) {
 	}
 	return a.Address, nil
 }
-
-// --- notes ---
 
 type wireNote struct {
 	ID             string    `json:"id"`
@@ -306,7 +298,6 @@ func (s *Service) noteSearch(ctx context.Context, call tools.Call, a struct {
 	loc := s.loc(ctx)
 	var out struct {
 		page[wireNote]
-		// Missing counts notes that are in iCloud but not on that Mac yet.
 		Missing int `json:"missing"`
 	}
 	d, err := s.askPage(ctx, tools.Props{"query": a.Query, "folder": a.Folder, "limit": limitOr(a.Limit, 20, 100)}, a.Cursor,
@@ -353,7 +344,6 @@ func (s *Service) noteCreate(ctx context.Context, call tools.Call, a struct {
 	if strings.TrimSpace(a.Title) == "" {
 		return tools.Result{}, errorf("title is missing.")
 	}
-	// Models like to repeat the title as the first line; the note has it already.
 	if first, rest, _ := strings.Cut(a.Text, "\n"); strings.EqualFold(strings.TrimSpace(strings.TrimLeft(first, "# ")), strings.TrimSpace(a.Title)) {
 		a.Text = strings.TrimLeft(rest, "\n")
 	}

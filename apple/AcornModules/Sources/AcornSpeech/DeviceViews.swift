@@ -3,8 +3,6 @@ import SwiftUI
 import AVKit
 #endif
 
-/// The microphones or speakers to choose from: "Automatic" and each device.
-/// Put it in a `Menu`, or use it as a picker in a settings row.
 public struct AudioDeviceChoices: View {
     private let direction: AudioDirection
     private let devices: AudioDevices
@@ -34,14 +32,12 @@ public struct AudioDeviceChoices: View {
         devices.system(direction).map { String(localized: "Automatic · \($0.name)") } ?? String(localized: "Automatic")
     }
 
-    /// What is chosen, in the words of the list.
     public static func chosen(_ d: AudioDirection, _ devices: AudioDevices) -> String {
         guard let choice = devices.choice(d) else { return String(localized: "Automatic") }
         return devices.resolution(d).device?.name ?? String(localized: "\(choice.name) (not connected)")
     }
 }
 
-/// Both lists in one menu, for a call.
 public struct AudioDeviceMenu<Label: View>: View {
     private let devices: AudioDevices
     private let label: Label
@@ -65,7 +61,6 @@ public struct AudioDeviceMenu<Label: View>: View {
 }
 
 #if os(iOS)
-/// The system's own list of speakers (AirPlay, Bluetooth, HomePod).
 public struct AudioRoutePicker: UIViewRepresentable {
     private let tint: UIColor
     public init(tint: Color) { self.tint = UIColor(tint) }

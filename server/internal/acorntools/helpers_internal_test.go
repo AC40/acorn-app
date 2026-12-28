@@ -10,9 +10,8 @@ import (
 	"acorn/internal/domain"
 )
 
-// The safety check reads the place of the word in a long note, wherever it is.
 func TestAroundShowsThePlaceOfTheWord(t *testing.T) {
-	fill := strings.Repeat("soup ", 200) // 1000 letters
+	fill := strings.Repeat("soup ", 200)
 	for name, note := range map[string]string{"at the start": "Okafor has the key. " + fill, "in the middle": fill + "Okafor has the key. " + fill,
 		"at the end": fill + "Okafor has the key.", "behind letters of more bytes": strings.Repeat("ü", 900) + " Okafor has the key."} {
 		got := around(note, "okafor")
@@ -38,7 +37,6 @@ func TestFirstNamesCountsTheRest(t *testing.T) {
 	}
 }
 
-// The ranges of a hit count UTF-16 units, as the apps do: an emoji is two.
 func TestMarkedCountsLikeTheApps(t *testing.T) {
 	r := func(start, length int) domain.TextRange { return domain.TextRange{Start: start, Length: length} }
 	for _, c := range []struct {
@@ -97,7 +95,7 @@ func TestEndTimeOfADateIsTheEndOfTheDay(t *testing.T) {
 	berlin := zone(t, "Europe/Berlin")
 	for in, want := range map[string]string{
 		"2031-07-01":       "2031-07-01T21:59:00Z",
-		"2031-10-26":       "2031-10-26T22:59:00Z", // the clocks change on this day
+		"2031-10-26":       "2031-10-26T22:59:00Z",
 		"2031-07-01T09:00": "2031-07-01T07:00:00Z",
 	} {
 		if got, err := endTime(in, berlin); err != nil || got.Format(time.RFC3339) != want {
@@ -134,5 +132,12 @@ func TestAskedChecksTheQuestions(t *testing.T) {
 		if got, err := a.asked(); err == nil {
 			t.Errorf("%s: %+v", name, got)
 		}
+	}
+}
+
+func TestAValueTypedAfterItChangedIsHidden(t *testing.T) {
+	sc := scrubberFor(map[string]string{"PIN": "old-value"}, map[string]string{"PIN": "new-value"})
+	if got := sc.String("typed new-value"); strings.Contains(got, "new-value") {
+		t.Error(got)
 	}
 }

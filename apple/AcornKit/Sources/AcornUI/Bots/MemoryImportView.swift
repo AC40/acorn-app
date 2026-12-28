@@ -2,14 +2,11 @@ import AcornKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Brings over what another assistant knows about the user: ask it, paste the
-/// answer, check the list. Only what is ticked at the end is saved.
 struct MemoryImportSheet: View {
     var botId: String
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var pasted = ""
-    /// A file stays out of the field: a long one would make it slow.
     @State private var file: ReadFile?
     @State private var forAll = false
     @State private var step: Step
@@ -22,10 +19,8 @@ struct MemoryImportSheet: View {
     enum Work { case reading, sorting, saving }
     private struct Running { var work: Work; var task: Task<Void, Never> }
 
-    /// What a list was made from: the same answer for the same bots gives the same list.
     struct Source: Equatable { var text: String; var forAll: Bool }
 
-    /// A list that was read, with what the user changed in it.
     struct Checklist {
         var source: Source
         var list: MemoryImportList
@@ -38,17 +33,12 @@ struct MemoryImportSheet: View {
         }
     }
 
-    /// Asking and pasting, then checking.
     enum Step {
-        /// `left`: the list the user came back from.
         case paste(left: Checklist?)
         case check(Checklist)
 
-        /// The list on screen.
         var checklist: Checklist? { if case .check(let c) = self { c } else { nil } }
 
-        /// Also those of a list the user came back from: its rows are still
-        /// asked while they fade out.
         var drafts: [Draft] {
             get {
                 switch self {
@@ -67,7 +57,6 @@ struct MemoryImportSheet: View {
 
         mutating func goBack() { if case .check(let c) = self { self = .paste(left: c) } }
 
-        /// Back to the list of this answer, as the user left it. False: it must be read.
         mutating func returns(to source: Source) -> Bool {
             guard case .paste(let left?) = self, left.source == source else { return false }
             self = .check(left)
@@ -79,7 +68,6 @@ struct MemoryImportSheet: View {
         var id: Int
         var item: MemoryImportItem
         var on: Bool
-        /// Without words there is nothing to save.
         var isSaved: Bool { on && !item.text.trimmed.isEmpty }
     }
 
@@ -115,8 +103,6 @@ struct MemoryImportSheet: View {
         .onDisappear { running?.task.cancel() }
         .accessibilityIdentifier("memory.import")
     }
-
-    // MARK: Asking and pasting
 
     private var source: some View {
         ScrollView {
@@ -173,8 +159,6 @@ struct MemoryImportSheet: View {
         .disabled(work != nil)
     }
 
-    // MARK: Checking
-
     private func check(_ checklist: Checklist) -> some View {
         let list = checklist.list, drafts = checklist.drafts
         return ScrollView {
@@ -192,7 +176,6 @@ struct MemoryImportSheet: View {
                         let all = drafts.allSatisfy(\.on)
                         Button(all ? "Untick All" : "Tick All") { step.drafts = drafts.map { var d = $0; d.on = !all; return d } }.buttonStyle(.acornSecondary(small: true))
                     }
-                    // Lazy: there can be 500.
                     ForEach($step.drafts) { $d in MemoryImportRow(draft: $d) }
                 }
             }
@@ -219,8 +202,6 @@ struct MemoryImportSheet: View {
         if leftOut > 0 { s += " " + String(localized: "\(leftOut) more did not fit: import them in a second round.") }
         return s + " " + String(localized: "A star means the bot always has it in mind.")
     }
-
-    // MARK: Doing it
 
     private func back() {
         guard checks else { return dismiss() }
@@ -256,7 +237,6 @@ struct MemoryImportSheet: View {
                 guard !Task.isCancelled else { return }
                 withAnimation(Motion.standard) { step = .check(Checklist(list, from: source)) }
             } catch {
-                // Stopped by the user, who may have started something else.
                 guard !Task.isCancelled else { return }
                 self.error = AcornError.from(error)
             }
@@ -285,7 +265,6 @@ struct MemoryImportSheet: View {
     }
 }
 
-/// One line of the list: tick, words to change, and the star.
 private struct MemoryImportRow: View {
     @Binding var draft: MemoryImportSheet.Draft
 

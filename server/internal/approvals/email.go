@@ -12,31 +12,24 @@ import (
 	"acorn/internal/domain"
 )
 
-// ErrBadEdit wraps what is wrong with an edited email.
 var ErrBadEdit = errors.New("the edited email is not valid")
 
-// Email is an outgoing mail as it stands on an approval card.
 type Email struct {
-	From string   `json:"from"`
-	To   []string `json:"to"`
-	Cc   []string `json:"cc,omitempty"`
-	// Bcc get the mail too, and nobody else sees that.
-	Bcc []string `json:"bcc,omitempty"`
-	// ReplyTo is where answers go when it is not the sender.
+	From    string      `json:"from"`
+	To      []string    `json:"to"`
+	Cc      []string    `json:"cc,omitempty"`
+	Bcc     []string    `json:"bcc,omitempty"`
 	ReplyTo string      `json:"replyTo,omitempty"`
 	Subject string      `json:"subject"`
 	Text    string      `json:"text"`
 	Files   []EmailFile `json:"files,omitempty"`
 }
 
-// EmailFile is a file that goes out with a mail: a copy, made before the user
-// was asked, so that they open and allow the very bytes that are sent.
 type EmailFile struct {
 	domain.AttachmentRef
 	SHA256 string `json:"sha256"`
 }
 
-// FilesText names files with their sizes.
 func FilesText(l []EmailFile) string {
 	names := make([]string, len(l))
 	for i, f := range l {
@@ -45,18 +38,14 @@ func FilesText(l []EmailFile) string {
 	return strings.Join(names, ", ")
 }
 
-// Everybody is every address the mail goes to.
 func (m Email) Everybody() []string { return slices.Concat(m.To, m.Cc, m.Bcc) }
 
-// Recipients is the approval subject of a mail: every address, sorted.
 func (m Email) Recipients() string {
 	all := m.Everybody()
 	sort.Strings(all)
 	return strings.Join(all, ", ")
 }
 
-// CleanAddresses reads addresses ("Ada <ada@x.org>", several with commas)
-// into plain, lowercase, distinct ones.
 func CleanAddresses(in []string) ([]string, error) {
 	var out []string
 	for _, v := range in {
@@ -78,22 +67,15 @@ func CleanAddresses(in []string) ([]string, error) {
 	return out, nil
 }
 
-// EmailEdit is what the user changed on the card. The sender is not theirs
-// to change here: it belongs to the channel.
 type EmailEdit struct {
-	To      []string `json:"to"`
-	Cc      []string `json:"cc"`
-	Subject string   `json:"subject"`
-	Text    string   `json:"text"`
-	// Bcc and Files are nil when the app does not know them; they stay as they
-	// are then. Files are the ids of those to keep: a file can be taken off,
-	// not added.
-	Bcc   *[]string `json:"bcc"`
-	Files *[]string `json:"files"`
+	To      []string  `json:"to"`
+	Cc      []string  `json:"cc"`
+	Subject string    `json:"subject"`
+	Text    string    `json:"text"`
+	Bcc     *[]string `json:"bcc"`
+	Files   *[]string `json:"files"`
 }
 
-// applyEmailEdit checks an edit and returns the mail as it will go out and
-// what is different. No changes returns nil for both.
 func applyEmailEdit(input json.RawMessage, e EmailEdit) (json.RawMessage, []domain.ApprovalChange, error) {
 	var m Email
 	if err := json.Unmarshal(input, &m); err != nil {
@@ -117,7 +99,7 @@ func applyEmailEdit(input json.RawMessage, e EmailEdit) (json.RawMessage, []doma
 	}
 	bcc := m.Bcc
 	if e.Bcc != nil {
-		if len(m.Bcc) == 0 && len(*e.Bcc) > 0 { // not every way out knows Bcc
+		if len(m.Bcc) == 0 && len(*e.Bcc) > 0 {
 			return nil, nil, bad("this email cannot get Bcc addresses")
 		}
 		if bcc, err = CleanAddresses(*e.Bcc); err != nil {
@@ -139,7 +121,6 @@ func applyEmailEdit(input json.RawMessage, e EmailEdit) (json.RawMessage, []doma
 			}
 		}
 	}
-	// A subject is one header line: a line break in it could add headers.
 	m.To, m.Cc, m.Bcc, m.Subject, m.Text, m.Files = to, cc, bcc, oneLine(e.Subject), e.Text, files
 	if m.Subject == "" || strings.TrimSpace(m.Text) == "" {
 		return nil, nil, bad("the email needs a subject and a text")
@@ -164,7 +145,6 @@ func applyEmailEdit(input json.RawMessage, e EmailEdit) (json.RawMessage, []doma
 	return domain.MustJSON(m), ch, nil
 }
 
-// EditsText tells the bot what the user changed before allowing.
 func EditsText(ch []domain.ApprovalChange) string {
 	var b strings.Builder
 	for _, c := range ch {

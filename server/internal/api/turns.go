@@ -9,9 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Turns that fail or are cut off, the session of a chat, and side questions
-// (docs/PROTOCOL.md, "Turns that fail", "The session" and "Side questions").
-
 func (s *Server) turnRoutes() {
 	s.device("POST /api/items/{id}/retry", s.retryTurn)
 	s.device("POST /api/items/{id}/recovery", s.setRecovery)
@@ -170,7 +167,6 @@ func (s *Server) closeSide(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// stopWork ends one command or subagent of a running turn.
 func (s *Server) stopWork(w http.ResponseWriter, r *http.Request) error {
 	it, err := s.Engine.StopWork(r.Context(), r.PathValue("id"))
 	if err != nil {

@@ -41,7 +41,6 @@ func TestCancelledBackupLeavesNothing(t *testing.T) {
 	empty(t, e.dir())
 }
 
-// slowFile is an upload that goes on for as long as somebody reads it.
 type slowFile struct {
 	started chan struct{}
 	reads   int
@@ -77,7 +76,6 @@ func TestCancelStopsAnUpload(t *testing.T) {
 	empty(t, e.dir())
 }
 
-// Old backups go by the choices of the user, never by the defaults.
 func TestUnreadableSettingsRemoveNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -105,7 +103,6 @@ func TestUnreadableSettingsRemoveNothing(t *testing.T) {
 	}
 }
 
-// A schedule that cannot note its last run would make a backup every minute.
 func TestScheduleWaitsWhenItCannotNoteTheRun(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -125,7 +122,6 @@ func TestScheduleWaitsWhenItCannotNoteTheRun(t *testing.T) {
 	}
 }
 
-// The database closes after Run: nothing may write to it then.
 func TestRunLeavesNoJobBehind(t *testing.T) {
 	t.Parallel()
 	e := setup(t)

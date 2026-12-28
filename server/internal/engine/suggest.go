@@ -15,17 +15,10 @@ import (
 	"acorn/internal/usage"
 )
 
-// A suggested next message: what the user could write after the bot's last
-// answer. An app asks for it when the user looks at the finished answer. It
-// comes from a session of its own on the smallest model of the bot's brain,
-// without the bot's tools, prompt or history, so it neither waits for nor
-// delays a turn and costs little.
-
 const (
 	suggestTimeout  = 60 * time.Second
 	suggestMessages = 6
 	suggestRunes    = 140
-	// UsageSuggestion is the usage source of suggested messages.
 	UsageSuggestion = "suggestion"
 )
 
@@ -39,18 +32,15 @@ Write the one message the user will most likely send next. If the assistant's la
 - If no next message is clearly useful, write NONE.
 `
 
-// Suggestion is a suggested next message after an answer.
 type Suggestion struct {
-	// ItemID is the answer it follows ("" when there is none to follow).
 	ItemID string `json:"itemId"`
-	// Text is "" when nothing useful came to mind.
-	Text string `json:"text"`
+	Text   string `json:"text"`
 }
 
 type suggester struct {
-	one  chan struct{} // holds a value while a session runs: one at a time on the whole server
+	one  chan struct{}
 	mu   sync.Mutex
-	last map[string]Suggestion // by thread
+	last map[string]Suggestion
 }
 
 func (s *suggester) cached(threadID, itemID string) (Suggestion, bool) {
@@ -62,9 +52,6 @@ func (s *suggester) cached(threadID, itemID string) (Suggestion, bool) {
 
 var suggestKinds = []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun}
 
-// SuggestNext suggests the user's next message in a thread answered by bot.
-// The text is empty when the thread does not end with an answer to the user.
-// ctx ends the work when the app no longer wants it.
 func (e *Engine) SuggestNext(ctx context.Context, bot domain.Bot, threadID string) (Suggestion, error) {
 	ctx, done := e.whileRunning(ctx)
 	defer done()
@@ -78,7 +65,7 @@ func (e *Engine) SuggestNext(ctx context.Context, bot domain.Bot, threadID strin
 		return c, nil
 	}
 	if e.overLimit(ctx, bot.ID, bot.Brain) != nil {
-		return Suggestion{}, nil // not worth more than the user wants to spend
+		return Suggestion{}, nil
 	}
 	select {
 	case e.suggest.one <- struct{}{}:
@@ -103,8 +90,6 @@ func (e *Engine) SuggestNext(ctx context.Context, bot domain.Bot, threadID strin
 	return out, nil
 }
 
-// suggestChat is the end of the thread as text, what the user wrote last and
-// the answer it ends with.
 func (e *Engine) suggestChat(ctx context.Context, bot domain.Bot, threadID string) (chat, said, itemID string) {
 	items, err := e.itemsSeen(ctx, bot.ID, threadID, suggestKinds, 0, suggestMessages)
 	if err != nil || len(items) == 0 {
@@ -128,7 +113,6 @@ func (e *Engine) suggestChat(ctx context.Context, bot domain.Bot, threadID strin
 		}
 		text := domain.Truncate(t.Text, 700)
 		if it.ID == last.ID {
-			// The end of the answer holds its question or its offer.
 			if r := []rune(t.Text); len(r) > 2400 {
 				text = string(r[:600]) + "\n…\n" + string(r[len(r)-1800:])
 			} else {
@@ -143,9 +127,6 @@ func (e *Engine) suggestChat(ctx context.Context, bot domain.Bot, threadID strin
 	return b.String(), said, last.ID
 }
 
-// askAside asks the bot's brain one question in a session of its own: the
-// smallest model, no Acorn tools, a folder of its own. It never touches the
-// bot's session.
 func (e *Engine) askAside(ctx context.Context, bot domain.Bot, system, ask string) (string, error) {
 	brain := bot.Brain
 	if e.cfg.SmallBrain != nil {
@@ -188,7 +169,6 @@ func (e *Engine) askAside(ctx context.Context, bot domain.Bot, system, ask strin
 	return res.FinalText, nil
 }
 
-// asideHost records the tokens of a side question and refuses every tool.
 type asideHost struct {
 	e   *Engine
 	bot domain.Bot
@@ -208,12 +188,9 @@ func (h asideHost) RequestPermission(context.Context, runtime.PermissionRequest)
 var (
 	suggestLabelRE    = regexp.MustCompile(`(?i)^(user|next message|message|second line)\s*:\s*`)
 	suggestLanguageRE = regexp.MustCompile(`(?i)^[^\pL\n]*(first line\W+)?([\pL_]+[\pPd ])?lang(uage)?[^\pL\n]*:`)
-	// suggestAloudRE is a sentence about the user, not one of the user.
-	suggestAloudRE = regexp.MustCompile(`(?i)^(the )?(user|person)(['’]s)? (last |next )?(words?|message|language|wrote|writes|asked|is asking|is writing|speaks)\b[^:]`)
+	suggestAloudRE    = regexp.MustCompile(`(?i)^(the )?(user|person)(['’]s)? (last |next )?(words?|message|language|wrote|writes|asked|is asking|is writing|speaks)\b[^:]`)
 )
 
-// cleanSuggestion makes one short line of the model's answer, "" when it had
-// no idea.
 func cleanSuggestion(s string) string {
 	// Naming the language first keeps small models in it. They write that line
 	// in many ways ("Language: English", "**ui-lang:** English").
@@ -225,7 +202,6 @@ func cleanSuggestion(s string) string {
 		}
 		s = strings.TrimSpace(rest)
 	}
-	// Or they think aloud first, and name the language after it.
 	lines := strings.Split(s, "\n")
 	for i := len(lines) - 1; i > 0; i-- {
 		if suggestLanguageRE.MatchString(strings.TrimSpace(lines[i])) {

@@ -14,23 +14,15 @@ import (
 	"acorn/internal/runtime"
 )
 
-// smallNames are the name parts of small models, the best for a quick
-// judgement first.
 var smallNames = []string{"haiku", "luna", "helium", "mini", "flash", "lite", "small", "nano"}
 
-// otherUses are models of a provider with these names that do not write text.
 var otherUses = []string{"audio", "realtime", "transcribe", "tts", "image", "search", "embedding", "live", "codex"}
 
-// smallEffort is how hard the small model of an agent thinks about a check:
-// measured with TestReviewerLive, more is slower and not better.
 var smallEffort = map[string]map[string]string{
 	"codex-acp":       {"reasoning_effort": "medium"},
 	"antigravity-acp": {"thought_level": "low"},
 }
 
-// smallBrain picks the small model of a bot's agent or provider, for the
-// safety check and for suggestions: they then use the sign-in the bot has, and
-// nothing has to be set up. Without one it keeps the model.
 func (a *App) smallBrain(ctx context.Context, b domain.Brain) domain.Brain {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -49,18 +41,13 @@ func (a *App) smallBrain(ctx context.Context, b domain.Brain) domain.Brain {
 	return b
 }
 
-// writesText reports whether a model of a provider can do the small work.
 func writesText(provider string, m domain.ModelInfo) bool {
-	// A provider of many makers has dozens of "mini": stay with names that are
-	// known to follow instructions well.
 	if maker, _, _ := strings.Cut(m.ID, "/"); provider == domain.ProviderOpenRouter && !slices.Contains([]string{"anthropic", "openai", "google"}, maker) {
 		return false
 	}
 	return !slices.ContainsFunc(wordsOf(m), func(w string) bool { return slices.Contains(otherUses, w) })
 }
 
-// smallModel picks the newest small model of the family of current, else the
-// best small one of all, or current when there is none.
 func smallModel(list []domain.ModelInfo, current string) string {
 	family := ""
 	if w := nameWords(path.Base(current)); len(w) > 0 {
@@ -84,13 +71,10 @@ func smallModel(list []domain.ModelInfo, current string) string {
 
 var wordRE = regexp.MustCompile(`[a-z]+|[0-9]+`)
 
-// nameWords are whole words: "mini" is not in "gemini".
 func nameWords(s string) []string { return wordRE.FindAllString(strings.ToLower(s), -1) }
 
 func wordsOf(m domain.ModelInfo) []string { return append(nameWords(m.ID), nameWords(m.Name)...) }
 
-// newer compares the numbers in two model names: haiku-4-5 > haiku-3-5. A
-// name without its date comes first.
 func newer(a, b string) bool {
 	x, y := versionOf(a), versionOf(b)
 	if c := slices.Compare(x, y); c != 0 {

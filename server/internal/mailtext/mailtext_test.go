@@ -58,7 +58,6 @@ func TestDeepNestingHidesNothingAndLeaksNothing(t *testing.T) {
 	}
 }
 
-// A link in a link is read once, so that a mail cannot keep the server busy.
 func TestLinksInLinks(t *testing.T) {
 	mail := strings.Repeat(`<a href="mailto:x@a.test"><table><tr><td>`, 60) + "Hello"
 	done := make(chan string, 1)

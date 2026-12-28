@@ -10,17 +10,12 @@ import (
 	"acorn/internal/domain"
 )
 
-// A memory holds what is true now. What it said before stays with it, with
-// the day until which it did, the newest first.
-
 const (
 	pastValues = 4
 	pastRunes  = 300
-	// A change so soon after is a slip put right, not a new state of things.
-	pastSlip = 10 * time.Minute
+	pastSlip   = 10 * time.Minute
 )
 
-// outlived adds what m says now to its past, before next takes its place.
 func outlived(m domain.Memory, next string, now time.Time) domain.Past {
 	old := strings.Join(strings.Fields(m.Content), " ")
 	if now.Sub(m.UpdatedAt) < pastSlip || strings.Contains(old, Gone) || !loses(old, next) {
@@ -46,7 +41,6 @@ func joinPast(parts ...domain.Past) (out domain.Past) {
 	return out[:min(len(out), pastValues)]
 }
 
-// loses says whether a word or a number of old is not in next.
 func loses(old, next string) bool {
 	split := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
@@ -55,8 +49,6 @@ func loses(old, next string) bool {
 	return slices.ContainsFunc(split(old), func(w string) bool { return !slices.Contains(have, w) })
 }
 
-// PastSaidBy names the other people whose words are in the past of a list.
-// Who reads that has read text of others, whoever wrote what is true now.
 func PastSaidBy(list []domain.Memory) []string {
 	var out []string
 	for _, m := range list {

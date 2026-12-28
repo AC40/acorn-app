@@ -36,12 +36,11 @@ func cmdSetup(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	if err := becomeOwner(c.data, false); err != nil {
+	if _, err := dropToOwnerOf(c.data, false); err != nil {
 		return err
 	}
 	fmt.Print("\n🌰 Welcome to Acorn\n\nAcorn keeps your AI bots running on this computer, day and night.\nYou talk to them from the Acorn app on your Mac or iPhone.\n\n")
 
-	// 1. Data folder.
 	created := false
 	if _, err := os.Stat(c.data); errors.Is(err, os.ErrNotExist) {
 		created = true
@@ -55,7 +54,6 @@ func cmdSetup(args []string) error {
 	}
 	fmt.Printf("  ✓ Data folder   %s (%s)\n", c.data, status)
 
-	// 2. Master key.
 	keyPath := filepath.Join(c.data, app.MasterKeyFile)
 	switch err := app.CreateMasterKey(c.data); {
 	case err == nil:
@@ -81,7 +79,6 @@ func cmdSetup(args []string) error {
 		return err
 	}
 
-	// 3. Server name.
 	current, _ := st.Setting(ctx, api.SettingServerName)
 	n := strings.TrimSpace(*name)
 	if n == "" && current == "" {
@@ -124,7 +121,7 @@ func cmdPair(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	if err := becomeOwner(c.data, false); err != nil {
+	if _, err := dropToOwnerOf(c.data, false); err != nil {
 		return err
 	}
 	ctx := context.Background()
@@ -153,7 +150,6 @@ func cmdPair(args []string) error {
 	return printPairing(ctx, st, c, rights)
 }
 
-// printPairing makes a code and shows it with the address and a QR code.
 func printPairing(ctx context.Context, st *store.Store, c common, rights domain.Rights) error {
 	code, exp, err := api.NewPairingCode(ctx, st, rights)
 	if err != nil {
@@ -190,8 +186,6 @@ func serverURL(c common) string {
 	if c.url != "" {
 		return strings.TrimRight(c.url, "/")
 	}
-	// A Tailscale name works from every device on the tailnet; a cloud VM's
-	// hostname usually doesn't.
 	host := tailscaleDNSName()
 	if host == "" {
 		// Phones find the ".local" name of a Mac. Nobody finds the bare name
@@ -207,8 +201,6 @@ func serverURL(c common) string {
 	return "http://" + host + ":" + port(c.addr)
 }
 
-// tailscaleDNSName is this machine's MagicDNS name ("box.tailnet.ts.net"),
-// or "" while Tailscale does not connect it.
 func tailscaleDNSName() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -232,7 +224,6 @@ func tailscaleDNSName() string {
 	return strings.TrimSuffix(st.Self.DNSName, ".")
 }
 
-// outboundIP is the address this machine uses towards the internet, or "".
 func outboundIP() string {
 	c, err := net.Dial("udp4", "192.0.2.1:9") // no packet is sent
 	if err != nil {
@@ -275,7 +266,6 @@ func defaultServerName() string {
 	return h
 }
 
-// ask reads a line when stdin is a terminal, else returns def.
 func ask(prompt, def string) string {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return def

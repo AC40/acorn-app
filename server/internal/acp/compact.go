@@ -10,14 +10,10 @@ import (
 	"acorn/internal/runtime"
 )
 
-// compactCommand is the slash command with which Claude Code, Codex and
-// other agents compact their session.
 const compactCommand = "compact"
 
 var _ runtime.Compactor = (*Runtime)(nil)
 
-// Compact implements runtime.Compactor with the agent's own /compact. An
-// agent that does not offer the command gives ErrUnsupported.
 func (r *Runtime) Compact(ctx context.Context) (string, error) {
 	if !slices.ContainsFunc(r.Commands(), func(c runtime.Command) bool { return c.Name == compactCommand }) {
 		return "", runtime.ErrUnsupported
@@ -50,7 +46,6 @@ func (r *Runtime) Compact(ctx context.Context) (string, error) {
 		}
 		return "", errors.New(c.Error)
 	case "":
-		// No report: the agent only wrote something, or nothing.
 		if tooShort(said) {
 			return "", runtime.ErrNothingToCompact
 		}
@@ -66,7 +61,6 @@ func tooShort(s string) bool {
 	return strings.Contains(s, "not enough messages") || strings.Contains(s, "nothing to compact") || strings.Contains(s, "no messages to compact")
 }
 
-// summaryText reads a summary that is a text or a list of content blocks.
 func summaryText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -87,7 +81,6 @@ func summaryText(raw json.RawMessage) string {
 	return b.String()
 }
 
-// onCompaction handles compaction_update and compaction_summary_chunk.
 func (r *Runtime) onCompaction(kind string, raw json.RawMessage, emit bool) {
 	if kind == "compaction_summary_chunk" {
 		var c ContentChunk

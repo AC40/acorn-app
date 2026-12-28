@@ -13,27 +13,21 @@ struct AcornMacApp: App {
         SpeechCenter.warmUp()
         let app = AppModel()
         MacAppDelegate.app = app
-        // "Let bots use this Mac" (AcornComputer) serves computer requests for the active server.
         app.makeComputerExecutor = { store in MacComputer.shared.attach(store) }
         let appleData = AppleDataController.system()
         app.appleData = appleData
-        // Nobody at this Mac: bots reach the user in Telegram instead.
         let inUse = MacInUse(appleData)
         inUse.start()
         MacAppDelegate.inUse = inUse
         app.recordings.recorder = AppRecorder()
-        // System notifications while the app runs (Settings › Notifications).
-        // Started in applicationWillFinishLaunching.
         let notifier = LocalNotifier(app: app)
         notifier.focusedBotId = { [weak app] in MacAppDelegate.focusedBotId(app) }
         notifier.openLink = { url in MacAppDelegate.open([url]) }
         app.notifier = notifier
         let system = SystemHub()
-        system.indexForSpotlight = SpotlightIndex.update
+        system.showInSpotlight = SpotlightIndex.show
         system.start(app: app)
-        // The key for a quick message from any app.
         QuickMessageCenter.shared.start(app: app)
-        // A new version, and the iPhone app this Mac installed.
         AppUpdate.shared.start()
         UsageNumbers.shared.start()
         PhoneSetup.shared.keepFresh()
@@ -55,7 +49,6 @@ struct AcornMacApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands { AcornCommands(app: app) }
 
-        // A page in a window of its own ("Open in New Window", ⌘-click).
         WindowGroup("Page", id: PageWindow.id, for: String.self) { $pageId in
             if let pageId {
                 PageWindowContent(pageId: pageId)
@@ -65,7 +58,6 @@ struct AcornMacApp: App {
         }
         .defaultSize(width: 820, height: 900)
 
-        // One bot or group in a window of its own.
         WindowGroup("Chat", id: ChatWindow.id, for: String.self) { $chatId in
             if let chatId {
                 ChatWindowContent(chatId: chatId)
@@ -103,8 +95,6 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     static var inUse: MacInUse?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // The notification delegate must be in place before launch ends, so
-        // that a click on a notification that launched the app arrives.
         MainActor.assumeIsolated {
             Self.app?.notifier?.start()
             AppIconSetting.shared.apply()
@@ -123,13 +113,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// By the scene's id: a page's window has the title of its page, which can be "Acorn" too.
     @MainActor static func isMainWindow(_ window: NSWindow) -> Bool {
         window.identifier?.rawValue.hasPrefix("main") == true
     }
 
-    /// The bot or group whose thread the user is looking at: Acorn is the
-    /// active app and the window in front shows that chat.
     @MainActor static func focusedBotId(_ app: AppModel?) -> String? {
         if let bot = QuickMessageCenter.shared.visibleBotId { return bot }
         guard NSApp.isActive, let key = NSApp.keyWindow, key.isVisible, !key.isMiniaturized else { return nil }

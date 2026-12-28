@@ -8,12 +8,8 @@ import (
 	"syscall"
 )
 
-// errServerRuns: a server works with this data folder.
 var errServerRuns = errors.New("another Acorn already runs with this data folder")
 
-// lockData makes this process the only one that may change a data folder as a
-// whole. acorn serve holds the lock as long as it runs; the system lets it go
-// when the process ends, however it ends.
 func lockData(data string) (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(data, "server.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

@@ -4,21 +4,17 @@ import SwiftUI
 import UIKit
 #endif
 
-/// A meeting to push on the iPhone (Library › Meetings).
 struct MeetingRoute: Hashable, Identifiable {
     var id: String
 }
 
-/// A moment an open meeting shows: a search hit, a link, a chapter.
 public struct MeetingTarget: Hashable, Sendable {
     public var meetingId: String
     public var atMs: Int
     public var token = UUID()
 }
 
-/// The sheets that start something.
 public enum MeetingSheet: Hashable, Identifiable, Sendable {
-    /// Send a bot to a call, with the link when there is one already.
     case sendBot(String)
     case record
     public var id: Self { self }
@@ -34,12 +30,10 @@ extension SidebarItem {
 }
 
 extension AppModel {
-    /// Where recordings wait until the server has them.
     static var recordingsDirectory: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Acorn/Recordings")
     }
 
-    /// Before a page or a meeting takes the window: what "Back" shows again.
     func rememberReturn() {
         switch selection {
         case .page, .meeting: break
@@ -47,7 +41,6 @@ extension AppModel {
         }
     }
 
-    /// Opens a meeting, at a moment of it when there is one.
     public func open(meeting id: String, atMs: Int? = nil) {
         if let parent {
             parent.open(meeting: id, atMs: atMs)
@@ -90,7 +83,6 @@ extension AppModel {
         #endif
     }
 
-    /// Records now, and says why when it cannot.
     func startRecording(_ source: RecordingSource, title: String = "", botId: String? = nil, app call: DetectedCall? = nil) async -> Bool {
         let language = store?.meetings.setup?.settings.language ?? ""
         let job = await recordings.start(source, title: title, botId: botId, language: language.isEmpty ? nil : language, app: call)
@@ -98,8 +90,6 @@ extension AppModel {
         return job != nil
     }
 
-    /// Notes of a call that was found on this Mac. No title: the server takes it
-    /// from the calendar or from what is said, and never replaces one that is given.
     func takeNotes(of call: DetectedCall) async { _ = await startRecording(.mac, app: call) }
 }
 
@@ -118,7 +108,6 @@ extension View {
     }
 }
 
-/// Keeps the recorder and the setup in step while the app is open.
 private struct MeetingUpkeep: ViewModifier {
     var app: AppModel
     var store: AcornStore
@@ -129,7 +118,6 @@ private struct MeetingUpkeep: ViewModifier {
                 await store.meetings.load()
                 await store.meetings.loadSetup()
             }
-            // The user's switch, also when the recorder comes later.
             .onChange(of: Offer(wanted: store.has(.meetings) && (store.meetings.setup?.settings.offerOnMac ?? true), here: app.recordings.recorder != nil), initial: true) { _, o in
                 if o.here { app.recordings.recorder?.offersCalls = o.wanted }
             }
@@ -144,7 +132,6 @@ private struct MeetingUpkeep: ViewModifier {
 }
 
 #if os(iOS)
-/// Some minutes of life in the background while a recording is sent.
 @MainActor private final class SendingTime {
     static let shared = SendingTime()
     private var task = UIBackgroundTaskIdentifier.invalid

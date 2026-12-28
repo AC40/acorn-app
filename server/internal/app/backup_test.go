@@ -65,8 +65,6 @@ func call(t *testing.T, url, tok, method, path, body string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// TestRestoreRoundTrip goes the whole way: a server with data, a backup,
-// changes, a restore over HTTP, the restart, and the checks after it.
 func TestRestoreRoundTrip(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -113,7 +111,6 @@ func TestRestoreRoundTrip(t *testing.T) {
 	soon := domain.Now().Add(time.Hour)
 	once := must(a.Routines.Create(ctx, domain.RoutineInput{BotID: bot.ID, Name: "Once", Prompt: "x", Enabled: true,
 		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "once", At: &soon}}}}, "user"))(t)
-	// Both were due before the restore, as after a long time.
 	past := domain.Now().Add(-3 * time.Hour)
 	for _, id := range []string{hourly.ID, once.ID} {
 		ts := must(a.Store.RoutineTriggers(ctx, id))(t)
@@ -128,6 +125,12 @@ func TestRestoreRoundTrip(t *testing.T) {
 	_, keepTok := addDevice(t, a, "kept")
 	goneID, goneTok := addDevice(t, a, "revoked later")
 
+	ended := domain.Task{ID: "ended", OwnerID: bot.ID, WorkerID: bot.ID, ThreadID: "ended", State: domain.TaskDone, Result: domain.Ptr("old news"),
+		CreatedAt: past, UpdatedAt: past, FinishedAt: &past}
+	if err := a.Store.CreateTasks(ctx, []domain.Task{ended}); err != nil {
+		t.Fatal(err)
+	}
+
 	b := must(a.Backups.Make(ctx))(t)
 	if b.Manifest.Totals.Bots != 1 || b.Manifest.Totals.Secrets != 1 || b.Manifest.Totals.Routines != 2 || !b.Manifest.HasKey {
 		t.Fatalf("manifest: %+v", b.Manifest)
@@ -140,7 +143,6 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("folder mode %o", fi.Mode().Perm())
 	}
 
-	// What happens after the backup.
 	say("after the backup", domain.ItemDone)
 	if _, err := a.Bots.Update(ctx, bot.ID, domain.BotInput{Name: domain.Ptr("Changed")}); err != nil {
 		t.Fatal(err)
@@ -175,7 +177,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyRestore(ctx, data, nil); err != nil {
+	if err := ApplyRestoreBeforeOpenLocked(ctx, data, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,11 +187,9 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if o.LastRestore == nil || !o.LastRestore.OK || o.LastRestore.SafetyID == "" {
 		t.Fatalf("outcome: %+v", o.LastRestore)
 	}
-	// Apps drop what they keep when hello names another restore.
 	if a.Hub.LastRestoreID == "" {
 		t.Fatal("hello does not name the restore")
 	}
-	// A limited device does not get its rights back with an old backup.
 	if d := must(a.Store.Device(ctx, lateID))(t); d.Rights != domain.RightsChat {
 		t.Fatalf("rights after the restore: %q", d.Rights)
 	}
@@ -231,6 +231,9 @@ func TestRestoreRoundTrip(t *testing.T) {
 			t.Errorf("device signed in: %v, want %v", err == nil, want)
 		}
 	}
+	if got := must(a.Store.Task(ctx, ended.ID))(t); got.DeliveredAt == nil {
+		t.Error("an old task result would start a new turn after the restore")
+	}
 	h := must(a.Store.Routine(ctx, hourly.ID))(t)
 	if !h.Enabled || h.NextRunAt == nil || !h.NextRunAt.After(domain.Now()) {
 		t.Errorf("hourly: enabled %v, next %v", h.Enabled, h.NextRunAt)
@@ -245,7 +248,6 @@ func TestRestoreRoundTrip(t *testing.T) {
 		}
 	}
 
-	// The safety copy brings the changes back.
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +255,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: data, File: sp, ID: o.LastRestore.SafetyID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyRestore(ctx, data, nil); err != nil {
+	if err := ApplyRestoreBeforeOpenLocked(ctx, data, nil); err != nil {
 		t.Fatal(err)
 	}
 	a = plainApp(t, data)
@@ -266,7 +268,6 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRestoreOtherServer moves a backup to an empty data folder elsewhere.
 func TestRestoreOtherServer(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -291,7 +292,7 @@ func TestRestoreOtherServer(t *testing.T) {
 	}
 	a.Close()
 
-	if err := CreateMasterKey(to); err != nil { // another key
+	if err := CreateMasterKey(to); err != nil {
 		t.Fatal(err)
 	}
 	a = plainApp(t, to)
@@ -315,7 +316,7 @@ func TestRestoreOtherServer(t *testing.T) {
 	if err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: to, File: file, ID: got.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyRestore(ctx, to, nil); err != nil {
+	if err := ApplyRestoreBeforeOpenLocked(ctx, to, nil); err != nil {
 		t.Fatal(err)
 	}
 	a = plainApp(t, to)
@@ -329,7 +330,6 @@ func TestRestoreOtherServer(t *testing.T) {
 	}
 }
 
-// TestRestoreWithoutRoom changes nothing when the disk is full.
 func TestRestoreWithoutRoom(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -341,7 +341,6 @@ func TestRestoreWithoutRoom(t *testing.T) {
 	defer a.Close()
 	b := must(a.Backups.Make(ctx))(t)
 	p := must(a.Backups.Path(b.ID))(t)
-	// Newer than the backup: a restore would take both away.
 	if _, err := a.Bots.Create(ctx, domain.BotInput{Name: domain.Ptr("Ann"), Brain: &domain.Brain{Kind: "acp", AgentID: "x"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +359,7 @@ func TestRestoreWithoutRoom(t *testing.T) {
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyRestore(ctx, data, nil); err != nil {
+	if err := ApplyRestoreBeforeOpenLocked(ctx, data, nil); err != nil {
 		t.Fatal(err)
 	}
 	a = plainApp(t, data)

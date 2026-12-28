@@ -1,24 +1,19 @@
 import SwiftUI
 
 extension AppModel {
-    /// A short note at the bottom of the window: what a key press just did.
     public struct Notice: Equatable, Sendable {
         public var text: String
         public var symbol: String
         public var stamp = Date()
     }
 
-    /// True when the action can run now. The menus and the palette use it.
     public func canPerform(_ action: AppAction) -> Bool {
-        // Also without a server: the first setup is where people get stuck.
         if action == .feedback { return !isLocked }
         if action == .whatsNew { return !isLocked && ReleaseNotes.current != nil }
         guard let store, !isOnboarding, !isLocked, !action.isApprovalKey, action.worksHere else { return false }
         if let parent, !action.staysInChatWindow { return parent.canPerform(action) }
         if action.needsEverything, !store.maySetUp { return false }
-        // What runs already can still be stopped.
         if let f = action.feature, !store.has(f), !(action == .recordCall && recordings.isRecording) { return false }
-        // ⌘F on the Files page finds files, in a meeting its words.
         if action == .find, selection == .library(.files) || selection?.isMeeting == true { return true }
         switch action.scope {
         case .anywhere: break
@@ -41,8 +36,6 @@ extension AppModel {
         }
     }
 
-    /// Runs an action. False when it cannot run now, so that the key goes on
-    /// to whatever else wants it.
     @discardableResult
     public func perform(_ action: AppAction) -> Bool {
         guard canPerform(action) else { return false }
@@ -134,9 +127,6 @@ extension AppModel {
         return true
     }
 
-    // MARK: What the actions do
-
-    /// The thread of the open chat.
     private var openThread: ThreadStore? { currentChat.flatMap { store?.thread(for: $0) } }
 
     private var firstQueued: Item? { openThread?.queued.first }
@@ -155,15 +145,12 @@ extension AppModel {
         store?.attempt { _ in try await thread.sendQueuedNow(first.id) }
     }
 
-    /// Bots and groups, in the sidebar's order.
     private func openNeighbour(by delta: Int) -> Bool {
         guard let next = Self.neighbour(of: currentChat?.id, in: visibleChats.map(\.id), by: delta) else { return false }
         open(chat: next)
         return true
     }
 
-    /// The next chat with something for the reader, else the Inbox.
-    /// Folded sections count; hidden chats do not.
     private func openNextNeedy() {
         guard let store else { return }
         let order = chatLayout.parts.filter { $0.kind != .hidden }.flatMap(\.entries)
@@ -183,7 +170,6 @@ extension AppModel {
         if panel == .side(bot.id) { panel = nil } else { askSide(bot) }
     }
 
-    /// The brain of the open bot one effort level up or down; nil at the end of the scale.
     private func brain(steppedBy delta: Int) -> Brain? {
         guard let store, let bot = selectedBot else { return nil }
         return BrainLevel.stepped(bot.brain, models: store.models(for: bot.brain), by: delta)
@@ -206,13 +192,10 @@ extension AppModel {
         notice = Notice(text: String(localized: "Copied the last answer"), symbol: "doc.on.doc.fill")
     }
 
-    /// Shows or hides the details beside the chat. Without room for them
-    /// their page opens, on the Mac the settings of the chat.
     private func toggleDetails() -> Bool {
         #if os(iOS)
         if hasPanel { Motion.toggle(opening: !showsSidePanel) { showsSidePanel.toggle() } } else { infoToken += 1 }
         #else
-        // The system animates its own column.
         guard hasPanel else { return perform(.botSettings) }
         showsSidePanel.toggle()
         #endif
@@ -239,7 +222,6 @@ extension AppModel {
         #if os(macOS)
         if store != nil, !isOnboarding, !root.showsFeedback {
             Task {
-                // The command palette is gone from the window by then.
                 try? await Task.sleep(for: .milliseconds(60))
                 root.feedbackWindow = WindowPicture.take()
                 root.showMainWindow?()
@@ -252,8 +234,6 @@ extension AppModel {
         root.showsFeedback = true
     }
 
-    /// The bot before or after one in the list; the list goes round. With no
-    /// bot open: the first one down, the last one up.
     nonisolated static func neighbour(of id: String?, in ids: [String], by delta: Int) -> String? {
         guard !ids.isEmpty else { return nil }
         guard let id, let i = ids.firstIndex(of: id) else { return delta > 0 ? ids.first : ids.last }
@@ -261,8 +241,6 @@ extension AppModel {
         return ids[(i + delta + ids.count) % ids.count]
     }
 
-    /// The next bot with something for the reader, looking down the list from
-    /// the open bot and round to the top. Not the open bot itself.
     nonisolated static func nextNeedy(after id: String?, order: [String], needy: [String]) -> String? {
         let start = id.flatMap { order.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         let rotated = Array(order[min(start, order.count)...] + order[..<min(start, order.count)])
@@ -271,8 +249,6 @@ extension AppModel {
 }
 
 extension AppModel {
-    /// Does something to one chat, open or not: from its menu, or to the open
-    /// one from a key. False for an action that is not about a chat.
     @discardableResult
     func perform(_ action: AppAction, on chat: ChatEntry) -> Bool {
         guard let store else { return false }

@@ -3,22 +3,18 @@ import AcornRecorder
 @preconcurrency import AVFoundation
 import Foundation
 
-/// Looks at the devices of the real Mac.
 enum MacCheck {
-    /// The apps that use sound now, and what `CallWatcher` thinks of them.
     static func processes() -> [String] {
         AudioProcess.all().map { p in
             "\(p.input ? "mic" : "   ") \(p.output ? "plays" : "     ") \(p.app) “\(p.name)” \(CallApps.call(app: p.app, name: p.name).map { $0.isBrowser ? "browser" : "calls" } ?? "")"
         }.sorted()
     }
 
-    /// Plays a file; waits first until the muted tap of the parent is there.
     static func play(_ path: String) async throws {
         let file = try AVAudioFile(forReading: URL(filePath: path))
         let engine = AVAudioEngine(), player = AVAudioPlayerNode()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: file.processingFormat)
-        // Opens the output with silence, so that this process can be tapped.
         try engine.start()
         try await Task.sleep(for: .seconds(4))
         player.play()
@@ -26,7 +22,6 @@ enum MacCheck {
         engine.stop()
     }
 
-    /// Hears a second process of this program through a muted tap.
     @MainActor
     static func tap(_ path: String) async throws -> String {
         let child = Process()

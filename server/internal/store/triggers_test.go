@@ -9,8 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The schedule of a routine becomes a trigger that keeps its next run, so
-// existing routines go on working.
 func TestMigrationMakesScheduleTriggers(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "acorn.db")
@@ -73,7 +71,6 @@ func TestTriggerSecretsAreSealed(t *testing.T) {
 	if tr.Webhook == nil || tr.Webhook.KeyHint != "••••alue" || tr.Webhook.Signed {
 		t.Fatalf("%+v", tr.Webhook)
 	}
-	// Saving the list again keeps the key; dropping the trigger removes it.
 	if err := s.SaveRoutineTriggers(ctx, "r", []domain.Trigger{{ID: "t1", Type: domain.TriggerWebhook, Paused: true}}, now); err != nil {
 		t.Fatal(err)
 	}

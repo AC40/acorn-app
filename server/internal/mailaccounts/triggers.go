@@ -10,12 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// What the event triggers need (package appsources). They use the same
-// accounts and the same connection as the tools of the bots.
-
-// forTrigger makes an error that a trigger understands. A mailbox that needs
-// a new password does not pause its triggers: the user hears about it once,
-// and everything goes on when it is entered.
 func forTrigger(err error) error {
 	if errors.Is(err, errGone) || errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("%w: %w", errGone, appevents.ErrSignIn)
@@ -36,9 +30,6 @@ func (s *Service) trigger(ctx context.Context, id string, f func(c *mailbox.Conn
 	return forTrigger(err)
 }
 
-// NewMail returns the mails of a folder that came after the cursor. They are
-// in the copy before anybody hears of them: the run that a mail starts looks
-// there who wrote it, and to whom the user wrote.
 func (s *Service) NewMail(ctx context.Context, id, folder string, cur mailbox.Cursor) (out []appevents.Mail, next mailbox.Cursor, err error) {
 	next = cur
 	err = s.trigger(ctx, id, func(c *mailbox.Conn) error {
@@ -55,7 +46,6 @@ func (s *Service) NewMail(ctx context.Context, id, folder string, cur mailbox.Cu
 	return out, next, err
 }
 
-// RecentMail returns the newest mails of a folder, the newest first.
 func (s *Service) RecentMail(ctx context.Context, id, folder string, n int) (out []appevents.Mail, err error) {
 	err = s.trigger(ctx, id, func(c *mailbox.Conn) error {
 		out, err = c.Recent(folder, n)
@@ -64,7 +54,6 @@ func (s *Service) RecentMail(ctx context.Context, id, folder string, n int) (out
 	return out, err
 }
 
-// MailFolders lists the folders of an account.
 func (s *Service) MailFolders(ctx context.Context, id string) (out []string, err error) {
 	err = s.trigger(ctx, id, func(c *mailbox.Conn) error {
 		l, err := c.Folders()

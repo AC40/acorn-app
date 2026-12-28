@@ -13,7 +13,6 @@ import (
 	"acorn/internal/skills"
 )
 
-// fakeKey has the shape of an API key, put together so that no scanner takes it for one.
 var fakeKey = "sk-" + strings.Repeat("a1", 12)
 
 func TestInspectFindsPrivateThings(t *testing.T) {
@@ -135,7 +134,6 @@ func TestDecodeRefusesWhatIsNoBot(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// A second bot.json cannot say something else than the first.
 	c, err := decode(t.Context(), file(t, manifestName, ok+"}", manifestName, `{"format":"acornbot","version":1,"bot":{"name":"B"}}`))
 	if err != nil || c.Bot.Name != "A" {
 		t.Fatalf("%v %+v", err, c.Bot)
@@ -194,5 +192,25 @@ func TestWebsitesInAFile(t *testing.T) {
 	}
 	if _, err := offerPermissions(permissions{Network: true, Sites: []string{"com"}}); err == nil {
 		t.Error("a whole ending is no website")
+	}
+}
+
+func TestABotFileOfVersionOneKeepsItsForm(t *testing.T) {
+	t.Parallel()
+	const stored = `{"format":"acornbot","version":1,"bot":{"name":"A","role":"Helper","instructions":"Help.",` +
+		`"avatar":{"emoji":"x","colors":["#fff"],"seed":7,"shape":"own","figure":{"name":"Fox","tiles":[{"x":1,"y":2,"angle":45,"flip":true}],"order":["a"],"eyes":[{"tile":"a","x":1,"y":2}],"eyeSize":3,` +
+		`"talk":[{"tile":"a","x":1,"y":2,"turn":3,"speed":4}],"life":[{"tile":"a","x":1,"y":2,"turn":3}]},"picture":"cA=="},` +
+		`"brain":{"kind":"acp","agentId":"claude","provider":"p","model":"m","options":{"effort":"high"}},"approvals":"balanced",` +
+		`"permissions":{"manageBots":true,"useComputer":true,"shell":true,"network":true,"messageBots":true,"sites":["example.com"]}},` +
+		`"routines":[{"name":"R","prompt":"Go","triggers":[{"type":"schedule","schedule":{"type":"cron","cron":"0 8 * * *","timezone":"UTC"}},` +
+		`{"type":"watch","watch":{"kind":"url","url":"https://example.com","selector":"h1","contains":"x","command":"c","path":"p","everySeconds":60}}],` +
+		`"notify":"always","missed":"skip","beside":true,"maxRuns":2,"remember":true}],` +
+		`"connections":["C"],"secrets":["S"],"pages":[{"name":"plan","title":"Plan","format":"html"}]}`
+	c, err := decode(t.Context(), file(t, manifestName, stored, "pages/plan.html", "<p>Hi</p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(domain.MustJSON(c.manifest)); got != stored || c.texts["plan"] != "<p>Hi</p>" {
+		t.Errorf("%s\nwant\n%s", got, stored)
 	}
 }

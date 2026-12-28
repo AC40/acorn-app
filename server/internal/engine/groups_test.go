@@ -16,8 +16,6 @@ import (
 	"acorn/internal/store"
 )
 
-// groupBrain answers group turns from a table: what each bot (by handle)
-// says. It records every prompt with the bot and group of the session.
 type groupBrain struct {
 	mu      sync.Mutex
 	answers map[string]func(prompt string) string
@@ -73,7 +71,6 @@ func (e *env) groupItems(g domain.Group) []domain.Item {
 	return items
 }
 
-// answersBy lists the authors of the answers in a group thread, in order.
 func answersBy(items []domain.Item) []string {
 	var out []string
 	for _, it := range items {
@@ -114,25 +111,21 @@ func TestGroupMentionsRouteToNamedBots(t *testing.T) {
 	c := e.bot("cy", domain.BotPermissions{})
 	g := e.group(a, b, c)
 
-	// One chip.
 	e.sendGroup(g, engine.MessageInput{Text: "@Ben what is up?", Mentions: []domain.Mention{{Kind: "bot", ID: b.ID, Label: "Ben"}}})
 	items := e.waitAnswers(g, 1)
 	if got := strings.Join(answersBy(items), ","); got != "ben" {
 		t.Fatalf("answers %s", got)
 	}
-	// Several, typed without chips, in the order written.
 	e.sendGroup(g, engine.MessageInput{Text: "@cy and @ana: thoughts?"})
 	items = e.waitAnswers(g, 3)
 	if got := strings.Join(answersBy(items), ","); got != "ben,cy,ana" {
 		t.Fatalf("answers %s", got)
 	}
-	// @everyone: all members, the lead first; mail addresses do not count.
 	e.sendGroup(g, engine.MessageInput{Text: "@everyone mail ben@example.com please"})
 	items = e.waitAnswers(g, 6)
 	if got := strings.Join(answersBy(items), ","); got != "ben,cy,ana,ana,ben,cy" {
 		t.Fatalf("answers %s", got)
 	}
-	// Every member ran in its own group session, not in its own thread.
 	for _, tr := range gb.turns {
 		if tr.group != g.ID {
 			t.Fatalf("turn outside the group session: %+v", tr)
@@ -148,7 +141,6 @@ func TestGroupMentionsRouteToNamedBots(t *testing.T) {
 func TestGroupPlainMessageLeadRoutesUpToCap(t *testing.T) {
 	t.Parallel()
 	e, gb := newGroupEnv(t, map[string]func(string) string{
-		// The lead answers and asks everybody; the cap (2) lets one more in.
 		"ana": func(string) string { return "My take. @cy @ben @dan, add yours." },
 	})
 	a := e.bot("ana", domain.BotPermissions{})
@@ -165,7 +157,6 @@ func TestGroupPlainMessageLeadRoutesUpToCap(t *testing.T) {
 	if got := strings.Join(answersBy(items), ","); got != "ana,cy" {
 		t.Fatalf("answers %s", got)
 	}
-	// The lead was told it leads and how many it may name; cy saw ana's answer.
 	if p := gb.turn(0).prompt; !strings.Contains(p, "You lead this group") || !strings.Contains(p, "at most 1") ||
 		!strings.Contains(p, "User: What should we cook tonight?") {
 		t.Fatalf("lead prompt %q", p)
@@ -173,7 +164,6 @@ func TestGroupPlainMessageLeadRoutesUpToCap(t *testing.T) {
 	if p := gb.turn(1).prompt; !strings.Contains(p, "Ana (@ana): My take.") || !strings.Contains(p, "@ana, who leads the group, asked you") {
 		t.Fatalf("handoff prompt %q", p)
 	}
-	// A reply to a member's message goes to that member.
 	var cyAnswer domain.Item
 	for _, it := range items {
 		if it.Kind == domain.KindAssistantMessage && domain.Deref(it.Author.ID) == c.ID {
@@ -205,8 +195,6 @@ func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
 	e.sendGroup(g, engine.MessageInput{Text: "and again @ana"})
 	e.waitAnswers(g, 2)
 
-	// Two runtimes for ana: her own and the group's; the group one was
-	// opened once and reused, with the group in its prompt and token.
 	var own, grp []*fakeruntime.Runtime
 	for _, r := range e.fake.Runtimes() {
 		if r.Config().BotID != a.ID {
@@ -229,7 +217,6 @@ func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
 	if strings.Contains(fakeruntime.PromptText(grp[0].Prompts()[0]), "private hello") {
 		t.Fatal("the group session saw the private thread")
 	}
-	// The second group turn carries only what is new since ana's answer.
 	second := fakeruntime.PromptText(grp[0].Prompts()[1])
 	if strings.Contains(second, "hi @ana") || !strings.Contains(second, "and again @ana") {
 		t.Fatalf("second group prompt %q", second)
@@ -237,7 +224,6 @@ func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
 	if len(gb.turns) != 3 {
 		t.Fatalf("turns %v", gb.who())
 	}
-	// The private thread holds only its own exchange.
 	if got := strings.Join(kinds(e.items(a)), ","); got != "user_message,assistant_message,turn_summary" {
 		t.Fatalf("own thread %s", got)
 	}
@@ -253,7 +239,6 @@ func TestGroupBotToBotMentionsAreLimited(t *testing.T) {
 	b := e.bot("ben", domain.BotPermissions{})
 	g := e.group(a, b)
 	e.sendGroup(g, engine.MessageInput{Text: "@ana start"})
-	// ana, then 6 bot-to-bot replies (the hop limit), then a note.
 	e.waitFor("loop guard note", func() bool {
 		for _, it := range e.groupItems(g) {
 			if it.Kind == domain.KindSystem && strings.Contains(domain.Deref(it.Text), "too many messages between bots") {
@@ -283,7 +268,6 @@ func TestGroupDeleteAndBotRemoval(t *testing.T) {
 		t.Fatalf("group session not stored: %v", err)
 	}
 
-	// A deleted bot leaves the group.
 	e.groups.BotRemoved(e.ctx, c.ID)
 	e.eng.BotRemoved(e.ctx, c.ID)
 	_ = e.store.DeleteBot(e.ctx, c.ID, domain.Now(), domain.BotTrash{})
@@ -371,8 +355,6 @@ func TestGroupCancelStopsTheRound(t *testing.T) {
 	}
 }
 
-// A message that the user sends while the members still answer the one before
-// reaches every member with its text.
 func TestGroupMessageSentDuringARoundIsRead(t *testing.T) {
 	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})
@@ -396,14 +378,11 @@ func TestGroupMessageSentDuringARoundIsRead(t *testing.T) {
 			t.Errorf("turn %d: %q", i, p)
 		}
 	}
-	// In the thread it stands where its answers begin.
 	if d := items[len(items)-1]; d.Kind != domain.KindTurnSummary || domain.Deref(items[len(items)-5].Text) != "@everyone and for dinner?" {
 		t.Errorf("thread %v", kinds(items))
 	}
 }
 
-// Stop also counts for a member whose turn has not begun, because its session
-// is still at something else.
 func TestGroupCancelStopsAWaitingMember(t *testing.T) {
 	t.Parallel()
 	s := newLateWork(t)
@@ -419,9 +398,6 @@ func TestGroupCancelStopsAWaitingMember(t *testing.T) {
 	})
 }
 
-// Stop before a member has read the results of its background tasks counts as
-// read, as it does while it reads them: nothing stays in the queue, and a
-// restart does not bring them again.
 func TestGroupCancelStopsWaitingTaskResults(t *testing.T) {
 	t.Parallel()
 	s := newLateWork(t)

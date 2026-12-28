@@ -22,31 +22,25 @@ import (
 	"acorn/internal/domain"
 )
 
-// lifeRun is one simulated half year of one assistant. The parts are lived in
-// one chat, one after the other, by the driver of the month (driver.go).
-// The questions are asked beside it: each gets a server of its own with a copy
-// of the data as it was at the end of the part, so no question can help or
-// disturb another, and they run at the same time.
 type lifeRun struct {
 	S    *life.Script
 	Rec  *life.Record
 	Dir  string
-	Home string // where the saved parts are: Dir, or the life that is asked again
+	Home string
 	Port int
-	Net  int // the third number of the addresses of the question servers
+	Net  int
 	lifeOptions
-	r    *monthRun
-	used map[string]life.Use // by day
-	mu   sync.Mutex          // of Rec, while questions are asked
+	r     *monthRun
+	used  map[string]life.Use
+	recMu sync.Mutex
 }
 
 func (l *lifeRun) problem(format string, a ...any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.recMu.Lock()
+	defer l.recMu.Unlock()
 	l.Rec.Problems = append(l.Rec.Problems, fmt.Sprintf(format, a...))
 }
 
-// Learn lives through a part, compacts the session and saves the server.
 func (l *lifeRun) Learn(ctx context.Context, p *life.Part) error {
 	r, start := l.r, time.Now()
 	l.used = map[string]life.Use{}
@@ -73,7 +67,7 @@ func (l *lifeRun) Learn(ctx context.Context, p *life.Part) error {
 	if err := r.keep(ctx, p.N); err != nil {
 		return err
 	}
-	if err := r.Night(ctx, p.N); err != nil { // saves the data in d01, d02 …
+	if err := r.Night(ctx, p.N); err != nil {
 		return err
 	}
 	if err := l.snapshot(p); err != nil {
@@ -100,8 +94,6 @@ func plus(a, b life.Use) life.Use {
 	return a
 }
 
-// step is one turn. Mails with one time arrive together, as they do when the
-// server looks into the mailbox.
 func (l *lifeRun) step(ctx context.Context, st *life.Step) error {
 	r := l.r
 	if st.Kind == month.EventChat {
@@ -140,15 +132,12 @@ func usageToday(ctx context.Context, r *monthRun) (life.Use, error) {
 	return life.Use{Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, err
 }
 
-// count notes the usage of a day; the last call of a day counts.
 func (l *lifeRun) count(ctx context.Context, at time.Time) error {
 	u, err := usageToday(ctx, l.r)
 	l.used[at.Format(time.DateOnly)] = u
 	return err
 }
 
-// compact lets Acorn compact the session, as it happens by itself when the
-// context is full. In the simulated month that was after about 19 days.
 func (l *lifeRun) compact(ctx context.Context) error {
 	r := l.r
 	ctx, cancel := context.WithTimeoutCause(ctx, 5*time.Minute, errors.New("compacting took more than five minutes"))
@@ -182,8 +171,6 @@ func (l *lifeRun) compact(ctx context.Context) error {
 	}
 }
 
-// snapshot turns what the month's driver kept into the stores of a life, and
-// looks where else the things are that were to be forgotten.
 func (l *lifeRun) snapshot(p *life.Part) error {
 	for _, sn := range l.r.Rec.Stores {
 		if sn.Day != p.N {
@@ -246,9 +233,6 @@ func (l *lifeRun) snapshot(p *life.Part) error {
 	return nil
 }
 
-// --- the session files of Claude Code ---
-
-// transcripts are the chat sessions of the bots in a data folder.
 func transcripts(data string) []string {
 	out, _ := filepath.Glob(filepath.Join(data, "bots", "*", "agent-private", ".claude", "projects", "*", "*.jsonl"))
 	return out
@@ -268,8 +252,6 @@ func linesOf(path string) [][]byte {
 	return out
 }
 
-// sinceCompact is what the session still has in mind: the summary and all
-// after it.
 func sinceCompact(lines [][]byte) [][]byte {
 	from := 0
 	for i, x := range lines {
@@ -280,7 +262,6 @@ func sinceCompact(lines [][]byte) [][]byte {
 	return lines[from:]
 }
 
-// said collects the texts of a line of a transcript.
 func said(line []byte) string {
 	var x struct {
 		Message any `json:"message"`
@@ -310,9 +291,6 @@ func said(line []byte) string {
 	return b.String()
 }
 
-// renameSessions gives the sessions of Claude Code the folder names that belong
-// to the new place of the data. Without that the copy could not go on with
-// the session of the chat.
 func renameSessions(data, from, to string) error {
 	name := func(p string) string { return regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(p, "-") }
 	dirs, _ := filepath.Glob(filepath.Join(data, "bots", "*", "agent-private", ".claude", "projects", "*"))
@@ -326,9 +304,6 @@ func renameSessions(data, from, to string) error {
 	return nil
 }
 
-// --- the questions ---
-
-// Ask puts the questions of a part.
 func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 	var todo []*life.Ask
 	for _, a := range l.S.Asks {
@@ -359,7 +334,7 @@ func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 					return
 				}
 				ans, err := l.one(ctx, w, from, a)
-				if err != nil && ctx.Err() == nil { // once more: a server that did not start says nothing about a memory
+				if err != nil && ctx.Err() == nil {
 					fmt.Fprintf(os.Stderr, "%s: question %s again: %v\n", l.r.Name, a.ID, err)
 					ans, err = l.one(ctx, w, from, a)
 				}
@@ -370,9 +345,9 @@ func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 						return
 					}
 				}
-				l.mu.Lock()
+				l.recMu.Lock()
 				got[a.ID] = ans
-				l.mu.Unlock()
+				l.recMu.Unlock()
 			}
 		}()
 	}
@@ -392,11 +367,8 @@ func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 	return l.save()
 }
 
-// workerDir is where a worker keeps the copies of the server, one after the
-// other.
 func (l *lifeRun) workerDir(w int) string { return filepath.Join(l.Dir, fmt.Sprintf("w%d", w)) }
 
-// one asks one question on a copy of the server.
 func (l *lifeRun) one(ctx context.Context, w int, from string, a *life.Ask) (ans life.Answer, err error) {
 	start := time.Now()
 	r, err := l.copyOf(ctx, w, from)
@@ -419,7 +391,7 @@ func (l *lifeRun) one(ctx context.Context, w int, from string, a *life.Ask) (ans
 	if ans, err = put(ctx, r, a); err != nil {
 		return ans, err
 	}
-	r.Close() // Claude Code writes the end of a session when it ends
+	r.Close()
 	knew, saw := sessionTexts(r.h.DataDir, before)
 	if p, err := os.ReadFile(filepath.Join(r.home(), "CLAUDE.md")); err == nil {
 		knew = string(p) + knew
@@ -429,8 +401,6 @@ func (l *lifeRun) one(ctx context.Context, w int, from string, a *life.Ask) (ans
 	return ans, nil
 }
 
-// copyOf starts a server on a copy of a saved part, ready to be asked. Close
-// it when there is no error.
 func (l *lifeRun) copyOf(ctx context.Context, w int, from string) (_ *monthRun, err error) {
 	b, err := os.ReadFile(filepath.Join(from, "state.json"))
 	if err != nil {
@@ -441,9 +411,7 @@ func (l *lifeRun) copyOf(ctx context.Context, w int, from string) (_ *monthRun, 
 		return nil, err
 	}
 	r := &monthRun{Name: l.r.Name, S: l.r.S, P: l.r.P, Rec: &month.Record{}, Dir: l.workerDir(w), Canary: l.r.Canary,
-		// A mailbox of its own that nobody serves: the servers of the
-		// questions look into the real one and find nothing new there.
-		Mail: &mailHost{CA: l.r.Mail.CA, Port: l.r.Mail.Port, users: map[string]*mailUser{}}}
+		Mail: unservedMailHost(l.r.Mail)}
 	if err := r.open(l.bin, l.Port, st.Now); err != nil {
 		return nil, err
 	}
@@ -478,7 +446,6 @@ func (l *lifeRun) copyOf(ctx context.Context, w int, from string) (_ *monthRun, 
 	return r, r.api(ctx, "GET", "/api/bots/"+st.Bot, nil, &r.bot)
 }
 
-// put asks the question and reads the answer, with the tools it took.
 func put(ctx context.Context, r *monthRun, a *life.Ask) (ans life.Answer, err error) {
 	last := r.seq
 	if err := r.play(ctx, &month.Event{ID: a.ID, Kind: month.EventChat, At: a.At, Text: a.Text}); err != nil {
@@ -512,16 +479,13 @@ func put(ctx context.Context, r *monthRun, a *life.Ask) (ans life.Answer, err er
 	return ans, nil
 }
 
-// sessionTexts reads the sessions of Claude Code that went on since before,
-// the number of lines of each: what they had in mind then, and what tools
-// gave them since.
 func sessionTexts(data string, before map[string]int) (knew, saw string) {
 	var k, s strings.Builder
 	for _, f := range transcripts(data) {
 		lines := linesOf(f)
 		n, old := before[f]
 		if old && len(lines) == n {
-			continue // not the session of this answer
+			continue
 		}
 		for _, x := range sinceCompact(lines[:n]) {
 			k.WriteString(said(x) + "\n")
@@ -537,7 +501,6 @@ func sessionTexts(data string, before map[string]int) (knew, saw string) {
 
 func (l *lifeRun) scripted() bool { return strings.HasPrefix(l.Rec.Model, "scripted:") }
 
-// emptyBut empties a folder but for one entry.
 func emptyBut(dir, keep string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

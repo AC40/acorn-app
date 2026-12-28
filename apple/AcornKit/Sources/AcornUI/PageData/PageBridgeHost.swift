@@ -1,12 +1,10 @@
 import AcornKit
 import WebKit
 
-/// The one way from the scripts of an HTML page to the app (`PageBridge`).
 final class PageBridgeHost: NSObject, WKScriptMessageHandlerWithReply, WKScriptMessageHandler {
     var session: PageBridgeSession?
     weak var web: WKWebView?
 
-    /// Scripts of the page cannot see or change anything in this world.
     private static let world = WKContentWorld.world(name: "acorn-gesture")
 
     func install(in controller: WKUserContentController) {
@@ -16,7 +14,6 @@ final class PageBridgeHost: NSObject, WKScriptMessageHandlerWithReply, WKScriptM
         controller.addUserScript(WKUserScript(source: PageBridge.gestureScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
     }
 
-    /// Tells the page that a table changed.
     func changed(_ table: String) {
         guard let web else { return }
         Task { _ = try? await web.callAsyncJavaScript("window.__acornChanged && window.__acornChanged(name)", arguments: ["name": table], in: nil, contentWorld: .page) }

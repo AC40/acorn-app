@@ -33,14 +33,11 @@ func (s *Server) internalSecrets(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// callingSession names the session the token of a call belongs to.
 func callingSession(r *http.Request) domain.Session {
 	s, _ := r.Context().Value(sessionKey).(domain.Session)
 	return s
 }
 
-// checkTool answers an agent that asks before it uses one of its own tools
-// (acorn hook). It waits as long as the user needs.
 func (s *Server) checkTool(w http.ResponseWriter, r *http.Request) error {
 	var in engine.ToolCheck
 	if err := decode(r, &in); err != nil {
@@ -65,7 +62,6 @@ func (s *Server) resolveSecrets(w http.ResponseWriter, r *http.Request) error {
 	ctx, session := r.Context(), callingSession(r)
 	use := secrets.Use{Session: session, TurnID: s.Engine.CurrentTurn(session), Names: in.Names, Command: in.Command}
 	if id := session.TaskID(); id != "" {
-		// A command in the background has no turn; its thread says who asks.
 		if t, err := s.Store.Task(ctx, id); err == nil {
 			use.ThreadID = t.ThreadID
 		}

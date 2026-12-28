@@ -10,8 +10,6 @@ import (
 	"acorn/internal/engine/fakeruntime"
 )
 
-// A webhook call is answered 202 at once; its run gets the request after
-// the prompt, shows in the history and can be stopped.
 func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{}, 4)
@@ -25,7 +23,6 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 		t.Fatalf("routine %+v", r)
 	}
 	tid := r.Triggers[0].ID
-	// Without a public address the URL is a path on the server.
 	if r.Triggers[0].Webhook.URL != "/hooks/routines/"+tid {
 		t.Fatalf("url %q", r.Triggers[0].Webhook.URL)
 	}
@@ -60,7 +57,6 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 	}
 	second := hook(keys.Key, `{"service":"api"}`, 202)
 
-	// The first run is working (the gate holds it), with the request after the prompt.
 	h.until("the prompt", func() bool { return h.fake.Last() != nil && len(h.fake.Last().Prompts()) == 1 })
 	p := fakeruntime.PromptText(h.fake.Last().Prompts()[0])
 	for _, want := range []string{"started by a webhook call", "Check the deploy.", "POST /hooks/routines/" + tid + "?env=prod", `"service": "web"`} {
@@ -84,7 +80,6 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 		t.Fatalf("not running: %+v", list)
 	}
 
-	// Stop the waiting run: it leaves the queue. Then the running one.
 	var stopped domain.RoutineRun
 	h.do("POST", "/api/routines/"+r.ID+"/runs/"+second["runId"]+"/stop", nil, 200, &stopped)
 	if stopped.Status != domain.RunError || domain.Deref(stopped.Reason) != "Stopped before it started." {
@@ -100,16 +95,14 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 	}
 	h.do("POST", "/api/routines/"+r.ID+"/runs/"+first["runId"]+"/stop", nil, 409, nil)
 
-	// Off: 409; and 404 for an unknown hook.
 	h.do("PATCH", "/api/routines/"+r.ID, map[string]any{"enabled": false}, 200, nil)
 	hook(keys.Key, `{}`, 409)
 	req, _ := http.NewRequest("POST", h.srv.URL+"/hooks/routines/nope", nil)
 	req.Header.Set("X-Acorn-Key", keys.Key)
 	h.send(req, 404, nil)
 
-	// Rate limit: on again; 30 calls a minute, then 429 with Retry-After.
 	h.do("PATCH", "/api/routines/"+r.ID, map[string]any{"enabled": true}, 200, nil)
-	for i := 0; i < 27; i++ { // 3 calls above counted already
+	for i := 0; i < 27; i++ {
 		hook(keys.Key, `{}`, 202)
 	}
 	req, _ = http.NewRequest("POST", h.srv.URL+"/hooks/routines/"+tid, nil)
@@ -151,9 +144,6 @@ func TestRoutineRunsNow(t *testing.T) {
 		"triggers": []map[string]any{{"type": "schedule", "schedule": map[string]any{"type": "cron", "cron": "nope"}}}}, 400, nil)
 }
 
-// A client may be older than the server: what it still sends and the server
-// has no use for is left out, never a reason to refuse the request. And it
-// may know a routine only by its schedule.
 func TestOlderClientsKeepWorking(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

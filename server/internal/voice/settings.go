@@ -14,82 +14,55 @@ import (
 
 const settingsKey = "voice_settings"
 
-// Settings are the user's voice choices (Settings › Voice).
 type Settings struct {
-	// VoiceID is the ElevenLabs voice; VoiceName its name for the apps.
-	VoiceID   string `json:"voiceId"`
-	VoiceName string `json:"voiceName"`
-	// Model is the ElevenLabs text-to-speech model.
-	Model string `json:"model"`
-	// Language is a language code for recognition and speech ("" = detect).
-	Language string `json:"language"`
-	// SecondLanguage is spoken as well: recognition listens for these two and
-	// no other. Only with Language.
-	SecondLanguage string `json:"secondLanguage"`
-	// Speed of the voice, 0.8 to 1.2.
-	Speed float64 `json:"speed"`
-	// Interruptions: speaking while the bot talks stops it.
-	Interruptions bool `json:"interruptions"`
-	// Talker is the model that talks in a call: "" picks the best fast one
-	// there is a key for, "off" lets the bot's own brain answer every turn,
-	// otherwise an id from Talkers.
-	Talker string `json:"talker"`
-	// Answer is when the bot answers in a call: AnswerAll, or AnswerName for
-	// only when it is called by name. The app and the user's words can change
-	// it during a call.
-	Answer string `json:"answer"`
-	// CallWords are what the bot answers to besides its name.
-	CallWords []string `json:"callWords"`
-	// ListenWith and SpeakWith are the providers of speech (providers.go).
-	// The fields above keep the ElevenLabs voice and model, these the rest,
-	// so that switching back brings the old voice back.
-	ListenWith SpeechProvider `json:"listenWith"`
-	SpeakWith  SpeechProvider `json:"speakWith"`
-	// OpenAIVoice is one of openAIVoices.
-	OpenAIVoice string `json:"openaiVoice"`
-	// The user's own server: its voice and models ("" = the first it has).
-	ServerVoice       string `json:"serverVoice"`
-	ServerSpeakModel  string `json:"serverSpeakModel"`
-	ServerListenModel string `json:"serverListenModel"`
+	VoiceID           string         `json:"voiceId"`
+	VoiceName         string         `json:"voiceName"`
+	Model             string         `json:"model"`
+	Language          string         `json:"language"`
+	SecondLanguage    string         `json:"secondLanguage"`
+	Speed             float64        `json:"speed"`
+	Interruptions     bool           `json:"interruptions"`
+	Talker            string         `json:"talker"`
+	Answer            string         `json:"answer"`
+	CallWords         []string       `json:"callWords"`
+	ListenWith        SpeechProvider `json:"listenWith"`
+	SpeakWith         SpeechProvider `json:"speakWith"`
+	OpenAIVoice       string         `json:"openaiVoice"`
+	ServerVoice       string         `json:"serverVoice"`
+	ServerSpeakModel  string         `json:"serverSpeakModel"`
+	ServerListenModel string         `json:"serverListenModel"`
 }
 
-// When a bot answers.
 const (
 	AnswerAll  = "all"
 	AnswerName = "name"
 )
 
-// maxCallWords is how many words a bot can be called by besides its name.
 const maxCallWords = 5
 
-// Default voice: "George" (a premade ElevenLabs voice every account has).
 const (
 	defaultVoiceID   = "JBFqnCBsd6RMkjVDRZzb"
 	defaultVoiceName = "George"
 	defaultModel     = "eleven_flash_v2_5"
 )
 
-// Models are the text-to-speech models the apps offer.
 var Models = []Model{
 	{ID: "eleven_flash_v2_5", Name: "Flash v2.5", Description: "Fastest answers (about 75 ms), 32 languages."},
 	{ID: "eleven_turbo_v2_5", Name: "Turbo v2.5", Description: "A little slower, a little richer."},
 	{ID: "eleven_multilingual_v2", Name: "Multilingual v2", Description: "Most natural, slowest to start."},
 }
 
-// Model is a text-to-speech model.
 type Model struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// DefaultSettings are used until the user changes something.
 func DefaultSettings() Settings {
 	return Settings{VoiceID: defaultVoiceID, VoiceName: defaultVoiceName, Model: defaultModel, Speed: 1, Interruptions: true,
 		Answer: AnswerAll, CallWords: []string{"Acorn"}, ListenWith: ByElevenLabs, SpeakWith: ByElevenLabs, OpenAIVoice: openAIVoices[0]}
 }
 
-// Settings returns the saved voice settings (defaults filled in).
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	return readSettings(ctx, s.d.Store)
 }
@@ -106,7 +79,6 @@ func readSettings(ctx context.Context, st *store.Store) (Settings, error) {
 	return out, nil
 }
 
-// SettingsPatch changes some settings.
 type SettingsPatch struct {
 	VoiceID       *string  `json:"voiceId"`
 	VoiceName     *string  `json:"voiceName"`
@@ -123,7 +95,6 @@ type SettingsPatch struct {
 	ProviderPatch
 }
 
-// ProviderPatch is the part of SettingsPatch about the providers of speech.
 type ProviderPatch struct {
 	ListenWith        *SpeechProvider `json:"listenWith"`
 	SpeakWith         *SpeechProvider `json:"speakWith"`
@@ -177,7 +148,6 @@ func (p ProviderPatch) apply(cur *Settings) error {
 	return nil
 }
 
-// SaveSettings applies a patch and returns the new settings.
 func (s *Service) SaveSettings(ctx context.Context, p SettingsPatch) (Settings, error) {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
@@ -257,7 +227,6 @@ func languageCode(in string) (string, error) {
 	return l, nil
 }
 
-// only is the language when just one is spoken, "" when it has to be detected.
 func (s Settings) only() string {
 	if s.SecondLanguage != "" {
 		return ""
@@ -265,7 +234,6 @@ func (s Settings) only() string {
 	return s.Language
 }
 
-// callWords cleans a list of words to call a bot by.
 func callWords(in []string) ([]string, error) {
 	out, seen := []string{}, map[string]bool{}
 	for _, w := range in {
@@ -274,8 +242,6 @@ func callWords(in []string) ([]string, error) {
 		if w == "" || seen[k] {
 			continue
 		}
-		// A shorter one is part of too many words, a longer one is not
-		// something recognition can listen for.
 		if n := len([]rune(w)); n < 3 || n > maxKeyterm {
 			return nil, httpx.Invalid("“"+w+"” does not work as a call word.", "Use 3 to 20 letters.")
 		}

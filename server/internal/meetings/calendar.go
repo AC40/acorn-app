@@ -28,17 +28,14 @@ const (
 	refreshEvery = 5 * time.Minute
 )
 
-// What the user wants for a call of the calendar (Upcoming.Plan).
 const (
 	PlanSend = "send"
 	PlanSkip = "skip"
 )
 
-// call is a date in the calendar with a link to a call. Its id is Acorn's:
-// it stays when the date moves, and when another device reads the calendar.
 type call struct {
 	ID       string    `json:"id"`
-	Sources  []string  `json:"sources"` // "<source>|<id there>"
+	Sources  []string  `json:"sources"`
 	Title    string    `json:"title"`
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`
@@ -51,17 +48,13 @@ type call struct {
 	choice
 }
 
-// choice is what the user wants for a call, and what became of it.
 type choice struct {
-	Plan  string `json:"plan,omitempty"`
-	BotID string `json:"botId,omitempty"`
-	// MeetingID: a bot was sent.
+	Plan      string `json:"plan,omitempty"`
+	BotID     string `json:"botId,omitempty"`
 	MeetingID string `json:"meetingId,omitempty"`
-	// Tried: sending a bot failed. Once is enough.
-	Tried bool `json:"tried,omitempty"`
+	Tried     bool   `json:"tried,omitempty"`
 }
 
-// sourceState is how reading a calendar went.
 type sourceState struct {
 	Name    string     `json:"name"`
 	ReadAt  *time.Time `json:"readAt,omitempty"`
@@ -70,11 +63,11 @@ type sourceState struct {
 
 type calendarCopy struct {
 	Calls  []call                 `json:"calls"`
-	States map[string]sourceState `json:"states"` // "device", or the id of a feed or an account
+	States map[string]sourceState `json:"states"`
 }
 
 type upcomingState struct {
-	mu      sync.Mutex // guards the copy in the store
+	copyMu  sync.Mutex
 	reading sync.Mutex
 	tried   time.Time
 }
@@ -86,38 +79,34 @@ type feed struct {
 }
 
 func (s *Service) feeds(ctx context.Context) ([]feed, error) {
-	return load[[]feed](ctx, s.Store.OpenSetting, keyFeeds)
+	return openSealed[[]feed](ctx, s.Store, keyFeeds)
 }
 
-// calendar returns the copy of the calendars.
 func (s *Service) calendar(ctx context.Context) (calendarCopy, error) {
-	s.upcoming.mu.Lock()
-	defer s.upcoming.mu.Unlock()
+	s.upcoming.copyMu.Lock()
+	defer s.upcoming.copyMu.Unlock()
 	return s.copyLocked(ctx)
 }
 
-// copyLocked is calendar for a caller that holds the lock to write it back.
 func (s *Service) copyLocked(ctx context.Context) (calendarCopy, error) {
 	c, err := load[calendarCopy](ctx, s.Store.Setting, keyUpcoming)
 	for i := range c.Calls {
-		if x := &c.Calls[i]; x.MeetingID == "-" { // version 0.3.0 and older wrote Tried this way
+		if x := &c.Calls[i]; x.MeetingID == "-" {
 			x.MeetingID, x.Tried = "", true
 		}
 	}
 	return c, err
 }
 
-func (s *Service) saveCopy(ctx context.Context, c calendarCopy) error {
+func (s *Service) saveCopyLocked(ctx context.Context, c calendarCopy) error {
 	return s.Store.SetSetting(context.WithoutCancel(ctx), keyUpcoming, string(domain.MustJSON(c)))
 }
 
-// runCalendar keeps the copy of the calendar fresh and sends bots to calls
-// that begin, until ctx ends.
 func (s *Service) runCalendar(ctx context.Context) {
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	calAt := time.Time{}
-	var reading sync.Mutex // one background read at a time
+	var reading sync.Mutex
 	for {
 		on := s.on(ctx)
 		if on && time.Since(s.triedAt()) > refreshEvery && reading.TryLock() {
@@ -144,24 +133,19 @@ func (s *Service) runCalendar(ctx context.Context) {
 }
 
 func (s *Service) triedAt() time.Time {
-	s.upcoming.mu.Lock()
-	defer s.upcoming.mu.Unlock()
+	s.upcoming.copyMu.Lock()
+	defer s.upcoming.copyMu.Unlock()
 	return s.upcoming.tried
 }
 
-// device is the source for the calendar of the user's Mac or iPhone.
 const device = "device"
 
-// reading is what came from one calendar.
 type reading struct {
 	source, name string
 	calls        []call
 	err          error
 }
 
-// readAll reads the calendars side by side. One that cannot be read is there
-// with its error; without the list of them nothing is read, because a source
-// that is missing takes its calls along.
 func (s *Service) readAll(ctx context.Context, now time.Time) ([]reading, error) {
 	feeds, err := s.feeds(ctx)
 	if err != nil {
@@ -217,14 +201,13 @@ func (s *Service) readAll(ctx context.Context, now time.Time) ([]reading, error)
 	return out, nil
 }
 
-// Refresh reads all calendars now.
 func (s *Service) Refresh(ctx context.Context) {
 	up := &s.upcoming
 	up.reading.Lock()
 	defer up.reading.Unlock()
-	up.mu.Lock()
+	up.copyMu.Lock()
 	up.tried = time.Now()
-	up.mu.Unlock()
+	up.copyMu.Unlock()
 
 	now := s.Now()
 	reads, err := s.readAll(ctx, now)
@@ -247,22 +230,18 @@ func (s *Service) Refresh(ctx context.Context) {
 	s.sendDue(ctx)
 }
 
-// takeReadings brings the copy up to date. changed: the apps show it.
 func (s *Service) takeReadings(ctx context.Context, reads []reading, now time.Time) (fresh calendarCopy, changed bool, err error) {
-	s.upcoming.mu.Lock()
-	defer s.upcoming.mu.Unlock()
+	s.upcoming.copyMu.Lock()
+	defer s.upcoming.copyMu.Unlock()
 	old, err := s.copyLocked(ctx)
 	if err != nil {
 		return old, false, err
 	}
 	fresh = mergeCalendar(old, reads, now)
 	changed = string(domain.MustJSON(old.Calls)) != string(domain.MustJSON(fresh.Calls)) || !sameProblems(old.States, fresh.States)
-	return fresh, changed, s.saveCopy(ctx, fresh)
+	return fresh, changed, s.saveCopyLocked(ctx, fresh)
 }
 
-// mergeCalendar makes the new copy from the old one and what was read now. A
-// calendar that could not be read stays as it was, and calls keep their ids
-// and choices.
 func mergeCalendar(old calendarCopy, reads []reading, now time.Time) calendarCopy {
 	fresh := calendarCopy{States: map[string]sourceState{}}
 	good := map[string]bool{}
@@ -293,7 +272,7 @@ func mergeCalendar(old calendarCopy, reads []reading, now time.Time) calendarCop
 		}
 	}
 	keepChoices(fresh.Calls, old.Calls, now)
-	for _, c := range old.Calls { // a call that just began is gone from "from now on"
+	for _, c := range old.Calls {
 		if (c.MeetingID != "" || c.Tried) && recent(c) && !slices.ContainsFunc(fresh.Calls, func(x call) bool { return x.ID == c.ID }) {
 			c.Sources = nil
 			fresh.Calls = append(fresh.Calls, c)
@@ -339,7 +318,6 @@ func firstN(l []string, n int) []string {
 	return domain.NonNil(l)
 }
 
-// addCall adds a call, or joins it with the same one from another calendar.
 func addCall(list []call, c call) []call {
 	for i := range list {
 		x := &list[i]
@@ -359,8 +337,6 @@ func addCall(list []call, c call) []call {
 	return append(list, c)
 }
 
-// keepChoices gives calls the ids and choices they had: by their id in the
-// calendar, else by link and time (another device has other ids).
 func keepChoices(now, old []call, at time.Time) {
 	taken := map[string]bool{}
 	match := func(same func(a, b call) bool) {
@@ -387,14 +363,12 @@ func keepChoices(now, old []call, at time.Time) {
 		}
 		for _, o := range old {
 			if o.ID == now[i].ID && now[i].Start.Sub(o.Start) > 5*time.Minute && now[i].Start.After(at) {
-				// Put off to a later time: a bot that was there comes again.
 				now[i].MeetingID, now[i].Tried = "", false
 			}
 		}
 	}
 }
 
-// followMoves brings planned meetings to the new times of their dates.
 func (s *Service) followMoves(ctx context.Context, c calendarCopy) {
 	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {
@@ -418,12 +392,10 @@ func (s *Service) followMoves(ctx context.Context, c calendarCopy) {
 	}
 }
 
-// auto reports whether the switch sends a bot to a call.
 func (c call) auto(set Settings) bool {
 	return set.AutoJoin && !c.Declined && joinable(c.Platform) && (set.AutoJoinOnly == "all" || len(c.People) > 1)
 }
 
-// sendDue sends bots to the calls that begin.
 func (s *Service) sendDue(ctx context.Context) {
 	set, now := s.Settings(ctx), s.Now()
 	c, err := s.calendar(ctx)
@@ -439,8 +411,6 @@ func (s *Service) sendDue(ctx context.Context) {
 		if !byHand && !ev.auto(set) {
 			continue
 		}
-		// Too late: the server was off. The switch must also not send bots
-		// into calls that run already when the user turns it on.
 		if byHand && now.After(ev.End.Add(-2*time.Minute)) || !byHand && now.After(ev.Start.Add(3*time.Minute)) {
 			continue
 		}
@@ -455,7 +425,7 @@ func (s *Service) sendDue(ctx context.Context) {
 			}
 		}
 		if _, cerr := s.changeCall(ctx, ev.ID, func(c *call) {
-			if c.Tried = err != nil; !c.Tried { // after an error, m may name a meeting that was never stored
+			if c.Tried = err != nil; !c.Tried {
 				c.MeetingID = m.ID
 			}
 		}); cerr != nil && !errors.Is(cerr, errCallGone) {
@@ -467,8 +437,8 @@ func (s *Service) sendDue(ctx context.Context) {
 var errCallGone = httpx.Err(404, "not_found", "This call is not in the calendar any more.", "Refresh the list.")
 
 func (s *Service) changeCall(ctx context.Context, id string, fn func(c *call)) (call, error) {
-	s.upcoming.mu.Lock()
-	defer s.upcoming.mu.Unlock()
+	s.upcoming.copyMu.Lock()
+	defer s.upcoming.copyMu.Unlock()
 	c, err := s.copyLocked(ctx)
 	if err != nil {
 		return call{}, err
@@ -478,7 +448,7 @@ func (s *Service) changeCall(ctx context.Context, id string, fn func(c *call)) (
 		return call{}, errCallGone
 	}
 	fn(&c.Calls[i])
-	if err := s.saveCopy(ctx, c); err != nil {
+	if err := s.saveCopyLocked(ctx, c); err != nil {
 		return call{}, err
 	}
 	s.Bus.Publish(events.TypeMeetingsUpcoming, struct{}{})
@@ -497,7 +467,6 @@ func (s *Service) callByID(ctx context.Context, id string) (call, error) {
 	return c.Calls[i], nil
 }
 
-// Upcoming is a call that is in the calendar.
 type Upcoming struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
@@ -529,7 +498,6 @@ func (s *Service) upcomingOf(ctx context.Context, c call, set Settings) Upcoming
 	return u
 }
 
-// Upcoming lists the calls of the next days.
 func (s *Service) Upcoming(ctx context.Context) ([]Upcoming, error) {
 	c, err := s.calendar(ctx)
 	if err != nil {
@@ -545,8 +513,6 @@ func (s *Service) Upcoming(ctx context.Context) ([]Upcoming, error) {
 	return out, nil
 }
 
-// Plan keeps what the user wants for a call. A call that runs already gets
-// its bot now.
 func (s *Service) Plan(ctx context.Context, id, plan, botID string) (Upcoming, error) {
 	if plan != PlanSend && plan != PlanSkip && plan != "" {
 		return Upcoming{}, httpx.Invalid("plan must be send, skip or empty.", "")
@@ -565,8 +531,6 @@ func (s *Service) Plan(ctx context.Context, id, plan, botID string) (Upcoming, e
 			return Upcoming{}, err
 		}
 	}
-	// The meeting that a bot was sent for: a bot that is gone can be sent
-	// again, and one that is only planned is taken back.
 	over, planned := false, false
 	if c.MeetingID != "" {
 		r, err := s.Store.Meeting(ctx, c.MeetingID)
@@ -601,7 +565,6 @@ func (s *Service) Plan(ctx context.Context, id, plan, botID string) (Upcoming, e
 	return s.upcomingOf(ctx, c, s.Settings(ctx)), nil
 }
 
-// sources lists the calendars with how reading them went.
 func (s *Service) sources(ctx context.Context) ([]CalendarSource, error) {
 	c, err := s.calendar(ctx)
 	if err != nil {
@@ -620,8 +583,6 @@ func (s *Service) sources(ctx context.Context) ([]CalendarSource, error) {
 	return append(out, s.feedSources(ctx, c)...), nil
 }
 
-// unreadable stands for a list of addresses that cannot be opened, as after a
-// restore with another key. The user can only remove it as a whole.
 const unreadable = "unreadable"
 
 func (s *Service) feedSources(ctx context.Context, c calendarCopy) []CalendarSource {
@@ -644,7 +605,6 @@ func (s *Service) feedSources(ctx context.Context, c calendarCopy) []CalendarSou
 	return out
 }
 
-// AddFeed adds a calendar address, after reading it once.
 func (s *Service) AddFeed(ctx context.Context, address, name string) error {
 	address = strings.TrimSpace(address)
 	for _, p := range []string{"webcal://", "webcals://"} {
@@ -668,10 +628,9 @@ func (s *Service) AddFeed(ctx context.Context, address, name string) error {
 	})
 }
 
-// RemoveFeed forgets a calendar address.
 func (s *Service) RemoveFeed(ctx context.Context, id string) error {
 	if id == unreadable {
-		if err := s.Store.SealSetting(ctx, keyFeeds, ""); err != nil {
+		if err := seal(ctx, s.Store, keyFeeds, ""); err != nil {
 			return err
 		}
 	}
@@ -680,7 +639,6 @@ func (s *Service) RemoveFeed(ctx context.Context, id string) error {
 	})
 }
 
-// changeFeeds changes the list of addresses and reads the calendars again.
 func (s *Service) changeFeeds(ctx context.Context, fn func([]feed) ([]feed, error)) error {
 	err := func() error {
 		s.setup.changing.Lock()
@@ -697,7 +655,7 @@ func (s *Service) changeFeeds(ctx context.Context, fn func([]feed) ([]feed, erro
 		if len(list) > 0 {
 			raw = string(domain.MustJSON(list))
 		}
-		return s.Store.SealSetting(ctx, keyFeeds, raw)
+		return seal(ctx, s.Store, keyFeeds, raw)
 	}()
 	if err != nil {
 		return err
@@ -707,7 +665,6 @@ func (s *Service) changeFeeds(ctx context.Context, fn func([]feed) ([]feed, erro
 	return nil
 }
 
-// feedClient follows redirects: calendar addresses often lead to another one.
 var feedClient = ownserver.Reader(40 * time.Second)
 
 func readFeed(ctx context.Context, address string, from, until time.Time, loc *time.Location) (string, []ics.Event, error) {
@@ -719,7 +676,7 @@ func readFeed(ctx context.Context, address string, from, until time.Time, loc *t
 	req.Header.Set("Accept", "text/calendar, */*")
 	res, err := feedClient.Do(req)
 	if err != nil {
-		return "", nil, errors.New(ownserver.Explain(err)) // without the address: it is a secret
+		return "", nil, errors.New(ownserver.Explain(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {

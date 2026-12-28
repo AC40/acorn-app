@@ -31,7 +31,7 @@ func TestDownload(t *testing.T) {
 		switch r.URL.Path {
 		case "/ok":
 			_, _ = w.Write([]byte("sound"))
-		case "/slow": // slower than the limit in all, but it never stops
+		case "/slow":
 			for range 6 {
 				_, _ = w.Write([]byte("x"))
 				w.(http.Flusher).Flush()

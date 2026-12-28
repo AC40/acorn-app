@@ -1,16 +1,12 @@
 #if os(macOS)
 import Foundation
 
-/// One action with its parameters, read and checked once, where the request of
-/// a bot comes in. Models send any number and any word, so everything that can
-/// be wrong about a request is said here.
 enum ComputerCommand: Sendable, Equatable {
     case screenshot
     case click(ImagePoint, button: MouseButton, count: Int)
     case move(ImagePoint)
     case drag(from: ImagePoint, to: ImagePoint)
     case scroll(ImagePoint, dx: Int32, dy: Int32)
-    /// `app` nil: to the app in front.
     case type(String, app: String?)
     case key([KeyCombo], app: String?)
     case open(String, background: Bool)
@@ -25,13 +21,10 @@ enum ComputerCommand: Sendable, Equatable {
     case uiSetValue(app: String, ElementRef, text: String)
     case windowScreenshot(app: String, WindowRef?)
 
-    /// A place in the latest screenshot, in its pixels.
     struct ImagePoint: Sendable, Equatable { var x: Double, y: Double }
     enum MouseButton: String, Sendable { case left, right, middle }
     enum ScriptLanguage: String, Sendable { case appleScript = "AppleScript", javaScript = "JavaScript" }
-    /// How a bot names an element of a window.
     enum ElementRef: Sendable, Equatable {
-        /// An id from `ui_tree`, like `w0.3.1`.
         case id(String)
         case query(String, role: String?, window: Int?)
     }
@@ -112,7 +105,6 @@ enum ComputerCommand: Sendable, Equatable {
         return text
     }
 
-    /// Actions that create real input events.
     var needsAccessibility: Bool {
         switch self {
         case .click, .move, .drag, .type, .key, .scroll: true
@@ -121,7 +113,6 @@ enum ComputerCommand: Sendable, Equatable {
     }
 }
 
-/// Lenient reading of what a model wrote: numbers as text, a pid as a number.
 private struct Params {
     let action: ComputerAction
     let values: [String: JSONValue]
@@ -144,12 +135,10 @@ private struct Params {
         }
     }
 
-    /// Not empty.
     func word(_ key: String) -> String? {
         text(key).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// Rounded. A number that no `Int` can hold becomes the nearest one.
     func int(_ key: String) -> Int? {
         guard let n = number(key), !n.isNaN else { return nil }
         return Int(exactly: n.rounded()) ?? (n < 0 ? .min : .max)
@@ -181,7 +170,6 @@ private struct Params {
         return .init(x: x, y: y)
     }
 
-    /// More than any page needs, and done in a few seconds.
     func distance(_ key: String) -> Int32 { Int32(min(max(int(key) ?? 0, -20_000), 20_000)) }
 
     var timeout: TimeInterval { min(max(number("timeoutSeconds") ?? 60, 1), 600) }
@@ -193,11 +181,9 @@ private struct Params {
     }
 }
 
-/// What can be done to an element, by the word that bots read and send.
 enum UIAction: String, CaseIterable, Sendable {
     case press, confirm, pick, open, menu, increment, decrement
 
-    /// The name in Accessibility.
     var name: String {
         switch self {
         case .press: "AXPress"
@@ -215,7 +201,6 @@ enum UIAction: String, CaseIterable, Sendable {
         self = a
     }
 
-    /// Also the names of Accessibility, in any case: `showmenu`, `AXPress`.
     init?(word: String) {
         let w = word.lowercased()
         guard let a = Self.allCases.first(where: { $0.rawValue == w || $0.name.lowercased() == w || $0.name.dropFirst(2).lowercased() == w }) else { return nil }
@@ -227,7 +212,6 @@ extension ComputerCommand.ImagePoint: CustomStringConvertible {
     var xText: String { Self.whole(x) }
     var yText: String { Self.whole(y) }
     var description: String { "\(xText), \(yText)" }
-    /// A number that no `Int` can hold is shown as it came.
     private static func whole(_ v: Double) -> String { Int(exactly: v.rounded()).map(String.init) ?? "\(v)" }
 }
 #endif

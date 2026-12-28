@@ -7,7 +7,6 @@ import Testing
 struct TangramTests {
     static let look = TangramLook(shape: .fox, colors: ["#F6A66B", "#E0603F", "#FFD38A"].compactMap { TangramColor(hex: $0) }, seed: 5)
 
-    /// Every bot can get from each state to each other one, with its eyes on.
     @Test(arguments: TangramShape.allCases) func everyChange(shape: TangramShape) {
         var look = Self.look
         look.shape = shape
@@ -20,7 +19,6 @@ struct TangramTests {
                 let eyes = (b.pose ?? shape.figure).eyes.count
                 #expect(f.eyes.filter { $0.shown > 0.99 }.count == eyes, "\(shape) \(a) to \(b)")
                 #expect(f.pieces.allSatisfy { ($0.at.x + $0.at.y + $0.at.angle).isFinite })
-                // Nothing leaves the frame.
                 for (p, corners) in zip(f.pieces, Tile.corners) {
                     for q in corners.map(p.at.place) {
                         #expect(max(abs(q.x - f.center.x), abs(q.y - f.center.y)) <= f.radius, "\(shape) \(a) to \(b)")
@@ -30,7 +28,10 @@ struct TangramTests {
         }
     }
 
-    /// A shape from the server, as wide as one may be, does all that ours do.
+    @Test func aBotSavedWithTheOldNameKeepsItsShape() {
+        #expect(TangramShape(named: "boot") == .acorn)
+    }
+
     @Test func everyChangeOfAnOwnShape() throws {
         let tiles: [[Double]] = [[0, 0.95, 180, 0], [0, 0.95, 270, 0], [0, -1.12, 45, 0], [-3, 0.9, 0, 0], [3, 0.9, 90, 0], [0, 0.25, 45, 0], [0.55, -1.05, 20, 1]]
         let order = ["slant", "square", "d", "e", "a", "b", "c"]
@@ -52,7 +53,6 @@ struct TangramTests {
         }
     }
 
-    /// The tiles say what a bot with a picture works on.
     @Test func aPictureGivesWayToWork() {
         #expect(TangramState.allCases.filter(\.showsPicture) == TangramState.allCases.filter { [.idle, .done, .asleep, .listening, .speaking].contains($0) })
         #expect(TangramPicture.image(Data("no picture".utf8)) == nil)
@@ -62,7 +62,6 @@ struct TangramTests {
         #expect(TangramState.thinking.pose?.eyes.isEmpty == true)
     }
 
-    /// The end of a film is its beginning.
     @Test(arguments: TangramState.allCases.filter(\.isFilm)) func filmsRepeat(state: TangramState) {
         let loop = TangramFigure.loop(state)
         var a = TangramFigure(look: Self.look, state: state), b = a
@@ -87,8 +86,6 @@ struct TangramTests {
         #expect(TangramColor(hex: "nonsense") == nil)
     }
 
-    /// A bot without a saved shape has the one of its seed, on every device
-    /// and after every update.
     @Test func aSeedKeepsItsShape() {
         #expect([0, 5, 16, -3, .min].map(TangramShape.init(seed:)) == [.fox, .fish, .fox, .rabbit, .fox])
     }

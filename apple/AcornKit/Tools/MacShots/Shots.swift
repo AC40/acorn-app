@@ -6,7 +6,6 @@ import SwiftUI
 
 enum WindowName: String, CaseIterable { case main, settings, settingsSheet, sheet, popover, chat, chatSheet, quick }
 
-/// What the commands work on, and the pictures.
 @MainActor enum Shots {
     static let net = SwitchTransport()
     static var app: AppModel!
@@ -15,7 +14,6 @@ enum WindowName: String, CaseIterable { case main, settings, settingsSheet, shee
     static var settings: NSWindow?
     static var chat: NSWindow?
     static var quick: NSWindow?
-    /// Where the script is, with the files it names.
     static var folder = URL(fileURLWithPath: ".")
     static var out = URL(fileURLWithPath: ".")
 
@@ -50,26 +48,19 @@ enum WindowName: String, CaseIterable { case main, settings, settingsSheet, shee
         return w
     }
 
-    /// The sheet in front: a sheet can have its own.
     private static var topSheet: NSWindow? {
         var w = main.attachedSheet
         while let next = w?.attachedSheet { w = next }
         return w
     }
 
-    /// Every view of a kind in a window's content.
     static func views<T: NSView>(_ type: T.Type, in w: NSWindow) -> [T] {
         func all(_ v: NSView) -> [T] { ((v as? T).map { [$0] } ?? []) + v.subviews.flatMap(all) }
         return w.contentView.map(all) ?? []
     }
 
-    /// The texts of messages that show at least in part.
     static var textsOnScreen: [NSTextView] { views(NSTextView.self, in: main).filter { !$0.isEditable && !$0.visibleRect.isEmpty } }
 
-    // MARK: Pictures
-
-    /// Pictures of the main window every few milliseconds, kept in memory and
-    /// written afterwards (a PNG takes about 400 ms).
     static func frames(_ name: String, count: Int, every ms: Int) async throws {
         var images: [CGImage] = []
         let start = Date()
@@ -86,7 +77,6 @@ enum WindowName: String, CaseIterable { case main, settings, settingsSheet, shee
     static func shot(_ w: NSWindow, _ name: String) throws {
         var image = OffscreenWindow.capture(w)
         var how = "window server"
-        // While the Mac is locked the window server draws no windows (all white or black).
         let locked = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow"
         if locked || image.map({ $0.width < 4 || isBlack($0) }) ?? true {
             how = "view cache"

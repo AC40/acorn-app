@@ -12,59 +12,46 @@ import (
 	"acorn/internal/store"
 )
 
-// ScribeModel writes recordings down.
 const ScribeModel = "scribe_v3"
 
-// Scribe writes speech down with ElevenLabs. It needs only the key of the
-// voice settings, not voice mode.
 type Scribe struct {
 	eleven *elevenLabs
 	terms  *Glossary
 }
 
-// NewScribe returns a Scribe.
 func NewScribe(st *store.Store) *Scribe {
 	return &Scribe{eleven: newElevenLabs(st, ""), terms: NewGlossary(st)}
 }
 
-// ScribeRequest is a recording.
 type ScribeRequest struct {
-	// Bare leaves the glossary out: what the model hears by itself.
-	Bare  bool
-	Name  string
-	Audio io.Reader
-	// Diarize tells the speakers apart; Speakers is the most there can be
-	// (0 = not known).
+	Bare     bool
+	Name     string
+	Audio    io.Reader
 	Diarize  bool
 	Speakers int
-	Language string // "" = detect
-	// Names are words that are likely to come up.
-	Names []string
+	Language string
+	Names    []string
 }
 
-// ScribeWord is a word with its place in seconds.
 type ScribeWord struct {
 	Text    string  `json:"text"`
 	Start   float64 `json:"start"`
 	End     float64 `json:"end"`
-	Type    string  `json:"type"` // word, spacing, audio_event
+	Type    string  `json:"type"`
 	Speaker string  `json:"speaker_id"`
 }
 
-// ScribeResult is what was said.
 type ScribeResult struct {
 	Text     string       `json:"text"`
 	Language string       `json:"language_code"`
 	Words    []ScribeWord `json:"words"`
 }
 
-// Ready reports whether there is a key.
 func (s *Scribe) Ready(ctx context.Context) bool {
 	k, err := s.eleven.key(ctx)
 	return err == nil && k != ""
 }
 
-// Write writes a recording down. The audio is streamed, never held.
 func (s *Scribe) Write(ctx context.Context, r ScribeRequest) (ScribeResult, error) {
 	var out ScribeResult
 	var terms []Term
@@ -127,8 +114,6 @@ func (s *Scribe) Write(ctx context.Context, r ScribeRequest) (ScribeResult, erro
 	return out, nil
 }
 
-// Transcribe writes a voice memo down, in the language of the voice settings
-// and with the provider that listens.
 func (s *Service) Transcribe(ctx context.Context, name string, audio io.Reader) (string, error) {
 	set, err := s.Settings(ctx)
 	if err != nil {
@@ -137,7 +122,6 @@ func (s *Service) Transcribe(ctx context.Context, name string, audio io.Reader) 
 	return s.writeDown(ctx, set, name, audio, false)
 }
 
-// writeDown is what a recording says. bare leaves the glossary out.
 func (s *Service) writeDown(ctx context.Context, set Settings, name string, audio io.Reader, bare bool) (string, error) {
 	if set.ListenWith == ByElevenLabs {
 		res, err := s.scribe.Write(ctx, ScribeRequest{Name: name, Audio: audio, Language: set.only(), Bare: bare})

@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// migrationAppleData: what each device offers of its owner's Apple data, and
-// which kinds each bot may use (internal/apple). A device that is removed
-// takes its row with it.
 const migrationAppleData = `
 CREATE TABLE apple_devices (
 	device_id  TEXT PRIMARY KEY,
@@ -27,14 +24,12 @@ CREATE TRIGGER apple_devices_gone AFTER DELETE ON devices BEGIN
 END;
 `
 
-// AppleReport is the stored report of one device.
 type AppleReport struct {
 	DeviceID  string
 	Report    json.RawMessage
 	UpdatedAt time.Time
 }
 
-// SetAppleReport stores what a device offers.
 func (s *Store) SetAppleReport(ctx context.Context, deviceID string, report json.RawMessage, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO apple_devices (device_id, report, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(device_id) DO UPDATE SET report = excluded.report, updated_at = excluded.updated_at`,
@@ -42,7 +37,6 @@ func (s *Store) SetAppleReport(ctx context.Context, deviceID string, report json
 	return err
 }
 
-// AppleReports returns the reports of all devices.
 func (s *Store) AppleReports(ctx context.Context) ([]AppleReport, error) {
 	return list(ctx, s.db, func(row scanner) (r AppleReport, err error) {
 		err = row.Scan(&r.DeviceID, (*[]byte)(&r.Report), asTime(&r.UpdatedAt))
@@ -50,7 +44,6 @@ func (s *Store) AppleReports(ctx context.Context) ([]AppleReport, error) {
 	}, `SELECT device_id, report, updated_at FROM apple_devices ORDER BY device_id`)
 }
 
-// AppleGrants returns the kinds of data each bot may use, by bot id.
 func (s *Store) AppleGrants(ctx context.Context) (map[string][]string, error) {
 	out := map[string][]string{}
 	return out, each(ctx, s.db, func(row scanner) error {
@@ -62,7 +55,6 @@ func (s *Store) AppleGrants(ctx context.Context) (map[string][]string, error) {
 		WHERE b.deleted_at IS NULL ORDER BY g.bot_id, g.kind`)
 }
 
-// SetAppleGrants replaces the kinds a bot may use.
 func (s *Store) SetAppleGrants(ctx context.Context, botID string, kinds []string, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM apple_grants WHERE bot_id = ?`, botID); err != nil {

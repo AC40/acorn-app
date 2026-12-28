@@ -7,12 +7,10 @@ import (
 	"testing"
 )
 
-// The address of a connection holds a ticket. An error says what is wrong
-// without it: the text is shown in the apps.
 func TestSlackDialErrorHidesTheTicket(t *testing.T) {
 	c := &slackClient{http: http.DefaultClient}
 	for _, scheme := range []string{"ws", "wss"} {
-		_, err := c.dial(context.Background(), scheme+"://127.0.0.1:1/link?ticket=SECRET&app_id=1")
+		_, err := c.dial(context.Background(), ticketURL{scheme + "://127.0.0.1:1/link?ticket=SECRET&app_id=1"})
 		if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "refused") {
 			t.Errorf("%s: %v", scheme, err)
 		}

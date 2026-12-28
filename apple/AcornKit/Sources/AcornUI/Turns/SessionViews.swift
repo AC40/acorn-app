@@ -1,17 +1,13 @@
 import SwiftUI
 
 extension BotContext {
-    /// Full enough to be worth a sign at the message field.
     static let worthShowing = 0.5
 
-    /// "164k of 200k tokens".
     var words: String {
         guard let windowTokens, windowTokens > 0 else { return usedTokens.tokens }
         return String(localized: "\(usedTokens.compact) of \(windowTokens.compact) tokens")
     }
 
-    /// More than 100 % when the brain counts more than its window: the words
-    /// beside it say the same.
     var percent: String? {
         guard let windowTokens, windowTokens > 0 else { return nil }
         return "\(Int((Double(usedTokens) / Double(windowTokens) * 100).rounded()))%"
@@ -26,8 +22,6 @@ extension BotContext {
     }
 }
 
-/// A ring beside the brain: how full the session is. It is there from half
-/// full on, and only when the brain says how much fits.
 struct ContextRing: View {
     var bot: Bot
     @State private var open = false
@@ -120,8 +114,6 @@ struct ContextBar: View {
     }
 }
 
-/// The session in the bot's details: its size as far as it is known, and
-/// what can be done with it.
 struct SessionRows: View {
     var bot: Bot
     @Environment(AppModel.self) private var app
@@ -156,7 +148,6 @@ struct SessionRows: View {
         .buttonStyle(.acornSecondary(small: true))
     }
 
-    /// On the iPhone the page covers the thread where the result shows.
     private func leave() {
         #if os(iOS)
         dismiss()
@@ -164,9 +155,6 @@ struct SessionRows: View {
     }
 }
 
-// MARK: - In the thread
-
-/// Where a fresh session starts. The undo is there until something is said.
 struct FreshSessionDivider: View {
     var item: Item
     var bot: Bot
@@ -193,7 +181,6 @@ struct FreshSessionDivider: View {
     }
 }
 
-/// The session was, or is being, compacted.
 struct CompactionView: View {
     var item: Item
     var data: CompactionData

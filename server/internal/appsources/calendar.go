@@ -13,7 +13,7 @@ import (
 type calendar struct{ *Service }
 
 func (cal calendar) check(c domain.EventConfig, keep *domain.EventConfig) error {
-	keep.AccountID = "" // the calendars of the user's devices need none
+	keep.AccountID = ""
 	if slices.Contains(c.Events, "event.starts_soon") {
 		keep.LeadMinutes = cmp.Or(c.LeadMinutes, 15)
 		if keep.LeadMinutes < 5 || keep.LeadMinutes > 24*60 {
@@ -32,7 +32,7 @@ func (cal calendar) read(ctx context.Context, botID string, c domain.EventConfig
 	lead := time.Duration(c.LeadMinutes) * time.Minute
 	next := Every(c)
 	if lead > 0 {
-		for _, a := range allDates(places) { // be there when the next one is due
+		for _, a := range allDates(places) {
 			if d := a.Start.Add(-lead).Sub(now); !a.AllDay && d > 0 && d < next {
 				next = d + time.Second
 			}
@@ -49,10 +49,9 @@ func (cal calendar) read(ctx context.Context, botID string, c domain.EventConfig
 
 func (cal calendar) sample(ctx context.Context, botID string, c domain.EventConfig, now time.Time) ([]appevents.Event, string, error) {
 	places, err := cal.Calendars.Appointments(ctx, botID, now.Add(14*24*time.Hour))
-	return appevents.Preview(allDates(places), c.Events[0]), "the next 14 days", err // the next one first
+	return appevents.Preview(allDates(places), c.Events[0]), "the next 14 days", err
 }
 
-// allDates are the dates of all places, each once, by time.
 func allDates(places []appevents.PlaceDates) (out []appevents.Appointment) {
 	for _, p := range places {
 		for _, a := range p.Dates {

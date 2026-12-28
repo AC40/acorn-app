@@ -13,7 +13,6 @@ import (
 	"acorn/internal/mailbox"
 )
 
-// home writes a file into the home folder of Ada.
 func (d *desk) home(name, text string) {
 	d.t.Helper()
 	dir, err := d.s.Files.EnsureHome(d.ada.Handle)
@@ -48,7 +47,6 @@ func TestSendFilesAndBcc(t *testing.T) {
 	n := note("kim@work.test")
 	n["bcc"], n["files"] = []string{"Lee <lee@secret.test>", "kim@work.test"}, []string{"Übersicht 1.csv", "~/old.eml"}
 	d.answer = func(r approvals.Request) approvals.Decision {
-		// The bot changes its file while the card waits.
 		d.home("Übersicht 1.csv", "changed")
 		return approvals.Decision{Allowed: true}
 	}
@@ -84,7 +82,6 @@ func TestSendFilesAndBcc(t *testing.T) {
 		t.Fatalf("%d copies are left that nothing names", n)
 	}
 
-	// Another file under the same name makes another mail; the same one not.
 	d.no("mailbox_send", map[string]any{"to": n["to"], "bcc": n["bcc"], "subject": n["subject"], "text": n["text"], "files": []string{"nope.pdf"}}, "does not exist")
 	d.ok("mailbox_send", n)
 	d.no("mailbox_send", n, "already went out")
@@ -114,7 +111,6 @@ func TestSendFilesNot(t *testing.T) {
 		n["files"] = x.files
 		d.no("mailbox_send", n, x.want)
 	}
-	// Somebody changes the copy that the user has seen.
 	d.answer = func(r approvals.Request) approvals.Decision {
 		up, err := d.st.Upload(d.ctx, onCard(t, r).Files[0].ID)
 		if err != nil {
@@ -166,7 +162,6 @@ func TestDraftsWithFiles(t *testing.T) {
 	if m := mailbox.ParseMessage([]byte(u.Mails("Drafts")[0])); len(m.Files) != 1 || strings.Join(m.Bcc, " ") != "lee@work.test" {
 		t.Fatalf("%+v", m)
 	}
-	// Other words, same file and same people.
 	second := id(d.ok("mailbox_draft", map[string]any{"to": []string{"kim@work.test"}, "subject": "Offer", "text": "Two", "replaces": first}))
 	d.no("mailbox_send", map[string]any{"draft": second, "files": []string{"offer.pdf"}}, "not both")
 	d.ok("mailbox_send", map[string]any{"draft": second})

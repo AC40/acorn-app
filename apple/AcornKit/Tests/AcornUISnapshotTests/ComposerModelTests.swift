@@ -6,7 +6,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// The fixtures, with a list of what the app asked the server to do.
 nonisolated private final class WritesTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _writes: [String] = []
@@ -14,11 +13,13 @@ nonisolated private final class WritesTransport: HTTPTransport, @unchecked Senda
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         if let method = request.httpMethod, method != "GET" { lock.withLock { _writes.append("\(method) \(request.url!.path)") } }
+        if request.url!.path.hasSuffix("/brain/preview") {
+            return (Data(#"{"losesContext":true}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
         return try await FixtureTransport().send(request)
     }
 }
 
-/// Takes a changed queued message only when it is told to.
 private actor SlowQueue: HTTPTransport {
     private(set) var isAsked = false
     private var waiting: CheckedContinuation<Item, Never>?
@@ -35,12 +36,10 @@ private actor SlowQueue: HTTPTransport {
     }
 }
 
-/// What the message field does with keys, commands and drafts.
 @MainActor
 struct ComposerModelTests {
     private let server = WritesTransport()
 
-    /// Scout works, takes words while it works and has one message queued.
     private func model(_ handle: String = "scout", _ kind: ThreadKind = .chat, busyEnter: BusyDelivery = .queue, sendKey: SendKey = .return) async throws -> ComposerModel {
         let store = AcornStore(account: Fixtures.account, transport: server)
         await Fixtures.load(store, threadsFor: [handle])
@@ -59,7 +58,6 @@ struct ComposerModelTests {
         m.selection = NSRange(location: text.utf16.count, length: 0)
     }
 
-    /// The server starts the message that waits.
     private func start(_ item: Item, _ m: ComposerModel) {
         var begun = item
         begun.status = .done
@@ -67,8 +65,6 @@ struct ComposerModelTests {
         m.store.apply(.itemUpdated(begun))
         m.store.apply(.botStatus(BotStatusEvent(botId: m.bot.id, status: BotStatus(state: .working))))
     }
-
-    // MARK: Sending
 
     @Test func aSentMessageLeavesTheFieldAndStandsInTheThread() async throws {
         let m = try await model("fern")
@@ -84,6 +80,27 @@ struct ComposerModelTests {
         #expect(d.replyTo?.itemId == "itm")
     }
 
+    @Test func theFilesOfASentMessageStayOnTheDeviceUntilTheyAreUploaded() async throws {
+        let m = try await model("fern"), bytes = Data("offer".utf8)
+        let file = try #require(m.attached.add(name: "offer.txt", mime: "text/plain", data: bytes, store: m.store))
+        m.send()
+        #expect(m.attached.isEmpty)
+        #expect(m.store.outbox.data(of: file) == bytes)
+    }
+
+    @Test func aSwitchThatLosesTheContextAsksFirst() async throws {
+        let m = try await model("fern"), other = Brain(kind: .api, provider: "other", model: "m")
+        m.propose(other)
+        try await until("the question") { m.showsPicker }
+        #expect(m.proposedBrain == other)
+        #expect(!server.writes.contains { $0.hasSuffix("/brain") })
+    }
+
+    @Test(.readsTheSource) func theClipboardIsReachedOnlyThroughTheComposersBoard() throws {
+        let direct = try SourceFiles.swift().filter { $0.text.contains("NSPasteboard.general") }.map(\.name)
+        #expect(direct.isEmpty, "Use ComposerPasteboard.current: the off-screen checks must not touch the clipboard of the user")
+    }
+
     @Test func onlyAChatHasASecondWayToSend() async throws {
         var m = try await model(busyEnter: .steer)
         #expect(m.primary == .steer)
@@ -97,7 +114,6 @@ struct ComposerModelTests {
         m = try await model("scout", .task(try TaskViewTests.task("t", "running")))
         #expect(m.primary == .steer)
         #expect(m.alternate == nil)
-        // ⌥↩ without a second way is a new line, which the text view makes.
         type(m, "more")
         #expect(!m.handleKey(ComposerKey(name: .return, option: true)))
         #expect(m.text == "more")
@@ -127,8 +143,6 @@ struct ComposerModelTests {
         idle.around.hasVoiceMode = false
         #expect(idle.mainAction == .send)
     }
-
-    // MARK: Commands
 
     @Test func wordsAfterACommandThatTakesNoneStayInTheField() async throws {
         let m = try await model()
@@ -185,8 +199,6 @@ struct ComposerModelTests {
         #expect(m.menu != nil)
     }
 
-    // MARK: Editing a queued message
-
     @Test func theDraftComesBackAfterAnEdit() async throws {
         let m = try await model()
         let waiting = try #require(m.thread.queued.last)
@@ -198,7 +210,6 @@ struct ComposerModelTests {
         #expect(m.text == "my draft")
     }
 
-    /// A slow server: what is typed after Return is not thrown away with the edit.
     @Test(arguments: [true, false]) func whatIsTypedWhileAnEditIsSavedStays(typesOn: Bool) async throws {
         let slow = SlowQueue()
         let store = AcornStore(account: Fixtures.account, transport: slow)
@@ -220,7 +231,6 @@ struct ComposerModelTests {
         #expect(m.text == (typesOn ? "my change, and more" : "my draft"))
     }
 
-    /// The bot starts the message while the user changes it: nothing typed is lost.
     @Test func anEditThatComesTooLateKeepsTheChangeAndTheDraft() async throws {
         let m = try await model()
         let waiting = try #require(m.thread.queued.last)
@@ -235,7 +245,6 @@ struct ComposerModelTests {
         #expect(m.error?.code == "not_queued")
     }
 
-    /// The same while another chat is open: the field finds out when it comes back.
     @Test func anEditThatCameTooLateInTheBackgroundKeepsBothToo() async throws {
         let m = try await model()
         let waiting = try #require(m.thread.queued.last)
@@ -251,7 +260,6 @@ struct ComposerModelTests {
         #expect(again.text.contains("my draft"))
     }
 
-    /// Nothing was typed in either: the next visit does not say it again.
     @Test func anEmptyEditThatCameTooLateIsOver() async throws {
         let m = try await model()
         let waiting = try #require(m.thread.queued.last)
@@ -266,8 +274,6 @@ struct ComposerModelTests {
         later.takeDraft()
         #expect(later.error == nil)
     }
-
-    // MARK: Keys
 
     @Test func escapeClosesOneThingAtATimeAndThenAsksBeforeItStops() async throws {
         let m = try await model()
@@ -303,14 +309,12 @@ struct ComposerModelTests {
         #expect(m.text == "second")
         #expect(m.handleKey(down))
         #expect(m.text.isEmpty)
-        // Changed, it is a new message: the arrows move the cursor again.
         #expect(m.handleKey(up))
         type(m, "second thoughts")
         #expect(!m.handleKey(up))
         #expect(m.text == "second thoughts")
     }
 
-    /// A chat asks for the keyboard before its field is in the window.
     @Test func theFieldTakesTheKeyboardWhenItEntersTheWindow() async throws {
         let editor = ComposerEditor()
         editor.focus()
@@ -323,15 +327,11 @@ struct ComposerModelTests {
         try await until("the field has the keyboard") { window.firstResponder is ComposerNSTextView }
     }
 
-    // MARK: Reopen
-
-    /// Opened too early, macOS only brings the app that is ending to the front.
     @Test func acornIsOpenedOnlyAfterItHasEnded() async throws {
         let old = Process()
         old.executableURL = URL(fileURLWithPath: "/bin/sleep")
         old.arguments = ["1"]
         try old.run()
-        // `ps` in the place of `open`: it fails when the old process is gone.
         let opener = AppRestart.opener(pid: old.processIdentifier, path: "-p\(old.processIdentifier)", open: "/bin/ps")
         opener.standardOutput = FileHandle.nullDevice
         try opener.run()

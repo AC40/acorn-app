@@ -73,7 +73,6 @@ func TestClaudeReader(t *testing.T) {
 		t.Fatalf("model and extra windows = %+v", l.Windows[3:])
 	}
 
-	// No session running: an empty session window.
 	srvIdle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"five_hour":null,"seven_day":{"utilization":42.0,"utilization_precise":41.7,"resets_at":"2026-12-24T23:00:00+00:00"}}`)
 	}))
@@ -83,7 +82,6 @@ func TestClaudeReader(t *testing.T) {
 		t.Fatalf("idle = %+v %v", l.Windows, err)
 	}
 
-	// Rejected sign-in.
 	srv401 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) }))
 	defer srv401.Close()
 	_, err = (&ClaudeReader{Home: home, URL: srv401.URL}).Read(context.Background())
@@ -95,7 +93,6 @@ func TestClaudeReader(t *testing.T) {
 		t.Fatal("error carries the token")
 	}
 
-	// Expired token: no request, a hint instead.
 	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"),
 		fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q,"expiresAt":%d}}`, fakeToken, time.Now().Add(-time.Minute).UnixMilli()))
 	hits := 0
@@ -106,7 +103,6 @@ func TestClaudeReader(t *testing.T) {
 		t.Fatalf("expired: err=%v hits=%d", err, hits)
 	}
 
-	// Not signed in.
 	_, err = (&ClaudeReader{Home: t.TempDir(), URL: srv.URL}).Read(context.Background())
 	if !errors.As(err, &re) || !strings.Contains(re.Msg, "not signed in") {
 		t.Fatalf("no creds err = %v", err)
@@ -147,7 +143,6 @@ func TestCodexReaderHTTP(t *testing.T) {
 		t.Fatalf("balances = %+v", l.Balances)
 	}
 
-	// API key sign-in: no plan limits.
 	writeFile(t, filepath.Join(home, ".codex", "auth.json"), `{"OPENAI_API_KEY":"sk-test"}`)
 	l, err = (&CodexReader{Home: home, URL: srv.URL}).Read(context.Background())
 	if err != nil || l.Status != "not_reported" {
@@ -155,13 +150,10 @@ func TestCodexReaderHTTP(t *testing.T) {
 	}
 }
 
-// TestHelperCodexAppServer is not a test: it plays `codex app-server` when
-// run by TestCodexReaderAppServer.
 func TestHelperCodexAppServer(t *testing.T) {
 	if os.Getenv("ACORN_FAKE_CODEX") != "1" {
 		return
 	}
-	// Answer like the app-server: a notification first, then the results.
 	buf := make([]byte, 0, 4096)
 	tmp := make([]byte, 1024)
 	lines := 0
@@ -283,5 +275,39 @@ func TestLimitsServiceCacheAndChange(t *testing.T) {
 	out = s.All(ctx, true)
 	if reads.Load() != 2 || out[0].Windows[0].UsedPercent != 20 || changes != 1 {
 		t.Fatalf("forced: reads=%d changes=%d out=%+v", reads.Load(), changes, out[0])
+	}
+}
+
+func TestNoReaderPutsItsTokenIntoAnError(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q}}`, fakeToken))
+	writeFile(t, filepath.Join(home, ".codex", "auth.json"), fmt.Sprintf(`{"tokens":{"access_token":%q}}`, fakeToken))
+	status := 0
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		fmt.Fprint(w, r.Header.Get("Authorization"))
+	}))
+	defer echo.Close()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	fails := func(url string) {
+		t.Helper()
+		for name, r := range map[string]interface {
+			Read(context.Context) (Limits, error)
+		}{
+			"claude": &ClaudeReader{Home: home, URL: url}, "codex": &CodexReader{Home: home, URL: url},
+			"openrouter": &OpenRouterReader{BaseURL: url, Key: fakeToken},
+		} {
+			if _, err := r.Read(t.Context()); err == nil || strings.Contains(errText(err), fakeToken) {
+				t.Errorf("%s, status %d: %v", name, status, err)
+			}
+		}
+	}
+	for _, status = range []int{200, 401, 429, 500} {
+		fails(echo.URL)
+	}
+	fails(gone.URL)
+	if _, err := fakeAntigravity(t, "echo broken >&2; exit 1").Read(t.Context()); err == nil || strings.Contains(errText(err), fakeToken) {
+		t.Errorf("antigravity: %v", err)
 	}
 }

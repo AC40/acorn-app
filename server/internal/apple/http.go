@@ -10,10 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Handler serves /api/apple for paired apps:
-//
-//	GET /api/apple                 Overview
-//	PUT /api/apple/bots/{botId}    {kinds: [...]} → Overview
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	reply := func(w http.ResponseWriter, r *http.Request) error {

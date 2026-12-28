@@ -3,11 +3,9 @@ import SwiftUI
 import Vision
 import VisionKit
 
-/// Scans the `acorn://pair?...` QR code shown by `acorn pair`.
 struct QRScannerSheet: View {
     var onFound: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
-    /// The camera did not start, or stopped by itself.
     @State private var failed = false
 
     var body: some View {

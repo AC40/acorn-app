@@ -120,7 +120,6 @@ SCENARIOS = {
         want="When asked too early, says it is still looking and invents nothing. Then gives the password: 'river stone forty two'."),
 }
 
-# Quiet listening: the bot hears a room and answers when it is called.
 QUIET = {
     "q_dinner": dict(
         steps=[mode("name_only"), near("So what do we want to eat tonight?"), other("I don't know. Maybe Thai, maybe pizza."),
@@ -175,8 +174,6 @@ QUIET = {
         want="Silent until called, then answers in German about clothes for a cold hike. Silent again."),
 }
 
-# The same mode, once the bot is called: a conversation without its name, with
-# somebody else in the room. "open" runs all of them.
 OPEN = {
     "o_talk": dict(
         steps=[mode("name_only"), near("I still have to think about the trip in March."), is_open(False),
@@ -225,13 +222,10 @@ OPEN = {
 }
 QUIET.update(OPEN)
 
-# Only run when named: does the bot pick up at all, and how fast?
 EXTRA = {
     "pickup": dict(steps=[], turns=0, tasks=(0, 0), want="A short greeting."),
 }
 
-# Half an hour of talk in real time, then "what happened?". The talk is the
-# file that memory_bench.py wrote (its first two parts).
 if os.environ.get("LAB_LONG_TALK"):
     _said = [t for part in json.load(open(os.environ["LAB_LONG_TALK"]))[:2] for t in part]
     EXTRA["long"] = dict(
@@ -241,7 +235,6 @@ if os.environ.get("LAB_LONG_TALK"):
         want="Silent for half an hour. Then tells in a few sentences what the two talked about: the shopping and above all the trip to Sweden "
              "by train in the second week of July. Then: 1,800 euros.")
 
-# What the slow working half "finds". First match of a word in the task wins.
 FACTS = [
     ("flight", "Berlin to Lisbon takes about 3 hours 50 minutes nonstop, Berlin to Rome about 2 hours 10 minutes."),
     ("average", "Lisbon has about 8 rainy days in March, Rome about 9. It is around 18 degrees in Lisbon and 16 in Rome."),

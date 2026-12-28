@@ -15,27 +15,22 @@ import (
 	"acorn/internal/domain"
 )
 
-// upstream is one connection with its settings: at most one session at a
-// time, and what is known about it. mu is only held for moments, never while
-// something waits for a server or a program.
 type upstream struct {
 	svc         *Service
 	conn        domain.Connection
 	fingerprint string
 
 	mu       sync.Mutex
-	session  *session // nil: not running
-	starting *start   // nil: no start runs
-	closed   bool     // for good: the settings changed, or it is gone
+	session  *session
+	starting *start
+	closed   bool
 	tools    []*mcp.Tool
 	status   Status
-	// After a failed start the next one waits until nextTry.
 	failed   *HumanError
 	failures int
 	nextTry  time.Time
 }
 
-// start is an attempt to start a session. All callers wait for the same one.
 type start struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -43,18 +38,15 @@ type start struct {
 	err     error
 }
 
-// errClosed: the upstream was closed; its connection has to be looked up again.
 var errClosed = &HumanError{State: "error", Message: "The connection was changed or removed while it started.", Hint: "Try again."}
 
 func fingerprint(c domain.Connection) string {
-	c.BotIDs = nil // who may use it does not matter for the session
+	c.BotIDs = nil
 	b, _ := json.Marshal(c.ConnectionInput)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
 
-// ensure returns the live session and starts one if needed. A start goes on
-// when ctx ends: others may wait for it.
 func (u *upstream) ensure(ctx context.Context) (*session, error) {
 	u.mu.Lock()
 	switch {
@@ -94,8 +86,8 @@ func (u *upstream) start(ctx context.Context, st *start) {
 	if err == nil {
 		tools, err = ses.listTools(ctx)
 	}
-	if errors.Is(err, errUnauthorized) && ses.auth == "none" {
-		ses.auth = "oauth" // no key and no sign-in yet: it asks for one
+	if errors.Is(err, errRefusedBeforeRunning) && ses.auth == "none" {
+		ses.auth = "oauth"
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -108,13 +100,13 @@ func (u *upstream) start(ctx context.Context, st *start) {
 		u.failures++
 		u.nextTry = time.Now().Add(time.Duration(1<<min(u.failures-1, 5)) * time.Second)
 		u.failed, st.err = he, he
-		u.setStatus(Status{State: he.State, Auth: ses.auth, Error: he.Message, Hint: he.Hint})
+		u.setStatusLocked(Status{State: he.State, Auth: ses.auth, Error: he.Message, Hint: he.Hint})
 	default:
 		u.failures, u.nextTry = 0, time.Time{}
 		ses.lastUsed = time.Now()
 		u.session, st.session = ses, ses
 		u.tools = tools
-		u.setStatus(Status{State: "ok", Auth: ses.auth})
+		u.setStatusLocked(Status{State: "ok", Auth: ses.auth})
 		go u.watch(ses)
 		return
 	}
@@ -123,8 +115,6 @@ func (u *upstream) start(ctx context.Context, st *start) {
 	}
 }
 
-// watch notices when a session ends by itself (process crashed, server
-// closed).
 func (u *upstream) watch(ses *session) {
 	err := ses.client.Wait()
 	u.mu.Lock()
@@ -136,11 +126,11 @@ func (u *upstream) watch(ses *session) {
 		u.session = nil
 	}
 	if u.session != nil {
-		return // a new session already runs
+		return
 	}
 	clean := err == nil || errors.Is(err, mcp.ErrConnectionClosed) || errors.Is(err, io.EOF)
 	if ses.cmd != nil && ses.cmd.ProcessState != nil && !ses.cmd.ProcessState.Success() {
-		clean = false // it crashed or was killed
+		clean = false
 	}
 	if clean {
 		// The server exited on its own while idle (many stdio servers do). It
@@ -152,10 +142,9 @@ func (u *upstream) watch(ses *session) {
 	if tail := ses.stderrTail(); tail != "" {
 		msg += " Last output: " + tail
 	}
-	u.setStatus(Status{State: "error", Auth: ses.auth, Error: msg})
+	u.setStatusLocked(Status{State: "error", Auth: ses.auth, Error: msg})
 }
 
-// end closes a session on purpose: that is not a crash.
 func (u *upstream) end(ses *session) {
 	u.mu.Lock()
 	ses.ending = true
@@ -163,7 +152,6 @@ func (u *upstream) end(ses *session) {
 	u.drop(ses)
 }
 
-// drop closes a session, so that the next call starts a new one.
 func (u *upstream) drop(ses *session) {
 	u.mu.Lock()
 	if u.session == ses {
@@ -173,7 +161,6 @@ func (u *upstream) drop(ses *session) {
 	ses.client.Close()
 }
 
-// close stops the connection for good and waits for a start that runs.
 func (u *upstream) close() {
 	u.mu.Lock()
 	u.closed = true
@@ -188,7 +175,6 @@ func (u *upstream) close() {
 	}
 }
 
-// call runs a tool. The session stays open for as long as it takes.
 func (u *upstream) call(ctx context.Context, ses *session, tool string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	u.mu.Lock()
 	ses.calls++
@@ -208,12 +194,10 @@ func (u *upstream) toolList() []*mcp.Tool {
 	return u.tools
 }
 
-// refreshTools reads the tool list again after the server said that it
-// changed.
 func (u *upstream) refreshTools(ses *session) {
 	ctx, cancel := context.WithTimeout(context.Background(), u.svc.opts.ConnectTimeout)
 	defer cancel()
-	ses.listing.Lock() // an older list must not come last
+	ses.listing.Lock()
 	defer ses.listing.Unlock()
 	tools, err := ses.listTools(ctx)
 	u.mu.Lock()
@@ -226,12 +210,10 @@ func (u *upstream) refreshTools(ses *session) {
 		return
 	}
 	u.tools = tools
-	u.setStatus(Status{State: "ok", Auth: ses.auth})
+	u.setStatusLocked(Status{State: "ok", Auth: ses.auth})
 }
 
-// setStatus keeps and reports a status with the tools that are known. The
-// caller holds mu.
-func (u *upstream) setStatus(st Status) {
+func (u *upstream) setStatusLocked(st Status) {
 	st.Tools = toolInfos(u.tools)
 	u.status = st
 	u.svc.tell(u.conn.ID, st)

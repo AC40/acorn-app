@@ -12,26 +12,19 @@ import (
 	"acorn/internal/store"
 )
 
-// ErrBadReply is returned for a reply to a message the server cannot quote.
 var ErrBadReply = errors.New("invalid reply")
 
-// Lengths of quoted text.
 const (
-	replyExcerptRunes   = 200  // stored with the message, shown in the quote bar
-	replyPromptRunes    = 160  // what the brain gets
-	replyPartRunes      = 4000 // a part the user selected: stored and given to the brain in full
+	replyExcerptRunes   = 200
+	replyPromptRunes    = 160
+	ReplyPartRunes      = 4000
 	reactionQuoteRunes  = 60
 	maxReactionsInLine  = 3
 	reactionsSeenPrefix = "reactions_seen:"
 )
 
-// oneLine collapses white space, so a quote stays on one line.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// replyRef checks the message a new user message answers and makes the
-// reference stored with it. The quoted item must be a message of the same
-// thread. quote is the part of it the user selected, as shown on screen
-// (without Markdown marks, so it is not looked up in the item); "" for all.
 func (e *Engine) replyRef(ctx context.Context, bot domain.Bot, itemID, quote string) (*domain.ReplyRef, error) {
 	if itemID == "" {
 		return nil, nil
@@ -49,9 +42,6 @@ func (e *Engine) replyRef(ctx context.Context, bot domain.Bot, itemID, quote str
 	switch it.Kind {
 	case domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun:
 	case domain.KindToolCall, domain.KindTasks:
-		// The answer to an inbox note: it points at the notify_user call (or at
-		// the card of the background task that sent it) and
-		// brings the text of the note as the quote.
 		if strings.TrimSpace(quote) == "" {
 			return nil, fmt.Errorf("%w: only messages can be quoted", ErrBadReply)
 		}
@@ -60,14 +50,12 @@ func (e *Engine) replyRef(ctx context.Context, bot domain.Bot, itemID, quote str
 	}
 	ref := &domain.ReplyRef{ItemID: it.ID, Seq: it.Seq, Author: it.Author, Excerpt: excerptOf(it, replyExcerptRunes)}
 	if quote = strings.TrimSpace(quote); quote != "" {
-		ref.Quote = domain.Truncate(quote, replyPartRunes)
+		ref.Quote = domain.Truncate(quote, ReplyPartRunes)
 		ref.Excerpt = domain.Truncate(oneLine(quote), replyExcerptRunes)
 	}
 	return ref, nil
 }
 
-// replyQuoted is the quoted text the brain gets: a selected part in full,
-// else the start of the message.
 func replyQuoted(r *domain.ReplyRef) string {
 	if r.Quote != "" {
 		return r.Quote
@@ -75,7 +63,6 @@ func replyQuoted(r *domain.ReplyRef) string {
 	return domain.Truncate(r.Excerpt, replyPromptRunes)
 }
 
-// excerptOf is the start of an item's text on one line.
 func excerptOf(it domain.Item, n int) string {
 	text := oneLine(domain.Deref(it.Text))
 	if text == "" && it.Kind == domain.KindUserMessage {
@@ -93,7 +80,6 @@ func excerptOf(it domain.Item, n int) string {
 	return domain.Truncate(text, n)
 }
 
-// authorPhrase names the author of a quoted item from the bot's side.
 func (e *Engine) authorPhrase(ctx context.Context, bot domain.Bot, a domain.Author) string {
 	switch a.Type {
 	case domain.AuthorUser:
@@ -115,7 +101,6 @@ func (e *Engine) authorPhrase(ctx context.Context, bot domain.Bot, a domain.Auth
 	return "an earlier message"
 }
 
-// replyLine tells the brain which message the user answers. "" for none.
 func (e *Engine) replyLine(ctx context.Context, bot domain.Bot, r *domain.ReplyRef) string {
 	if r == nil {
 		return ""
@@ -127,32 +112,27 @@ func (e *Engine) replyLine(ctx context.Context, bot domain.Bot, r *domain.ReplyR
 	return fmt.Sprintf("[The user replies to %s%s (#%d): %q]\n\n", what, e.authorPhrase(ctx, bot, r.Author), r.Seq, replyQuoted(r))
 }
 
-// toldReactions says which reactions a prompt tells: those from since to upTo.
 type toldReactions struct {
-	key         string // "" = the prompt tells of none
+	key         string
 	since, upTo time.Time
 }
 
-// setReactionsTold remembers up to when the bot knows the reactions.
 func (e *Engine) setReactionsTold(ctx context.Context, key string, upTo time.Time) {
 	if key == "" {
 		return
 	}
-	// Not as JSON (saveState): earlier versions wrote the time alone.
 	if err := e.Store.SetSetting(ctx, key, upTo.UTC().Format(time.RFC3339Nano)); err != nil {
 		e.Log.Error("engine: save a state", "key", key, "err", err)
 	}
 }
 
-// reactionLine reports the user's reactions to the bot's messages that it was
-// not told of yet, in one short line ("" when there are none).
 func (e *Engine) reactionLine(ctx context.Context, bot domain.Bot) (string, toldReactions) {
 	s := domain.ChatSession(bot.ID)
 	if g, err := e.Store.GroupByThread(ctx, bot.ThreadID); err == nil {
-		s = domain.GroupSession(bot.ID, g.ID) // a group's thread is counted apart
+		s = domain.GroupSession(bot.ID, g.ID)
 	}
 	key := reactionsSeenPrefix + s.String()
-	told := toldReactions{key: key, upTo: domain.Now()} // reactions carry real times
+	told := toldReactions{key: key, upTo: domain.Now()}
 	v, err := e.Store.Setting(ctx, key)
 	if err != nil {
 		return "", toldReactions{}
@@ -167,7 +147,7 @@ func (e *Engine) reactionLine(ctx context.Context, bot domain.Bot) (string, told
 	var parts []string
 	for _, it := range items {
 		if it.Author.Type != domain.AuthorBot || domain.Deref(it.Author.ID) != bot.ID {
-			continue // only reactions to the bot's own messages
+			continue
 		}
 		var emoji []string
 		for _, r := range it.Reactions {

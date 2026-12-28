@@ -47,7 +47,6 @@ func senderChecked(raw, from string) bool {
 
 var addrRe = regexp.MustCompile(`[A-Za-z0-9._%+\-=!#$&'*/?^{|}~]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 
-// addressesIn finds the email addresses in header values (lowercase).
 func addressesIn(values ...string) []string {
 	var out []string
 	for _, v := range values {
@@ -65,11 +64,8 @@ func addressesIn(values ...string) []string {
 	return out
 }
 
-// matchesAddress reports whether addr matches one of the patterns: an
-// address (case-insensitive) or a glob such as "bot+*@example.com".
 func matchesAddress(addr string, patterns []string) bool {
 	addr = strings.ToLower(strings.TrimSpace(addr))
-	// bot+news@example.com also counts as bot@example.com.
 	base := addr
 	if at := strings.LastIndexByte(addr, '@'); at > 0 {
 		if plus := strings.IndexByte(addr[:at], '+'); plus > 0 {

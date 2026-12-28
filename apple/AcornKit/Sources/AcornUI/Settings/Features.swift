@@ -1,16 +1,11 @@
 import AcornSpeech
 import SwiftUI
 
-// Settings › Features: the parts of Acorn that can be on or off, and which
-// bots use them. A new one gets a case in `AppFeature`.
-
 enum AppFeature: String, CaseIterable, Identifiable {
-    /// The ones with a switch, see `feature`.
     case routines, meetings, tasks, pages, skills, voice, channels
     case chief, computer
     var id: String { rawValue }
 
-    /// Set for a part that can be turned off as a whole.
     var feature: Feature? { Feature(rawValue: rawValue) }
     var isPlural: Bool { self != .voice }
 
@@ -28,7 +23,6 @@ enum AppFeature: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What it is, for somebody who does not use it yet.
     var purpose: String {
         switch self {
         case .chief: String(localized: "One bot tracks your email, calendar, and open tasks")
@@ -131,7 +125,6 @@ struct FeaturesView: View {
         .accessibilityIdentifier("features.\(f.rawValue)")
     }
 
-    /// The bots that use it now.
     private func bots(_ f: AppFeature) -> [Bot] {
         let ids: Set<String> = switch f {
         case .chief: chiefs
@@ -176,11 +169,7 @@ struct FeaturesView: View {
     }
 }
 
-// MARK: - What does not work
-
 extension AcornStore {
-    /// The pages of Settings where something the user set up does not work. Their
-    /// rows have a dot in the list; the page itself says what it is.
     var troubledPages: Set<SettingsSection> {
         guard maySetUp else { return [] }
         var pages: Set<SettingsSection> = []

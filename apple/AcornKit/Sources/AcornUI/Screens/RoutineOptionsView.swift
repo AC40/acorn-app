@@ -1,17 +1,9 @@
 import SwiftUI
 
-// The parts of the routine screens for its options: how it runs, when it
-// ends, what it missed, what it reported, and examples to start from.
-
-// MARK: - Editor
-
-/// "How it runs" and "End" in the routine editor.
 struct RoutineOptionFields: View {
     @Binding var options: RoutineOptions
     var botId: String
-    /// It has a schedule, so runs can be missed.
     var scheduled: Bool
-    /// Runs so far, for "3 of 10 done".
     var runCount = 0
     @Environment(AcornStore.self) private var store
 
@@ -71,14 +63,12 @@ struct RoutineOptionFields: View {
         }
     }
 
-    /// "Last day" counts to its end.
     static func endOfDay(_ date: Date, calendar: Calendar = .current) -> Date {
         let start = calendar.startOfDay(for: date)
         return (calendar.date(byAdding: .day, value: 1, to: start) ?? date).addingTimeInterval(-1)
     }
 }
 
-/// The examples as rows: a tap opens the editor with one filled in.
 struct RoutineExampleList: View {
     var choose: (RoutineExample) -> Void
 
@@ -112,7 +102,6 @@ struct RoutineExampleList: View {
     }
 }
 
-/// "Start from an example" in the editor of a new routine.
 struct RoutineExampleMenu: View {
     var choose: (RoutineExample) -> Void
 
@@ -132,10 +121,7 @@ struct RoutineExampleMenu: View {
     }
 }
 
-// MARK: - State in words
-
 extension Routine {
-    /// The options that differ from the default, in words.
     func optionWords(model: (Brain) -> String) -> [String] {
         let o = options
         var parts: [String] = []
@@ -154,7 +140,6 @@ extension Routine {
         return parts
     }
 
-    /// Why it stopped by itself, or nil.
     var endedText: String? {
         guard !enabled, endedAt != nil else { return nil }
         switch endedReason {
@@ -176,8 +161,6 @@ extension Routine {
     }
 }
 
-/// One line about a routine that needs a look: it paused itself or missed
-/// runs. With Resume where that helps.
 struct RoutineStateLine: View {
     var routine: Routine
     @Environment(AcornStore.self) private var store
@@ -214,10 +197,6 @@ struct RoutineStateLine: View {
     }
 }
 
-// MARK: - Reports
-
-/// What the routine told the user before, and "Forget". The runs get the
-/// last of these, so that they do not say the same again.
 struct RoutineReportsSection: View {
     var routine: Routine
     @Environment(AcornStore.self) private var store
@@ -283,12 +262,8 @@ struct RoutineReportsSection: View {
     }
 }
 
-// MARK: - Sheets from the thread
-
-/// A routine sheet over the main window, opened from a card in a thread.
 public enum RoutineSheet: Identifiable, Hashable, Sendable {
     case detail(String)
-    /// "Edit" on a routine a bot suggested.
     case suggestion(Item)
 
     public var id: String {
@@ -311,7 +286,6 @@ struct RoutineSheetView: View {
 }
 
 extension View {
-    /// The routine sheets of the main window (Mac) or the tabs (iPhone).
     func routineSheets(_ app: AppModel, store: AcornStore) -> some View {
         sheet(item: Binding(get: { app.routineSheet }, set: { app.routineSheet = $0 })) { s in
             RoutineSheetView(sheet: s).environment(store).environment(app)

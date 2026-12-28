@@ -20,7 +20,7 @@ func summaryChunk(text string) string {
 
 func TestCompact(t *testing.T) {
 	for name, c := range map[string]struct {
-		agent []string // what the agent sends
+		agent []string
 		want  string
 		err   string
 	}{
@@ -62,7 +62,6 @@ func TestCompactNeedsTheCommand(t *testing.T) {
 	}
 }
 
-// A compaction that the agent starts by itself is told to the host.
 func TestCompactionByTheAgentIsReported(t *testing.T) {
 	h := &recHost{}
 	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)

@@ -24,7 +24,6 @@ func TestWords(t *testing.T) {
 			t.Errorf("%q: %q %v", in, got, ok)
 		}
 	}
-	// A session file is JSON in lines; it must stay that.
 	line := `{"a":"door\n5093","b":[1,"expects a\ngirl"]}`
 	got, _ := w.clean(line)
 	var v map[string]any
@@ -39,8 +38,6 @@ func TestWords(t *testing.T) {
 	}
 }
 
-// A name and a phrase that starts with it are both forgotten, also where the
-// phrase goes on as another word.
 func TestEachWordIsLookedForAlone(t *testing.T) {
 	w := newWords([]string{"Anna Berg", "Anna", "Berg 5"})
 	for in, want := range map[string]string{
@@ -55,7 +52,6 @@ func TestEachWordIsLookedForAlone(t *testing.T) {
 	}
 }
 
-// JSON writes some letters in another way.
 func TestWordsWithSignsInJSON(t *testing.T) {
 	w := newWords([]string{"R&D budget", "Mia", `the "blue" room`, "Zoë"})
 	for _, text := range []string{"the R&D budget is low", `in the "blue" room`, "for Ida&Mia"} {
@@ -63,7 +59,7 @@ func TestWordsWithSignsInJSON(t *testing.T) {
 		if got, ok := w.json(raw); !ok || !strings.Contains(string(got), Gone) {
 			t.Errorf("data: %s", got)
 		}
-		got, ok := w.clean(string(raw)) // a stored value that is cleaned as text
+		got, ok := w.clean(string(raw))
 		if !ok || !json.Valid([]byte(got)) || !strings.Contains(got, Gone) {
 			t.Errorf("text: %s", got)
 		}
@@ -91,8 +87,8 @@ func TestHiddenKnowsTheTime(t *testing.T) {
 		want string
 	}{
 		{item("a", "t0", "code 5093", at.Add(-time.Hour)), "code [forgotten]"},
-		{item("b", "t1", "forgot 5093", at.Add(time.Second)), "forgot [forgotten]"}, // the turn that forgets
-		{item("c", "t2", "new code 5093", at.Add(time.Hour)), "new code 5093"},      // said again
+		{item("b", "t1", "forgot 5093", at.Add(time.Second)), "forgot [forgotten]"},
+		{item("c", "t2", "new code 5093", at.Add(time.Hour)), "new code 5093"},
 		{item("m1", "t0", "she knows", at.Add(-time.Hour)), goneMessage},
 	} {
 		if got := domain.Deref(h.Item(c.it).Text); got != c.want {
@@ -111,8 +107,6 @@ func TestWordsInNumbersAndKeys(t *testing.T) {
 	}
 }
 
-// A phone number or a long code is the same one in another spelling; a short
-// number and a longer one are not.
 func TestWordsNumbersInOtherSpellings(t *testing.T) {
 	w := newWords([]string{"0201 555 0142", "49.800"})
 	for in, want := range map[string]string{

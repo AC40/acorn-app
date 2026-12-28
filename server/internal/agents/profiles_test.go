@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// Bots share the operator's sign-in, but not the connections of that account.
 func TestClaudeBotsGetNoAccountConnections(t *testing.T) {
 	for on, want := range map[bool]string{false: "false", true: "true"} {
 		s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir(), ClaudeAIConnections: on})
@@ -55,8 +54,6 @@ func TestCodexHookConfig(t *testing.T) {
 	}
 }
 
-// A bot that is stopped while Codex is asked for its hook does not wait for
-// the answer.
 func TestCodexHookEndsWithTheCall(t *testing.T) {
 	s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir()})
 	if err != nil {

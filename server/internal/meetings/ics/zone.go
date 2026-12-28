@@ -9,10 +9,8 @@ import (
 	"time"
 )
 
-// zoneRules are the rules that a calendar gives for a zone of its own.
 type zoneRules struct{ standard, daylight zonePart }
 
-// zonePart is a STANDARD or DAYLIGHT part.
 type zonePart struct {
 	offset, start, rule string
 }
@@ -28,8 +26,6 @@ func (z *zonePart) read(p prop) {
 	}
 }
 
-// replace takes another part of the same kind. Of several, one that goes on
-// every year counts, else the last one: the others are from the past.
 func (z *zonePart) replace(by zonePart) {
 	_, on := by.change()
 	_, was := z.change()
@@ -38,7 +34,6 @@ func (z *zonePart) replace(by zonePart) {
 	}
 }
 
-// seconds east of UTC.
 func (z zonePart) seconds() (int, bool) {
 	o := z.offset
 	if len(o) < 5 || o[0] != '+' && o[0] != '-' {
@@ -56,8 +51,6 @@ func (z zonePart) seconds() (int, bool) {
 	return s, true
 }
 
-// change writes when this part begins each year, as in a TZ variable:
-// "M10.5.0/3:00:00" is the last Sunday of October at 3.
 func (z zonePart) change() (string, bool) {
 	t, day, ok := parseTime(strings.TrimSuffix(z.start, "Z"), time.UTC)
 	if !ok || day || z.rule == "" || strings.Contains(z.rule, "UNTIL=") {
@@ -89,7 +82,7 @@ func (z zonePart) change() (string, bool) {
 			if n, err := strconv.Atoi(v[:len(v)-2]); err == nil {
 				week = n
 			}
-		case "BYMONTHDAY": // "SU" and the days 8 to 14 are the second Sunday
+		case "BYMONTHDAY":
 			var days []int
 			for _, x := range strings.Split(v, ",") {
 				if n, err := strconv.Atoi(x); err == nil {
@@ -112,7 +105,6 @@ func (z zonePart) change() (string, bool) {
 	return fmt.Sprintf("M%d.%d.%d/%s", month, week, weekday, t.Format("15:04:05")), true
 }
 
-// location makes a zone of the rules, nil when they say nothing.
 func (z *zoneRules) location(name string) *time.Location {
 	if z == nil {
 		return nil
@@ -142,13 +134,12 @@ func (z *zoneRules) location(name string) *time.Location {
 	return l
 }
 
-// zoneFile is a time zone file (RFC 8536) with nothing in it but a rule.
 func zoneFile(offset int, rule string) []byte {
 	var b []byte
 	for range 2 { // once for old readers, once for the others
 		b = append(b, "TZif2"...)
 		b = append(b, make([]byte, 15)...)
-		for _, n := range []uint32{0, 0, 0, 0, 1, 4} { // one kind of time, a name of 4 bytes
+		for _, n := range []uint32{0, 0, 0, 0, 1, 4} {
 			b = binary.BigEndian.AppendUint32(b, n)
 		}
 		b = binary.BigEndian.AppendUint32(b, uint32(int32(offset)))

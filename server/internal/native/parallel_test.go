@@ -18,7 +18,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// calls is one answer with several calls; each is "id tool".
 func calls(input string, uses ...string) ChatResponse {
 	m := Message{Role: "assistant"}
 	for _, u := range uses {
@@ -62,7 +61,7 @@ func TestReadsRunTogether(t *testing.T) {
 		fast := make(chan struct{})
 		r.addTool("slow", true, func(context.Context) toolResult {
 			select {
-			case <-fast: // the second call has run while this one is at work
+			case <-fast:
 				return toolResult{Text: "one"}
 			case <-time.After(5 * time.Second):
 				return toolResult{Text: "alone", IsError: true}
@@ -113,7 +112,6 @@ func TestReadsHaveALimit(t *testing.T) {
 	})
 }
 
-// A write waits for the reads before it, and the reads after it see it.
 func TestWritesStayInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, p := opened(t, &host{}, calls("{}", "a look", "b look", "c write", "d look", "e look", "f write", "g look"), say("ok"))
@@ -163,7 +161,6 @@ func TestCancelEndsAllReads(t *testing.T) {
 	if n := began.Load(); n != maxParallel {
 		t.Errorf("%d calls began", n)
 	}
-	// Every call has a result, or the next request is refused.
 	results := map[string]bool{}
 	for _, m := range r.history {
 		for _, p := range m.Parts {
@@ -188,9 +185,8 @@ func TestCancelEndsAllReads(t *testing.T) {
 	}
 }
 
-// Only tools that Acorn itself says answer at once.
 func TestWhatRunsTogether(t *testing.T) {
-	server := func(names ...string) string { // a + says that the tool answers at once
+	server := func(names ...string) string {
 		s := mcp.NewServer(&mcp.Implementation{Name: "x", Version: "1"}, nil)
 		for _, n := range names {
 			n, atOnce := strings.CutSuffix(n, "+")

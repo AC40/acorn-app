@@ -5,7 +5,6 @@ import Testing
 @testable import AcornUI
 
 #if os(iOS)
-/// The iPad's window changes between a sidebar and the iPhone's tabs.
 @Suite("iPad navigation")
 struct PadNavigationTests {
     private func app() async -> AppModel { await Stage.app() }
@@ -62,7 +61,7 @@ struct PadNavigationTests {
         #expect(app.phonePath.count == 1 && app.phonePath != [.chat("bot_pip")] && app.phoneTab == .bots)
         app.phonePath = []
         let before = app.composerFocusToken
-        app.performFromMenu(.focusMessage) // no chat is open
+        app.performFromMenu(.focusMessage)
         #expect(app.composerFocusToken == before)
     }
 

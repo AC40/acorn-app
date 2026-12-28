@@ -7,14 +7,12 @@ import (
 	"acorn/internal/domain"
 )
 
-// CreateUpload stores an upload record.
 func (s *Store) CreateUpload(ctx context.Context, u domain.Upload) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO uploads (id, name, mime_type, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		u.ID, u.Name, u.MimeType, u.Size, u.Path, ms(u.CreatedAt))
 	return err
 }
 
-// Upload returns one upload.
 func (s *Store) Upload(ctx context.Context, id string) (u domain.Upload, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT id, name, mime_type, size, path, created_at FROM uploads WHERE id = ?`, id).
 		Scan(&u.ID, &u.Name, &u.MimeType, &u.Size, &u.Path, asTime(&u.CreatedAt))
@@ -22,8 +20,6 @@ func (s *Store) Upload(ctx context.Context, id string) (u domain.Upload, err err
 	return u, notFound(err)
 }
 
-// UploadsOfThread lists the uploads the messages of the thread of a bot or a
-// group carry, and those of its background tasks.
 func (s *Store) UploadsOfThread(ctx context.Context, threadID string) ([]string, error) {
 	return list(ctx, s.db, scanText, `SELECT u.id FROM uploads u WHERE EXISTS
 		(SELECT 1 FROM items i WHERE (i.thread_id = ?1 OR i.thread_id IN (SELECT t.thread_id FROM tasks t
@@ -31,9 +27,6 @@ func (s *Store) UploadsOfThread(ctx context.Context, threadID string) ([]string,
 			AND i.data IS NOT NULL AND instr(i.data, u.id) > 0)`, threadID)
 }
 
-// DropUnusedUpload removes the row of an upload that no item and no kept
-// version of a page names any more and returns its path ("" when it is still
-// used).
 func (s *Store) DropUnusedUpload(ctx context.Context, id string) (string, error) {
 	var path string
 	err := s.tx(ctx, func(tx *sql.Tx) error {

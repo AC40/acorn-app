@@ -1,8 +1,3 @@
-// Package skills keeps the skill library: folders in the Agent Skills format
-// (data/skills/<name>/SKILL.md with YAML frontmatter name and description,
-// then markdown instructions; more files may sit next to it). Every bot can
-// read the folder; the engine lists skills in the system prompt and attaches
-// a skill's SKILL.md to a turn when the user invokes it ($name or a mention).
 package skills
 
 import (
@@ -26,51 +21,42 @@ import (
 	"acorn/internal/offers"
 )
 
-// FileName is the instructions file of a skill.
 const FileName = "SKILL.md"
 
-// MaxSize caps a SKILL.md.
 const MaxSize = 256 << 10
 
-// MaxNameLen and MaxDescriptionLen follow the Agent Skills format.
 const (
 	MaxNameLen        = 64
 	MaxDescriptionLen = 1024
 )
 
-// Sources of a skill.
 const (
 	SourceUser = "user"
 	SourceBot  = "bot"
 )
 
-// Errors. ErrInvalid wraps the reason a SKILL.md is refused.
 var (
 	ErrInvalid  = errors.New("invalid skill")
 	ErrNotFound = errors.New("there is no such skill")
 	ErrExists   = errors.New("a skill with this name already exists")
-	// ErrNoImport: it was installed, or it lay there for too long.
 	ErrNoImport = errors.New("this import is no longer open")
 )
 
-// Skill is the protocol type.
 type Skill struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
-	Path        string    `json:"path"` // absolute folder path on the server
+	Path        string    `json:"path"`
 	Source      string    `json:"source"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
-	Origin      *Origin   `json:"origin,omitempty"` // nil: written here
+	Origin      *Origin   `json:"origin,omitempty"`
 }
 
-// WithContent is a skill and its SKILL.md text.
 type WithContent struct {
 	Skill
 	Content string `json:"content"`
 }
 
-// Meta is the frontmatter of a SKILL.md.
 type Meta struct {
 	Name        string
 	Description string
@@ -78,15 +64,12 @@ type Meta struct {
 
 var nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// ValidName reports whether n is a skill name: lowercase letters, digits and
-// single hyphens between them, at most 64 characters.
 func ValidName(n string) bool { return len(n) <= MaxNameLen && nameRE.MatchString(n) }
 
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
-// Parse reads and checks the frontmatter of a SKILL.md.
 func Parse(content string) (Meta, error) {
 	if len(content) > MaxSize {
 		return Meta{}, invalid("SKILL.md is larger than %d KB", MaxSize>>10)
@@ -109,10 +92,6 @@ func Parse(content string) (Meta, error) {
 	return m, nil
 }
 
-// frontmatter returns the top-level scalar keys of the YAML block at the
-// start of content. It understands plain, quoted and block (| and >)
-// scalars; nested maps and lists are skipped. It is not a full YAML parser,
-// only enough for the Agent Skills fields.
 func frontmatter(content string) (map[string]string, bool) {
 	content = strings.TrimPrefix(content, "\uFEFF")
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
@@ -142,7 +121,6 @@ func frontmatter(content string) (map[string]string, bool) {
 		}
 		key = strings.TrimSpace(key)
 		val = strings.TrimSpace(val)
-		// Block scalars and plain scalars continued on indented lines.
 		var cont []string
 		j := i + 1
 		for ; j < len(body); j++ {
@@ -157,7 +135,6 @@ func frontmatter(content string) (map[string]string, bool) {
 			out[key] = blockScalar(val[0] == '|', cont)
 			i = j - 1
 		case val == "":
-			// A map or list follows (e.g. metadata:); not a scalar.
 			i = j - 1
 		default:
 			if v, ok := unquote(val); ok {
@@ -234,11 +211,10 @@ func stripComment(v string) string {
 	return v
 }
 
-// Library is the skill folder data/skills.
 type Library struct {
 	dir string
 	bus events.Publisher
-	web *http.Client // fetches skills by URL
+	web *http.Client
 
 	mu sync.Mutex
 
@@ -246,16 +222,12 @@ type Library struct {
 	held heldImports
 }
 
-// New returns the library in dir (created on first write). web fetches the
-// skills that the user names by an address.
 func New(dir string, bus events.Publisher, web *http.Client) *Library {
 	return &Library{dir: dir, bus: bus, web: web, open: offers.New(func(*Import) {}), held: heldImports{by: map[string]*Import{}}}
 }
 
-// Dir is the folder that holds every skill.
 func (l *Library) Dir() string { return l.dir }
 
-// index keeps what the files cannot tell: who added a skill and when.
 type indexEntry struct {
 	Source    string    `json:"source"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -312,8 +284,6 @@ func writeAtomic(path string, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// List returns the installed skills by name. Folders without a valid
-// SKILL.md are left out.
 func (l *Library) List(ctx context.Context) ([]Skill, error) {
 	des, err := os.ReadDir(l.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -322,7 +292,7 @@ func (l *Library) List(ctx context.Context) ([]Skill, error) {
 	if err != nil {
 		return nil, err
 	}
-	idx, _ := l.readIndex() // without it only the source and the dates are missing
+	idx, _ := l.readIndex()
 	out := []Skill{}
 	for _, de := range des {
 		if !ValidName(de.Name()) {
@@ -338,12 +308,11 @@ func (l *Library) List(ctx context.Context) ([]Skill, error) {
 	return out, nil
 }
 
-// Get returns one skill with its SKILL.md.
 func (l *Library) Get(ctx context.Context, name string) (WithContent, error) {
 	if !ValidName(name) {
 		return WithContent{}, ErrNotFound
 	}
-	idx, _ := l.readIndex() // see List
+	idx, _ := l.readIndex()
 	s, content, err := l.load(name, idx)
 	if err != nil {
 		return WithContent{}, err
@@ -383,7 +352,6 @@ func (l *Library) load(name string, idx map[string]indexEntry) (Skill, string, e
 		if !e.CreatedAt.IsZero() {
 			s.CreatedAt = e.CreatedAt
 		}
-		// A SKILL.md edited by hand later is newer than the index.
 		if e.UpdatedAt.After(s.UpdatedAt) {
 			s.UpdatedAt = e.UpdatedAt
 		}
@@ -394,8 +362,6 @@ func (l *Library) load(name string, idx map[string]indexEntry) (Skill, string, e
 	return s, string(b), nil
 }
 
-// Create adds a new skill from a full SKILL.md. The name comes from the
-// frontmatter; ErrExists when it is taken.
 func (l *Library) Create(ctx context.Context, content, source string) (Skill, error) {
 	m, err := Parse(content)
 	if err != nil {
@@ -406,11 +372,9 @@ func (l *Library) Create(ctx context.Context, content, source string) (Skill, er
 	if l.exists(m.Name) {
 		return Skill{}, ErrExists
 	}
-	return l.write(m.Name, content, "created", func(e *indexEntry, now time.Time) { *e = indexEntry{Source: source, CreatedAt: now} })
+	return l.writeLocked(m.Name, content, "created", func(e *indexEntry, now time.Time) { *e = indexEntry{Source: source, CreatedAt: now} })
 }
 
-// Replace overwrites the SKILL.md of an existing skill. The name in the
-// frontmatter must stay the same.
 func (l *Library) Replace(ctx context.Context, name, content string) (Skill, error) {
 	m, err := Parse(content)
 	if err != nil {
@@ -424,8 +388,8 @@ func (l *Library) Replace(ctx context.Context, name, content string) (Skill, err
 	if !l.exists(name) {
 		return Skill{}, ErrNotFound
 	}
-	return l.write(name, content, "updated", func(e *indexEntry, now time.Time) {
-		if e.CreatedAt.IsZero() { // a folder that was put there by hand
+	return l.writeLocked(name, content, "updated", func(e *indexEntry, now time.Time) {
+		if e.CreatedAt.IsZero() {
 			*e = indexEntry{Source: SourceUser, CreatedAt: now}
 		}
 	})
@@ -436,8 +400,7 @@ func (l *Library) exists(name string) bool {
 	return err == nil
 }
 
-// write stores a SKILL.md and its place in the index. Callers hold mu.
-func (l *Library) write(name, content, action string, entry func(e *indexEntry, now time.Time)) (Skill, error) {
+func (l *Library) writeLocked(name, content, action string, entry func(e *indexEntry, now time.Time)) (Skill, error) {
 	idx, err := l.readIndex()
 	if err != nil {
 		return Skill{}, err
@@ -460,7 +423,6 @@ func (l *Library) write(name, content, action string, entry func(e *indexEntry, 
 	return s, nil
 }
 
-// Delete removes a skill folder with all its files.
 func (l *Library) Delete(ctx context.Context, name string) error {
 	if !ValidName(name) {
 		return ErrNotFound
@@ -487,14 +449,8 @@ func (l *Library) publish(name, action string) {
 	l.bus.Publish(events.TypeSkillsChanged, map[string]string{"name": name, "action": action})
 }
 
-// tokenRE finds $name tokens: a $ at the start or after a character that
-// cannot be part of a word, then a name, then no more name characters.
 var tokenRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_$])\$([a-z0-9][a-z0-9-]*)`)
 
-// Tokens returns the distinct $names in text that could be skill names, in
-// order. A trailing hyphen is not part of a name ("$pdf-" is "pdf"). Tokens
-// followed by a letter, digit or underscore ($pdf_x, $5x is "5x") are taken
-// whole; callers keep only names of installed skills.
 func Tokens(text string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -503,7 +459,7 @@ func Tokens(text string) []string {
 		if next := m[3]; next < len(text) {
 			c := text[next]
 			if c == '_' || (c >= 'A' && c <= 'Z') {
-				continue // part of a longer word, e.g. $HOME or $pdf_x
+				continue
 			}
 		}
 		if !ValidName(name) || seen[name] {

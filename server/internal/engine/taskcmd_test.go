@@ -10,8 +10,6 @@ import (
 	"acorn/internal/files"
 )
 
-// The server writes the log of a command, and the folder belongs to the bot:
-// a link it puts there must not lead the server to another file.
 func TestCommandLogDoesNotFollowALinkOfTheBot(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "One", Command: "echo made"}, {Title: "Two", Command: "echo made"}, {Title: "Three", Command: "echo made"}}}}, nil)
@@ -39,7 +37,7 @@ func TestCommandLogDoesNotFollowALinkOfTheBot(t *testing.T) {
 	}
 	for _, err := range []error{
 		os.Symlink(profile, filepath.Join(folder(0), "output.log")),
-		os.Symlink(outside, folder(1)), // the whole folder is a link
+		os.Symlink(outside, folder(1)),
 		os.Link(profile, filepath.Join(folder(2), "output.log")),
 	} {
 		if err != nil {

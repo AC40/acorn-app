@@ -1,9 +1,5 @@
 import Foundation
 
-// A bot as the user's chief of staff: `/api/chief` and the event
-// `chief.updated`. One switch; the server keeps the list of open work, the
-// routines behind it and the limits on interruptions.
-
 public enum ToldFeedback: String, OpenEnum, CaseIterable {
     case notUseful = "not_useful", sooner, always, note
     public static let unknownValue = ToldFeedback.note
@@ -27,15 +23,11 @@ public struct ChiefLesson: Codable, Hashable, Identifiable, Sendable {
 public struct ChiefOfStaff: Codable, Hashable, Sendable {
     @Lenient public var botId: String
     @Lenient public var on: Bool
-    /// Whether the open work list is active (nil from older servers → true).
     public var workList: Bool?
-    /// "07:00", in the user's time zone.
     @Lenient public var briefAt: String
-    /// Interruptions a day.
     @Lenient public var budget: Int
     @Lenient public var quietFrom: String
     @Lenient public var quietTo: String
-    /// How many mail accounts it can read. Without one it sees little.
     @Lenient public var mail: Int
     @Lenient public var calendar: Bool
     @Lenient public var open: Int
@@ -43,7 +35,6 @@ public struct ChiefOfStaff: Codable, Hashable, Sendable {
 
     public var hasWorkList: Bool { workList ?? true }
 
-    /// "07:00" → 7 and 0.
     public static func clock(_ text: String) -> (hour: Int, minute: Int) {
         let p = text.split(separator: ":").compactMap { Int($0) }
         guard p.count == 2, (0..<24).contains(p[0]), (0..<60).contains(p[1]) else { return (7, 0) }
@@ -80,28 +71,23 @@ public enum OpenWorkState: String, OpenEnum {
     public static let unknownValue = OpenWorkState.open
 }
 
-/// One open thing: a promise, a deadline, something somebody waits for.
 public struct WorkItem: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var what: String
     public var who: String?
     @Lenient public var owner: OpenWorkOwner
     public var due: Date?
-    /// Only the day of `due` is known.
     @Lenient public var dayOnly: Bool
     public var note: String?
-    /// "chat", "user" (typed into the list), or what the bot had read.
     @Lenient public var source: String
     @Lenient public var state: OpenWorkState
     public var closed: String?
 
-    /// It is past its time; a day counts until it is over.
     public func isLate(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         guard state == .open, let due else { return false }
         return dayOnly ? calendar.startOfDay(for: due) < calendar.startOfDay(for: now) : due < now
     }
 
-    /// "Today 17:00", "Tomorrow", "Fri 19 Mar".
     public func dueText(now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String? {
         guard let due else { return nil }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: due)).day ?? 0
@@ -117,7 +103,6 @@ public struct WorkItem: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
-    /// "Anna Berg · Tomorrow 17:00"
     public func detail(now: Date = Date()) -> String {
         [who.flatMap { $0.isEmpty ? nil : $0 }.map { owner == .other ? String(localized: "\($0) has to do it") : $0 }, dueText(now: now)].compactMap(\.self).joined(separator: " · ")
     }
@@ -128,7 +113,6 @@ public struct WorkLists: Codable, Hashable, Sendable {
     @Lenient public var closed: [WorkItem]
 }
 
-/// New work, or a change of some of its fields.
 public struct WorkInput: Codable, Hashable, Sendable {
     public var what: String?
     public var who: String?
@@ -145,7 +129,6 @@ public struct WorkInput: Codable, Hashable, Sendable {
         self.state = state
     }
 
-    /// The `due` the server takes: a time, a day, or "" for none.
     public static func due(_ date: Date?, dayOnly: Bool, calendar: Calendar = .current) -> String {
         guard let date else { return "" }
         if dayOnly {
@@ -157,19 +140,16 @@ public struct WorkInput: Codable, Hashable, Sendable {
 }
 
 public enum ToldState: String, OpenEnum {
-    /// `held` waits for the next brief; `brief`: it was in one.
     case sent, held, brief
     public static let unknownValue = ToldState.sent
 }
 
-/// Something the bot told the user, or wanted to.
 public struct Told: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var title: String
     @Lenient public var text: String
     @Lenient public var whyNow: String
     @Lenient public var state: ToldState
-    /// Why it did not interrupt.
     public var reason: String?
     public var feedback: ToldFeedback?
     public var itemId: String?
@@ -177,7 +157,6 @@ public struct Told: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension Item {
-    /// The interruption of a chief of staff that this message is.
     public var toldId: String? {
         guard kind == .assistantMessage else { return nil }
         return data?["told"]?["id"]?.stringValue
@@ -197,7 +176,6 @@ extension APIClient {
         struct Body: Decodable { @Lenient var told: [Told] }
         return try await request(.get, "/api/chief/\(Self.esc(bot))/told", as: Body.self).told
     }
-    /// nil takes the feedback back.
     public func toldFeedback(_ id: String, _ kind: ToldFeedback?) async throws -> Told {
         try await request(.post, "/api/chief/told/\(Self.esc(id))/feedback", body: ["kind": kind?.rawValue ?? ""])
     }
@@ -206,7 +184,6 @@ extension APIClient {
     }
 }
 
-/// What the app holds about one bot as chief of staff.
 public struct ChiefPage: Hashable, Sendable {
     public var settings: ChiefOfStaff
     public var work: WorkLists
@@ -219,7 +196,6 @@ public struct ChiefPage: Hashable, Sendable {
 }
 
 extension AcornStore {
-    /// Reads all about a bot as chief of staff.
     public func refreshChief(_ bot: String) async throws {
         async let settings = api.chief(bot)
         async let work = api.work(bot)

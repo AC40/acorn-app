@@ -1,37 +1,25 @@
 import AcornKit
 import SwiftUI
 
-/// The app lock: whether Acorn is locked now, and the settings.
-///
-/// It locks by time since Acorn was left (`AppLockPolicy`). The mark is in
-/// the shared folder, so the share sheet and Siri follow the same clock.
 @MainActor
 @Observable
 public final class AppLock {
-    /// The content is covered until the user unlocks.
     public private(set) var isLocked = false
-    /// Covered because the app is not in front (the app switcher shows it), but not locked.
     public private(set) var isCovered = false
     public private(set) var settings: AppLockSettings
     public private(set) var isAsking = false
-    /// Why the last try did not work.
     public private(set) var problem: String?
-    /// Said once after the lock turned itself off.
     public var turnedOffNotice = false
 
-    /// Hides names and text outside the app.
     public var hidesOutside: Bool { settings.hidesOutside }
 
     @ObservationIgnored let space: SharedSpace
     @ObservationIgnored let authenticator: any Authenticator
-    /// The settings changed, or it locked or unlocked.
     @ObservationIgnored var onChange: [() -> Void] = []
-    /// Acorn is the app in front.
     @ObservationIgnored private var isInFront = true
     /// Left during the system's question. Its dialog takes the front itself
     /// on the Mac, so this counts only when Acorn does not come back.
     @ObservationIgnored private var leftWhileAsking = false
-    /// The user closed the question: do not ask again by itself.
     @ObservationIgnored private var saidNo = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var beat: Task<Void, Never>?
@@ -47,23 +35,16 @@ public final class AppLock {
 
     public var kind: AuthKind { authenticator.kind() }
 
-    // MARK: In front or not
-
-    /// The app is still on screen but no longer in use: the app switcher, a
-    /// call, Control Center.
     public func resigned() {
         guard !isAsking, settings.isOn else { return }
         if settings.hidesContent { isCovered = true }
     }
 
-    /// Another app is in front, or the screen is off.
     public func left() {
         guard !isAsking else {
             leftWhileAsking = true
             return
         }
-        // The screen that goes off while another app is in front starts no
-        // new delay: it counts from when Acorn was left.
         guard isInFront else { return }
         isInFront = false
         beat?.cancel()
@@ -74,7 +55,6 @@ public final class AppLock {
         lock(after: Double(settings.delay.rawValue))
     }
 
-    /// Acorn is in front again.
     public func returned() {
         leftWhileAsking = false
         guard !isAsking else { return }
@@ -106,8 +86,6 @@ public final class AppLock {
         return result
     }
 
-    /// On the Mac the window stays beside the other apps: there it is only
-    /// covered when it locks.
     private var coversWhenLeft: Bool {
         #if os(macOS)
         false
@@ -148,18 +126,13 @@ public final class AppLock {
         changed()
     }
 
-    /// ⇧⌘L and the menu.
     public func lockNow() {
         guard settings.isOn, !isLocked else { return }
-        // The other processes must lock too.
         space.remove(.lastSeen)
         lock()
-        saidNo = true // the user just locked it: no question at once
+        saidNo = true
     }
 
-    // MARK: Unlock
-
-    /// Asks when the lock screen comes up, but not again after "Cancel".
     public func unlockIfWanted() async {
         guard isLocked, isInFront, !saidNo else { return }
         await unlock()
@@ -176,8 +149,6 @@ public final class AppLock {
             saidNo = true
             problem = why
         case .unavailable:
-            // Without a code on the device nobody could ever unlock it. (Only
-            // someone who knew the code can have taken it away.)
             change { $0.isOn = false }
             turnedOffNotice = true
             opened()
@@ -189,7 +160,6 @@ public final class AppLock {
         isCovered = false
         saidNo = false
         if isInFront { cameToFront() } else {
-            // Unlocked from the menu bar: Acorn itself is not in front.
             space.markSeen(left: true)
             lock(after: max(60, Double(settings.delay.rawValue)))
         }
@@ -198,8 +168,6 @@ public final class AppLock {
         changed()
     }
 
-    /// For Siri and Shortcuts: waits until the user unlocked Acorn. False
-    /// when they did not within `limit`.
     public func waitUntilUnlocked(limit: Duration = .seconds(60)) async -> Bool {
         guard isLocked else { return true }
         let id = UUID()
@@ -209,8 +177,6 @@ public final class AppLock {
         }
         return await withCheckedContinuation { waiters[id] = $0 }
     }
-
-    // MARK: Settings
 
     public enum ChangeError: Error, Hashable {
         case noPasscode, notConfirmed
@@ -223,19 +189,15 @@ public final class AppLock {
         }
     }
 
-    /// Lets only the owner turn a protection on or off.
     func confirmChange(on: Bool, _ reason: String) async throws(ChangeError) {
         guard kind != .none || !on else { throw .noPasscode }
         switch await ask(reason) {
         case .passed: break
-        // Without a code nobody could ever answer: what is on can only be turned off.
         case .unavailable: if on { throw .noPasscode }
         case .cancelled, .failed: throw .notConfirmed
         }
     }
 
-    /// Turning it on or off needs the owner: else anyone with the open phone
-    /// could lock its owner out, or open it for later.
     public func setOn(_ on: Bool) async throws(ChangeError) {
         guard on != settings.isOn, !isAsking else { return }
         try await confirmChange(on: on, on ? String(localized: "Turn on App Lock") : String(localized: "Turn off App Lock"))
@@ -249,7 +211,6 @@ public final class AppLock {
 
     public func setDelay(_ d: AppLockDelay) { change { $0.delay = d } }
 
-    /// Showing content again needs the owner too.
     public func setHidesContent(_ hides: Bool) async throws(ChangeError) {
         guard hides != settings.hidesContent, !isAsking else { return }
         if settings.isOn, !hides {
@@ -262,18 +223,15 @@ public final class AppLock {
         edit(&settings)
         var all = space.settings
         all.lock = settings
-        space.write(all, to: .settings)
+        space.writeSettingsFromApp(all)
         changed()
     }
 
     private func changed() { for f in onChange { f() } }
 
-    /// For the share sheet, which stands beside Acorn: Acorn itself may have
-    /// been locked or unlocked since this lock was made.
     func followSharedLock() { isLocked = space.isLocked }
 
     #if DEBUG
-    /// For pictures.
     func show(locked: Bool, problem: String? = nil) {
         isLocked = locked
         saidNo = true

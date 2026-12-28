@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Create or edit a routine and its triggers.
 struct RoutineEditor: View {
     var routine: Routine?
     @Environment(AcornStore.self) private var store
@@ -15,16 +14,11 @@ struct RoutineEditor: View {
     @State private var notify: RoutineNotify
     @State private var enabled: Bool
     @State private var options: RoutineOptions
-    /// The card of a bot's suggestion: "Add" answers it.
     private var suggestion: Item?
-    /// It starts from a filled-in form: an example would replace it.
     private var copy: Bool
     @State private var saving = false
     @State private var error: AcornError?
 
-    /// `prefill`: what the user typed after `/routine` in a thread; it
-    /// becomes the prompt, and a schedule named in it is the start value.
-    /// `draft`: a filled-in form for a new routine (a copy, an example).
     init(routine: Routine?, botId: String, prefill: String? = nil, draft: RoutineInput? = nil) {
         self.routine = routine
         copy = draft != nil
@@ -40,7 +34,6 @@ struct RoutineEditor: View {
         _options = State(initialValue: filled?.options ?? RoutineOptions())
     }
 
-    /// "Edit" on a routine a bot suggested.
     init(suggestion item: Item) {
         var input: RoutineInput?
         if case .routineSuggestion(let d) = item.payload { input = d.routine }
@@ -48,7 +41,6 @@ struct RoutineEditor: View {
         suggestion = item
     }
 
-    /// The triggers of a form; an older one has only a schedule.
     private static func triggers(of input: RoutineInput) -> [RoutineTrigger] {
         input.triggers ?? input.schedule.map { [RoutineTrigger(schedule: $0)] } ?? []
     }
@@ -63,7 +55,6 @@ struct RoutineEditor: View {
         }
     }
 
-    /// "[your topic]" in an example that nobody filled in yet.
     static func hasBlanks(_ prompt: String) -> Bool {
         prompt.range(of: #"\[[a-z][^\]\n]{2,40}\](?!\()"#, options: .regularExpression) != nil
     }
@@ -74,7 +65,6 @@ struct RoutineEditor: View {
                                             disabled: name.trimmingCharacters(in: .whitespaces).isEmpty || prompt.trimmingCharacters(in: .whitespaces).isEmpty || saving,
                                             action: save)) {
             Form {
-                // On top: at the end of a long form nobody would see it.
                 if let error { Section { ErrorMessageView(error) } }
                 Section {
                     PopUpPicker(String(localized: "Bot"), selection: $botId) {
@@ -139,7 +129,6 @@ struct RoutineEditor: View {
         }
     }
 
-    /// A short name from the first words: "Check my inbox every morning" → "Check my inbox".
     static func name(from words: String) -> String {
         guard !words.isEmpty else { return "" }
         let stop: Set<String> = ["every", "each", "daily", "at", "on", "weekdays", "hourly"]

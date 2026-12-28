@@ -15,7 +15,6 @@ import (
 	"testing"
 )
 
-// organized is a bot's home with a few files; it returns the manager too.
 func organized(t *testing.T) (*Manager, Root) {
 	t.Helper()
 	m := New(t.TempDir())
@@ -37,7 +36,6 @@ func putFile(t *testing.T, r Root, p, text string) {
 	}
 }
 
-// text is the content of a file, "-" when there is none.
 func textOf(r Root, p string) string {
 	b, err := os.ReadFile(filepath.Join(r.Dir, p))
 	if err != nil {
@@ -68,7 +66,6 @@ func TestMoveAndRename(t *testing.T) {
 	if textOf(r, "docs/n.txt") != "a" || textOf(r, "deep/c.txt") != "c" {
 		t.Fatal("several at once")
 	}
-	// Through the shared link, and to another root.
 	if _, err := r.MoveAll(r, []Move{{"/b.txt", "/shared/b.txt"}}, ""); err != nil || textOf(m.SharedRoot(), "b.txt") != "b" {
 		t.Fatalf("into shared: %v", err)
 	}
@@ -98,7 +95,6 @@ func TestMoveAsksBeforeItReplaces(t *testing.T) {
 	if _, err := r.MoveAll(r, []Move{{"/a.txt", "/docs/a.txt"}}, OnTakenReplace); err != nil || textOf(r, "docs/a.txt") != "new a" {
 		t.Fatalf("replace: %v", err)
 	}
-	// Two files of the same name in one move: the second never replaces the first.
 	putFile(t, r, "/a.txt", "1")
 	putFile(t, r, "/docs/deep/a.txt", "2")
 	if _, err := r.MoveAll(r, []Move{{"/a.txt", "/x.txt"}, {"/docs/deep/a.txt", "/x.txt"}}, OnTakenReplace); err != nil || textOf(r, "x.txt") != "1" || textOf(r, "x 2.txt") != "2" {
@@ -130,8 +126,6 @@ func TestMoveAllOrNothing(t *testing.T) {
 	hidden(t, r)
 }
 
-// A bot writes into these folders all the time, also between the look at a
-// name and the move, and between a move and the way back.
 func TestAMoveNeverReplacesWhatCameMeanwhile(t *testing.T) {
 	_, r := organized(t)
 	in, err := r.spots()
@@ -158,6 +152,36 @@ func TestAMoveNeverReplacesWhatCameMeanwhile(t *testing.T) {
 	putFile(t, r, "/a.txt", "of the bot")
 	if err := steps.back(); !errors.Is(err, fs.ErrExist) || textOf(r, "a.txt") != "of the bot" || textOf(r, "moved.txt") != "a" {
 		t.Fatalf("%v: %q", err, textOf(r, "a.txt"))
+	}
+}
+
+func TestAReplacedFileSurvivesAnUndoThatFails(t *testing.T) {
+	_, r := organized(t)
+	in, err := r.spots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	from, err := in.find("/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := in.find("/docs/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps moveSteps
+	if err := steps.move(from, to, true); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, r, "/a.txt", "of the bot")
+	if err := steps.back(); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("the undo did not fail: %v", err)
+	}
+	steps.clean()
+	kept, _ := filepath.Glob(filepath.Join(r.Dir, "docs", ".acorn-replaced-*", "old"))
+	if len(kept) != 1 || got(t, kept[0]) != "old a" {
+		t.Fatalf("the replaced file is lost: %q", kept)
 	}
 }
 
@@ -195,14 +219,12 @@ func TestMoveStaysInside(t *testing.T) {
 	if _, err := r.NewFolder("/door/x"); !errors.Is(err, ErrOutside) {
 		t.Errorf("a folder at another bot: %v", err)
 	}
-	// ".." stops at the root.
 	if _, err := r.MoveAll(r, []Move{{"/../../ben/home/secret.txt", "/mine.txt"}}, ""); err == nil {
 		t.Error("..")
 	}
 	if textOf(ben, "secret.txt") != "ben" || textOf(r, "a.txt") != "a" {
 		t.Error("a file moved")
 	}
-	// The link itself may be renamed; what it points to stays.
 	if _, err := r.MoveAll(r, []Move{{"/door", "/gate"}}, ""); err != nil || textOf(ben, "secret.txt") != "ben" {
 		t.Errorf("link: %v", err)
 	}
@@ -277,7 +299,6 @@ func TestZip(t *testing.T) {
 	if got["a.txt"] != "a" || got["a 2.txt"] != "old a" || got["shared/s.txt"] != "s" {
 		t.Fatalf("selection: %v", got)
 	}
-	// The whole home leaves the shared link alone.
 	if z, err = r.Zip(ctx, []string{"/"}, 1<<20, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -295,8 +316,6 @@ func TestZip(t *testing.T) {
 	}
 }
 
-// A bot can swap a file for a link to another bot between the list and the
-// reading.
 func TestZipFollowsNoLateLink(t *testing.T) {
 	m, r := organized(t)
 	if _, err := m.EnsureHome("ben"); err != nil {
@@ -321,7 +340,6 @@ func TestZipFollowsNoLateLink(t *testing.T) {
 	}
 }
 
-// Nor does a move: the way to a file is held, not looked up again.
 func TestASpotIsHeldAgainstALateLink(t *testing.T) {
 	m, r := organized(t)
 	if _, err := m.EnsureHome("ben"); err != nil {

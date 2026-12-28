@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Approvals › Safety check: a second, small model that looks at
-/// risky actions, so that bots can work while nobody watches.
 struct SafetySettingsGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var settings: SafetySettings?
@@ -76,7 +74,6 @@ struct SafetySettingsGroup: View {
     }
 }
 
-/// Leads to the list of what ran or was stopped without a person.
 struct DecisionsRow: View {
     var botId: String?
     @Environment(AcornStore.self) private var store

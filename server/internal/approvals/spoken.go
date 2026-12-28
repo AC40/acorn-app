@@ -14,43 +14,25 @@ import (
 	"acorn/internal/domain"
 )
 
-// How a request is put to the user in a voice call, and whether a spoken yes
-// may decide it at all. Like the card, all of it is made from the stored
-// request; no model writes a word of it. The rule: by voice only what the
-// user can hear whole and what can be put right again. Everything else needs
-// the screen.
-
-// Spoken is a request in words to say.
 type Spoken struct {
-	// What finishes "I want to …"; it is also what the read-back repeats.
-	What string
-	// Details is the rest that has to be known before a yes ("" = nothing).
+	What    string
 	Details string
-	// Screen says why a spoken answer cannot decide this ("" = it can).
-	Screen string
-	// Why answers "why do you ask?".
-	Why string
+	Screen  string
+	Why     string
 }
 
-// ByVoice reports whether a spoken yes may decide the request.
 func (s Spoken) ByVoice() bool { return s.Screen == "" }
 
-// spokenLimit is how much text a person can follow by ear before a yes.
 const spokenLimit = 240
 
-// projectCommand is a command that builds or tests a project, or runs one of
-// its scripts.
 var projectCommand = regexp.MustCompile(`^((python3?|node) [^-]|(npm|pnpm|yarn|bun) (run )?(test|build|lint|check|typecheck)(-all)?( |$)|(npm|pnpm|yarn) (install|ci)$|(go|cargo) (build|test|vet|check)( |$)|make( (all|test|build|check))?$)`)
 
-// commandByVoice reports whether it is known that a command does no harm that
-// stays. No warning is not enough: most programs are not known here.
 func commandByVoice(line string) bool {
 	return commandDanger(line, 0) == "" || !readShell(line).unsafe && !slices.ContainsFunc(CommandWords(line), func(words []string) bool {
 		return !projectCommand.MatchString(strings.Join(words, " "))
 	})
 }
 
-// Speak puts a stored request into words for a call.
 func Speak(r domain.ApprovalRequest) Spoken {
 	req := requestOf(r)
 	out := Spoken{What: r.Summary}
@@ -77,7 +59,6 @@ func Speak(r domain.ApprovalRequest) Spoken {
 	return out
 }
 
-// needsScreen names why the kind of a request rules out a spoken answer.
 func needsScreen(r domain.ApprovalRequest, req Request) string {
 	switch {
 	case r.Kind == KindQuestion:
@@ -96,16 +77,11 @@ func needsScreen(r domain.ApprovalRequest, req Request) string {
 		return "You need to see which mails it means."
 	case r.Class.Asks == domain.Person:
 		return "Something like this is only decided on the screen."
-	// What the safety check marked. The text of other people may have led the
-	// bot to this, and its words could sound harmless on purpose. Most cards
-	// carry an opinion of the reviewer; only a doubt counts. Its "allow", or no
-	// answer from it, leaves the rules below.
 	case len(r.Outside) > 0, r.Because != nil && r.Because.Kind == domain.BecauseOutside:
 		return "I've read text from other people before this, so I need you to look at it."
 	case r.Review != nil && r.Review.Decision != domain.ReviewAllow && !r.Review.Failed:
 		return "The safety check wasn't sure about it, so I need you to look at it."
 	}
-	// The stored warnings and those of today's rules: the stricter counts.
 	for _, w := range append(append([]domain.ApprovalWarning{}, r.Warnings...), Warnings(req)...) {
 		switch w.Kind {
 		case domain.WarnIrreversible:
@@ -123,7 +99,7 @@ func needsScreen(r domain.ApprovalRequest, req Request) string {
 	switch {
 	case r.Risk != domain.RiskLow && r.Risk != domain.RiskMedium, removes(r.Tool):
 		return "It's risky, so I need you to look at it."
-	case r.Kind == KindComputer && r.Class.Effect != domain.Reads && !r.Class.Told:
+	case r.Kind == KindComputer && r.Class.Effect != domain.Reads && !r.Class.SpokenYesIsEnough:
 		return "You need to see your screen for that."
 	case r.Kind == KindExecute && !commandByVoice(cmp.Or(req.Preview, req.Title)):
 		return "I can't tell what that command does, so I need you to look at it."
@@ -133,7 +109,6 @@ func needsScreen(r domain.ApprovalRequest, req Request) string {
 	return ""
 }
 
-// spokenDetails says what the summary leaves out, whole or not at all.
 func spokenDetails(req Request, what string) (details, screen string) {
 	const tooLong = "It's too much to read out loud."
 	switch {
@@ -170,9 +145,6 @@ func spokenDetails(req Request, what string) (details, screen string) {
 	return text, ""
 }
 
-// spokenInput reads a tool's input out as "name: value" pairs. ok is false
-// when it has parts that cannot be read out (objects in objects). A text that
-// already stands in what is not said twice.
 func spokenInput(raw json.RawMessage, what string) (string, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", true
@@ -236,8 +208,6 @@ func scalar(v any) (string, bool) {
 
 var plainCommand = regexp.MustCompile(`^[A-Za-z0-9 ._/@:=,+-]{1,80}$`)
 
-// spokenCommand reads a short plain command out sign by sign. Anything with
-// quotes, pipes, wildcards or variables is not plain.
 func spokenCommand(c string) (string, bool) {
 	c = strings.TrimSpace(c)
 	if !plainCommand.MatchString(c) || len(strings.Fields(c)) > 8 {
@@ -253,11 +223,9 @@ func spokenPath(p string) string {
 	return strings.Join(strings.Fields(p), " ")
 }
 
-// hearable reports whether a voice says everything that stands in s. Signs
-// that speech leaves out, or that are invisible, would hide a part of it.
 func hearable(s string) bool {
 	if strings.Contains(s, "…") {
-		return false // cut short
+		return false
 	}
 	for _, r := range s {
 		switch {
@@ -270,7 +238,6 @@ func hearable(s string) bool {
 	return true
 }
 
-// sentence ends s with a full stop when it has no end of its own.
 func sentence(s string) string {
 	s = strings.TrimSpace(s)
 	if s != "" && !strings.ContainsRune(".!?", []rune(s)[len([]rune(s))-1]) {

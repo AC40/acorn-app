@@ -1,6 +1,5 @@
 import Foundation
 
-/// A mail account as the user types it, and the request that comes out of it.
 public struct MailAccountForm: Equatable, Sendable {
     public var address = ""
     public var password = ""
@@ -19,7 +18,6 @@ public struct MailAccountForm: Equatable, Sendable {
         (imap, smtp, sends) = (Server(.reading, a.imap), Server(.sending, a.smtp), !a.readsOnly)
     }
 
-    /// One server as the user types it; empty fields stay with what Acorn found.
     public struct Server: Equatable, Sendable {
         public enum Purpose: Sendable { case reading, sending }
 
@@ -42,13 +40,11 @@ public struct MailAccountForm: Equatable, Sendable {
             }
         }
 
-        /// The usual port goes with the choice; a port of the user's own stays.
         public mutating func choose(_ new: MailSecurity) {
             if port == String(usualPort(security)) { port = String(usualPort(new)) }
             security = new
         }
 
-        /// Nil: the user typed nothing, and Acorn takes the server it finds.
         func server(found: MailServer?) throws -> MailServer? {
             if host.trimmed.isEmpty, port.trimmed.isEmpty, security == found?.security ?? .tls { return nil }
             return try server(named: host.trimmed.isEmpty ? found?.host ?? "" : host.trimmed)
@@ -64,7 +60,6 @@ public struct MailAccountForm: Equatable, Sendable {
             return MailServer(host: name, port: number, security: security)
         }
 
-        /// Nil: still the server that the account has.
         func change(from old: MailServer) throws -> MailServer? {
             guard self != Self(purpose, old) else { return nil }
             let new = try server(named: host.trimmed)
@@ -77,14 +72,12 @@ public struct MailAccountForm: Equatable, Sendable {
         return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasSuffix(".") && !parts[1].hasPrefix(".")
     }
 
-    /// The request that adds the account.
     public func input(lookup: MailLookup, botIds: [String]) throws -> MailAccountInput {
         MailAccountInput(address: address.trimmed, user: user.trimmed.isEmpty ? nil : user.trimmed,
                          password: lookup.auth == .microsoft ? nil : password, imap: try imap.server(found: lookup.imap),
                          smtp: sends ? try smtp.server(found: lookup.smtp) : nil, sending: sends ? nil : .off, botIds: botIds)
     }
 
-    /// Only what the user changed: the server tries a new server or password before it saves it.
     public func changes(from a: MailAccount) throws -> MailAccountInput {
         var i = MailAccountInput()
         if name.trimmed != a.name ?? "" { i.name = name.trimmed }

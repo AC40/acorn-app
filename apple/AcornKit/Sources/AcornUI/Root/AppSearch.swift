@@ -1,13 +1,6 @@
 import SwiftUI
 
-// One search for the command palette (⌘K) and the search field of the
-// iPhone's and iPad's list. What is on the device shows with the key press;
-// what the server finds comes under it a moment later, so that nothing moves
-// away from under the selected row.
-
-/// What a found thing is. The order is that of the groups with equal matches.
 enum SearchKind: String, CaseIterable, Sendable {
-    /// Chats, and on the Mac and iPad also actions, open approvals and tasks.
     case top, pages, meetings, routines, skills, settings, files, memories, messages
 
     var title: String {
@@ -24,7 +17,6 @@ enum SearchKind: String, CaseIterable, Sendable {
         }
     }
 
-    /// The text in the empty field while only these are searched.
     var prompt: String {
         switch self {
         case .top: String(localized: "Search bots and actions")
@@ -40,9 +32,7 @@ final class AppSearch {
     struct Group: Identifiable {
         var kind: SearchKind
         var rows: [PaletteCommand]
-        /// "Show More" shows them.
         var hasMore: Bool
-        /// There are more than can be shown.
         var isCut: Bool
         var id: SearchKind { kind }
         fileprivate var score = 0
@@ -50,24 +40,18 @@ final class AppSearch {
 
     private(set) var groups: [Group] = []
     private(set) var searching = false
-    /// The server did not answer: only what is on the device was searched.
     private(set) var isOffline = false
-    /// The server answered with a fault: "No results" would not be true.
     private(set) var error: AcornError?
-    /// Only one kind, and more of it ("Show More").
     private(set) var only: SearchKind?
     @ObservationIgnored private var query = ""
 
-    /// A few of each; one kind alone shows more.
     private static let few = 5, many = 50
 
-    /// The names of what is on the device, made when a search begins.
     private struct Local {
         var pages: [Page] = [], meetings: [Meeting] = [], routines: [Routine] = [], skills: [Skill] = []
         var pageIndex = NameIndex([]), meetingIndex = NameIndex([]), routineIndex = NameIndex([]), skillIndex = NameIndex([])
 
         @MainActor init(_ store: AcornStore) {
-            // What is turned off is not there.
             if store.has(.pages) { pages = store.pages }
             if store.has(.meetings) { meetings = store.meetings.meetings }
             if store.has(.routines) { routines = store.routines }
@@ -80,7 +64,6 @@ final class AppSearch {
     }
     @ObservationIgnored private var local: Local?
 
-    /// What the server found last.
     private struct Remote {
         var hits: [SearchHit] = [], moreHits = false
         var files: [FileMatch] = [], moreFiles = false
@@ -91,11 +74,8 @@ final class AppSearch {
 
     private var limit: Int { only == nil ? Self.few : Self.many }
 
-    /// Shows only one kind, or all again with nil.
     func show(only kind: SearchKind?) { only = kind }
 
-    /// What is on the device, at once. `commands` are the rows of the palette
-    /// (nil: the list shows its chats itself).
     func find(_ text: String, app: AppModel, store: AcornStore, commands: [PaletteCommand]?) {
         query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
@@ -110,7 +90,6 @@ final class AppSearch {
         build(app: app, store: store, commands: commands)
     }
 
-    /// Asks the server, after a short pause in typing.
     func ask(app: AppModel, store: AcornStore, commands: @MainActor () -> [PaletteCommand]?) async {
         let text = query, only = only, limit = limit
         guard !SearchQuery(text).isEmpty else { searching = false; return }
@@ -119,7 +98,6 @@ final class AppSearch {
         guard !Task.isCancelled else { return }
         let api = store.api
         func wants(_ k: SearchKind) -> Bool { only == nil || only == k }
-        // A device that only chats may not look into folders and memories.
         let withFiles = wants(.files) && store.maySetUp, withMemories = wants(.memories) && store.maySetUp
         let withMeetings = wants(.meetings) && store.maySetUp && store.has(.meetings)
         async let messages = wants(.messages) ? Self.answer { try await api.search(text, limit: limit) } : .none
@@ -127,7 +105,6 @@ final class AppSearch {
         async let memories = withMemories ? Self.answer { try await api.findMemories(text, limit: limit) } : .none
         async let meetings = withMeetings ? Self.answer { try await api.searchMeetings(text, limit: limit) } : .none
         let (m, f, n, c) = await (messages, files, memories, meetings)
-        // A newer search runs.
         guard !Task.isCancelled, text == query, only == self.only else { return }
         var r = Remote()
         if case .found(let p) = m { r.hits = p.hits; r.moreHits = p.hasMore }
@@ -154,8 +131,6 @@ final class AppSearch {
         }
     }
 
-    // MARK: Rows
-
     private func build(app: AppModel, store: AcornStore, commands: [PaletteCommand]?) {
         guard let local else { return }
         let q = query
@@ -167,7 +142,6 @@ final class AppSearch {
         }
         if let commands, only == nil || only == .top {
             let found = CommandPalette.matching(q, in: commands)
-            // On the scale of the other groups; letters that only lie in order count least.
             add(.top, found, score: NameIndex(found.map { ($0.words, "") }).find(q).first?.score ?? 20)
         }
         let pages = local.pageIndex.find(q)
@@ -180,7 +154,6 @@ final class AppSearch {
         add(.settings, settings.map { Self.row($0, app) },
             score: NameIndex(settings.prefix(1).map { ($0.title, "") }).find(q).first?.score ?? 40)
 
-        // One row for each meeting, with the best place in it.
         let named = local.meetingIndex.find(q)
         var seen = Set<String>()
         var meetings: [PaletteCommand] = []
@@ -217,7 +190,6 @@ final class AppSearch {
     private static func row(_ m: Meeting, _ hit: MeetingHit?, _ app: AppModel) -> PaletteCommand {
         let day = m.date.formatted(date: .abbreviated, time: .omitted)
         let words = hit.flatMap { $0.field == .title ? nil : $0.parts.map(\.text).joined() }
-        // Not the id of a meeting that goes on now: that one is among the commands.
         return PaletteCommand(id: "found-meeting-" + m.id, title: m.shownTitle, subtitle: [day, words].compactMap { $0 }.joined(separator: " · "),
                               icon: .symbol("person.wave.2.fill", AcornColor.plum)) { app.open(meeting: m.id, atMs: hit?.atMs) }
     }
@@ -240,8 +212,6 @@ final class AppSearch {
 }
 
 extension AcornStore {
-    /// Bots and groups by their name, then by the role or the members. Equal
-    /// matches stay as they are in the list: the one that was active last first.
     func chats(matching text: String) -> [ChatEntry] {
         let all = chats
         return NameIndex(all.map { entry in
@@ -253,16 +223,12 @@ extension AcornStore {
     }
 }
 
-// MARK: - Opening what was found
-
-/// A skill opened from the search.
 public struct SkillRef: Identifiable, Hashable, Sendable {
     public var name: String
     public var id: String { name }
 }
 
 extension AppModel {
-    /// Shows a found file on the Files page and opens it; a folder opens there.
     func open(file f: FileMatch) {
         uncover()
         filesTarget = FilesTarget(root: f.root, path: f.entry.isDir ? f.entry.path : f.entry.folder, open: f.entry.isDir ? nil : f.entry)
@@ -271,8 +237,6 @@ extension AppModel {
         #endif
     }
 
-    /// A bot's memory, with the search that found the entry. One that all
-    /// bots share opens with the open bot.
     func open(memory m: Memory, query: String) {
         guard let bot = store?.bot(m.botId) ?? selectedBot ?? store?.bots.first else { return }
         memoryQuery = query
@@ -280,10 +244,7 @@ extension AppModel {
     }
 }
 
-// MARK: - Rows of the iPhone's list
-
 #if os(iOS)
-/// The found things under the chats in the list of the iPhone and the iPad.
 struct PhoneFound: View {
     var search: AppSearch
     fileprivate static let insets = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 16)
@@ -326,7 +287,6 @@ private struct PhoneFoundRow: ViewModifier {
 }
 #endif
 
-/// Under the last hit when there are more than the list takes.
 struct SearchCutNote: View {
     var count: Int
     var body: some View {
@@ -344,7 +304,6 @@ struct SearchOfflineNote: View {
     }
 }
 
-/// A found thing with its name over where it is.
 struct FoundRow: View {
     var command: PaletteCommand
 

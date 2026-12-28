@@ -17,7 +17,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// linkedSlack creates a Slack channel and links user U1 (channel D1) to it.
 func (h *harness) linkedSlack(bot domain.Bot, extra map[string]any) channels.Channel {
 	h.t.Helper()
 	in := map[string]any{"botToken": h.slack.botToken, "appToken": h.slack.appToken}
@@ -35,7 +34,6 @@ func (h *harness) linkedSlack(bot domain.Bot, extra map[string]any) channels.Cha
 	return h.channel(c.ID)
 }
 
-// said counts the messages to D1 that hold part.
 func (h *harness) said(part string) int {
 	n := 0
 	for _, s := range h.slack.sentTo("D1") {
@@ -46,7 +44,6 @@ func (h *harness) said(part string) int {
 	return n
 }
 
-// slackNote sends a notification and waits until it is in the chat.
 func (h *harness) slackNote(bot domain.Bot, title string) {
 	h.t.Helper()
 	if _, err := h.app.Notify.Notify(context.Background(), bot.ID, title, "", nil); err != nil {
@@ -75,7 +72,6 @@ func TestSlackLinkRefuseAndChat(t *testing.T) {
 	create := func(slack map[string]any) string {
 		return string(h.do("POST", "/api/channels", map[string]any{"kind": "slack", "botId": bot.ID, "slack": slack}, 400, nil))
 	}
-	// Wrong tokens are refused before anything is saved, and named.
 	if b := create(map[string]any{"botToken": "xoxb-wrong", "appToken": h.slack.appToken}); !strings.Contains(b, "does not accept the bot token") {
 		t.Fatal(b)
 	}
@@ -105,8 +101,6 @@ func TestSlackLinkRefuseAndChat(t *testing.T) {
 		t.Fatal("a token is shown in the API")
 	}
 
-	// Another person of the workspace gets one short refusal; nothing they
-	// write reaches the bot. Neither does what the app wrote, or a channel.
 	h.slack.message("U2", "hi there", nil)
 	h.slack.message("U2", "link wrongcode", nil)
 	h.slack.message("U1", "own words", map[string]any{"bot_id": "B1"})
@@ -137,12 +131,10 @@ func TestSlackLinkRefuseAndChat(t *testing.T) {
 		return was && n == 0
 	})
 
-	// The same event again (Slack repeats what it thinks was lost).
 	again := h.slack.event("U1", "only once", nil)
 	h.slack.deliver(again)
 	h.slack.deliver(again)
 	waitFor(t, "answer", func() bool { return h.said("only once") == 1 })
-	// In a thread the answer goes into the thread.
 	h.slack.message("U1", "in a thread", map[string]any{"thread_ts": ts})
 	waitFor(t, "answer in the thread", func() bool {
 		s := h.slack.sentTo("D1")
@@ -153,7 +145,6 @@ func TestSlackLinkRefuseAndChat(t *testing.T) {
 		t.Fatalf("%d messages", n)
 	}
 
-	// Once unlinked, the user is a stranger too.
 	h.do("DELETE", "/api/channels/"+c.ID+"/chats/U1", nil, 200, nil)
 	waitFor(t, "needs link", func() bool { return h.channel(c.ID).Status.State == channels.StateNeedsLink })
 	h.slack.message("U1", "still there?", nil)
@@ -161,7 +152,6 @@ func TestSlackLinkRefuseAndChat(t *testing.T) {
 	if n := len(userMessages(h.items(bot.ThreadID))); n != 3 {
 		t.Fatalf("%d messages", n)
 	}
-	// With the channel its tokens go.
 	h.do("DELETE", "/api/channels/"+c.ID, nil, 204, nil)
 	if x, _ := h.app.Store.Secrets(context.Background()); len(x) != 0 {
 		t.Fatalf("secrets left behind: %+v", x)
@@ -179,13 +169,11 @@ func TestSlackConnectsAgainAndCatchesUp(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 
-	// What the user wrote meanwhile is in the history; a stranger's is not taken.
 	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"enabled": false}, 200, nil)
 	missed := h.slack.event("U1", "while you slept", nil)
 	h.slack.event("U2", "from a stranger", map[string]any{"channel": "D1"})
 	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"enabled": true}, 200, nil)
 	waitFor(t, "answer", func() bool { return h.said("while you slept") == 1 })
-	// The event for it comes late: no second answer.
 	h.slack.deliver(missed)
 	h.slack.message("U1", "next one", nil)
 	waitFor(t, "answer", func() bool { return h.said("next one") == 1 })
@@ -193,7 +181,6 @@ func TestSlackConnectsAgainAndCatchesUp(t *testing.T) {
 		t.Fatalf("%d messages", len(ums))
 	}
 
-	// Socket Mode off: the app says what to do.
 	h.slack.frame(map[string]any{"type": "disconnect", "reason": "link_disabled"})
 	waitFor(t, "error", func() bool {
 		st := h.channel(c.ID).Status
@@ -216,7 +203,6 @@ func TestSlackApprovalButtons(t *testing.T) {
 		h.do("GET", "/api/approvals?state=pending", nil, 200, &out)
 		return out
 	}
-	// Presses of another user, and on another message, do nothing.
 	h.slack.press("U2", card.TS, values["Allow once"])
 	h.slack.press("U1", "1.000001", values["Allow once"])
 	waitFor(t, "told", func() bool { return h.said("does not know this card") == 1 })
@@ -242,11 +228,9 @@ func TestSlackApprovalButtons(t *testing.T) {
 		t.Fatalf("%+v %v", ar, err)
 	}
 
-	// Approvals of app turns come only with the switch on; an answer in the
-	// app ends the card.
 	h.do("POST", "/api/threads/"+bot.ThreadID+"/messages", map[string]any{"text": "PERMIT from app"}, 201, nil)
 	waitFor(t, "app approval", func() bool { return len(pending()) == 1 })
-	h.slackNote(bot, "The note behind") // Acorn has looked at the approval before it
+	h.slackNote(bot, "The note behind")
 	if x := h.slackCard(); x.TS != card.TS {
 		t.Fatalf("sent without the switch: %+v", x)
 	}
@@ -258,7 +242,6 @@ func TestSlackApprovalButtons(t *testing.T) {
 	edited(h.slackCard().TS, "Denied")
 }
 
-// Who allows a mail in Slack has read it there: the card shows all of it.
 func TestSlackCardShowsTheWholeMail(t *testing.T) {
 	h, _, bot, _ := mailer(t, nil)
 	h.linkedSlack(bot, map[string]any{"sendApprovals": true})
@@ -271,8 +254,6 @@ func TestSlackCardShowsTheWholeMail(t *testing.T) {
 	}
 }
 
-// Questions are answered in the thread of their card. A secret never is, not
-// even after the card has ended.
 func TestSlackQuestionsAndSecrets(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)
@@ -304,7 +285,6 @@ func TestSlackQuestionsAndSecrets(t *testing.T) {
 		t.Fatalf("%q", d.Answer)
 	}
 
-	// The reply is quicker than the answer of Slack about the card.
 	answered := make(chan struct{})
 	h.slack.set(func() {
 		h.slack.onPost = func(s slackSent) {
@@ -349,7 +329,6 @@ func TestSlackLongAnswerStopAndFiles(t *testing.T) {
 		}
 		return script(ctx, r, req)
 	}
-	// Over 12,000 characters: two messages, though Slack asks for a pause.
 	h.slack.set(func() { h.slack.limited = 1 })
 	h.slack.message("U1", "VERYLONG please", nil)
 	waitFor(t, "all of it", func() bool {
@@ -371,7 +350,6 @@ func TestSlackLongAnswerStopAndFiles(t *testing.T) {
 	h.slack.message("U1", "tasks", nil)
 	waitFor(t, "tasks", func() bool { return h.said("No background tasks are running.") == 1 })
 
-	// Files in. The token goes to Slack only.
 	h.slack.set(func() { h.slack.files["/files/T1-F1/plan.txt"] = []byte("the plan") })
 	file := func(name, address string, more map[string]any) map[string]any {
 		f := map[string]any{"id": "F1", "name": name, "mimetype": "text/plain", "size": 8, "url_private_download": address}
@@ -404,7 +382,6 @@ func TestSlackLongAnswerStopAndFiles(t *testing.T) {
 	}
 }
 
-// Files a bot sends with attach_file come along with its answer.
 func TestSlackSendsFiles(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Pal", nil)
@@ -434,13 +411,11 @@ func TestSlackSendsFiles(t *testing.T) {
 	if h.said("Here it is.") != 1 {
 		t.Fatal("no answer")
 	}
-	// Without the permission the user hears of it.
 	h.slack.set(func() { h.slack.refuse["files.getUploadURLExternal"] = "missing_scope" })
 	h.slack.message("U1", "once more", nil)
 	waitFor(t, "note", func() bool { return h.said("Not sent to Slack: report.txt") == 1 })
 }
 
-// With an app in use only answers to Slack messages go to Slack.
 func TestSlackWhileAppOnline(t *testing.T) {
 	h := newHarness(t)
 	bot, other := h.createBot("Pal", nil), h.createBot("Other", nil)
@@ -490,13 +465,11 @@ func TestSlackWhileAppOnline(t *testing.T) {
 	h.turnsOver(bot, 2)
 	h.slack.message("U1", "from slack", nil)
 	waitFor(t, "answer", func() bool { return h.said("from slack") == 1 })
-	// What goes to a chat goes in order: the rest would be there by now.
 	if got := h.slack.sentTo("D1")[before:]; len(got) != 1 {
 		t.Fatalf("sent while the app is online: %+v", got)
 	}
 }
 
-// What the user passes on in Slack is not what they say themselves.
 func TestSlackForwardIsNotTheUsersWord(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Pal", nil)

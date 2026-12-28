@@ -14,12 +14,8 @@ import (
 	"modernc.org/sqlite"
 )
 
-// SchemaLatest is the schema version this build makes.
 func SchemaLatest() int { return len(migrations) }
 
-// Snapshot writes a consistent copy of a database file to dst (which must
-// not exist) with SQLite's online backup. The source can be in use: writers
-// go on, and the copy is the state of one moment. The copy is checked.
 func Snapshot(ctx context.Context, src, dst string) error {
 	if _, err := os.Stat(src); err != nil {
 		return err
@@ -69,7 +65,6 @@ func Snapshot(ctx context.Context, src, dst string) error {
 	return CheckFile(ctx, dst)
 }
 
-// CheckFile runs SQLite's integrity check on a database file.
 func CheckFile(ctx context.Context, path string) error {
 	db, err := openRaw(path)
 	if err != nil {
@@ -104,7 +99,6 @@ func openRaw(path string, pragmas ...string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Totals counts what a person would look for after a restore.
 type Totals struct {
 	Bots     int `json:"bots"`
 	Groups   int `json:"groups"`
@@ -115,7 +109,6 @@ type Totals struct {
 	Secrets  int `json:"secrets"`
 }
 
-// CountFile reads the totals and the schema version of a database file.
 func CountFile(ctx context.Context, path string) (Totals, int, error) {
 	db, err := openRaw(path)
 	if err != nil {
@@ -136,14 +129,10 @@ func CountFile(ctx context.Context, path string) (Totals, int, error) {
 	return t, v, err
 }
 
-// sealedColumns are all columns with encrypted values. Encrypted settings are
-// in sealedSettings.
 var sealedColumns = [][2]string{{"secrets", "sealed"}, {"connections", "oauth_sealed"}, {"providers", "key_sealed"},
 	{"routine_triggers", "key_sealed"}, {"routine_triggers", "signing_sealed"}, {"event_accounts", "sealed"},
 	{"mail_accounts", "sealed"}, {"forgotten", "words"}}
 
-// CheckSealed opens every encrypted value with the store's key and returns
-// how many there are and how many could not be opened. No value leaves it.
 func (s *Store) CheckSealed(ctx context.Context) (total, broken int, err error) {
 	for _, c := range sealedColumns {
 		if err := s.checkColumn(ctx, c[0], c[1], &total, &broken); err != nil {
@@ -180,15 +169,13 @@ func (s *Store) checkColumn(ctx context.Context, table, column string, total, br
 	}, `SELECT `+column+` FROM `+table+` WHERE length(`+column+`) > 0`)
 }
 
-// keepSettings are settings of the running server that a restore does not
-// turn back: its backups and what it knows of its own state.
-const keepSettings = `(key LIKE 'backup:%' OR key LIKE 'server_disk:%')`
+const (
+	OwnBackupSettings = "backup:"
+	OwnDiskSettings   = "server_disk:"
 
-// SettleRestored makes a restored database ready to run now. What was under
-// way at the time of the backup is ended, so that nothing old starts; paths
-// follow the data folder; and the devices are those of the running server
-// (current, "" when there is none): one that was removed after the backup
-// does not come back, and one that was added stays signed in.
+	settingsOfThisServer = `(key LIKE '` + OwnBackupSettings + `%' OR key LIKE '` + OwnDiskSettings + `%')`
+)
+
 func (s *Store) SettleRestored(ctx context.Context, now time.Time, oldDir, newDir, current string) error {
 	// ATTACH belongs to one connection and cannot run in a transaction.
 	conn, err := s.db.Conn(ctx)
@@ -217,7 +204,6 @@ func (s *Store) SettleRestored(ctx context.Context, now time.Time, oldDir, newDi
 		{`UPDATE turns SET status = 'cancelled', error = 'the server went back to a backup', finished_at = ? WHERE status = 'running'`, []any{at}},
 		{`UPDATE routine_runs SET status = 'skipped', reason = 'The server went back to a backup before this run ended.', finished_at = ? WHERE status = 'running'`, []any{at}},
 		{`UPDATE tasks SET state = 'stopped', stopped_by = 'user', error = 'The server went back to a backup.', finished_at = ?, updated_at = ? WHERE state IN ('queued', 'running')`, []any{at, at}},
-		// Results nobody was told of would start a turn.
 		{`UPDATE tasks SET delivered_at = ? WHERE delivered_at IS NULL`, []any{at}},
 		{`UPDATE page_action_runs SET state = 'failed', detail = 'The server went back to a backup.', finished_at = ? WHERE state = 'running'`, []any{at}},
 		{`DELETE FROM pairing_codes`, nil},
@@ -233,8 +219,8 @@ func (s *Store) SettleRestored(ctx context.Context, now time.Time, oldDir, newDi
 			step{`INSERT INTO devices SELECT * FROM cur.devices`, nil},
 			step{`INSERT INTO apple_devices SELECT * FROM cur.apple_devices`, nil},
 			step{`INSERT INTO pairing_codes SELECT * FROM cur.pairing_codes`, nil},
-			step{`DELETE FROM settings WHERE ` + keepSettings, nil},
-			step{`INSERT OR REPLACE INTO settings SELECT * FROM cur.settings WHERE ` + keepSettings, nil},
+			step{`DELETE FROM settings WHERE ` + settingsOfThisServer, nil},
+			step{`INSERT OR REPLACE INTO settings SELECT * FROM cur.settings WHERE ` + settingsOfThisServer, nil},
 		)
 	}
 	for _, st := range steps {
@@ -245,8 +231,6 @@ func (s *Store) SettleRestored(ctx context.Context, now time.Time, oldDir, newDi
 	return tx.Commit()
 }
 
-// Checkpoint moves everything into the main database file, so that it can
-// be moved alone once the store is closed.
 func (s *Store) Checkpoint(ctx context.Context) error {
 	var busy, log, moved int
 	if err := s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &moved); err != nil {

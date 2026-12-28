@@ -6,44 +6,26 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"acorn/internal/acp"
 )
 
-// profile holds what Acorn knows about a specific agent beyond the registry.
 type profile struct {
-	// DefaultMode is set on new sessions (see acp.Options.DefaultMode).
-	DefaultMode string
-	// HookList and SafeMode: see acp.Options.
+	DefaultMode        string
 	HookList, SafeMode string
-	// MetaSystemPrompt: see acp.Options.MetaSystemPrompt.
-	MetaSystemPrompt bool
-	// SessionMeta: see acp.Options.SessionMeta.
-	SessionMeta map[string]any
-	// BareMeta: see acp.Options.BareMeta.
-	BareMeta map[string]any
-	// Env is set for the agent process of a bot (nil for none).
-	Env func(Config) map[string]string
-	// CredFiles (relative to HOME) mean "signed in" when present.
-	CredFiles []string
-	// EnvKeys mean "signed in" when set in the agent environment.
-	EnvKeys []string
-	// AuthMethod returns the ACP authenticate method to call before
-	// session/new ("" for none).
-	AuthMethod func(home string, env map[string]string) string
-	// Login builds the sign-in command when the agent offers no ACP
-	// terminal method (or the caller picked a non-terminal method). It
-	// returns nil when this install has no such command.
-	Login func(in *install, home string) (*loginSpec, error)
-	// LogoutFiles (relative to HOME) are removed to sign out.
-	LogoutFiles []string
-	// Logout builds the command that signs out. Without one, and without
-	// LogoutFiles, the agent is asked over ACP.
-	Logout func(in *install) *loginSpec
-	// PreferArg: among the ACP terminal methods, the one with this argument
-	// wins, else the first.
-	PreferArg string
+	MetaSystemPrompt   bool
+	SessionMeta        map[string]any
+	BareMeta           map[string]any
+	Env                func(Config) map[string]string
+	CredFiles          []string
+	EnvKeys            []string
+	AuthMethod         func(home string, env map[string]string) string
+	Login              func(in *install, home string) (*loginSpec, error)
+	LogoutFiles        []string
+	Logout             func(in *install) *loginSpec
+	PreferArg          string
 }
 
 func siblingBin(in *install, name string) string {
@@ -71,14 +53,12 @@ var claudeTools = []string{"Bash", "Read", "Edit", "Write", "NotebookEdit", "Web
 // The list of tools above does not speak about connections.
 var claudeAccountTools = []string{"mcp__claude-artifacts", "mcp__claude-code-remote"}
 
-// codexConfig adds features.apps=false to the operator's own CODEX_CONFIG
-// (JSON), unless that says something about apps itself.
 func codexConfig(own string) string {
 	cfg := map[string]any{}
 	if own != "" && json.Unmarshal([]byte(own), &cfg) != nil {
-		return own // broken: Codex tells the operator
+		return own
 	}
-	if cfg == nil { // "null"
+	if cfg == nil {
 		cfg = map[string]any{}
 	}
 	if _, set := cfg["features.apps"]; !set {
@@ -108,14 +88,8 @@ var profiles = map[string]profile{
 		SessionMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settingSources": []string{},
 			"tools": claudeTools, "disallowedTools": claudeAccountTools}}},
 		BareMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settingSources": []string{}, "tools": []string{}}}},
-		// Its own background shells, subagents and timers live only as long as
-		// the session and cannot wake the bot, so "I will tell you when it is
-		// done" would be an empty promise. Acorn has task_start and routines.
 		Env: func(c Config) map[string]string {
 			return map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_CRON": "1",
-				// Bots share the operator's sign-in, and with it would come all
-				// connections of their claude.ai account (mail, files, notes),
-				// past the connections and switches of Acorn.
 				"ENABLE_CLAUDEAI_MCP_SERVERS": strconv.FormatBool(c.ClaudeAIConnections)}
 		},
 		CredFiles: []string{".claude/.credentials.json"},
@@ -126,14 +100,12 @@ var profiles = map[string]profile{
 		},
 	},
 	"codex-acp": {
-		// Its tool calls come to Acorn through a hook (codexhook.go).
 		DefaultMode: "agent-full-access",
 		HookList:    codexHookList,
 		SafeMode:    "read-only",
-		// The same for the apps connected to the operator's ChatGPT account.
-		Env:       func(c Config) map[string]string { return map[string]string{"CODEX_CONFIG": codexConfig(c.CodexConfig)} },
-		CredFiles: []string{".codex/auth.json"},
-		EnvKeys:   []string{"OPENAI_API_KEY", "CODEX_API_KEY"},
+		Env:         func(c Config) map[string]string { return map[string]string{"CODEX_CONFIG": codexConfig(c.CodexConfig)} },
+		CredFiles:   []string{".codex/auth.json"},
+		EnvKeys:     []string{"OPENAI_API_KEY", "CODEX_API_KEY"},
 		Login: func(in *install, home string) (*loginSpec, error) {
 			bin := siblingBin(in, "codex")
 			if bin == "" {
@@ -165,8 +137,6 @@ var profiles = map[string]profile{
 			if err := ensureGeminiAuthType(home); err != nil {
 				return nil, err
 			}
-			// The interactive CLI (without --acp) prints the URL and asks
-			// for the code when NO_BROWSER is set.
 			return &loginSpec{Command: in.Command, Env: []string{"NO_BROWSER=true"}}, nil
 		},
 		LogoutFiles: []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"},
@@ -192,14 +162,12 @@ var profiles = map[string]profile{
 	},
 }
 
-// ensureGeminiAuthType selects Google sign-in in ~/.gemini/settings.json
-// when no auth type is chosen yet, so the CLI goes straight to the URL.
 func ensureGeminiAuthType(home string) error {
 	p := filepath.Join(home, ".gemini", "settings.json")
 	settings := map[string]any{}
 	if b, err := os.ReadFile(p); err == nil {
 		if json.Unmarshal(b, &settings) != nil {
-			return nil // do not touch a file we cannot parse
+			return nil
 		}
 	}
 	sec, _ := settings["security"].(map[string]any)
@@ -223,7 +191,6 @@ func ensureGeminiAuthType(home string) error {
 	return os.WriteFile(p, b, 0o600)
 }
 
-// hasCredentials reports whether a credential file of the profile is in home.
 func (p profile) hasCredentials(home string) bool {
 	return slices.ContainsFunc(p.CredFiles, func(f string) bool {
 		st, err := os.Stat(filepath.Join(home, f))
@@ -231,10 +198,6 @@ func (p profile) hasCredentials(home string) bool {
 	})
 }
 
-// credChanged returns a function that reports whether a credential file
-// was created or changed after the call. A sign-in flow uses it, so a file
-// that is already there (an old or expired sign-in) does not end the flow
-// as "signed in" before the user has done anything.
 func (p profile) credChanged(home string) func() bool {
 	if len(p.CredFiles) == 0 {
 		return nil
@@ -263,7 +226,31 @@ func (p profile) credChanged(home string) func() bool {
 	}
 }
 
-// bestTerminal picks the ACP terminal method to sign in with (nil for none).
+func (p profile) runnableMethods(methods []acp.AuthMethod) []acp.AuthMethod {
+	var standard *acp.AuthMethod
+	if p.Login != nil {
+		if i := slices.IndexFunc(methods, isAccountMethod); i >= 0 {
+			standard = &methods[i]
+		}
+	} else {
+		standard = p.bestTerminal(methods)
+	}
+	var out []acp.AuthMethod
+	if standard != nil {
+		out = append(out, *standard)
+	}
+	for _, m := range methods {
+		if m.IsTerminal() && (standard == nil || m.ID != standard.ID) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func isAccountMethod(m acp.AuthMethod) bool {
+	return !m.IsTerminal() && !strings.Contains(strings.ToLower(m.ID), "api-key")
+}
+
 func (p profile) bestTerminal(methods []acp.AuthMethod) *acp.AuthMethod {
 	var first *acp.AuthMethod
 	for i := range methods {

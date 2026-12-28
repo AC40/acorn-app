@@ -1,15 +1,10 @@
 import AcornKit
 import SwiftUI
 
-/// The groups of the Settings list, on the Mac and on the iPhone.
-/// A new page needs a case in `SettingsSection`, its group in
-/// `SettingsSection.category`, and entries in `SettingsCatalog`, so that
-/// search finds it (`SettingsCatalogTests` says what is missing).
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     case app, bots, features, server, about
     public var id: String { rawValue }
 
-    /// About stands alone, below the groups.
     public var title: String? {
         switch self {
         case .app: String(localized: "App")
@@ -20,7 +15,6 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The pages of the list. One that is part of another has its row there.
     public var sections: [SettingsSection] { SettingsSection.visible.filter { $0.category == self && $0.parent == nil } }
 }
 
@@ -36,13 +30,9 @@ extension SettingsSection {
     }
 }
 
-/// A place in Settings that a search hit or a link opens: the page, and the
-/// row or the group on it that glows for a moment.
 public struct SettingsTarget: Hashable, Sendable {
     public var section: SettingsSection
-    /// The title of a `SettingsGroup`.
     public var group: String?
-    /// The title of a `SettingsRow` or of a `settingsMark`.
     public var row: String?
 
     public init(_ section: SettingsSection, group: String? = nil, row: String? = nil) {
@@ -51,30 +41,23 @@ public struct SettingsTarget: Hashable, Sendable {
         self.row = row
     }
 
-    /// nil when it is the whole page.
     var spot: SettingsSpot? { group == nil && row == nil ? nil : SettingsSpot(group: group, row: row) }
 }
 
-/// The row or the group that glows, on whatever page it is.
 public struct SettingsSpot: Hashable, Sendable {
     var group: String?
     var row: String?
 }
 
-/// One thing that can be set, as search finds it.
 public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public enum Place: Hashable, Sendable {
         case settings(SettingsTarget)
-        /// In the settings of a bot, not in the app's: the page, and the title of a row on it.
         case bot(BotSettingsSection, row: String? = nil)
     }
 
     public var title: String
     public var place: Place
-    /// Other words for it, that are not in the title.
     var words: String
-    /// It stands on a page that every device has, but only a device that may do
-    /// everything has it there.
     var needsEverything = false
     public var id: String { "\(place)" + title }
 
@@ -92,7 +75,6 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// Where it is: "Appearance › Thread".
     public var path: String {
         switch place {
         case .settings(let t): [t.section.title, t.row == nil && title == t.group ? nil : t.group].compactMap { $0 }.joined(separator: " › ")
@@ -101,21 +83,18 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The hits on one page: the page, and the settings on it below it.
 struct SettingsHits: Identifiable {
     var page: SettingsEntry
     var hits: [SettingsEntry] = []
     var id: String { page.id }
     var rows: [SettingsEntry] { [page] + hits }
 
-    /// The page with the best hit is first.
     static func groups(_ found: [SettingsEntry]) -> [SettingsHits] {
         var groups: [SettingsHits] = []
         for e in found {
             let page = e.page
             let i = groups.firstIndex { $0.id == page.id } ?? groups.endIndex
             if i == groups.endIndex { groups.append(.init(page: page)) }
-            // A group named as its page is the page.
             if e.id != page.id, e.title != page.title { groups[i].hits.append(e) }
         }
         return groups
@@ -123,7 +102,6 @@ struct SettingsHits: Identifiable {
 }
 
 extension SettingsEntry {
-    /// The whole page this is on.
     var page: SettingsEntry {
         switch place {
         case .settings(let t): SettingsEntry(title: t.section.title, place: .settings(.init(t.section)), words: "")
@@ -133,8 +111,6 @@ extension SettingsEntry {
 }
 
 extension AcornStore {
-    /// What the user added: a service, a mail account, a secret. Search finds
-    /// each by its name.
     var ownSettings: [SettingsEntry] {
         guard maySetUp else { return [] }
         func entries(_ group: AccessGroup, _ page: SettingsSection) -> [SettingsEntry] {
@@ -144,11 +120,9 @@ extension AcornStore {
     }
 }
 
-/// Every setting, with the words people look for.
 public enum SettingsCatalog {
     static func entries(mac: Bool) -> [SettingsEntry] {
         var list: [SettingsEntry] = []
-        // The titles must be the ones on the page: both are looked up by the same English text.
         func add(_ title: LocalizedStringResource, _ place: SettingsEntry.Place, _ words: LocalizedStringResource) {
             list.append(SettingsEntry(title: title.text, place: place, words: words.searchWords + (Locale.appIsEnglish ? "" : " " + title.key)))
         }
@@ -410,7 +384,6 @@ public enum SettingsCatalog {
         bot(.permissions, "Bot approval level", "approvals autonomous balanced careful permissions rules")
         #if os(macOS)
         if mac {
-            // As the page writes them: without the dots.
             for (menu, title) in AppMenu.allCases.flatMap({ m in m.shortcuts.map { (m, $0.plainTitle) } }) {
                 list.append(SettingsEntry(title: title, place: .settings(.init(.shortcuts, group: menu.title, row: title)), words: "shortcut key"))
             }
@@ -427,8 +400,6 @@ public enum SettingsCatalog {
         #endif
     }
 
-    /// Words in any order; each must be found. The title counts more than the
-    /// other words, a page more than a row with the same score.
     public static func search(_ query: String, in list: [SettingsEntry] = all, limit: Int = 30) -> [SettingsEntry] {
         let terms = fold(query).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         guard !terms.isEmpty else { return [] }
@@ -448,7 +419,6 @@ public enum SettingsCatalog {
         .prefix(limit).map(\.2)
     }
 
-    /// The title with the letters that were typed marked in it.
     static func marked(_ title: String, _ query: String) -> AttributedString {
         var text = AttributedString(title)
         for term in query.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
@@ -463,8 +433,6 @@ public enum SettingsCatalog {
         fold(s).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
     }
 
-    /// Whole word, start of a word, inside a word (3 letters and more), or one
-    /// letter wrong in a long word.
     private static func score(_ term: String, _ words: [String]) -> Int {
         var best = 0
         for w in words {
@@ -476,7 +444,6 @@ public enum SettingsCatalog {
         return best
     }
 
-    /// At most one letter added, missing, changed, or two swapped.
     static func nearly(_ a: String, _ b: String) -> Bool {
         let x = Array(a), y = Array(b)
         var i = 0

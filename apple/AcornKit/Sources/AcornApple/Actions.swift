@@ -1,8 +1,6 @@
 import AcornKit
 import Foundation
 
-/// The actions of PROTOCOL.md ("Apple data"): the kind each one needs and
-/// what the list on the device calls it.
 enum AppleAction: String {
     case calendarList = "calendar_list", calendarEvents = "calendar_events", calendarEvent = "calendar_event"
     case calendarCreate = "calendar_event_create", calendarUpdate = "calendar_event_update", calendarDelete = "calendar_event_delete"
@@ -13,7 +11,6 @@ enum AppleAction: String {
     case messageChats = "message_chats", messageRead = "message_read", messageSearch = "message_search", messageTarget = "message_target", messageSend = "message_send"
     case location, health
 
-    /// "apple_calendar_events" → .calendarEvents
     init?(request: String) {
         guard request.hasPrefix("apple_") else { return nil }
         self.init(rawValue: String(request.dropFirst(6)))
@@ -32,7 +29,6 @@ enum AppleAction: String {
         }
     }
 
-    /// What it did, for the list of recent requests. Never any content.
     var summary: String {
         switch self {
         case .calendarList: "Looked at the list of calendars"
@@ -68,7 +64,6 @@ enum AppleAction: String {
     }
 }
 
-/// Answers one request from the sources.
 struct AppleActions: Sendable {
     var sources: AppleSources
 
@@ -172,12 +167,10 @@ struct AppleActions: Sendable {
         }
     }
 
-    /// "+49 170 / 123-45" → "+4917012345", as Messages writes numbers.
     static func plainAddress(_ s: String) -> String {
         s.contains("@") ? s.trimmingCharacters(in: .whitespaces).lowercased() : (s.contains("+") ? "+" : "") + s.filter(\.isNumber)
     }
 
-    /// A long text in parts of `limit` characters.
     static func part(_ text: String, _ p: Params) -> (String, Int, Int) {
         let offset = min(max(p.int("offset") ?? 0, 0), text.count)
         return (String(text.dropFirst(offset).prefix(p.limit(12000, max: 40000))), offset, text.count)
@@ -194,13 +187,10 @@ struct AppleActions: Sendable {
                 throw AppleDataError(.invalid, "There is no calendar \"\(p.text("calendar"))\". Calendars: \(names.joined(separator: ", ")).")
             }
         }
-        // An all-day event belongs to days, not to moments: read a day more
-        // on both sides and compare the days.
         let all = try await source.events(from: from.addingTimeInterval(-86400), to: to.addingTimeInterval(86400)).filter { e in
             if e.allDay {
                 guard let a = Day(e.firstDay), let b = Day(e.lastDay), a <= lastDay, b >= firstDay else { return false }
             } else {
-                // An event without a length counts at its start.
                 guard e.start < to, e.end > from || (e.start == e.end && e.start >= from) else { return false }
             }
             if !calendar.isEmpty, Words.fold(e.calendar) != calendar { return false }
@@ -252,15 +242,12 @@ struct AppleActions: Sendable {
 
     private func contacts(_ p: Params) async throws -> JSONValue {
         let query = try p.id("query"), words = Words(query)
-        // "0170 1234567" and "+49 170 1234567" are one number: the last nine
-        // digits decide. Fewer digits find a part of a number.
-        let digits = String(query.filter(\.isNumber).drop { $0 == "0" }.suffix(9))
+        let digits = String(query.filter(\.isNumber).drop { $0 == "0" }.suffix(PhoneNumber.significantDigits))
         let isNumber = digits.count >= 5 && !query.contains(where: \.isLetter)
         let all = try await need(sources.contacts).contacts().filter { c in
             if isNumber { return c.phones.contains { $0.value.filter(\.isNumber).contains(digits) } }
             return words.match([c.name, c.nickname, c.organization, c.jobTitle] + c.emails.map(\.value) + c.phones.map(\.value))
         }
-        // Names that start with the query come first.
         let q = Words.fold(query)
         func rank(_ c: ContactRecord) -> Int {
             let n = Words.fold(c.name)

@@ -1,15 +1,23 @@
 package api
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 
 	"acorn/internal/auth"
 )
 
-// The same numbers are in AcornKitTests/ServerRouteTests.swift: both sides
-// must make the same code of them.
-func TestProofVector(t *testing.T) {
-	if got := serverProof(auth.HashToken("acd_test"), "AAAA"); got != "Hb8PHT1ZSHXQE/9pTxNq7Zl4y5f5MRb6oawUqH7CeS4=" {
-		t.Fatal(got)
+func TestTheServerMakesTheProofTheAppsCheck(t *testing.T) {
+	raw, err := os.ReadFile("../../../apple/AcornKit/Tests/Contract/server-proof.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared struct{ Token, Nonce, Proof string }
+	if err := json.Unmarshal(raw, &shared); err != nil {
+		t.Fatal(err)
+	}
+	if got := serverProof(auth.HashToken(shared.Token), shared.Nonce); shared.Proof == "" || got != shared.Proof {
+		t.Fatalf("made %q, the apps expect %q", got, shared.Proof)
 	}
 }

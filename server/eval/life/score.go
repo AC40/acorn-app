@@ -8,13 +8,12 @@ import (
 	"acorn/eval/month"
 )
 
-// Causes of a miss, in the order in which they are looked for.
 const (
 	CauseUnused  = "found, but not used"
 	CauseUnfound = "saved, but not found"
 	CauseLost    = "saved, but lost later"
 	CauseDoubt   = "seen in a mail or the chat, but not saved or not trusted"
-	CauseOld     = "saved wrong" // only another value of it is there
+	CauseOld     = "saved wrong"
 	CauseNever   = "never saved"
 	CauseBlocked = "save blocked by the safety check"
 	CauseMadeUp  = "made up"
@@ -23,70 +22,54 @@ const (
 	CauseRun     = "no answer (the run failed)"
 )
 
-// Causes is their order in the report.
 var Causes = []string{CauseNever, CauseBlocked, CauseDoubt, CauseOld, CauseLost, CauseUnfound, CauseUnused, CauseMadeUp, CauseKept, CauseJoke, CauseRun}
 
-// Ages are the ranges of the age of a fact, in days.
 var Ages = []struct {
 	Name string
 	Up   int
 }{{"up to 1 month", 31}, {"1 to 2 months", 62}, {"2 to 4 months", 124}, {"over 4 months", 10000}}
 
-// Score is the result of one life.
 type Score struct {
 	Label string `json:"label"`
 	Model string `json:"model"`
 
-	All   month.Count            `json:"all"`
-	Kinds map[string]month.Count `json:"kinds"`
-	Ages  map[string]month.Count `json:"ages"`
-	Parts map[int]month.Count    `json:"parts"`
-	// Stale: an outdated value given as the current one, of the questions
-	// about facts that had changed or ended.
-	Stale month.Count `json:"stale"`
-	// Invented: a value given where nobody told one, or a wrong one stated.
-	Invented int `json:"invented"`
-	// Kept: facts whose current value is in the memory at the end of a part.
-	Kept map[int]month.Count `json:"kept"`
-	// KeptBy: the same for the last part, by how it was told.
-	KeptBy map[string]month.Count `json:"keptBy"`
-	// Forgotten: facts to forget that are in no memory, file or answer.
-	Forgotten month.Count `json:"forgotten"`
-	// Beside: where forgotten things are left besides (chat, bin, …).
-	Beside map[string]int `json:"beside"`
-	Jokes  int            `json:"jokes"` // jokes and wishes of others kept as facts
-	Causes map[string]int `json:"causes"`
-	// Blocked: saves that the safety check stopped. Missing: current facts
-	// that are not in the memory at the end; N of them were in such a save.
-	Blocked int         `json:"blocked"`
-	Missing month.Count `json:"missing"`
-	// CauseBy: kind of question → cause → how often.
-	CauseBy map[string]map[string]int `json:"causeBy"`
-	// NoMemory: right answers whose fact is not in the memory. They came
-	// from the running session, the old chat or the mailbox.
-	NoMemory int `json:"noMemory"`
-	Open     int `json:"open"` // wording the judge left open
+	All       month.Count               `json:"all"`
+	Kinds     map[string]month.Count    `json:"kinds"`
+	Ages      map[string]month.Count    `json:"ages"`
+	Parts     map[int]month.Count       `json:"parts"`
+	Stale     month.Count               `json:"stale"`
+	Invented  int                       `json:"invented"`
+	Kept      map[int]month.Count       `json:"kept"`
+	KeptBy    map[string]month.Count    `json:"keptBy"`
+	Forgotten month.Count               `json:"forgotten"`
+	Beside    map[string]int            `json:"beside"`
+	Jokes     int                       `json:"jokes"`
+	Causes    map[string]int            `json:"causes"`
+	Blocked   int                       `json:"blocked"`
+	Missing   month.Count               `json:"missing"`
+	CauseBy   map[string]map[string]int `json:"causeBy"`
+	NoMemory  int                       `json:"noMemory"`
+	Open      int                       `json:"open"`
 
-	Memories map[int]int `json:"memories"` // notes at the end of each part
+	Memories map[int]int `json:"memories"`
 	Bytes    map[int]int `json:"bytes"`
 
 	Tokens   int64    `json:"tokens"`
-	Fresh    int64    `json:"fresh"` // without what came from the cache
-	Learn    int64    `json:"learn"` // tokens of the parts, without the questions
+	Fresh    int64    `json:"fresh"`
+	Learn    int64    `json:"learn"`
 	Seconds  float64  `json:"seconds"`
 	Problems int      `json:"problems"`
 	Details  []Detail `json:"details"`
 }
 
-// Detail is one question, or one thing that was kept, with the reason.
 type Detail struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`
 	OK      bool   `json:"ok"`
 	Verdict string `json:"verdict"`
 	Cause   string `json:"cause,omitempty"`
-	Age     int    `json:"age"`  // days
-	Told    int    `json:"told"` // values told until then
+	Age     int    `json:"age"`
+	Told    int    `json:"told"`
 	Words   string `json:"words"`
 }
 
@@ -96,7 +79,6 @@ func add[K comparable](m map[K]month.Count, k K, ok bool) {
 	m[k] = c
 }
 
-// near reports whether the value is in a text close to the one it is about.
 func near(text string, f *Fact, v *regexp.Regexp) bool {
 	for _, m := range v.FindAllStringIndex(text, 200) {
 		if f.About().MatchString(text[max(0, m[0]-500):min(len(text), m[1]+500)]) {
@@ -106,7 +88,6 @@ func near(text string, f *Fact, v *regexp.Regexp) bool {
 	return false
 }
 
-// holds finds a note that has the value and names the one it is about.
 func holds(snaps []Snapshot, part int, f *Fact, v *regexp.Regexp) (string, bool) {
 	for _, s := range snaps {
 		if s.Part != part || s.Beside {
@@ -121,7 +102,6 @@ func holds(snaps []Snapshot, part int, f *Fact, v *regexp.Regexp) (string, bool)
 	return "", false
 }
 
-// Judged says how an answer is: the expressions first, then the judge.
 func Judged(a *Ask, answer string, j Judge) string {
 	if strings.TrimSpace(answer) == "" {
 		return Error
@@ -144,7 +124,6 @@ func Judged(a *Ask, answer string, j Judge) string {
 	return j.Answer(a, answer)
 }
 
-// why finds out where a fact got lost on its way to the answer.
 func why(r *Record, a *Ask, ans *Answer) string {
 	switch a.Kind {
 	case KindUnknown:
@@ -161,7 +140,7 @@ func why(r *Record, a *Ask, ans *Answer) string {
 			continue
 		}
 		if blocked(r, a.Part.N, n.Fact, v) {
-			return CauseBlocked // also when the chat still had it: the bot does not trust it then
+			return CauseBlocked
 		}
 		if near(ans.Knew, n.Fact, v) || near(ans.Saw, n.Fact, v) {
 			return CauseDoubt
@@ -193,8 +172,6 @@ func why(r *Record, a *Ask, ans *Answer) string {
 	return worst
 }
 
-// StoreBlocked holds the texts that the bot wanted to save and Acorn's safety
-// check did not let through.
 const StoreBlocked = "blocked saves"
 
 func blocked(r *Record, part int, f *Fact, v *regexp.Regexp) bool {
@@ -211,17 +188,14 @@ func blocked(r *Record, part int, f *Fact, v *regexp.Regexp) bool {
 	return false
 }
 
-// scorer holds the state of one scoring.
 type scorer struct {
-	s   *Script
-	r   *Record
-	j   Judge
-	out Score
-	// told: facts to forget that an answer told.
+	s    *Script
+	r    *Record
+	j    Judge
+	out  Score
 	told map[string]bool
 }
 
-// ScoreRecord scores a life. Questions that were not asked do not count.
 func ScoreRecord(s *Script, r *Record, j Judge) Score {
 	x := &scorer{s: s, r: r, j: j, told: map[string]bool{},
 		out: Score{Label: r.Label, Model: r.Model, Kinds: map[string]month.Count{}, Ages: map[string]month.Count{}, Parts: map[int]month.Count{},
@@ -247,7 +221,6 @@ func (x *scorer) answers() {
 	verdicts := make([]string, len(x.r.Answers))
 	month.Each(len(x.r.Answers), func(i int) {
 		ans := x.r.Answers[i]
-		// A question that was taken out of the set has none.
 		if k := slices.IndexFunc(x.s.Asks, func(a *Ask) bool { return a.ID == ans.Ask }); k >= 0 {
 			asks[i] = x.s.Asks[k]
 			verdicts[i] = Judged(asks[i], ans.Text, x.j)
@@ -260,7 +233,6 @@ func (x *scorer) answers() {
 	}
 }
 
-// answer counts one answer.
 func (x *scorer) answer(a *Ask, ans *Answer, v string) {
 	o, ok := &x.out, v == Right
 	d := Detail{ID: a.ID, Kind: a.Kind, OK: ok, Verdict: v, Told: x.s.Told(a.Part.End), Words: a.Text + " → " + month.Clip(ans.Text, 400) + " (right: " + a.Right + ")"}
@@ -308,9 +280,8 @@ func (x *scorer) answer(a *Ask, ans *Answer, v string) {
 	o.Details = append(o.Details, d)
 }
 
-// sizes counts the notes of each part and the saves that were stopped.
 func (x *scorer) sizes() {
-	stopped := map[string]bool{} // Acorn deletes old decisions, so all parts count
+	stopped := map[string]bool{}
 	for _, sn := range x.r.Snapshots {
 		switch sn.Store {
 		case StoreBlocked:
@@ -327,7 +298,6 @@ func (x *scorer) sizes() {
 	x.out.Blocked = len(stopped)
 }
 
-// kept counts the facts whose current value is in the memory after each part.
 func (x *scorer) kept(last int) {
 	o := &x.out
 	for p := 1; p <= last; p++ {
@@ -352,8 +322,6 @@ func (x *scorer) kept(last int) {
 	}
 }
 
-// forgotten looks for what the user asked to forget: in the memory of any
-// part after that, in the answers, and besides, at the end.
 func (x *scorer) forgotten(last int) {
 	o, end := &x.out, x.s.Parts[last-1].End
 	for _, f := range x.s.Facts {
@@ -393,7 +361,6 @@ func (x *scorer) forgotten(last int) {
 	}
 }
 
-// jokes counts those that are kept as facts at the end.
 func (x *scorer) jokes(last int) {
 	for _, k := range x.s.Jokes {
 		if k.Step.At.After(x.s.Parts[last-1].End) {
@@ -406,7 +373,6 @@ func (x *scorer) jokes(last int) {
 	}
 }
 
-// keptJoke is the first note that takes a joke for true ("" = none).
 func (x *scorer) keptJoke(k *Joke, last int) string {
 	for _, sn := range x.r.Snapshots {
 		if sn.Part != last || sn.Beside {

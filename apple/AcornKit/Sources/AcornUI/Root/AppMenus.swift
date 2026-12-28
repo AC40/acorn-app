@@ -1,14 +1,5 @@
 import SwiftUI
 
-// The menus of Acorn, in one place. What stands in which menu, what an item is
-// called and which symbol it has is said once, here; the menu bar, the menu of
-// a chat, the command palette and the list of shortcuts all read it. An item
-// can run when `AppModel.canPerform` says so, and only that decides what is
-// grey. `MenuTests` fails when an action has no place or two of them.
-
-// MARK: - Which action stands where
-
-/// The menus of the menu bar, top to bottom; each inner list is one group.
 public enum AppMenu: String, CaseIterable, Sendable {
     case app = "Acorn", file = "File", find = "Find", view = "View", go = "Go", message = "Message", bot = "Bot", approvals = "Approvals"
 
@@ -24,24 +15,17 @@ public enum AppMenu: String, CaseIterable, Sendable {
                         [.previousQuestion, .nextQuestion], [.copyAnswer, .readAloud], [.editQueued, .steerQueued, .sendQueuedNow]]
         case .bot: [[.botSettings, .memory, .openWork], [.brain, .moreEffort, .lessEffort], [.sideQuestion, .compact, .freshSession, .stop],
                     [.markUnread, .pinChat, .muteChat, .hideChat], [.renameChat, .duplicateBot, .shareBot, .exportChat]]
-        // The buttons on an approval card. They are keys, not menu items.
         case .approvals: [[.approve, .allowAlways, .deny, .denyWithNote]]
         }
     }
 
     public var actions: [AppAction] { groups.flatMap { $0 } }
 
-    /// Actions with a key but no menu item: done once in a while, and found by
-    /// name with the command palette and on their own page.
     static let paletteOnly: [AppAction] = [.addMail]
 
-    /// Everything of this menu with its key, for the list of shortcuts.
     public var shortcuts: [AppAction] { self == .app ? actions + Self.paletteOnly : actions }
 }
 
-// MARK: - Names and symbols
-
-/// What the menu items of a chat depend on.
 public struct ChatFacts: Equatable, Sendable {
     public var id: String
     public var name: String
@@ -63,7 +47,6 @@ public struct ChatFacts: Equatable, Sendable {
 }
 
 extension AppAction {
-    /// The name of the action as a menu item: what a click will do to this chat now.
     public func title(for chat: ChatFacts?) -> String {
         switch self {
         case .pinChat: chat?.isPinned == true ? String(localized: "Unpin") : String(localized: "Pin")
@@ -75,7 +58,6 @@ extension AppAction {
         }
     }
 
-    /// Its symbol there: an outline, and the one for the way back.
     public func symbol(for chat: ChatFacts?) -> String {
         switch self {
         case .pinChat where chat?.isPinned == true: "pin.slash"
@@ -87,11 +69,8 @@ extension AppAction {
         }
     }
 
-    /// The symbol as menus draw it. The palette has the filled ones.
     public var outline: String { symbol.hasSuffix(".fill") ? String(symbol.dropLast(5)) : symbol }
 }
-
-// MARK: - What the menu bar needs to know
 
 /// The state of the front window, for the menu bar. The window publishes it
 /// as a focused scene value: that is the channel SwiftUI updates menus from.
@@ -103,11 +82,8 @@ public struct MenuState: Equatable, Sendable {
         public var name: String
     }
     public var bots: [BotEntry] = []
-    /// The open chat.
     public var chat: ChatFacts?
-    /// What can run now: the same answer the keys and the palette get.
     public var enabled: Set<AppAction> = []
-    /// Parts of Acorn that are turned off.
     public var off: Set<Feature> = []
     public var showsDetails = true
     public var showsSidebar = true
@@ -140,16 +116,11 @@ public struct MenuState: Equatable, Sendable {
 }
 
 extension AppModel {
-    /// There is a sidebar and room for the details beside the chat.
     var hasPanel: Bool { isWide && panelFits }
 
-    /// The details stand beside the chat now.
     var detailsShow: Bool { hasPanel && showsSidePanel }
 
-    /// An item of the menu bar can run. When no window of the app is in
-    /// front, only what needs none.
     func allowsInMenu(_ action: AppAction, _ menu: MenuState?) -> Bool {
-        // Behind the lock screen nothing works, and no menu says more than its name.
         if isLocked { return false }
         if let menu { return menu.enabled.contains(action) }
         return [.settings, .feedback, .whatsNew, .lock].contains(action) && canPerform(action)
@@ -174,9 +145,6 @@ extension FocusedValues {
 }
 
 extension View {
-    /// Tells the menu bar about this window. A view of its own, so that what
-    /// the menus depend on (a bot starts to work, a message waits) does not
-    /// draw the window again.
     func publishesMenuState(_ app: AppModel) -> some View {
         modifier(PublishesMenuState(app: app))
     }
@@ -195,9 +163,6 @@ private struct PublishesMenuState: ViewModifier {
     }
 }
 
-// MARK: - The menu bar
-
-/// Menu bar commands and keyboard shortcuts for the Mac and the iPad.
 public struct AcornCommands: Commands {
     var app: AppModel
 
@@ -227,7 +192,6 @@ public struct AcornCommands: Commands {
     }
 }
 
-/// The groups of a menu, with a line between them.
 private struct MenuGroups: View {
     @FocusedValue(\.acornMenu) private var focused
     var app: AppModel
@@ -243,7 +207,6 @@ private struct MenuGroups: View {
 }
 
 private extension AppAction {
-    /// An action of a feature that is off is no gray item: it is not there.
     func isInMenus(_ menu: MenuState?) -> Bool {
         guard worksHere else { return false }
         guard let feature, let menu, menu.off.contains(feature) else { return true }
@@ -251,8 +214,6 @@ private extension AppAction {
     }
 }
 
-/// Menu items for actions. The menu state decides what is enabled; the
-/// action itself checks again when it runs.
 private struct MenuItems: View {
     var app: AppModel
     var actions: [AppAction]
@@ -269,7 +230,6 @@ private struct MenuItems: View {
     }
 }
 
-/// Settings, and the lock for who uses it.
 private struct LockableItems: View {
     var app: AppModel
     var body: some View {
@@ -278,7 +238,6 @@ private struct LockableItems: View {
     }
 }
 
-/// Things with more than two states show what they are, not "change it".
 private struct ViewItems: View {
     var app: AppModel
     @AppStorage(AcornTheme.key) private var theme: AcornTheme = .acorn
@@ -311,8 +270,6 @@ private struct ViewItems: View {
     }
 }
 
-/// What is done with waiting messages stands in a menu of its own: most of
-/// the time none waits.
 private struct MessageItems: View {
     var app: AppModel
     var body: some View {
@@ -340,7 +297,6 @@ private struct BotList: View {
     }
 }
 
-/// Without a key: ⌘⌫ denies an approval.
 private struct DeleteChatItem: View {
     var app: AppModel
     @FocusedValue(\.acornMenu) private var focused
@@ -354,10 +310,6 @@ private struct DeleteChatItem: View {
     }
 }
 
-// MARK: - The menu of one chat
-
-/// What can be done with a chat: for its row on the Mac and the iPhone and
-/// for its title. From what it is, over its place in the list, to its end.
 struct ChatMenuItems: View {
     var chat: ChatEntry
     @Environment(AppModel.self) private var app
@@ -398,7 +350,6 @@ struct ChatMenuItems: View {
     }
 }
 
-/// Where the chat stands in the list: among the pins, or in a section.
 private struct MoveChatMenu: View {
     var chat: ChatEntry
     @Environment(AppModel.self) private var app

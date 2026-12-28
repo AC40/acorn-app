@@ -18,28 +18,23 @@ import (
 	"acorn/internal/voice"
 )
 
-// withVoice gives the server voice calls, as a full server has them. elevenLabs
-// is the address of a stand-in for ElevenLabs, or empty.
 func (h *harness) withVoice(elevenLabs string) {
 	h.withVoiceOf(voice.Deps{ElevenLabsURL: elevenLabs})
 }
 
-// withVoiceOf is withVoice with more stand-ins.
 func (h *harness) withVoiceOf(d voice.Deps) {
 	d.Store, d.Engine, d.Bus, d.Approvals, d.Usage = h.app.Store, h.app.Engine, h.app.Bus, h.app.Approvals, h.app.Usage
 	h.app.API.Voice = voice.New(d, voice.LiveKit{APIKey: "k", APISecret: "s"}, nil, "worker-secret")
 }
 
-// call is a voice call of a bot, seen from the worker.
 type call struct {
 	*harness
 	bot  domain.Bot
-	base string // the path of the session
+	base string
 }
 
 func newCall(t *testing.T, script fakeruntime.Script) *call { return newCallWith(t, script, "") }
 
-// newCallWith is newCall with a stand-in for ElevenLabs.
 func newCallWith(t *testing.T, script fakeruntime.Script, elevenLabs string) *call {
 	t.Helper()
 	h := newHarness(t, script)
@@ -50,7 +45,6 @@ func newCallWith(t *testing.T, script fakeruntime.Script, elevenLabs string) *ca
 	return c
 }
 
-// start begins a new call with the same bot.
 func (c *call) start() voice.Join {
 	c.t.Helper()
 	var join voice.Join
@@ -59,7 +53,6 @@ func (c *call) start() voice.Join {
 	return join
 }
 
-// worker sends a request of the voice worker about this call.
 func (c *call) worker(method, path string, body any, want int, out any) []byte {
 	c.t.Helper()
 	return c.send(c.request("worker-secret", method, c.base+path, body), want, out)
@@ -71,7 +64,6 @@ func (c *call) config() (cfg voice.WorkerConfig) {
 	return cfg
 }
 
-// follow opens a stream of the worker and returns how to read its next event.
 func (c *call) follow(path, text string) func() voice.TurnEvent {
 	c.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -97,8 +89,6 @@ func (c *call) follow(path, text string) func() voice.TurnEvent {
 	}
 }
 
-// turn sends words to the brain and reads the stream until the server ends it:
-// the types of its events and the text of the reply.
 func (c *call) turn(path, text string) (types []string, reply string) {
 	c.t.Helper()
 	raw := c.worker("POST", path, map[string]string{"text": text}, 200, nil)
@@ -130,7 +120,6 @@ func TestVoiceProviderIsNotABrain(t *testing.T) {
 			t.Fatal("ElevenLabs is offered as a brain")
 		}
 	}
-	// Without the voice service the endpoints say so.
 	h.do("GET", "/api/voice", nil, 501, nil)
 }
 
@@ -140,7 +129,6 @@ func TestVoiceSessionStreamsTheBotsReply(t *testing.T) {
 	h.withVoice("")
 	b := h.createBot("Echo", nil)
 
-	// No key yet: voice mode explains what is missing.
 	var info struct {
 		Status voice.Status `json:"status"`
 	}
@@ -161,7 +149,6 @@ func TestVoiceSessionStreamsTheBotsReply(t *testing.T) {
 		t.Fatalf("languages %+v", set)
 	}
 	h.do("PATCH", "/api/voice/settings", map[string]any{"secondLanguage": "not a code"}, 400, nil)
-	// It goes with the first one, and never stands alone or twice.
 	for _, first := range []string{"en", ""} {
 		h.do("PATCH", "/api/voice/settings", map[string]any{"language": "de", "secondLanguage": "en"}, 200, nil)
 		h.do("PATCH", "/api/voice/settings", map[string]any{"language": first}, 200, &set)
@@ -179,14 +166,12 @@ func TestVoiceSessionStreamsTheBotsReply(t *testing.T) {
 		t.Fatalf("join %+v", join)
 	}
 
-	// The worker: a device token is refused; its own secret gets the config.
 	h.do("GET", c.base, nil, 401, nil)
 	cfg := c.config()
 	if cfg.ElevenLabs != "made-up-voice-key" || cfg.ThreadID != b.ThreadID || cfg.BotName != "Echo" || cfg.Settings.Speed != 1.1 {
 		t.Fatalf("config %+v", cfg)
 	}
 
-	// What the call used counts for the bot, and at a limit no new call starts.
 	c.worker("POST", "/usage", map[string]any{"uses": []map[string]any{{"kind": "stt", "model": "scribe_v3_live", "seconds": 3600}}}, 204, nil)
 	var spent usage.Spending
 	h.do("PATCH", "/api/usage/spending", map[string]any{"botId": b.ID, "limitUsd": 0.2}, 200, &spent)
@@ -196,7 +181,6 @@ func TestVoiceSessionStreamsTheBotsReply(t *testing.T) {
 	h.do("POST", "/api/threads/"+b.ThreadID+"/voice", map[string]any{}, 409, nil)
 	h.do("PATCH", "/api/usage/spending", map[string]any{"botId": b.ID, "limitUsd": nil}, 200, nil)
 
-	// A turn: the words go to the bot as a voice message; the reply streams back.
 	types, reply := c.turn("/turn", "hello there")
 	if types[len(types)-1] != "done" || !strings.Contains(reply, "hello there") {
 		t.Fatalf("reply %q, events %v", reply, types)
@@ -208,17 +192,13 @@ func TestVoiceSessionStreamsTheBotsReply(t *testing.T) {
 		t.Fatalf("first item %+v", items[0])
 	}
 
-	// Ending the session forgets it.
 	c.worker("DELETE", "", nil, 204, nil)
 	c.worker("GET", "", nil, 404, nil)
 }
 
-// A call with a talker: spoken lines are kept in the thread, work goes to
-// the brain, and the brain knows what was said without it.
 func TestVoiceTalkerCall(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, nil)
-	// Without a key for a fast model the brain talks itself.
 	if cfg := c.config(); cfg.Talker != nil {
 		t.Fatalf("talker without a key: %+v", cfg.Talker)
 	}
@@ -239,12 +219,10 @@ func TestVoiceTalkerCall(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 
-	// Work: the echo brain repeats its input, so the reply shows what it knew.
 	types, text := c.turn("/tasks", "Find a vet nearby.")
 	if types[0] != "started" || types[len(types)-1] != "done" || !strings.Contains(text, "Find a vet nearby.") || !strings.Contains(text, "My cat is called Biscuit.") {
 		t.Fatalf("events %v, text %q", types, text)
 	}
-	// The same lines are not told twice.
 	if _, text := c.turn("/tasks", "Now call them."); strings.Contains(text, "Biscuit") {
 		t.Fatalf("old lines again: %q", text)
 	}
@@ -269,7 +247,6 @@ func TestVoiceTalkerCall(t *testing.T) {
 	}
 }
 
-// A background task that ends during a call is told in the call.
 func TestVoiceCallHearsBackgroundTasks(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, taskScript)
@@ -285,7 +262,6 @@ func TestVoiceCallHearsBackgroundTasks(t *testing.T) {
 	}
 }
 
-// The worker stops what was said in the call, and nothing the user typed.
 func TestVoiceCancelStopsOnlySpokenTurns(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, fakeruntime.WaitForCancel)
@@ -418,7 +394,6 @@ func TestVoiceTermsAndBotVoice(t *testing.T) {
 
 	c.do("PATCH", "/api/bots/"+c.bot.ID, map[string]any{"voice": map[string]any{"id": "bad/id"}}, 400, nil)
 	c.do("PATCH", "/api/bots/"+c.bot.ID, map[string]any{"voice": map[string]any{"id": "v123", "name": "Lily", "system": "com.apple.voice.compact.en-GB.Daniel"}}, 200, &got)
-	// It stays when something else changes, and a copy has it, too.
 	c.do("PATCH", "/api/bots/"+c.bot.ID, map[string]any{"role": "Helper"}, 200, nil)
 	var bot, dup domain.Bot
 	c.do("GET", "/api/bots/"+c.bot.ID, nil, 200, &bot)
@@ -448,7 +423,6 @@ func TestVoiceTermsAndBotVoice(t *testing.T) {
 	c.do("DELETE", "/api/voice/terms/"+term.ID, nil, 204, nil)
 }
 
-// When a bot answers and what it is called: saved, checked, and told to the worker.
 func TestVoiceAnswersByName(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, nil)
@@ -467,7 +441,6 @@ func TestVoiceAnswersByName(t *testing.T) {
 		t.Fatalf("the worker gets %+v, %v", cfg.Settings, cfg.Keyterms)
 	}
 
-	// What does not work is refused and changes nothing.
 	for _, bad := range []map[string]any{
 		{"answer": "never"},
 		{"callWords": []string{"Al"}},
@@ -477,14 +450,12 @@ func TestVoiceAnswersByName(t *testing.T) {
 	} {
 		c.do("PATCH", "/api/voice/settings", bad, 400, nil)
 	}
-	// No words is a choice too, and stays when something else changes.
 	c.do("PATCH", "/api/voice/settings", map[string]any{"callWords": []string{}}, 200, nil)
 	raw := c.do("PATCH", "/api/voice/settings", map[string]any{"speed": 1.1}, 200, nil)
 	if !strings.Contains(string(raw), `"callWords":[]`) || !strings.Contains(string(raw), `"answer":"name"`) {
 		t.Fatalf("%s", raw)
 	}
 
-	// Without an OpenRouter key the worker decides alone; one that is off does not count.
 	if cfg.Decider != nil {
 		t.Fatalf("a decider without a key: %+v", cfg.Decider)
 	}
@@ -494,7 +465,6 @@ func TestVoiceAnswersByName(t *testing.T) {
 	}
 }
 
-// Dictation uses the names on a server without voice calls too.
 func TestVoiceTermsWithoutCalls(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

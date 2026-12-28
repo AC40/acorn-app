@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// A bot gets the tools of Claude Code from a list, and none that acts on the
-// operator's own account.
 func TestClaudeToolsAreAList(t *testing.T) {
 	opts := profiles["claude-acp"].SessionMeta["claudeCode"].(map[string]any)["options"].(map[string]any)
 	list, _ := opts["tools"].([]string)

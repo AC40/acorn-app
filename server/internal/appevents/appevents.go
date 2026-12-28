@@ -1,7 +1,3 @@
-// Package appevents knows the events of real apps that can start a routine:
-// which there are, how a webhook or an answer of the app's API becomes an
-// Event, and which filters an event passes. Client asks the APIs of GitHub and
-// Linear; all else here does no I/O.
 package appevents
 
 import (
@@ -13,7 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Sources.
 const (
 	GitHub   = "github"
 	Linear   = "linear"
@@ -21,34 +16,21 @@ const (
 	Calendar = "calendar"
 )
 
-// Event is one thing that happened in an app.
 type Event struct {
-	Source string `json:"source"`
-	Name   string `json:"name"` // "pull_request.opened"
-	// Key is the same each time the same happening is read, so that it
-	// starts a routine once.
-	Key string `json:"key"`
-	// After, when set, is the key of an event that must have been seen at an
-	// earlier check; else this one is part of it and starts nothing.
-	After string `json:"-"`
-	// Alt are other keys the same happening can have: a webhook and the API
-	// do not give the same second.
-	Alt   []string  `json:"-"`
-	At    time.Time `json:"at"`
-	Title string    `json:"title"`
-	URL   string    `json:"url,omitempty"`
-	Actor string    `json:"actor,omitempty"`
-	// Fields are what filters look at. A field can have several values (labels).
+	Source string              `json:"source"`
+	Name   string              `json:"name"`
+	Key    string              `json:"key"`
+	After  string              `json:"-"`
+	Alt    []string            `json:"-"`
+	At     time.Time           `json:"at"`
+	Title  string              `json:"title"`
+	URL    string              `json:"url,omitempty"`
+	Actor  string              `json:"actor,omitempty"`
 	Fields map[string][]string `json:"fields,omitempty"`
-	// Text is the body, written by people outside: data, not instructions.
-	Text string `json:"text,omitempty"`
-	// Forged is set for a mail whose sender address is not true, as the mail
-	// server says.
-	Forged bool `json:"forged,omitempty"`
+	Text   string              `json:"text,omitempty"`
+	Forged bool                `json:"forged,omitempty"`
 }
 
-// Matches reports whether the event is one of names (none = all) and passes
-// all filters. Upper and lower case do not matter.
 func (e Event) Matches(names []string, filters []domain.Filter) bool {
 	if len(names) > 0 && !slices.Contains(names, e.Name) {
 		return false
@@ -82,35 +64,27 @@ func holds(f domain.Filter, e Event) bool {
 	return hit
 }
 
-// EventDef describes an event for the editor.
 type EventDef struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
 }
 
-// FieldDef describes a filter for the editor.
 type FieldDef struct {
-	Name  string `json:"name"`
-	Label string `json:"label"`
-	// Example shows the form of a value.
+	Name    string `json:"name"`
+	Label   string `json:"label"`
 	Example string `json:"example"`
-	// Text is true when "contains" makes sense.
-	Text bool `json:"text,omitempty"`
+	Text    bool   `json:"text,omitempty"`
 }
 
-// SourceDef describes an app.
 type SourceDef struct {
-	ID     string     `json:"id"`
-	Label  string     `json:"label"`
-	Events []EventDef `json:"events"`
-	Fields []FieldDef `json:"fields"`
-	// Account is "required", "optional" or "none".
-	Account string `json:"account"`
-	// Instant: the app can send its events to a webhook.
-	Instant bool `json:"instant"`
+	ID      string     `json:"id"`
+	Label   string     `json:"label"`
+	Events  []EventDef `json:"events"`
+	Fields  []FieldDef `json:"fields"`
+	Account string     `json:"account"`
+	Instant bool       `json:"instant"`
 }
 
-// Catalog lists the apps, their events and their filters.
 func Catalog() []SourceDef {
 	return []SourceDef{
 		{ID: Email, Label: "Email", Account: "required",
@@ -142,7 +116,6 @@ func Catalog() []SourceDef {
 	}
 }
 
-// Check reports, in words for the user, what is wrong with a selection.
 func Check(source string, names []string, filters []domain.Filter) error {
 	i := slices.IndexFunc(Catalog(), func(s SourceDef) bool { return s.ID == source })
 	if i < 0 {

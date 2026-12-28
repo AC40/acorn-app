@@ -8,9 +8,6 @@ import (
 	"syscall"
 )
 
-// watchNames tells changed at once when an entry with one of the names changes
-// in the folders that the returned function gets. The clock in RunSignIns finds
-// it a moment later when this does not work.
 func watchNames(ctx context.Context, changed chan<- struct{}, name func(string) bool) func(folders []string) {
 	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
 	if err != nil {
@@ -48,7 +45,7 @@ func watchNames(ctx context.Context, changed chan<- struct{}, name func(string) 
 			return
 		}
 		_ = conn.Control(func(fd uintptr) {
-			for _, p := range folders { // the same folder again changes nothing
+			for _, p := range folders {
 				_, _ = syscall.InotifyAddWatch(int(fd), p, syscall.IN_CREATE|syscall.IN_CLOSE_WRITE|syscall.IN_MOVED_TO|syscall.IN_DELETE)
 			}
 		})

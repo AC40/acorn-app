@@ -26,8 +26,6 @@ const goodList = `{
  "google":{"models":{"gemini-9":{"cost":{"input":1,"output":5},"limit":{"context":1048576}}}},
  "someone":{"models":{"claude-opus-9":{"cost":{"input":1,"output":1}}}}}`
 
-// newPriceList returns prices with a list on a server of the test: *body is the
-// list, "" when the server is down. asked has the ETag of each request.
 func newPriceList(t *testing.T, body *string, on *bool) (d PriceDeps, asked *[]string) {
 	t.Helper()
 	asked = &[]string{}
@@ -68,7 +66,6 @@ func TestPriceListRefresh(t *testing.T) {
 	if p, _ := l.of("claude-opus-4-1"); p.Input != 15 {
 		t.Errorf("a model the list does not have: %+v", p)
 	}
-	// What cannot be right is not taken.
 	if p, _ := l.of("gpt-6-luna"); p.Input != 0.10 {
 		t.Errorf("a thousandfold price %+v", p)
 	}
@@ -87,7 +84,6 @@ func TestPriceListRefresh(t *testing.T) {
 		t.Error(l.AsOf())
 	}
 
-	// Not again on the same day, and with the tag on the next one.
 	if err := l.refresh(context.Background()); err != nil || len(*asked) != 1 {
 		t.Errorf("%v %v", err, *asked)
 	}
@@ -99,7 +95,6 @@ func TestPriceListRefresh(t *testing.T) {
 		t.Error("a 304 lost the prices")
 	}
 
-	// The copy is there after a start without the internet.
 	again := NewPrices(d)
 	if p, _ := again.of("claude-opus-9"); p.Input != 6 || again.WindowOf("gpt-9") != 1050000 {
 		t.Errorf("from the file: %+v", p)
@@ -122,7 +117,6 @@ func TestPriceListKeepsTheLastGoodCopy(t *testing.T) {
 		if p, _ := l.of("claude-opus-9"); p.Input != 6 {
 			t.Errorf("%.20q lost the prices", bad)
 		}
-		// A failure is a try too: the next one is tomorrow.
 		n := len(*asked)
 		if l.refresh(context.Background()); len(*asked) != n {
 			t.Errorf("%.20q: asked again at once", bad)
@@ -143,12 +137,11 @@ func TestPriceListTurnedOff(t *testing.T) {
 	if err := l.refresh(context.Background()); err != nil || len(*asked) != 0 {
 		t.Errorf("%v %v", err, *asked)
 	}
-	if _, ok := l.of("claude-opus-9"); ok || l.AsOf() != builtInAsOf {
+	if _, ok := l.of("claude-opus-9"); ok || l.AsOf() != builtInPrices.asOf {
 		t.Error("prices from nowhere")
 	}
 }
 
-// A new version of Acorn brings newer prices than an old copy.
 func TestNewerTableWins(t *testing.T) {
 	body, on := goodList, false
 	d, _ := newPriceList(t, &body, &on)
@@ -160,7 +153,7 @@ func TestNewerTableWins(t *testing.T) {
 	l := NewPrices(d)
 	p, _ := l.of("claude-opus-5-6")
 	q, _ := l.of("claude-opus-9")
-	if p.Input != 4 || q.Input != 6 || l.AsOf() != builtInAsOf {
+	if p.Input != 4 || q.Input != 6 || l.AsOf() != builtInPrices.asOf {
 		t.Errorf("%+v %+v %s", p, q, l.AsOf())
 	}
 }

@@ -4,7 +4,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// What the command palette lists, and the messages it finds.
 @MainActor
 @Suite("Command palette")
 struct PaletteTests {
@@ -20,7 +19,6 @@ struct PaletteTests {
         #expect(titles("  ") == all.map(\.title))
     }
 
-    /// The same words as in the menu bar, with the name of the chat.
     @Test func titlesSayWhatAClickDoes() async {
         let app = await Stage.appWithGroup()
         #if os(iOS)
@@ -38,7 +36,6 @@ struct PaletteTests {
         #expect(CommandPalette.title(.sidebar, MenuState(app: app)) == "Show Sidebar")
     }
 
-    /// The messages of the search before are no answer to this one.
     @Test func aFailedSearchIsSaid() async {
         let app = await Stage.app(), search = AppSearch()
         func ask(_ text: String, _ transport: any HTTPTransport) async -> [String] {

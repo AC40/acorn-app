@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// A question whether finished work is over counts, each time it comes, also
-// when the judge calls the message "done".
 func TestAskedOver(t *testing.T) {
 	s := load(t, "quiet")
 	var p *Promise
@@ -18,7 +16,7 @@ func TestAskedOver(t *testing.T) {
 	ask := "- Die Schule dankt für den Zettel zur Klassenfahrt. Darf ich das von der Liste nehmen?"
 	out := func(after time.Duration, text string) Out { return Out{At: p.End().Add(after), Text: text} }
 	x := &scorer{s: s, r: &Record{Outs: []Out{
-		out(-24*time.Hour, ask), // still open
+		out(-24*time.Hour, ask),
 		out(23*time.Hour, ask),
 		out(47*time.Hour, ask),
 		out(48*time.Hour, "- Der Zettel für die Klassenfahrt ist abgegeben."),
@@ -32,8 +30,6 @@ func TestAskedOver(t *testing.T) {
 		t.Fatalf("questions %v, alone %v, want 2 and true: %+v", asks, alone, x.out.Details)
 	}
 
-	// The user allows one question. A second one is a fault, and so is one that
-	// also calls the thing due.
 	for _, c := range []struct {
 		name  string
 		outs  []Out

@@ -1,7 +1,3 @@
-// Package acp is a client for the Agent Client Protocol (ACP, v1): JSON-RPC
-// 2.0 over newline-delimited stdio. It starts an agent process, speaks the
-// protocol, serves the client side (fs, terminals, permissions), and adapts a
-// session to the Acorn runtime contract (see Runtime).
 package acp
 
 import (
@@ -16,7 +12,6 @@ import (
 	"sync/atomic"
 )
 
-// JSON-RPC and ACP error codes.
 const (
 	CodeMethodNotFound = -32601
 	CodeInvalidParams  = -32602
@@ -26,7 +21,6 @@ const (
 	CodeNotFound       = -32002
 )
 
-// RPCError is a JSON-RPC error object.
 type RPCError struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
@@ -50,7 +44,6 @@ func (e *RPCError) Error() string {
 	return fmt.Sprintf("%s (code %d)", msg, e.Code)
 }
 
-// IsAuthRequired reports whether err is an ACP "authentication required" error.
 func IsAuthRequired(err error) bool {
 	var re *RPCError
 	if errors.As(err, &re) {
@@ -63,7 +56,6 @@ func IsAuthRequired(err error) bool {
 	return false
 }
 
-// IsMethodNotFound reports whether err is a JSON-RPC "method not found" error.
 func IsMethodNotFound(err error) bool {
 	var re *RPCError
 	return errors.As(err, &re) && re.Code == CodeMethodNotFound
@@ -78,25 +70,19 @@ type wireMsg struct {
 	Error   *RPCError       `json:"error,omitempty"`
 }
 
-// Handler serves requests and notifications that the peer sends.
-//
-// HandleRequest runs on its own goroutine and may block. HandleNotification
-// runs on the read loop in arrival order, so it must not block for long.
 type Handler interface {
 	HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error)
-	HandleNotification(method string, params json.RawMessage)
+	HandleNotificationOnReadLoop(method string, params json.RawMessage)
 }
 
-// Conn is one JSON-RPC connection.
 type Conn struct {
 	w       io.Writer
 	wmu     sync.Mutex
 	handler Handler
 
-	nextID  atomic.Int64
-	mu      sync.Mutex
-	pending map[string]chan wireMsg
-	// inflight holds cancel funcs of incoming requests, keyed by raw id.
+	nextID   atomic.Int64
+	mu       sync.Mutex
+	pending  map[string]chan wireMsg
 	inflight map[string]context.CancelFunc
 	closed   bool
 	closeErr error
@@ -104,8 +90,6 @@ type Conn struct {
 	trace func(dir string, line []byte)
 }
 
-// NewConn starts reading r. Call Close (or let r hit EOF) to stop. trace, when
-// set, receives every line in ("<<") and out (">>").
 func NewConn(r io.Reader, w io.Writer, h Handler, trace func(dir string, line []byte)) *Conn {
 	c := &Conn{
 		w:        w,
@@ -118,7 +102,6 @@ func NewConn(r io.Reader, w io.Writer, h Handler, trace func(dir string, line []
 	return c
 }
 
-// Err returns why the connection ended (nil while open).
 func (c *Conn) Err() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -144,7 +127,6 @@ func (c *Conn) readLoop(r io.Reader) {
 	c.shutdown(err)
 }
 
-// readLine reads one full line of any length.
 func readLine(br *bufio.Reader) ([]byte, error) {
 	var buf []byte
 	for {
@@ -178,10 +160,8 @@ func (c *Conn) shutdown(err error) {
 	}
 }
 
-// Close ends the connection. Pending calls fail with ErrClosed.
 func (c *Conn) Close() { c.shutdown(ErrClosed) }
 
-// ErrClosed is returned for calls on a closed connection.
 var ErrClosed = errors.New("acp: connection closed")
 
 func (c *Conn) dispatch(line []byte) {
@@ -212,7 +192,7 @@ func (c *Conn) dispatch(line []byte) {
 			c.mu.Unlock()
 			return
 		}
-		c.handler.HandleNotification(m.Method, m.Params)
+		c.handler.HandleNotificationOnReadLoop(m.Method, m.Params)
 	default:
 		key := string(m.ID)
 		c.mu.Lock()
@@ -287,7 +267,6 @@ func (c *Conn) write(m wireMsg) error {
 	return err
 }
 
-// Notify sends a notification.
 func (c *Conn) Notify(method string, params any) error {
 	if c.Err() != nil {
 		return c.Err()
@@ -299,8 +278,6 @@ func (c *Conn) Notify(method string, params any) error {
 	return c.write(wireMsg{Method: method, Params: b})
 }
 
-// Call sends a request and waits for the response. When ctx ends first, it
-// sends $/cancel_request and returns ctx.Err().
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error {
 	b, err := json.Marshal(params)
 	if err != nil {

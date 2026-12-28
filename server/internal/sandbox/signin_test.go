@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// What the bots share of oldSignIn and newSignIn: the user's MCP servers are
-// not in it.
 const (
 	sharedOld = `{"claudeAiOauth":{"accessToken":"old","refreshToken":"old"}}`
 	sharedNew = `{"claudeAiOauth":{"accessToken":"new","refreshToken":"new"}}`
@@ -20,10 +18,8 @@ const (
 func TestBotsDoNotSeeTheUsersMCPServers(t *testing.T) {
 	b := agentBox(t, func(c *Config) {
 		write(t, filepath.Join(c.AgentHome, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"mine"},"mcpOAuth":{"m":{"accessToken":"SECRET-mcp"}},"mcpOAuthClientConfig":{"m":{"clientSecret":"SECRET-client"}},"pluginSecrets":{"p":{"token":"SECRET-plugin"}}}`)
-		// A file that is not shared any more, from a version that did.
 		write(t, filepath.Join(SignInDir(c.DataDir), ".codex", ".credentials.json"), "SECRET-codex-mcp")
 		symlink(t, filepath.Join(SignInDir(c.DataDir), ".codex", ".credentials.json"), filepath.Join(c.DataDir, "bots", "ann", "agent-private", ".codex", ".credentials.json"))
-		// A bot closed this one.
 		closed := filepath.Dir(write(t, filepath.Join(SignInDir(c.DataDir), ".gone", "auth.json"), "SECRET-closed"))
 		if err := os.Chmod(closed, 0); err != nil {
 			t.Fatal(err)
@@ -40,12 +36,10 @@ func TestBotsDoNotSeeTheUsersMCPServers(t *testing.T) {
 	if out, _ := b.run("cat ~/.claude/.credentials.json; grep -r SECRET " + SignInDir(b.data)); strings.Contains(out, "SECRET") {
 		t.Errorf("a bot reads %s", out)
 	}
-	// What a bot's own program keeps there is for this bot alone.
 	b.works("its own file", "echo mine > ~/.codex/.credentials.json", "")
 	if exists(filepath.Join(SignInDir(b.data), ".codex", ".credentials.json")) {
 		t.Error("the other bots get the bot's own sign-ins to MCP servers")
 	}
-	// A renewal by a bot leaves the user's other entries in place.
 	b.works("renew", `sed -i s/mine/renewed/ "$(readlink ~/.claude/.credentials.json)"`, "")
 	b.sync()
 	if got := b.file(".claude/.credentials.json"); !strings.Contains(got, "renewed") || strings.Count(got, "SECRET") != 3 {
@@ -53,8 +47,6 @@ func TestBotsDoNotSeeTheUsersMCPServers(t *testing.T) {
 	}
 }
 
-// All bots write in the folder of the sign-ins. None may take it away from the
-// others.
 func TestABotCannotCloseTheSignIns(t *testing.T) {
 	for what, script := range map[string]string{
 		"the folder":           "chmod 000 STORE",
@@ -73,8 +65,6 @@ func TestABotCannotCloseTheSignIns(t *testing.T) {
 	}
 }
 
-// A program gets each renewed token once. It must not be lost when the server
-// cannot store it.
 func TestARenewedSignInWaitsUntilItCanBeStored(t *testing.T) {
 	b := agentBox(t, nil)
 	b.works("over the link", `echo '{"accessToken":"cursor-new"}' > ~/.config/cursor/t && mv ~/.config/cursor/t ~/.config/cursor/auth.json`, "")
@@ -86,14 +76,13 @@ func TestARenewedSignInWaitsUntilItCanBeStored(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(b.dir, "agent-private", ".config", "cursor", "auth.json")); !strings.Contains(string(got), "cursor-new") {
 		t.Fatalf("the bot's file is now %q", got)
 	}
-	b.sync() // opens the folder
+	b.sync()
 	b.sync()
 	if got := b.file(".config/cursor/auth.json"); !strings.Contains(got, "cursor-new") {
 		t.Errorf("the user's file: %q", got)
 	}
 }
 
-// The server looks every second.
 func TestALastingFaultIsLoggedOnce(t *testing.T) {
 	var log bytes.Buffer
 	b := agentBox(t, func(c *Config) { c.Log = slog.New(slog.NewTextHandler(&log, nil)) })
@@ -115,7 +104,6 @@ func TestALastingFaultIsLoggedOnce(t *testing.T) {
 	}
 }
 
-// A temporary file has another name each time, and the name is in the error.
 func TestASignInThatCannotBeStoredIsLoggedOnce(t *testing.T) {
 	var log bytes.Buffer
 	b := agentBox(t, func(c *Config) { c.Log = slog.New(slog.NewTextHandler(&log, nil)) })
@@ -141,7 +129,6 @@ func TestASignInThatCannotBeStoredIsLoggedOnce(t *testing.T) {
 	}
 }
 
-// One look at the start, and at the end the locks of the server go.
 func TestSignInsAreInStepWhileTheServerRuns(t *testing.T) {
 	b := agentBox(t, nil)
 	real, shared := filepath.Join(b.host, ".claude", ".refresh.lock"), filepath.Join(SignInDir(b.data), ".claude", ".refresh.lock")
@@ -160,5 +147,42 @@ func TestSignInsAreInStepWhileTheServerRuns(t *testing.T) {
 	}
 	if exists(shared) || !exists(real) {
 		t.Errorf("after the end: the lock of the server %v, the one of the user %v", exists(shared), exists(real))
+	}
+}
+
+type onLog struct {
+	slog.Handler
+	do func(message string)
+}
+
+func (h onLog) Handle(_ context.Context, r slog.Record) error { h.do(r.Message); return nil }
+
+func (h onLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func TestTheLockGoesOnlyAfterTheRenewedSignInIsThere(t *testing.T) {
+	b := agentBox(t, nil)
+	s := b.sb.signIns
+	real, shared := filepath.Join(b.host, ".claude", ".refresh.lock"), filepath.Join(SignInDir(b.data), ".claude", ".refresh.lock")
+	s.pass()
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.pass()
+	write(t, filepath.Join(SignInDir(b.data), ".claude", ".credentials.json"), sharedNew)
+	if err := os.Remove(shared); err != nil {
+		t.Fatal(err)
+	}
+	renewed := false
+	s.log = slog.New(onLog{slog.DiscardHandler, func(message string) {
+		if strings.Contains(message, "renewed a sign-in") {
+			renewed = true
+			if !exists(real) {
+				t.Error("the user's program could read the spent sign-in: its lock went first")
+			}
+		}
+	}})
+	s.pass()
+	if !renewed || exists(real) || !strings.Contains(b.file(".claude/.credentials.json"), "new") {
+		t.Errorf("renewed %v, lock left %v", renewed, exists(real))
 	}
 }

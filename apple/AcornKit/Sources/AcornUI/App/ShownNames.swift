@@ -1,8 +1,6 @@
 import Foundation
 import AcornKit
 
-// Names for people of values that are stored or sent under their own name.
-
 extension AppearanceMode {
     var title: String {
         switch self {
@@ -51,7 +49,6 @@ extension ToolKind {
         }
     }
 
-    /// The kind of a rule, which may be one that this app does not know.
     static func title(of kind: String) -> String { Self(rawValue: kind)?.title ?? kind.capitalized }
 }
 

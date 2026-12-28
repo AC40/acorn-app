@@ -21,31 +21,21 @@ import (
 	"acorn/internal/domain"
 )
 
-// topSlice holds the bots of all Acorn servers of this user. Together they
-// leave a tenth of the memory to the server and the system, and when the
-// processor is busy, the server comes before them.
 const topSlice = "acornbots.slice"
 
-// cgroups holds the limits with systemd: a slice for each bot, and a scope in
-// it for each command. The user's own systemd does that without root. The
-// sandbox hides its socket from the bots and shows them /sys read-only, so
-// they cannot leave their slice or change it.
 type cgroups struct {
-	run    string // XDG_RUNTIME_DIR
-	name   string // acornbots-<data folder>
-	root   string // the cgroup of this server's bots
-	policy bool   // systemd knows OOMPolicy for scopes (253)
-	cpu    bool
+	run            string
+	name           string
+	root           string
+	knowsOOMPolicy bool
+	cpu            bool
 }
 
 func newCgroups(dataDir string, limits domain.BotLimits) (*cgroups, error) {
 	if goruntime.GOOS != "linux" {
 		return nil, errors.New("this system has no cgroups")
 	}
-	// Only what the installer or the user's own systemd set: a service for the
-	// whole machine must not leave its unit by accident, because the unit
-	// also holds rules for the network.
-	c := &cgroups{run: os.Getenv("XDG_RUNTIME_DIR"), name: "acornbots-" + short(dataDir), policy: true}
+	c := &cgroups{run: os.Getenv("XDG_RUNTIME_DIR"), name: "acornbots-" + short(dataDir), knowsOOMPolicy: true}
 	if c.run == "" {
 		return nil, errors.New("XDG_RUNTIME_DIR is not set")
 	}
@@ -54,14 +44,14 @@ func newCgroups(dataDir string, limits domain.BotLimits) (*cgroups, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c.stop() // what a server that crashed left behind
+	c.stop()
 	if err := c.set(ctx, "probe", properties(limits, goruntime.NumCPU())); err != nil {
 		return nil, err
 	}
 	defer func() { _ = c.systemctl(ctx, "stop", c.slice("probe")) }()
 	out, err := c.probe(ctx)
 	if err != nil {
-		c.policy = false
+		c.knowsOOMPolicy = false
 		if out, err = c.probe(ctx); err != nil {
 			return nil, err
 		}
@@ -83,8 +73,6 @@ func newCgroups(dataDir string, limits domain.BotLimits) (*cgroups, error) {
 	return c, nil
 }
 
-// Check tries, for "acorn doctor", if systemd can hold the limits here. It
-// leaves the programs of a running server alone.
 func Check() error {
 	c, err := newCgroups(fmt.Sprintf("check %d", os.Getpid()), defaultsFor(readMachine("/")))
 	if err == nil {
@@ -102,8 +90,6 @@ func (c *cgroups) probe(ctx context.Context) (string, error) {
 	return string(out), nil
 }
 
-// alive reports whether the user's systemd answers. It can end while the
-// server runs, and then bots must go on.
 func (c *cgroups) alive() bool {
 	conn, err := net.DialTimeout("unix", filepath.Join(c.run, "systemd", "private"), time.Second)
 	if err != nil {
@@ -130,7 +116,6 @@ func (c *cgroups) systemctl(ctx context.Context, args ...string) error {
 	return nil
 }
 
-// properties are the limits in the words of systemd.
 func properties(l domain.BotLimits, processors int) []string {
 	or := func(n *int64, unit string) string {
 		if n == nil || *n == 0 {
@@ -161,42 +146,30 @@ func (c *cgroups) set(ctx context.Context, group string, props []string) error {
 	return c.systemctl(ctx, "start", c.slice(group))
 }
 
-// has reports whether a bot has its slice. The slice and its limits go when
-// the user's systemd ends.
 func (c *cgroups) has(group string) bool {
 	_, err := os.Stat(c.dir(group))
 	return err == nil
 }
 
-// inScope runs the command as a more likely victim than the server when the
-// whole machine is out of memory.
 const inScope = `echo 500 2>/dev/null >/proc/self/oom_score_adj; exec "$@"`
 
-// command puts a command line into the bot's slice. Every step replaces the
-// one before, so the process keeps its number and its parent. The
-// description keeps the command line out of the journal: it can hold a
-// password.
 func (c *cgroups) command(group, path string, args []string) (string, []string) {
 	out := []string{"XDG_RUNTIME_DIR=" + c.run, "systemd-run", "--user", "--scope", "--quiet", "--collect", "--no-ask-password",
 		"--description=A command of an Acorn bot", "--slice=" + c.slice(group)}
-	if c.policy {
-		// The kernel stops the largest program; the rest goes on.
+	if c.knowsOOMPolicy {
 		out = append(out, "--property=OOMPolicy=continue")
 	}
 	out = append(out, "--", "/bin/sh", "-c", inScope, "acorn-bot", path)
 	return "/usr/bin/env", append(out, args...)
 }
 
-// counters are what the kernel counted for a slice.
 type counters struct {
-	oom     int64 // the slice was at its own limit
+	oom     int64
 	killed  int64
-	refused int64 // a process could not start
+	refused int64
 }
 
 func (c *cgroups) counters(group string) counters {
-	// Read once: between two readings the kernel can stop a program, and one
-	// number would be from before it.
 	mem := wordsOf(filepath.Join(c.dir(group), "memory.events"))
 	return counters{oom: mem.after("oom"), killed: mem.after("oom_kill"), refused: wordsOf(filepath.Join(c.dir(group), "pids.events")).after("max")}
 }
@@ -208,16 +181,14 @@ func (c *cgroups) usage(group string) Usage {
 		return n
 	}
 	u := Usage{Memory: number("memory.current"), Processes: number("pids.current")}
-	// The cache of files is free memory for whoever needs it.
 	u.Memory = max(0, u.Memory-wordsOf(filepath.Join(c.dir(group), "memory.stat")).after("file"))
 	return u
 }
 
-// kill ends all programs of a bot.
 func (c *cgroups) kill(group string) { killCgroup(c.dir(group)) }
 
 func killCgroup(dir string) {
-	for range 20 { // new ones can start meanwhile
+	for range 20 {
 		n := 0
 		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.Name() != "cgroup.procs" {
@@ -239,7 +210,6 @@ func killCgroup(dir string) {
 	}
 }
 
-// stop ends the programs of all bots of this server.
 func (c *cgroups) stop() {
 	if c.root != "" {
 		killCgroup(c.root)

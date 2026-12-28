@@ -39,15 +39,13 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// startTask starts one task for the user ("Run in background").
 func (s *Server) startTask(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		BotID  string        `json:"botId"`
-		Title  string        `json:"title"`
-		Prompt string        `json:"prompt"`
-		Chat   *bool         `json:"withChat"` // default true
-		Brain  *domain.Brain `json:"brain"`
-		// As on a message.
+		BotID       string                 `json:"botId"`
+		Title       string                 `json:"title"`
+		Prompt      string                 `json:"prompt"`
+		Chat        *bool                  `json:"withChat"`
+		Brain       *domain.Brain          `json:"brain"`
 		Attachments []domain.AttachmentRef `json:"attachments"`
 		Mentions    []domain.Mention       `json:"mentions"`
 	}
@@ -123,7 +121,6 @@ func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// stopTasks stops all open tasks of a bot, or of a batch.
 func (s *Server) stopTasks(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		BotID   string `json:"botId"`

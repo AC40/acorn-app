@@ -13,7 +13,7 @@ func TestWaitWorker(t *testing.T) {
 	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if asked.Add(1) < 3 {
-			w.WriteHeader(503) // running, not registered yet
+			w.WriteHeader(503)
 		}
 	}))
 	defer srv.Close()

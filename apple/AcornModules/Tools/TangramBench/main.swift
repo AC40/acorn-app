@@ -1,8 +1,3 @@
-// What the avatars cost, and pictures of them. Off screen, no input.
-//
-//   swift run -c release TangramBench cost
-//   swift run -c release TangramBench sheet out.png [size] [all]
-//   swift run -c release TangramBench strip out.png [size]    frames of a real window
 import AcornTangram
 import AppKit
 import SwiftUI
@@ -18,7 +13,6 @@ func bitmap(_ w: Int, _ h: Int) -> CGContext {
               bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
 }
 
-/// CPU seconds of this process, all threads.
 func cpu() -> Double {
     var u = rusage()
     getrusage(RUSAGE_SELF, &u)
@@ -40,7 +34,6 @@ struct Wall: View {
     }
 }
 
-/// The picture Core Animation shows now: the frame of the film, or the live one.
 @MainActor func shown(_ view: NSView) -> CGImage? {
     if view is TangramHost, let picture = view.layer?.sublayers?.first, let now = (picture.presentation() ?? picture).contents { return (now as! CGImage) }
     for child in view.subviews { if let image = shown(child) { return image } }
@@ -107,7 +100,6 @@ if args.count > 2, args[1] == "strip" {
         window.contentView = NSHostingView(rootView: One(scene: scene, side: side))
         window.orderFrontRegardless()
         try? await Task.sleep(for: .seconds(0.6))
-        // What happens in a turn, and one frame every 60 ms.
         let plan: [(Int, TangramState)] = [(1, .thinking), (26, .reading), (52, .writing), (58, .computer), (84, .waiting), (104, .computer), (124, .idle)]
         var frames: [CGImage] = []
         let start = CACurrentMediaTime()

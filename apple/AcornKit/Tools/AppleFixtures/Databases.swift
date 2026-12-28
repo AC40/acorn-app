@@ -3,7 +3,6 @@ import AcornApple
 import Foundation
 import SQLite3
 
-/// Writes databases with the same tables as macOS 26, with made-up content.
 public enum FixtureDatabases {
     static func run(_ file: URL, _ statements: [(String, [Any?])]) {
         var db: OpaquePointer?
@@ -30,8 +29,6 @@ public enum FixtureDatabases {
         sqlite3_exec(db, "COMMIT", nil, nil, nil)
     }
 
-    // MARK: Notes
-
     public struct Note {
         public var id: String, title: String, text: String, folder: Int, changed: Date, locked = false, deleted = false
         public init(id: String, title: String, text: String, folder: Int = 20, changed: Date, locked: Bool = false, deleted: Bool = false) {
@@ -48,7 +45,6 @@ public enum FixtureDatabases {
 
     static func field(_ number: Int, _ d: Data) -> Data { varint(number << 3 | 2) + varint(d.count) + d }
 
-    /// The body of a note as Notes stores it.
     public static func noteData(_ text: String) -> Data {
         let document = Data([0x10, 0x00]) + field(3, field(2, Data(text.utf8)) + field(5, Data([1, 2, 3])))
         let raw = Data([0x08, 0x00]) + field(2, document)
@@ -56,7 +52,6 @@ public enum FixtureDatabases {
         return Data([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0x13]) + deflated + Data(count: 8)
     }
 
-    /// Folders: 20 Notes, 21 Work, 22 Recently Deleted.
     public static func notes(_ file: URL, _ notes: [Note]) {
         var s: [(String, [Any?])] = [
             ("CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER)", []),
@@ -81,12 +76,9 @@ public enum FixtureDatabases {
         run(file, s)
     }
 
-    // MARK: Mail
-
     public struct Mail {
         public var row: Int, subject: String, from: (String, String), to: [(String, String)], date: Date, box: Int, read = true, flagged = false, snippet = "", attachments: [String] = []
         public var global: Int?, deleted = false
-        /// The file; nil: only the index knows the mail.
         public var source: String?, partial = false
         public init(row: Int, subject: String, from: (String, String), to: [(String, String)] = [("", "me@example.org")], date: Date, box: Int = 1, read: Bool = true, flagged: Bool = false, snippet: String = "", attachments: [String] = [], global: Int? = nil, deleted: Bool = false, source: String? = nil, partial: Bool = false) {
             (self.row, self.subject, self.from, self.to, self.date, self.box, self.read, self.flagged, self.snippet, self.attachments, self.global, self.deleted, self.source, self.partial) = (row, subject, from, to, date, box, read, flagged, snippet, attachments, global, deleted, source, partial)
@@ -95,7 +87,6 @@ public enum FixtureDatabases {
 
     public static let account = "0A1B2C3D-0000-4000-8000-000000000001"
 
-    /// Mailboxes: 1 INBOX, 2 Archive, 3 Junk, 4 [Gmail]/All Mail, 5 a local one.
     public static func mail(_ folder: URL, accounts: URL, _ mails: [Mail]) {
         try! FileManager.default.createDirectory(at: folder.appending(path: "MailData"), withIntermediateDirectories: true)
         let boxes = ["imap://\(account)/INBOX", "imap://\(account)/Archive", "imap://\(account)/Junk", "imap://\(account)/%5BGmail%5D/All%20Mail", "local://0A1B2C3D-0000-4000-8000-000000000002/Old%20Mail"]
@@ -139,8 +130,6 @@ public enum FixtureDatabases {
         ])
     }
 
-    // MARK: Messages
-
     public struct Message {
         public var chat: Int, from: String?, text: String, date: Date, read = true, attributed = false, reaction = false, attachment: String?
         public init(chat: Int, from: String?, text: String, date: Date, read: Bool = true, attributed: Bool = false, reaction: Bool = false, attachment: String? = nil) {
@@ -151,7 +140,6 @@ public enum FixtureDatabases {
     @available(macOS, deprecated: 10.13)
     static func archive(_ text: String) -> Data { NSArchiver.archivedData(withRootObject: NSAttributedString(string: text, attributes: [.init("__kIMMessagePartAttributeName"): 0])) }
 
-    /// Archives a text as Messages does (the class is old but still the format).
     private protocol Archiver { func make(_ s: String) -> Data }
     private struct Old: Archiver {
         @available(macOS, deprecated: 10.13)
@@ -160,7 +148,6 @@ public enum FixtureDatabases {
 
     public static func attributedBody(_ text: String) -> Data { (Old() as any Archiver).make(text) }
 
-    /// chats: guid, name, members (one: a direct chat).
     public static func messages(_ file: URL, chats: [(String, String, [String])], _ messages: [Message]) {
         var s: [(String, [Any?])] = [
             ("CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT, style INTEGER, chat_identifier TEXT, service_name TEXT, display_name TEXT)", []),
@@ -191,7 +178,6 @@ public enum FixtureDatabases {
         run(file, s)
     }
 
-    /// What Messages writes when a text goes out (or fails to).
     public static func addSent(_ file: URL, chat: String, text: String, error: Int = 0) {
         let date = Int(Date().timeIntervalSinceReferenceDate * 1e9)
         run(file, [

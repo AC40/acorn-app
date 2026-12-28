@@ -1,41 +1,30 @@
 import Foundation
 import Observation
 
-/// One recording or file of this device on its way to the server. It is on
-/// disk until the server has everything, so a crash or a day without a
-/// connection loses nothing.
 @MainActor
 @Observable
 @dynamicMemberLookup
 public final class RecordingJob: Identifiable {
     public enum Phase: Hashable, Sendable {
         case recording
-        /// The app ended while it recorded: the user decides.
         case unfinished
-        /// Waits for the server.
         case waiting
-        /// 0…1
         case sending(Double)
         case failed(AcornError)
     }
 
-    /// What is on disk about it.
     public struct Record: Codable, Sendable {
         public var id: String
         public var source: MeetingSource
-        /// The server it belongs to.
         public var accountId: String
         public var title: String
         public var botId: String?
-        /// The app of the call, as the user knows it.
         public var app: String?
         public var language: String?
         public var startedAt: Date
-        /// Its id on the server, once the server knows it.
         public var meetingId: String?
         public var durationMs = 0
         public var endedAt: Date?
-        /// The copy of a file the user gave, in the desk's folder.
         var file: String?
         var contentType: String?
     }
@@ -52,24 +41,16 @@ public final class RecordingJob: Identifiable {
 
     public subscript<Value>(dynamicMember path: KeyPath<Record, Value>) -> Value { record[keyPath: path] }
 
-    /// It runs, or was cut off and the user has not decided yet: nothing is sent.
     var isOpen: Bool { phase == .recording || phase == .unfinished }
 }
 
-/// Records with this device's recorder and brings recordings to the server.
-/// One for the whole app: a recording goes on when the user opens another server.
 @MainActor
 @Observable
 public final class RecordingDesk {
-    /// Set by the app when it can record. Nil: nothing offers to.
     public var recorder: (any MeetingRecording)? { didSet { connect() } }
-    /// Recordings that are not on the server yet, the newest first.
     public private(set) var jobs: [RecordingJob] = []
-    /// The recording that runs now.
     public private(set) var current: RecordingJob?
-    /// Why the last recording did not start, ended early, or could not be written down. Until it is read.
     public var problem: AcornError?
-    /// A recording reached the server; its meeting, to offer opening it.
     public private(set) var lastSent: String?
 
     @ObservationIgnored private weak var store: AcornStore?
@@ -77,20 +58,15 @@ public final class RecordingDesk {
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var senders: [String: Task<Void, Never>] = [:] { didSet { keepAwake?(!senders.isEmpty) } }
     @ObservationIgnored private var outgoing: [String: RecordedSegment] = [:]
-    /// Tells the server about the recording that runs.
     @ObservationIgnored private var live: Task<Void, Never>?
-    /// Waits between tries without a connection; short in tests.
     @ObservationIgnored var wait: @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .seconds(min(30, 1 << min($0, 5)))) }
-    /// Keeps an iPhone app awake while a recording is sent (set by the app).
     @ObservationIgnored public var keepAwake: ((Bool) -> Void)?
 
-    /// - directory: where jobs and copies of files are kept; nil: only in memory (previews).
     public init(directory: URL?) {
         self.directory = directory
         jobs = readRecords().map { RecordingJob($0, phase: $0.endedAt == nil ? .unfinished : .waiting) }
     }
 
-    /// The server that is open now. What waits for it goes on.
     public func attach(_ store: AcornStore) {
         self.store = store
         for t in senders.values { t.cancel() }
@@ -100,8 +76,6 @@ public final class RecordingDesk {
         for job in jobs where !job.isOpen { send(job) }
     }
 
-    /// The device was paired again with the same server: what waits is for
-    /// the new sign-in.
     public func hand(from old: String, to new: String) {
         let mine = jobs.filter { $0.accountId == old }
         guard old != new, !mine.isEmpty else { return }
@@ -110,7 +84,6 @@ public final class RecordingDesk {
     }
 
     #if DEBUG
-    /// Pictures and tests: a job in a phase, as if it came that far.
     @discardableResult
     public func show(_ phase: RecordingJob.Phase, title: String = "", source: MeetingSource = .mac, meetingId: String? = nil, minutes: Int = 42) -> RecordingJob {
         let job = RecordingJob(.init(id: UUID().uuidString, source: source, accountId: store?.account.id ?? "", title: title, startedAt: Date().addingTimeInterval(Double(-minutes * 60)),
@@ -120,19 +93,14 @@ public final class RecordingDesk {
     }
     #endif
 
-    /// The jobs of the server that is open.
     public var visible: [RecordingJob] { jobs.filter { $0.accountId == store?.account.id && $0.phase != .recording } }
 
-    /// The job of a meeting: its sound is on this device or on its way.
     public func job(meeting id: String) -> RecordingJob? { jobs.first { $0.meetingId == id } }
 
-    /// A meeting as this device knows it: of its own recording it knows the
-    /// state and the time before the server does.
     public func asHere(_ m: Meeting) -> Meeting {
         guard m.state.isLive else { return m }
         var m = m
         if let job = job(meeting: m.id), job.phase == .unfinished {
-            // The app closed while it recorded; the server does not know that.
             m.state = .paused
             m.detail = String(localized: "Not saved yet")
             m.durationMs = job.durationMs
@@ -152,16 +120,11 @@ public final class RecordingDesk {
         return m
     }
 
-    /// The time of a running recording of this device; nil for any other meeting.
     public func elapsed(of id: String) -> TimeInterval? { current?.meetingId == id ? recorder?.elapsed : nil }
 
     public func canRecord(_ source: RecordingSource) -> Bool { recorder?.sources.contains(source) == true }
     public var isRecording: Bool { current != nil }
 
-    // MARK: Recording
-
-    /// Starts to record. The meeting is made on the server once sound comes in,
-    /// so a refused permission leaves nothing behind.
     @discardableResult
     public func start(_ source: RecordingSource, title: String = "", botId: String? = nil, language: String? = nil, app: DetectedCall? = nil) async -> RecordingJob? {
         guard let recorder, let store, current == nil, !recorder.state.isActive else { return nil }
@@ -196,16 +159,13 @@ public final class RecordingDesk {
         tell { store, id in try await store.meetings.resume(id) }
     }
 
-    /// The files come through the recorder's stream, then they are sent.
     public func stop() { recorder?.stop() }
 
-    /// The server shows the pause; when it does not hear of it, nothing is lost.
     private func tell(_ work: @escaping @MainActor (AcornStore, String) async throws -> Void) {
         guard let store, let job = current, job.accountId == store.account.id, let id = job.meetingId else { return }
         Task { try? await work(store, id) }
     }
 
-    /// Saves a recording that a crash interrupted.
     public func finish(_ job: RecordingJob) {
         guard job.phase == .unfinished, let recorder else { return }
         job.phase = .waiting
@@ -214,7 +174,6 @@ public final class RecordingDesk {
         }
     }
 
-    /// Throws a recording of this device away, also its empty meeting on the server.
     public func discard(_ job: RecordingJob) {
         senders[job.id]?.cancel()
         senders[job.id] = nil
@@ -222,7 +181,6 @@ public final class RecordingDesk {
         remove(job)
     }
 
-    /// Tries again now.
     public func retry(_ job: RecordingJob) {
         guard !job.isOpen else { return }
         senders[job.id]?.cancel()
@@ -232,9 +190,6 @@ public final class RecordingDesk {
 
     public func clearLastSent() { lastSent = nil }
 
-    // MARK: Files of the user
-
-    /// Takes a copy of an audio file and sends it.
     @discardableResult
     public func add(file: URL, title: String, contentType: String, durationMs: Int, recordedAt: Date?, botId: String? = nil) async throws -> RecordingJob {
         guard let store else { throw AcornError(code: "no_server", message: String(localized: "No server is connected.")) }
@@ -242,7 +197,6 @@ public final class RecordingDesk {
         let folder = folder
         let name = id + "." + (file.pathExtension.isEmpty ? "audio" : file.pathExtension), copy = folder.appendingPathComponent(name)
         do {
-            // Not on the main thread: from another disk a long recording takes a while.
             try await Task.detached {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try FileManager.default.copyItem(at: file, to: copy)
@@ -263,8 +217,6 @@ public final class RecordingDesk {
         return job
     }
 
-    // MARK: From the recorder
-
     private func connect() {
         reader?.cancel()
         guard let recorder else { return }
@@ -284,8 +236,6 @@ public final class RecordingDesk {
         for job in jobs where !job.isOpen { send(job) }
     }
 
-    /// What the recorder still has from before: a recording whose job was
-    /// lost is still the user's, and a job without sound is none.
     private func adoptStored() {
         guard let recorder else { return }
         let stored = recorder.stored, known = Set(jobs.map(\.id))
@@ -310,8 +260,6 @@ public final class RecordingDesk {
         send(job)
     }
 
-    /// The recorder stopped by itself. What it has until then is sent.
-    /// (`start` itself says when a recording did not begin.)
     private func failed(_ id: String, _ words: String) {
         guard let recorder, let job = jobs.first(where: { $0.id == id }), job.phase == .recording else { return }
         end(job)
@@ -321,7 +269,6 @@ public final class RecordingDesk {
         finish(job)
     }
 
-    /// It does not run any more.
     private func end(_ job: RecordingJob) {
         guard current === job else { return }
         current = nil
@@ -329,7 +276,6 @@ public final class RecordingDesk {
         live = nil
     }
 
-    /// Makes the meeting of the running recording on its server, then sends new lines once a second.
     private func tellServer() {
         live?.cancel()
         guard let store, let job = current, job.accountId == store.account.id else { return }
@@ -343,7 +289,6 @@ public final class RecordingDesk {
     }
 
     private func meetingId(of job: RecordingJob, _ store: AcornStore) async -> String? {
-        // When the server refuses it now, sending the sound says why.
         try? await patiently { try await makeMeeting(job, store) }
     }
 
@@ -354,7 +299,6 @@ public final class RecordingDesk {
             try await store.api.sendSegments(id, batch.values.sorted { $0.startMs < $1.startMs })
             for (k, s) in batch where outgoing[k] == s { outgoing[k] = nil }
         } catch {
-            // Kept for the next round. The real transcript comes from the sound.
             if AcornError.from(error).status == 404 { outgoing = [:] }
         }
     }
@@ -369,11 +313,8 @@ public final class RecordingDesk {
         return m.id
     }
 
-    // MARK: Sending
-
     private func send(_ job: RecordingJob) {
         guard let store, job.accountId == store.account.id, senders[job.id] == nil else { return }
-        // The recorder comes a moment after the app; `connect` sends then.
         if job.file == nil, recorder == nil { return }
         job.phase = .waiting
         senders[job.id] = Task { [weak self] in
@@ -381,7 +322,6 @@ public final class RecordingDesk {
             do {
                 try await self.deliver(job, store)
                 self.lastSent = job.meetingId
-                // The sound is on the server: the copy here can go.
                 self.remove(job)
             } catch {
                 let e = AcornError.from(error)
@@ -428,7 +368,6 @@ public final class RecordingDesk {
         job.phase = .sending(min(1, p))
     }
 
-    /// Repeats a call until there is a connection.
     private func patiently<T>(_ work: () async throws -> T) async throws -> T {
         var tries = 0
         while true {
@@ -440,8 +379,6 @@ public final class RecordingDesk {
             }
         }
     }
-
-    // MARK: On disk
 
     private var folder: URL { directory ?? FileManager.default.temporaryDirectory }
 
@@ -471,7 +408,6 @@ public final class RecordingDesk {
     private func readRecords() -> [RecordingJob.Record] {
         guard let directory, let data = try? Data(contentsOf: directory.appendingPathComponent(Self.list)) else { return [] }
         if let all = try? AcornJSON.decoder.decode([RecordingJob.Record].self, from: data) { return all }
-        // The next write would replace a list with a damaged entry: it stays beside the new one.
         try? data.write(to: directory.appendingPathComponent(Self.damaged))
         return AcornJSON.readablePart(of: [RecordingJob.Record].self, in: data) ?? []
     }

@@ -14,8 +14,6 @@ type some []tools.Tool
 
 func (s some) ToolsFor(context.Context, string) ([]tools.Tool, error) { return s, nil }
 
-// What a tool says of its answers decides what is done with them. One that
-// says nothing gets everything.
 func TestAnswersAreCleanedAndMarked(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -27,6 +25,7 @@ func TestAnswersAreCleanedAndMarked(t *testing.T) {
 		"others, as now":  {tools.OthersNow, false, false, true},
 		"kept":            {tools.Kept, false, true, false},
 		"clean":           {tools.Clean, false, false, false},
+		"handled by tool": {tools.HandledByTool, false, false, false},
 		"an error to fix": {tools.Others, true, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {

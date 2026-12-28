@@ -6,21 +6,10 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// The shared parts and main screens, compared with the accepted pictures in
-/// `Accepted/`. A difference fails with the name of the picture and writes
-/// accepted, new and difference side by side.
-///
-///     apple/Tools/pictures.sh          compare
-///     apple/Tools/pictures.sh accept   take what the app draws now as right
-///
-/// It needs a program of its own, because the theme and the text size are one
-/// for the whole program: `test.sh` and `pictures.sh` give it one, and in a
-/// plain `swift test` it does nothing.
 @MainActor
 @Suite("Accepted pictures", .serialized)
 struct AcceptedPictures {
     static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Accepted")
-    /// All pictures together, so that the repository stays small.
     static let mostBytes = 3_300_000
 
     struct Look: Hashable {
@@ -37,7 +26,6 @@ struct AcceptedPictures {
         var name: String
         var size: CGSize
         var looks: [Look]
-        /// Called once for each look: no two pictures share what a view changes.
         var view: @MainActor () async -> AnyView
 
         init(_ name: String, _ width: CGFloat, _ height: CGFloat, _ looks: [Look], _ view: @escaping @MainActor () async -> some View) {
@@ -81,10 +69,6 @@ struct AcceptedPictures {
         }
     }
 
-    /// One line for each screen, with the looks it is drawn in. A shared part
-    /// is in all six, a screen in one to four, so that every look has some of
-    /// each kind. Left out: what shows the real time (the week of the routines,
-    /// meetings).
     static let shots = parts + chats + library + settings + setup
 
     private static let parts: [Shot] = [
@@ -213,8 +197,6 @@ struct AcceptedPictures {
         }
     }
 
-    /// All pictures of a theme at once: most of the time goes into waiting for
-    /// views to load and rest. A picture is done when it stays the same.
     private func draw(_ theme: AcornTheme) async throws -> [(String, Picture)] {
         Steady.settle(theme: theme)
         var waiting: [Drawing] = []
@@ -243,7 +225,6 @@ struct AcceptedPictures {
     }
 }
 
-/// The shared parts of docs/DESIGN.md that are no rows.
 private struct PartsPicture: View {
     @State private var text = "invoice"
     @State private var choice = "Week"
@@ -305,7 +286,6 @@ private struct PartsPicture: View {
     }
 }
 
-/// The rows of settings and of lists.
 private struct PartsListPicture: View {
     var store: AcornStore
     @State private var on = true
@@ -338,7 +318,6 @@ private struct PartsListPicture: View {
     }
 }
 
-/// Events alone, in a group, and opened.
 private struct EventsPicture: View {
     private static func event(_ id: String, _ minute: Int, _ kind: ItemKind, _ text: String, _ data: JSONValue, by author: Author = Author(type: .user)) -> ThreadEvent {
         ThreadEvent(Item(id: id, threadId: "thr_pip", seq: minute, kind: kind, author: author,

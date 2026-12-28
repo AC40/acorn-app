@@ -6,7 +6,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// A chat as a file.
 @MainActor
 @Suite("Export of a chat")
 struct ExportTests {
@@ -22,7 +21,6 @@ struct ExportTests {
         #expect(parts[1] == "**You** · 15:04\n\nMessage number 0.\n\nIt has a second paragraph.")
         let long = "**Pip** · 15:05\n\n" + String(repeating: "word ", count: 400) + "\n\nEnd"
         #expect(ChatPDF.split(long).count == 2 && ChatPDF.split(long)[0].hasPrefix("**Pip** · 15:05\n\nword"))
-        // Empty lines in code end nothing; long code gets pieces that are code.
         #expect(ChatPDF.split("```go\na\n\nb\n```\n\nx") == ["```go\na\n\nb\n```\n\nx"])
         let code = ChatPDF.split("```go\n" + (0..<100).map { "line \($0) " + String(repeating: "x", count: 20) }.joined(separator: "\n") + "\n```")
         #expect(code.count >= 2)
@@ -41,13 +39,11 @@ struct ExportTests {
         for i in 0..<60 { #expect(text.contains("Message number \(i)."), "message \(i) is missing") }
     }
 
-    /// What scrolls on the screen: a table, code with a long line, a wide table, a formula.
     static let everything: String = {
         let wide = "| " + (1...9).map { "Head\($0)" }.joined(separator: " | ") + " |\n|" + String(repeating: "---|", count: 9) + "\n| " + (1...9).map { "cell\($0)" }.joined(separator: " | ") + " |"
         return "Start\n\n| Fruit | Pieces |\n|---|---|\n| Cherry | 4711 |\n\n```sh\necho harbor " + (0..<30).map { "word\($0)" }.joined(separator: " ") + "\n```\n\n\(wide)\n\n$$\na^2 + b^2\n$$"
     }()
 
-    /// `everything` on paper, also with a formula that a chat has drawn already.
     static func paper() async throws -> PDFDocument {
         _ = await Drawings.shared.draw(.math("a^2 + b^2", block: true, size: MarkdownText.message.points * 1.06, color: AcornColor.ink.hex(dark: false)), Drawings.Look(.light))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-export-\(UUID().uuidString).pdf")
@@ -56,7 +52,6 @@ struct ExportTests {
         return try #require(PDFDocument(data: Data(contentsOf: file)))
     }
 
-    /// What scrolls on the screen draws nothing in a PDF.
     @Test func paperHasTablesCodeAndFormulas() async throws {
         for pdf in [try await Self.paper(), try #require(PDFDocument(data: try PagePDF.markdown(Self.everything)))] {
             let words = pdf.string ?? ""

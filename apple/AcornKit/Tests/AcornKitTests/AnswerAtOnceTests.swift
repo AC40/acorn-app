@@ -3,7 +3,6 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// Holds each answer until it is told how it goes.
 nonisolated private final class SlowServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: CheckedContinuation<Int, Never>?
@@ -71,7 +70,6 @@ struct AnswerAtOnceTests {
         #expect(store.approvals.contains { $0.id == request.id })
     }
 
-    /// Someone else was faster: what the server said stays, whatever became of this answer.
     @Test func theServersWordStays() async throws {
         let (store, server, bot, thread) = try await home()
         var request = try ask(store, bot, thread)
@@ -84,7 +82,6 @@ struct AnswerAtOnceTests {
         #expect(state(thread) == .expired)
     }
 
-    /// A question's form holds what the user typed: it stays until the server has the answer.
     @Test func aQuestionWaitsForTheServer() async throws {
         let (store, server, bot, thread) = try await home()
         let request = try ask(store, bot, thread, input: ["kind": "question"])

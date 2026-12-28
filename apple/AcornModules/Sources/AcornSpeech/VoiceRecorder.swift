@@ -2,33 +2,23 @@
 import Foundation
 import Observation
 
-/// Records the user while they teach a server their voice. The sound stays in
-/// memory and is gone when the recorder is.
 @MainActor
 @Observable
 public final class VoiceRecorder {
     public enum Phase: Equatable, Sendable {
         case idle
-        /// Permission and microphone.
         case preparing
         case recording
-        /// There is enough: `sound` holds it.
         case done
     }
 
     public private(set) var phase: Phase = .idle
-    /// The microphone, 0 to 1.
     public private(set) var level: Double = 0
-    /// Seconds in which it heard something louder than the room.
     public private(set) var seconds: Double = 0
-    /// Why it did not start or stopped.
     public private(set) var problem: SpeechProblem?
-    /// The recording as a WAV file, once it is done.
     public private(set) var sound: Data?
 
-    /// So much speech is enough.
     public static let enough: Double = 20
-    /// It gives up after this time: nobody speaks.
     static let longest: Duration = .seconds(90)
 
     @ObservationIgnored private let devices: AudioDevices
@@ -42,7 +32,6 @@ public final class VoiceRecorder {
 
     public init(devices: AudioDevices = .shared) { self.devices = devices }
 
-    /// For previews and tests of the screens around it.
     public init(phase: Phase, seconds: Double = 0, level: Double = 0, problem: SpeechProblem? = nil) {
         devices = .shared
         self.phase = phase
@@ -83,7 +72,6 @@ public final class VoiceRecorder {
         watchOver(mine)
     }
 
-    /// Stops and forgets what was recorded.
     public func cancel() {
         guard phase != .idle else { return }
         end(nil)
@@ -141,7 +129,6 @@ public final class VoiceRecorder {
     }
 }
 
-/// The sound so far: 16 kHz, one channel, 16 bits.
 final class Tape: @unchecked Sendable {
     private let lock = NSLock()
     private var samples = Data()
@@ -150,7 +137,6 @@ final class Tape: @unchecked Sendable {
     private static let rate: Double = 16000
     private var converter = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Tape.rate, channels: 1, interleaved: true).map(SoundConverter.init(to:))
 
-    /// Seconds that were not silent. The server looks closer.
     var seconds: Double {
         lock.lock()
         defer { lock.unlock() }

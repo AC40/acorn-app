@@ -33,7 +33,6 @@ import (
 var (
 	errUnauthorized = httpx.Err(401, "unauthorized", "This device is not signed in to the server.",
 		"Pair the app again with a new code from \"acorn pair\" on the server.")
-	// errNotConfigured is the answer of a part this server runs without.
 	errNotConfigured = httpx.Err(501, "not_configured", "This part of Acorn is not set up on the server yet.",
 		"Update the server to a version that includes it, or check the server log.")
 )
@@ -46,7 +45,6 @@ func invalidErr(msg string) error {
 	return httpx.Invalid(sentence(msg), "Check the fields and try again.")
 }
 
-// sentence writes the text of an error as a sentence for the user.
 func sentence(msg string) string {
 	msg = strings.TrimSpace(msg)
 	if msg != "" {
@@ -58,19 +56,15 @@ func sentence(msg string) string {
 	return msg
 }
 
-// errInvalid are the errors that say what is wrong with the input after their
-// own name.
 var errInvalid = []error{bots.ErrInvalid, chatlist.ErrInvalid, routines.ErrInvalid, skills.ErrInvalid, memory.ErrImport,
 	groups.ErrInvalid, engine.ErrBadTask, engine.ErrBadReply, engine.ErrBadMention}
 
-// inWords puts the errors of the services into words for the user. An error
-// that it does not know stays as it is.
 func inWords(err error) error {
 	var large *http.MaxBytesError
 	if errors.As(err, &large) {
 		return httpx.Err(413, "too_large", fmt.Sprintf("The request is larger than %d MB.", large.Limit>>20), "Send less data, or a link to it.")
 	}
-	var rp *runtime.Problem // of agents, providers and updates
+	var rp *runtime.Problem
 	if errors.As(err, &rp) {
 		return httpx.Err(cmp.Or(rp.Status, 400), rp.Code, rp.Message, rp.Hint)
 	}
@@ -82,7 +76,6 @@ func inWords(err error) error {
 		}
 		return httpx.Err(status, bp.Code, bp.Message, bp.Hint)
 	}
-	// The errors of a connection that were written for the user.
 	var he *gateway.HumanError
 	if errors.As(err, &he) {
 		return httpx.Err(502, "connection_error", he.Message, he.Hint)
@@ -172,7 +165,7 @@ func inWords(err error) error {
 	case errors.Is(err, botfile.ErrNoImport):
 		return httpx.Err(410, "import_gone", "This import is no longer open.", "Open the file again.")
 	case errors.Is(err, botfile.ErrInvalid):
-		return httpx.Invalid(sentence(strings.TrimPrefix(err.Error(), botfile.ErrInvalid.Error()+": ")), "") // there are no fields to check in a file
+		return httpx.Invalid(sentence(strings.TrimPrefix(err.Error(), botfile.ErrInvalid.Error()+": ")), "")
 	case errors.Is(err, threads.ErrBadEmoji), errors.Is(err, threads.ErrNotReactable), errors.Is(err, store.ErrTooManyReactions):
 		return invalidErr(err.Error())
 	case errors.Is(err, files.ErrOutside):
@@ -183,14 +176,10 @@ func inWords(err error) error {
 	return err
 }
 
-// decode reads the JSON body of r into v.
 func decode(r *http.Request, v any) error { return readable(httpx.Decode(r, v)) }
 
-// decodeOptional is decode for a body that may be left out.
 func decodeOptional(r *http.Request, v any) error { return readable(httpx.DecodeOptional(r, v)) }
 
-// readable gives a body that cannot be read the code it has in these routes
-// (docs/PROTOCOL.md). What is wrong with it stays in the words.
 func readable(err error) error {
 	var e *httpx.Error
 	if !errors.As(err, &e) {
@@ -199,7 +188,6 @@ func readable(err error) error {
 	return httpx.Err(400, "bad_request", e.Message, cmp.Or(e.Hint, "Send less at once, or update the app if it keeps happening."))
 }
 
-// readBody reads a raw body of at most limit bytes.
 func readBody(r *http.Request, limit int64) ([]byte, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, limit))
 	var large *http.MaxBytesError
@@ -209,8 +197,6 @@ func readBody(r *http.Request, limit int64) ([]byte, error) {
 	return body, err
 }
 
-// tooLarge puts words for a body over its limit in the place of err. Other
-// errors stay: a full disk of the server is not the fault of the sender.
 func tooLarge(err error, words *httpx.Error) error {
 	var large *http.MaxBytesError
 	if errors.As(err, &large) {
@@ -219,8 +205,6 @@ func tooLarge(err error, words *httpx.Error) error {
 	return err
 }
 
-// queryInt reads a whole number, not below low, from the query; def when it is
-// not there.
 func queryInt(r *http.Request, name string, def, low int) (int, error) {
 	v := r.URL.Query().Get(name)
 	if v == "" {

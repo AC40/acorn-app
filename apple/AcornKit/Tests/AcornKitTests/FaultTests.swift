@@ -3,11 +3,9 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// What went wrong without a word, and what must hold.
 @Suite("Faults")
 @MainActor
 struct FaultTests {
-    /// Answers by the whole address, and remembers what was asked.
     nonisolated final class Server: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var asked: [String] = []
@@ -28,7 +26,6 @@ struct FaultTests {
     }
     nonisolated static func page(_ items: [String], more: Bool = false) -> String { "{\"items\":[\(items.joined(separator: ","))],\"hasMore\":\(more)}" }
 
-    /// The made-up server, with one path that is down, or answers late.
     nonisolated final class Uneven: HTTPTransport, @unchecked Sendable {
         let path: String, isDown: Bool, refuses: Bool, says: String?
         private let asked = AsyncStream<Void>.makeStream(), open = AsyncStream<Void>.makeStream()
@@ -44,12 +41,10 @@ struct FaultTests {
             for await _ in open.stream { break }
             return answer
         }
-        /// Comes back when the path was asked and its answer is on hold.
         func wasAsked() async { for await _ in asked.stream { break } }
         func letGo() { open.continuation.yield() }
     }
 
-    /// The answer was made before the events came, and arrives after them.
     @Test func aLateAnswerDoesNotUndoAnEvent() async throws {
         let server = Uneven("/api/bots")
         let store = AcornStore(account: Fixtures.account, transport: server)
@@ -70,7 +65,6 @@ struct FaultTests {
         #expect(store.bot(gone) == nil && store.bots.count > 1)
     }
 
-    /// One list that did not come is said, and does not keep the others away.
     @Test func aListThatDidNotComeIsAnError() async {
         let store = AcornStore(account: Fixtures.account, transport: Uneven("/api/approvals", isDown: true))
         var kept = 0
@@ -80,7 +74,6 @@ struct FaultTests {
         #expect(store.hasLoaded && !store.bots.isEmpty && store.approvals.isEmpty && kept == 1)
     }
 
-    /// Something else answers at the address: the chats of the last time stay.
     @Test func anAddressWithoutAcornIsAnError() async {
         let store = AcornStore(account: Fixtures.account, transport: ScriptedServer())
         var kept = 0
@@ -90,14 +83,12 @@ struct FaultTests {
         #expect(!store.hasLoaded && kept == 0)
     }
 
-    /// A server that does not know one address, in its own words.
     private func server(without path: String) -> ScriptedServer {
         let s = ScriptedServer(otherwise: FixtureTransport())
         s.on("GET " + path, 404, #"{"error":{"code":"not_found","message":"There is no such API endpoint.","hint":"Update the app or the server so both speak the same protocol."}}"#)
         return s
     }
 
-    /// It is said once, and all else is there.
     @Test(arguments: ["chat-list", "tasks", "skills", "pages", "groups", "apple", "turn-settings"])
     func aListTheServerDoesNotKnowIsAnError(_ list: String) async {
         let store = AcornStore(account: Fixtures.account, transport: server(without: "/api/" + list))
@@ -107,7 +98,6 @@ struct FaultTests {
         #expect(Feature.allCases.allSatisfy(store.has))
     }
 
-    /// Server 0.2.0. The app asks for this by itself at every start, so nobody hears of it.
     @Test func aServerWithoutTheFeaturesListHasEveryFeature() async {
         let store = AcornStore(account: Fixtures.account, transport: server(without: "/api/features"))
         store.featureStates = nil
@@ -116,15 +106,12 @@ struct FaultTests {
         #expect(store.hasLoaded && !store.bots.isEmpty && Feature.allCases.allSatisfy(store.has))
     }
 
-    /// A thing that is gone has the same status and the same code.
     @Test func aThingThatIsGoneIsNoOlderServer() {
         let gone = AcornError.answer(status: 404, body: Data(#"{"error":{"code":"not_found","message":"That bot does not exist.","hint":"It may have been deleted. Refresh and try again."}}"#.utf8))
         #expect(gone.status == 404 && gone.code == "not_found" && gone != .olderServer)
-        // Something else than Acorn answers.
         #expect(AcornError.answer(status: 404, body: Data("<html>".utf8)) != .olderServer)
     }
 
-    /// A meeting stays in the list when the server does not know the address.
     @Test func whatTheServerDoesNotKnowIsNotGone() async throws {
         let meeting = MeetingFixtures.meeting("mtg_kitchen")
         let meetings = AcornStore(account: Fixtures.account, transport: server(without: "/api/meetings/" + meeting.id)).meetings
@@ -133,7 +120,6 @@ struct FaultTests {
         #expect(meetings.meetings.map(\.id) == [meeting.id])
     }
 
-    /// A new connection and the `resync` on it ask for the same.
     @Test func twoResyncsAtOnceReadOnce() async {
         let server = Server { _, _, _ in nil }
         let store = AcornStore(account: Fixtures.account, transport: server)
@@ -151,7 +137,6 @@ struct FaultTests {
         #expect(url.query(percentEncoded: true) == "path=/C%2B%2B%20notes%26more.md")
     }
 
-    /// A proxy writes addresses into its log: the token stays in the header.
     @Test func theSocketAddressHasNoToken() {
         let api = APIClient(baseURL: Fixtures.serverURL, token: "a+b", transport: FixtureTransport())
         #expect(api.webSocketURL(since: 4)?.absoluteString == "ws://home-server:7777/api/ws?since=4")
@@ -174,8 +159,6 @@ struct FaultTests {
         #expect(JSONValue.number(-3.7).intValue == -3)
     }
 
-    /// The server leaves out what is not in the request: "all bots" and an
-    /// empty list have to be said.
     @Test func aConnectionSaysWhatWasTakenAway() throws {
         let data = try AcornJSON.encoder.encode(ConnectionInput(name: "x", transport: .http, url: "https://x.example", headers: [], botIds: nil))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -190,7 +173,6 @@ struct FaultTests {
         #expect(json["description"] as? String == "" && json["value"] == nil)
     }
 
-    /// The page must not say "No skills yet" when it could not ask.
     @Test func skillsThatCannotBeReadAreAnError() async throws {
         let store = AcornStore(account: Fixtures.account, transport: Server { _, _, n in n == 1 ? nil : #"[{"name":"b"},{"name":"a"}]"# })
         await #expect(throws: (any Error).self) { try await store.loadSkills() }
@@ -198,8 +180,6 @@ struct FaultTests {
         #expect(store.skills.map(\.name) == ["a", "b"])
     }
 
-    /// The server puts an entry over the old one in its place: a value that
-    /// became a secret has to say that the value is gone.
     @Test func aHeaderSaysWhichPartIsGone() throws {
         let data = try AcornJSON.encoder.encode([NameValue(name: "A", secretRef: "KEY"), NameValue(name: "B", value: "1")])
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
@@ -207,12 +187,9 @@ struct FaultTests {
         #expect(json[1]["secretRef"] is NSNull && json[1]["value"] as? String == "1")
     }
 
-    /// While the connection was down a waiting message got its turn and a new
-    /// place, and answers came before it. None of them may be left out.
     @Test func catchUpLeavesNoGap() async {
         let server = Server { _, url, n in
             if n == 1 { return Self.page([Self.item("a", 1), Self.item("q", 2, status: "queued")]) }
-            // What is new, in two parts, then the newest page.
             if url.contains("after=2") { return Self.page([Self.item("b", 3), Self.item("c", 4)], more: true) }
             if url.contains("after=4") { return Self.page([Self.item("q", 5), Self.item("d", 6)]) }
             return Self.page([Self.item("c", 4), Self.item("q", 5), Self.item("d", 6)])
@@ -226,7 +203,6 @@ struct FaultTests {
         #expect(t.items.map(\.seq) == [1, 3, 4, 5, 6])
     }
 
-    /// The connection breaks in the middle: the next time goes on from there.
     @Test func catchUpGoesOnWhereItStopped() async {
         let server = Server { _, url, n in
             switch n {
@@ -244,7 +220,6 @@ struct FaultTests {
         #expect(t.items.map(\.id) == ["a", "b", "c", "q"])
     }
 
-    /// Every piece of an answer this device does not have asks for it.
     @Test func piecesOfAnUnknownAnswerReadItOnce() async {
         let server = Server { _, _, _ in Self.page([Self.item("a", 1)]) }
         let store = AcornStore(account: Fixtures.account, transport: server)
@@ -252,11 +227,9 @@ struct FaultTests {
         await t.loadInitial()
         for _ in 0..<5 { t.apply(.itemDelta(ItemDelta(itemId: "b", threadId: "thr_pip", seq: 2, textDelta: "x"))) }
         await t.catchUp()
-        // The first page, then two requests for the pieces and two for the last line.
         #expect(server.calls.count == 5)
     }
 
-    /// Scrolling up and a jump to an old message at the same time.
     @Test func twoReadersOfOlderItemsShareOnePage() async throws {
         let server = Server { _, url, _ in
             if url.contains("before=100") { return Self.page([Self.item("s50", 50)], more: true) }
@@ -290,8 +263,6 @@ struct FaultTests {
         #expect(t.loaded && t.items.count > 1 && t.items.last?.id == "new")
     }
 
-    /// The server does not take a message out of the queue: it is back, and
-    /// what came meanwhile is still there.
     @Test func aMessageThatCouldNotBeRemovedComesBackAlone() async throws {
         let server = Uneven("/api/threads/thr_pip/queue/q", refuses: true)
         let store = AcornStore(account: Fixtures.account, transport: server)
@@ -325,12 +296,10 @@ struct FaultTests {
         ask("2", bot: "pip", "click", thread: "thr_task")
         ask("3", bot: "scout", "click", thread: "thr_scout")
         try await until("the clicks are over") { store.activeComputerRequests.count == 1 }
-        // The clicks are over, but the task goes on with its next step.
         await store.stopComputerUse(by: ["pip"])
         let cancelled = Set(server.calls.filter { $0.hasSuffix("/cancel") }.map { $0.split(separator: "/").dropLast().last.map(String.init) ?? "" })
         #expect(cancelled == ["thr_group", "thr_task"])
         try await until("idle") { store.activeComputerRequests.isEmpty }
-        // An hour later a second Stop leaves the old threads alone.
         ask("4", bot: "pip", "click", thread: "thr_old")
         try await until("idle") { store.activeComputerRequests.isEmpty }
         await store.stopComputerUse(by: ["pip"], now: Date().addingTimeInterval(3600))

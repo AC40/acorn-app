@@ -5,7 +5,6 @@ import UIKit
 import AppKit
 #endif
 
-/// Haptic feedback on iPhone; no-ops on Mac.
 enum Haptics {
     static func tap() {
         #if os(iOS)
@@ -48,7 +47,6 @@ enum PlatformTouch {
 }
 
 enum Keyboard {
-    /// Puts the on-screen keyboard away, whichever field has it (iPhone).
     @MainActor static func dismiss() {
         #if os(iOS)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

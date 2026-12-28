@@ -54,7 +54,6 @@ func TestFilesOverHTTP(t *testing.T) {
 	if string(body) != "hello file" {
 		t.Fatalf("content %q", body)
 	}
-	// A path that climbs out ends at the top of the root.
 	if top, out := h.do("GET", "/api/files?"+root+"&path=/", nil, 200, nil), h.do("GET", "/api/files?"+root+"&path=../../..", nil, 200, nil); !bytes.Equal(top, out) {
 		t.Fatalf("outside %s, top %s", out, top)
 	}
@@ -63,7 +62,6 @@ func TestFilesOverHTTP(t *testing.T) {
 	h.do("GET", "/api/files?root=elsewhere", nil, 400, nil)
 }
 
-// The shared folder exists from the first request on, whatever it asks.
 func TestSharedFolderIsThereAtOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

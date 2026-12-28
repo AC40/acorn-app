@@ -11,20 +11,10 @@ public typealias TangramPlatformView = NSView
 typealias TangramRepresentable = NSViewRepresentable
 #endif
 
-/// A bot's avatar.
-///
-/// At rest it is one still picture. When the state changes, the tiles fly to
-/// their new places; then a working bot plays a film that was drawn once
-/// (Core Animation plays it, the app does nothing per frame), and a bot at
-/// rest is a still picture again. All of it is drawn into a layer of its own,
-/// so SwiftUI never measures the window again for a frame (docs/DECISIONS.md, D36).
 public struct TangramView: View {
     public enum Motion: Sendable {
-        /// Never moves. The only one that works in widgets.
         case still
-        /// Moves when the state changes and while the bot works.
         case calm
-        /// Also moves at rest: blinks, a tail, a sail. For a window where the bot is the subject.
         case lively
     }
 
@@ -35,12 +25,9 @@ public struct TangramView: View {
     var touch: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The state at first sight. While it lasts, a still picture is enough.
     @State private var first: TangramState?
     @State private var moved = false
 
-    /// `level` (0…1) is the voice. With `touch` the bot looks at the pointer,
-    /// and its tiles can be pulled out.
     public init(look: TangramLook, state: TangramState = .idle, level: Double = 0, motion: Motion = .calm, touch: Bool = false) {
         self.look = look
         self.state = state
@@ -64,12 +51,10 @@ public struct TangramView: View {
         .accessibilityHidden(true)
     }
 
-    /// Between the picture and the tiles.
     private var change: AnyTransition {
         look.own?.picture == nil ? .identity : reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8))
     }
 
-    /// Behind a picture is no figure to fly from: there the solved puzzle falls apart.
     private var start: TangramState { look.own?.picture != nil && moved ? .done : first ?? state }
 
     private var tiles: some View {
@@ -97,7 +82,6 @@ public struct TangramView: View {
     }
 }
 
-/// The seven shades of a look, as a small solved puzzle.
 public struct TangramSwatch: View {
     var look: TangramLook
     public init(look: TangramLook) { self.look = look }
@@ -124,8 +108,6 @@ public struct TangramSwatch: View {
 }
 
 extension TangramLook {
-    /// For views that know the bot's colors as SwiftUI colors. A shape that
-    /// is missing or unknown comes from the seed.
     public init(shape: String?, colors: [Color], seed: Int, own: TangramOwn? = nil) {
         self.init(shape: TangramShape(named: shape) ?? TangramShape(seed: seed), colors: colors.map {
             let c = $0.resolve(in: EnvironmentValues())
@@ -159,14 +141,10 @@ private struct TangramLayer: TangramRepresentable {
     #endif
 }
 
-/// Draws one figure into a layer: live while something changes, then as a
-/// film or as a still picture.
 public final class TangramHost: TangramPlatformView {
-    /// How the picture moves.
     private enum Mode {
         case still
         case live(CADisplayLink)
-        /// What the film shows. The host's `state` can already be the next one.
         case film(TangramState)
     }
 
@@ -174,12 +152,10 @@ public final class TangramHost: TangramPlatformView {
     private let picture = CALayer()
     private var canvas: TangramCanvas?
     private var mode = Mode.still
-    /// Draws the film that follows, while the tiles still move live.
     private var filming: Task<Void, Never>?
     private var last = 0.0
     private var rate: Float = 0
 
-    /// What the tiles show, and what they shall show next.
     private var state: TangramState
     private var wanted: TangramState
     private var changed = 0.0
@@ -206,8 +182,6 @@ public final class TangramHost: TangramPlatformView {
     }
 
     required init?(coder: NSCoder) { nil }
-
-    // MARK: What to show
 
     func show(look: TangramLook, state new: TangramState, level: Double, lively: Bool, touch: Bool) {
         if figure.look != look {
@@ -238,8 +212,6 @@ public final class TangramHost: TangramPlatformView {
         if new == .speaking || new == .listening { start() }
     }
 
-    /// Goes to the wanted state. Tools follow each other quickly, so each
-    /// picture stays for a moment.
     private func turn() {
         upcoming?.cancel()
         upcoming = nil
@@ -249,7 +221,6 @@ public final class TangramHost: TangramPlatformView {
             let wait = 1.1 - (now - changed)
             if changed > 0, wait > 0 { return later(wait) { $0.turn() } }
         }
-        // Work that ended well: the solved puzzle for a moment, then the bot itself.
         let praise = state.isWork && wanted == .idle && window != nil
         state = praise ? .done : wanted
         changed = now
@@ -266,9 +237,6 @@ public final class TangramHost: TangramPlatformView {
         }
     }
 
-    // MARK: Frames
-
-    /// For the benchmark (Tools/TangramBench).
     public private(set) static var framesDrawn = 0
 
     private var pixelScale: Double {
@@ -279,7 +247,6 @@ public final class TangramHost: TangramPlatformView {
         #endif
     }
 
-    /// Another window or app is in use.
     private var inBackground: Bool {
         #if canImport(UIKit)
         return false
@@ -288,7 +255,6 @@ public final class TangramHost: TangramPlatformView {
         #endif
     }
 
-    /// A very large one (voice mode) needs no more than this many pixels.
     private var drawScale: Double { min(pixelScale, max(1, 640 / max(1, side))) }
 
     private var side: Double { min(bounds.width, bounds.height).rounded() }
@@ -304,7 +270,6 @@ public final class TangramHost: TangramPlatformView {
             stopFilm()
             draw()
         }
-        // Core Animation drops the film of a layer that left the screen.
         if case .film = mode, picture.animation(forKey: "film") == nil { stopFilm() }
         start()
     }
@@ -316,13 +281,11 @@ public final class TangramHost: TangramPlatformView {
         CATransaction.commit()
     }
 
-    /// Ends what moved until now and begins the next.
     private func go(to next: Mode) {
         switch mode {
         case .still: break
         case .live(let link): link.invalidate()
         case .film(let shown):
-            // The live tiles go on where the film is.
             figure.warmUp(shown, until: CACurrentMediaTime())
             draw()
             picture.removeAnimation(forKey: "film")
@@ -362,18 +325,15 @@ public final class TangramHost: TangramPlatformView {
         let settled = figure.isSettled || now - changed > 1.4
         let quiet = figure.held == nil && !hovers
         if quiet, settled, inBackground, state != .speaking, state != .listening, !(state.isFilm && filmFits) {
-            // Nobody works in this window: a large avatar waits.
             return go(to: .still)
         }
         if quiet, settled, state.isFilm, filmFits { film() }
         if quiet, figure.isSettled, state.isCalm, !lively {
-            // At rest: one last, exact picture.
             figure.pointer = .zero
             figure.snap(to: state, time: now)
             draw()
             return go(to: .still)
         }
-        // Full speed for what flies and for a voice; half of it is enough for calm motion.
         let fast = !settled || !quiet || state == .speaking || state == .listening
         let want: Float = fast && side <= 200 ? 60 : 30
         if want != rate {
@@ -382,12 +342,8 @@ public final class TangramHost: TangramPlatformView {
         }
     }
 
-    // MARK: Film
-
     private static let films = TangramFilms()
 
-    /// A film of a large avatar would take many megabytes, so that one stays
-    /// live. There is only one on the screen.
     private var filmFits: Bool {
         guard let canvas else { return false }
         return TangramFilm.bytes(state, pixels: canvas.pixels) <= 17_000_000
@@ -414,21 +370,17 @@ public final class TangramHost: TangramPlatformView {
         a.values = film.frames
         a.calculationMode = .discrete
         a.duration = film.seconds
-        // The film goes on where the live tiles are.
         a.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: film.seconds)
         a.repeatCount = .infinity
         a.isRemovedOnCompletion = false
         picture.add(a, forKey: "film")
     }
 
-    /// The film is not wanted any more, also one that is still being drawn.
     private func stopFilm() {
         filming?.cancel()
         filming = nil
         if case .film = mode { go(to: .still) }
     }
-
-    // MARK: Touch
 
     private func unit(_ q: CGPoint) -> SIMD2<Double> {
         let f = picture.frame
@@ -488,7 +440,6 @@ public final class TangramHost: TangramPlatformView {
         watch.forEach(NotificationCenter.default.removeObserver)
         watch = []
         if let window {
-            // Goes on when the window is in use again.
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
                 watch.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.start() }
@@ -498,7 +449,6 @@ public final class TangramHost: TangramPlatformView {
         place()
     }
     public override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); place() }
-    /// A click goes to the row or button behind, unless the bot can be touched.
     public override func hitTest(_ point: NSPoint) -> NSView? { touch ? super.hitTest(point) : nil }
     public override var mouseDownCanMoveWindow: Bool { false }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

@@ -11,14 +11,10 @@ import (
 	"acorn/internal/threads"
 )
 
-// ErrAdded is returned for a suggestion whose routine is there already.
 var ErrAdded = errors.New("this routine was already added")
 
-// AnswerSuggestion adds or declines the routine a bot suggested on the card
-// itemID. changed is the routine as the user edited it (nil: as suggested).
-// tell gives the bot the answer.
 func (s *Service) AnswerSuggestion(ctx context.Context, itemID string, add bool, changed *domain.RoutineInput, tell func(ctx context.Context, botID, text string)) (domain.Item, *domain.Routine, error) {
-	s.cardMu.Lock() // two devices may answer at the same time
+	s.cardMu.Lock()
 	defer s.cardMu.Unlock()
 	it, err := s.store.Item(ctx, itemID)
 	if err != nil {
@@ -56,11 +52,8 @@ func (s *Service) AnswerSuggestion(ctx context.Context, itemID string, add bool,
 	it.Data = domain.MustJSON(d)
 	if err := threads.New(s.store, s.bus).Update(ctx, &it); err != nil {
 		if made != nil {
-			// The card still says "Add": without this the next tap makes a
-			// second routine.
 			bg := context.WithoutCancel(ctx)
 			_ = s.Delete(bg, made.ID)
-			// The user never had it, so it is not among the deleted things.
 			_ = s.store.PurgeMarked(bg, domain.DeletedRoutine, made.ID)
 		}
 		return it, nil, err

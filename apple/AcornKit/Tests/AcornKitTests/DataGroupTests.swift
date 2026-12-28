@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import AcornKit
 
-/// The numbers a page's charts and groups show.
 @Suite("Groups and sums of a table")
 struct DataGroupTests {
     static let stage = PageColumn(id: "stage", name: "Stage", type: .choice, options: [
@@ -17,8 +16,6 @@ struct DataGroupTests {
     static func rows(_ cells: [PageCells]) -> [PageDataRow] {
         cells.enumerated().map { PageDataRow(id: "r\($0)", version: 1, cells: $1, position: Double($0)) }
     }
-
-    // MARK: Sums
 
     @Test func choicesStandInTheirOwnOrder() {
         let rows = Self.rows([["stage": "o3", "value": 1], ["stage": "o2", "value": 10], ["stage": "o1", "value": 5], ["stage": "o2", "value": 2.5], ["value": 4], ["stage": "o1"]])
@@ -56,8 +53,6 @@ struct DataGroupTests {
         #expect(sums.reduce(0) { $0 + $1.value } == 465, "no row is lost")
         #expect(DataSums(Array(many.prefix(24)), x: Self.name, y: Self.value).points.allSatisfy { !$0.isRest })
     }
-
-    // MARK: Groups
 
     @Test func aBoardShowsEmptyColumnsAListDoesNot() {
         let rows = Self.rows([["stage": "o2"], ["stage": "o3"], [:]])

@@ -10,14 +10,12 @@ import (
 	"acorn/internal/domain"
 )
 
-// OpenRouterReader reads the key's limit and the account's credits.
 type OpenRouterReader struct {
-	BaseURL string // default https://openrouter.ai/api/v1
+	BaseURL string
 	Key     string
 	Client  *http.Client
 }
 
-// Read implements Source.Read.
 func (o *OpenRouterReader) Read(ctx context.Context) (Limits, error) {
 	base := strings.TrimRight(o.BaseURL, "/")
 	if base == "" {

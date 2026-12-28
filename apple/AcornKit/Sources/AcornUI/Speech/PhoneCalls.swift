@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Calls with a bot as calls of the phone, a choice of this device.
 public enum PhoneCalls {
     static let key = "acorn.voice.phoneCalls"
 

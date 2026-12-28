@@ -10,9 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// AfterBackup makes the turns of a restored database rest: work that was to
-// go on by itself (after a limit, or a restart) was planned before the
-// backup, and the user may have done it since. Its card keeps the button.
 func AfterBackup(ctx context.Context, st *store.Store) error {
 	for _, prefix := range []string{resumePrefix, againPrefix, restartPrefix, runAgainPrefix, outPrefix} {
 		all, err := st.SettingsWithPrefix(ctx, prefix)

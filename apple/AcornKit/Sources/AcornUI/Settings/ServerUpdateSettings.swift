@@ -1,19 +1,14 @@
 import SwiftUI
 
-/// Settings › Server › Software update: looks for a new version,
-/// installs it, and follows it through the restart of the server.
 struct ServerUpdateGroup: View {
     @Environment(AcornStore.self) private var store
     var found = AppUpdate.shared
     @State private var status: ServerUpdate?
     @State private var error: AcornError?
     @State private var working = false
-    /// The server does not answer: it starts again.
     @State private var away = false
     @State private var asks = false
-    /// Whether this Mac follows the new choice of the server.
     @State private var asksMac = false
-    /// Why the status could not be read. The group asks again by itself.
     @State private var readError: AcornError?
     private let follows: Bool
 
@@ -24,7 +19,6 @@ struct ServerUpdateGroup: View {
     }
 
     var body: some View {
-        // Something must stand here, or the status would never be read.
         VStack(alignment: .leading, spacing: 0) {
             if let s = status {
                 SettingsGroup(String(localized: "Software update")) {
@@ -43,8 +37,6 @@ struct ServerUpdateGroup: View {
 
     private var offered: String? { status?.offered(deviceFound: status.flatMap { found.newer(than: $0.version) }) }
 
-    /// On the button that asks: there the iPhone shows the question. After an
-    /// update that failed only its own version may be known.
     private var question: Question {
         Question(asks: $asks, version: offered ?? status?.to ?? "", busy: status?.busy ?? []) { idle in run { try await store.api.updateServer(whenIdle: idle) } }
     }
@@ -106,7 +98,6 @@ struct ServerUpdateGroup: View {
                         Button("Update…") { ask() }.buttonStyle(.acornPrimary(small: true)).disabled(working).accessibilityIdentifier("server.update").modifier(question)
                     }
                 } else if s.command == nil {
-                    // Its host or its developer updates it: there is nothing to do here.
                     SettingsRow(title: String(localized: "Acorn \(s.version)"), subtitle: [s.reason, s.hint].compactMap(\.self).joined(separator: " ")) { EmptyView() }
                 } else {
                     byHand(String(localized: "Acorn \(new) is available"), [s.reason, s.hint].compactMap(\.self).joined(separator: " "), s.command)
@@ -162,7 +153,6 @@ struct ServerUpdateGroup: View {
     private static var nightlyText: String { String(localized: "Get new features on the server early. Less tested. Each Mac has its own switch, and this iPhone gets its app from the Mac.") }
     #endif
 
-    /// The server looks for a new version at once. This Mac asks whether to follow.
     private func choose(nightlies on: Bool) {
         run {
             let new = try await store.api.setServerNightlies(on)
@@ -192,7 +182,6 @@ struct ServerUpdateGroup: View {
         return shown.formatted(.list(type: .and).locale(.app))
     }
 
-    /// What works may have changed since the page opened.
     private func ask() {
         Task {
             await read()
@@ -205,7 +194,6 @@ struct ServerUpdateGroup: View {
         while !Task.isCancelled {
             let state = status?.state
             try? await Task.sleep(for: .seconds(state == .running ? 1.5 : 10))
-            // Also after the app was offline when the page opened.
             if state == .running || state == .waiting || status == nil { await read() }
         }
     }
@@ -237,7 +225,6 @@ struct ServerUpdateGroup: View {
 }
 
 #if os(macOS)
-/// The choice of this Mac, on the page of the server and in About.
 struct NightliesOnThisMac: View {
     var update = AppUpdate.shared
 

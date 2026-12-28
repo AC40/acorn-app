@@ -8,7 +8,6 @@ import (
 	"acorn/internal/store"
 )
 
-// SetConnectionAccess changes who may use a connection, and tells the apps.
 func (s *Service) SetConnectionAccess(ctx context.Context, id string, ch store.AccessChange) (c domain.Connection, err error) {
 	err = s.ChangeAccess(ctx, func() error {
 		c, err = s.store.SetConnectionAccess(ctx, id, ch)
@@ -20,7 +19,6 @@ func (s *Service) SetConnectionAccess(ctx context.Context, id string, ch store.A
 	return c, err
 }
 
-// SetSecretAccess changes who may use a secret, and tells the apps.
 func (s *Service) SetSecretAccess(ctx context.Context, id string, ch store.AccessChange) (x domain.Secret, err error) {
 	err = s.ChangeAccess(ctx, func() error {
 		x, err = s.store.SetSecretAccess(ctx, id, ch)
@@ -29,8 +27,6 @@ func (s *Service) SetSecretAccess(ctx context.Context, id string, ch store.Acces
 	return x, err
 }
 
-// SetBotAccess gives a bot these connections and no others, and these secrets,
-// and tells the apps.
 func (s *Service) SetBotAccess(ctx context.Context, botID string, connections, secrets []string) error {
 	return s.ChangeAccess(ctx, func() error {
 		changed, err := s.store.SetBotAccess(ctx, botID, connections, secrets)

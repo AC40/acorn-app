@@ -12,7 +12,6 @@ import called  # noqa: E402
 from called_cases import F, G  # noqa: E402
 from open_cases import K, K2  # noqa: E402
 
-# What called_cases.py asks about questions and pauses also comes up here.
 OLD = [([("P" + b[5:]) if b.startswith("Pac: ") else ">" + b[6:] for b in before], t, w) for before, t, w in F + G]
 WHO = {">": called.TO_IT.format(name="Pac"), "<": called.TO_OTHERS, "P": "Pac"}
 

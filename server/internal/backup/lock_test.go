@@ -45,7 +45,6 @@ func TestLockTo(t *testing.T) {
 	if got, _ := os.ReadFile(out); !bytes.Equal(got, b.Bytes()) {
 		t.Fatal("the content changed")
 	}
-	// A broken source must not leave a file that looks like a backup.
 	bad := filepath.Join(dir, "bad")
 	os.WriteFile(src, b.Bytes()[:b.Len()/2], 0o600)
 	if err := LockTo(src, bad, "correct horse"); err == nil {

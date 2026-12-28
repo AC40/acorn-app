@@ -17,24 +17,35 @@ import (
 	"acorn/internal/store"
 )
 
-// Settings of the store.
 const (
 	keySettings = "meetings"
-	keyRemote   = "meetings_joiner" // sealed: address and key of an Attendee of the user
-	keyFeeds    = "meetings_feeds"  // sealed: a calendar address is a secret
-	keyCal      = "meetings_cal"    // sealed
 	keyUpcoming = "meetings_upcoming"
-	keyMe       = "meetings_me" // names the user goes by in calls
+	keyMe       = "meetings_me"
 )
 
-const defaultWait = 10 // minutes in the lobby
+type sealedKey string
 
-// Settings are the user's choices.
+const (
+	keyRemote sealedKey = "meetings_joiner"
+	keyFeeds  sealedKey = "meetings_feeds"
+	keyCal    sealedKey = "meetings_cal"
+)
+
+func seal(ctx context.Context, st *store.Store, key sealedKey, value string) error {
+	return st.SealSetting(ctx, string(key), value)
+}
+
+func openSealed[T any](ctx context.Context, st *store.Store, key sealedKey) (T, error) {
+	return load[T](ctx, st.OpenSetting, string(key))
+}
+
+const defaultWait = 10
+
 type Settings struct {
 	BotID        string `json:"botId"`
 	JoinName     string `json:"joinName"`
 	AutoJoin     bool   `json:"autoJoin"`
-	AutoJoinOnly string `json:"autoJoinOnly"` // all | with_others
+	AutoJoinOnly string `json:"autoJoinOnly"`
 	WriteNotes   bool   `json:"writeNotes"`
 	NotesStyle   string `json:"notesStyle"`
 	Language     string `json:"language"`
@@ -42,16 +53,13 @@ type Settings struct {
 	WaitMinutes  int    `json:"waitMinutes"`
 	BackUpAudio  bool   `json:"backUpAudio"`
 	OfferOnMac   bool   `json:"offerOnMac"`
-	// AllBotsRead lets every bot read all meetings, not only its own.
-	AllBotsRead bool `json:"allBotsRead"`
+	AllBotsRead  bool   `json:"allBotsRead"`
 }
 
 func defaults() Settings {
 	return Settings{AutoJoinOnly: "with_others", WriteNotes: true, WaitMinutes: defaultWait, OfferOnMac: true}
 }
 
-// SettingsOf reads the settings from a store. After an error they are the
-// defaults.
 func SettingsOf(ctx context.Context, st *store.Store) (Settings, error) {
 	raw, err := st.Setting(ctx, keySettings)
 	if err != nil || raw == "" {
@@ -64,7 +72,6 @@ func SettingsOf(ctx context.Context, st *store.Store) (Settings, error) {
 	return set, nil
 }
 
-// Settings returns the user's choices.
 func (s *Service) Settings(ctx context.Context) Settings {
 	set, err := SettingsOf(ctx, s.Store)
 	if err != nil && ctx.Err() == nil {
@@ -73,7 +80,6 @@ func (s *Service) Settings(ctx context.Context) Settings {
 	return set
 }
 
-// ChangeSettings puts the given fields over the settings.
 func (s *Service) ChangeSettings(ctx context.Context, patch json.RawMessage) error {
 	s.setup.changing.Lock()
 	defer s.setup.changing.Unlock()
@@ -101,21 +107,17 @@ func (s *Service) ChangeSettings(ctx context.Context, patch json.RawMessage) err
 		return err
 	}
 	s.publishSetup(ctx)
-	s.Bus.Publish(events.TypeMeetingsUpcoming, struct{}{}) // "auto" can be different now
+	s.Bus.Publish(events.TypeMeetingsUpcoming, struct{}{})
 	return nil
 }
 
-// --- the setup as the apps see it ---
-
-// Seats are the places in the joiner.
 type Seats struct {
 	Total int `json:"total"`
 	Busy  int `json:"busy"`
 }
 
-// JoinerInfo is the joiner as the apps see it.
 type JoinerInfo struct {
-	State      string          `json:"state"` // not_set_up | installing | ready | unreachable | error
+	State      string          `json:"state"`
 	Own        bool            `json:"own"`
 	URL        string          `json:"url,omitempty"`
 	Version    string          `json:"version,omitempty"`
@@ -129,16 +131,14 @@ type JoinerInfo struct {
 	Platforms  map[string]bool `json:"platforms"`
 }
 
-// CalendarSource is where dates come from.
 type CalendarSource struct {
 	ID      string     `json:"id"`
-	Kind    string     `json:"kind"` // device | account | feed
+	Kind    string     `json:"kind"`
 	Name    string     `json:"name"`
 	ReadAt  *time.Time `json:"readAt,omitempty"`
 	Problem string     `json:"problem,omitempty"`
 }
 
-// Setup is GET /api/meetings/setup.
 type Setup struct {
 	Settings    Settings   `json:"settings"`
 	Joiner      JoinerInfo `json:"joiner"`
@@ -154,16 +154,13 @@ type Setup struct {
 	Storage Storage          `json:"storage"`
 }
 
-// Storage is what the audio of all meetings takes on the disk.
 type Storage struct {
 	Bytes    int64 `json:"bytes"`
 	Meetings int   `json:"meetings"`
 }
 
-// setupCommand is what the user runs on the server when the app cannot.
 const setupCommand = "acorn meetings setup"
 
-// Setup says how everything stands.
 func (s *Service) Setup(ctx context.Context) Setup {
 	var out Setup
 	out.Settings = s.Settings(ctx)
@@ -176,7 +173,7 @@ func (s *Service) Setup(ctx context.Context) Setup {
 		out.Transcriber.Message = "During a call the captions are used, because the program that joins calls cannot reach Acorn. ElevenLabs writes the transcript when the call is over."
 	}
 	cal, err := s.calAccount(ctx)
-	out.Cal.Connected = err != nil || cal.Key != "" // with an error the problem says more
+	out.Cal.Connected = err != nil || cal.Key != ""
 	s.setup.mu.Lock()
 	out.Cal.Problem = s.setup.calProblem
 	s.setup.mu.Unlock()
@@ -189,7 +186,6 @@ func (s *Service) Setup(ctx context.Context) Setup {
 	return out
 }
 
-// joinerInfo puts the state of the joiner into words.
 func (s *Service) joinerInfo(ctx context.Context) JoinerInfo {
 	j, d := s.joiner(), s.findDocker(ctx)
 	st := &s.setup
@@ -251,8 +247,6 @@ func (s *Service) publishSetup(ctx context.Context) {
 	}
 }
 
-// storage measures the audio. The result is kept until a file comes or goes,
-// because the setup is made anew every few seconds.
 func (s *Service) storage() Storage {
 	st := &s.setup
 	st.mu.Lock()
@@ -260,7 +254,7 @@ func (s *Service) storage() Storage {
 	if st.stored != nil {
 		return *st.stored
 	}
-	files := map[string]bool{} // the meetings that have some
+	files := map[string]bool{}
 	var out Storage
 	root := filepath.Join(s.DataDir, "meetings")
 	_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
@@ -284,7 +278,6 @@ func (st *setupState) forgetStorage() {
 	st.stored = nil
 }
 
-// meNames are the names the user goes by in calls, in lower case.
 func (s *Service) meNames(ctx context.Context) []string {
 	names, err := load[[]string](ctx, s.Store.Setting, keyMe)
 	if err != nil {

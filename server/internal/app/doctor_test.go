@@ -27,7 +27,7 @@ func (f fakeKeys) List(context.Context) ([]domain.ProviderInfo, error) { return 
 func TestBrainCheck(t *testing.T) {
 	ready := domain.AgentInfo{Name: "Claude Code", Installed: true, Ready: true, Auth: "ok"}
 	out := domain.AgentInfo{Name: "Codex", Installed: true, Auth: "required"}
-	known := domain.AgentInfo{Name: "Gemini", Auth: "required"} // not installed
+	known := domain.AgentInfo{Name: "Gemini", Auth: "required"}
 	voice := domain.ProviderInfo{Name: "ElevenLabs", Kind: domain.ProviderElevenLabs, Configured: true}
 	for _, c := range []struct {
 		agents []domain.AgentInfo

@@ -57,7 +57,6 @@ struct TriggerTests {
         let watch = try #require(list[2]["watch"] as? [String: Any])
         #expect(watch["everySeconds"] as? Int == 300)
         #expect((watch["source"] as? [String: Any])?["command"] as? String == "ls")
-        // The old one-schedule form still builds one schedule trigger.
         let old = RoutineInput(botId: "b", name: "n", prompt: "p", schedule: .every(seconds: 3600))
         #expect(old.triggers?.count == 1 && old.triggers?.first?.type == .schedule)
     }

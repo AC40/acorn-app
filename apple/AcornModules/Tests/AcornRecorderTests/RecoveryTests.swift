@@ -2,17 +2,34 @@ import Foundation
 import Testing
 @testable import AcornRecorder
 
-/// Nothing that was recorded may get lost when something goes wrong.
 @MainActor
 @Suite(.serialized)
 struct RecoveryTests {
     let scratch = Scratch()
 
-    @Test func anUnreadableSoundFileIsNotReplacedBySilence() async throws {
+    private func recordTwoSeconds() async throws {
         let s = try RecordingSession(id: "r", startedAt: Date(), room: true, store: scratch.store, transcript: nil, onLevels: { _ in }, onProblem: { _ in })
         s.begin(at: 0)
         for i in 0..<20 { s.push(Sound(samples: sine(440, seconds: 0.1), rate: 48000, host: Double(i) / 10), from: .me, now: Double(i + 1) / 10) }
         try await s.end(at: 2, clock: .real)
+    }
+
+    @Test func theSoundIsKeptUntilItsFinishedFileIsWritten() async throws {
+        try await recordTwoSeconds()
+        let folder = scratch.store.folder("r"), sound = folder.appending(path: "mix.aac").path
+        let blocker = folder.appending(path: "mix.m4a.part/x", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
+        await #expect(throws: RecorderProblem.self) { try await scratch.store.finish("r") }
+        #expect(FileManager.default.fileExists(atPath: sound))
+        try? FileManager.default.removeItem(at: blocker.deletingLastPathComponent())
+        let f = try await scratch.store.finish("r")
+        #expect(rms(try read(f.parts[.mix]!.url)) > 0.15)
+        #expect(!FileManager.default.fileExists(atPath: sound))
+        #expect(try await scratch.store.finish("r").parts == f.parts)
+    }
+
+    @Test func anUnreadableSoundFileIsNotReplacedBySilence() async throws {
+        try await recordTwoSeconds()
         let sound = scratch.store.folder("r").appending(path: "mix.aac").path
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: sound)
         await #expect(throws: RecorderProblem.self) { try await scratch.store.finish("r") }
@@ -22,7 +39,6 @@ struct RecoveryTests {
         #expect(rms(try read(f.parts[.mix]!.url)) > 0.15)
     }
 
-    /// The call's sound cannot be opened at first: it is said, and it is heard as soon as it works.
     @Test func aRefusedCallSoundIsOpenedAgain() async throws {
         let others = scratch.url.appending(path: "others.wav")
         try wav(sine(1000, seconds: 60), to: others)
@@ -36,11 +52,9 @@ struct RecoveryTests {
         await r.discard()
     }
 
-    /// Every change waits for the one before it, and none is lost.
     @Test func aResumeDuringThePauseCounts() async throws {
         let r = MeetingRecorder(store: scratch.store, hardware: StandInHardware(.init(speed: 5)), freeBytes: { _ in 10_000_000_000 })
         try await r.start(RecordingRequest(id: "p", kind: .room, liveTranscript: false))
-        // Tasks of the main actor begin in their order.
         let pause = Task { await r.pause() }, resume = Task { try await r.resume() }
         await pause.value
         try await resume.value
@@ -63,7 +77,6 @@ struct RecoveryTests {
         #endif
     }
 
-    /// Recordings of older versions lie on disks: what they wrote beside it does no harm.
     @Test func aRecordingWithMoreFieldsIsStillRead() throws {
         let f = scratch.store.folder("old")
         try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)

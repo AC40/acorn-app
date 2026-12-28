@@ -1,11 +1,9 @@
 import Foundation
 import AcornKit
 
-/// Meetings for previews and tests, with their times moved to the real now:
-/// the live call began minutes ago, "tomorrow" is tomorrow.
 public nonisolated enum MeetingFixtures {
-    /// The time the JSON was written for (Tools/make-meeting-fixtures.py).
-    static let writtenFor = RFC3339.parse("2026-12-17T09:41:00Z")!
+    private nonisolated struct Clock: Decodable { var writtenFor: Date }
+    static let writtenFor = Fixtures.decode(Clock.self, "meeting-clock").writtenFor
 
     public static func data(_ name: String, now: Date = Date()) -> Data {
         let shift = now.timeIntervalSince(writtenFor)
@@ -23,7 +21,6 @@ public nonisolated enum MeetingFixtures {
     public static func meeting(_ id: String) -> Meeting { meetings.first { $0.id == id }! }
     public static var setup: MeetingSetup { decode(MeetingSetup.self, "meeting-setup") }
 
-    /// A transcript as long as three hours of talk.
     public static func longTranscript(_ count: Int = 3000) -> MeetingSegments {
         let base = decode(MeetingSegments.self, "meeting-transcript").segments
         return MeetingSegments(segments: (0..<count).map { i in
@@ -35,7 +32,6 @@ public nonisolated enum MeetingFixtures {
         }, rev: count)
     }
 
-    /// The cards of a chat, one for each state a meeting goes through.
     public static var cards: [MeetingCardData] {
         ["mtg_waiting", "mtg_live", "mtg_processing", "mtg_kitchen", "mtg_failed"].map { id in
             let m = meeting(id)
@@ -44,7 +40,6 @@ public nonisolated enum MeetingFixtures {
         }
     }
 
-    /// The answer to a request under `/api/meetings`, nil for another path.
     static func answer(_ method: String, _ path: String, query: [URLQueryItem], body: Data?, fresh: Bool) -> (Data, Int)? {
         guard path == "/api/meetings" || path.hasPrefix("/api/meetings/") else { return nil }
         let parts = path.split(separator: "/").dropFirst(2).map(String.init)

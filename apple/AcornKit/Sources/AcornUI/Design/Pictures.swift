@@ -6,8 +6,6 @@ import UIKit
 import AppKit
 #endif
 
-/// Pictures decoded at the size they are shown, away from the main thread. A
-/// 12 megapixel photo costs 48 MB at full size and 2 MB as a thumbnail.
 enum Pictures {
     struct Picture: Sendable {
         var image: Image
@@ -16,7 +14,6 @@ enum Pictures {
         var aspect: CGFloat { pixels.height > 0 ? pixels.width / pixels.height : 1 }
     }
 
-    /// nil when the data is no picture the system knows.
     nonisolated static func decode(_ data: Data, maxPixel: CGFloat) -> Picture? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(source) > 0 else { return vector(data) }
@@ -28,7 +25,6 @@ enum Pictures {
         return Picture(image: Image(decorative: cg, scale: 1), cg: cg, pixels: CGSize(width: cg.width, height: cg.height))
     }
 
-    /// SVG and the like, which ImageIO does not read (the Mac can draw them).
     nonisolated private static func vector(_ data: Data) -> Picture? {
         #if os(macOS)
         guard let ns = NSImage(data: data), ns.size.width > 0, ns.size.height > 0 else { return nil }
@@ -44,7 +40,6 @@ enum Pictures {
         return c
     }()
     private final class Box { let picture: Picture; init(_ p: Picture) { picture = p } }
-    /// Kept when a picture leaves the cache, so that its place keeps its size.
     private static var aspects: [String: CGFloat] = [:]
     private static var loading: [String: Task<Picture?, Never>] = [:]
 
@@ -53,7 +48,6 @@ enum Pictures {
     static func cached(_ url: String, maxPixel: CGFloat, api: APIClient) -> Picture? { cache.object(forKey: key(url, maxPixel, api) as NSString)?.picture }
     static func aspect(_ url: String) -> CGFloat? { aspects[url] }
 
-    /// A picture of the server; nil when it cannot be loaded or is none.
     static func load(_ url: String, maxPixel: CGFloat, api: APIClient, keep: Bool = true) async -> Picture? {
         let key = key(url, maxPixel, api)
         if let hit = cache.object(forKey: key as NSString) { return hit.picture }

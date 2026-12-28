@@ -1,27 +1,17 @@
 import Foundation
 
-// "Allow Once" and "Deny" in a widget. A widget is small, has no app lock and
-// cannot ask who you are, so it offers them only for what it can show in full
-// and what is not of high risk. All else is answered in the app.
-
 extension ApprovalRequest {
-    /// Whether a yes or no outside the app is enough. High risk is left to the
-    /// app, which may ask for Face ID first; a mail must be read as a whole;
-    /// a question, a secret or a list of changes needs more than two buttons,
-    /// and a yes that lasts deserves a second look.
     public var canAnswerInWidget: Bool {
         isPermission && !lasts && state == .pending && risk != .high && !sendsText && changes.isEmpty && review?.decision != .deny
             && !options.contains { $0.kind == .answer || $0.kind == .other }
     }
 
-    /// What it is about (the command, the address), in one line.
     var widgetTarget: String? {
         guard let p = extraPreview else { return nil }
         let line = p.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · ")
         return line.isEmpty ? nil : line
     }
 
-    /// The warnings of the card, in one line.
     var widgetNote: String? {
         var parts = warnings.map(\.text)
         if !outside.isEmpty || because?.kind == .outside { parts.append(String(localized: "Has read text from others")) }
@@ -29,11 +19,9 @@ extension ApprovalRequest {
     }
 }
 
-/// What became of the last tap in a widget. It stands there for a short time.
-public struct WidgetAnswer: Codable, Hashable, Sendable {
+public struct WidgetAnswer: Codable, Hashable, Sendable, TokenFreeContent {
     public enum Outcome: String, OpenEnum {
         case allowed, denied
-        /// Somebody was faster, or the request ran out.
         case already
         case failed
         public static var unknownValue: Self { .failed }
@@ -54,16 +42,12 @@ public struct WidgetAnswer: Codable, Hashable, Sendable {
     public static let life: TimeInterval = 30
     public func isFresh(at now: Date) -> Bool { now < at + Self.life }
 
-    /// What the widget says over the requests that still wait. "Allowed once"
-    /// alone would read as if it were about the first of them.
     public func line(over open: [GlanceApproval]) -> String? {
         if outcome == .failed || open.isEmpty { return text }
         return open.contains { $0.createdAt > at } ? nil : String(localized: "Last answer: \(text)")
     }
 }
 
-/// Answers one request from a widget. It asks the server for the request
-/// again first: the widget may show an old one.
 public struct WidgetAnswerer: Sendable {
     let space: SharedSpace
     let credentials: (any CredentialStore)?
@@ -76,7 +60,6 @@ public struct WidgetAnswerer: Sendable {
         self.transport = transport
     }
 
-    /// - account: the server the widget showed. An id of another one must not count.
     @discardableResult
     public func answer(_ id: String, account: String, allow: Bool) async -> WidgetAnswer {
         let (outcome, text) = await decide(id, account: account, allow: allow)
@@ -107,7 +90,6 @@ public struct WidgetAnswerer: Sendable {
         }
     }
 
-    /// How a request ended that waits no more.
     private static func ending(_ id: String, _ api: APIClient) async -> String {
         let request = try? await api.approvals(state: nil).first { $0.id == id }
         let place = request?.decidedBy.flatMap { $0.isEmpty || $0 == "rule" || $0 == ApprovalRequest.safetyCheck ? nil : $0 }
@@ -122,9 +104,6 @@ public struct WidgetAnswerer: Sendable {
 }
 
 extension GlanceLoader {
-    /// Whether this device may answer requests: a device can be limited to
-    /// chatting. Without rights on the server, every device may.
-    /// Nothing is offered when the server does not answer.
     static func mayApprove(_ api: APIClient, device: String) async -> Bool {
         guard let me = try? await api.devices().first(where: { $0.id == device }) else { return false }
         return (me.rights ?? .all).mayApprove

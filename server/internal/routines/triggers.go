@@ -18,10 +18,8 @@ import (
 	"acorn/internal/store"
 )
 
-// MaxTriggers is the most triggers a routine can have.
 const MaxTriggers = 10
 
-// Watch intervals.
 const (
 	MinWatchEvery     = 5 * time.Minute
 	DefaultWatchEvery = 10 * time.Minute
@@ -35,18 +33,13 @@ func watchEvery(w domain.WatchConfig) time.Duration {
 	return d
 }
 
-// triggerChanges says what saveTriggers must do besides writing the rows.
 type triggerChanges struct {
-	newKeys        []string // webhook triggers that need a key
-	resetBaselines []string // triggers that start again from what they see now
+	newKeys   []string
+	baselines map[string]string
 }
 
-// prepareTriggers checks the wanted trigger list against the stored one:
-// it keeps ids and state of triggers that stay, makes ids for new ones and
-// works out their next times. cameOn is true when the routine is turned on
-// again: what happened meanwhile is the past. Callers hold trigMu.
 func (s *Service) prepareTriggers(ctx context.Context, old, in []domain.Trigger, cameOn bool, now time.Time) ([]domain.Trigger, triggerChanges, error) {
-	var ch triggerChanges
+	ch := triggerChanges{baselines: map[string]string{}}
 	if len(in) > MaxTriggers {
 		return nil, ch, invalid("a routine can have at most %d triggers", MaxTriggers)
 	}
@@ -60,7 +53,7 @@ func (s *Service) prepareTriggers(ctx context.Context, old, in []domain.Trigger,
 		prev := left[t.ID]
 		if prev != nil && prev.Type == t.Type {
 			t.State, t.CreatedAt = prev.State, prev.CreatedAt
-			delete(left, t.ID) // a second one with this id is a new one
+			delete(left, t.ID)
 		} else {
 			prev, t.ID = nil, domain.NewID()
 		}
@@ -90,11 +83,9 @@ func (s *Service) prepareTriggers(ctx context.Context, old, in []domain.Trigger,
 			return nil, ch, invalid("%v", err)
 		}
 		if reset {
-			startOver(&t, now)
-			ch.resetBaselines = append(ch.resetBaselines, t.ID)
+			t.State, ch.baselines[t.ID] = startOver(t.State, now)
 		}
 		if resumed {
-			// The counting of failures starts again, and the next look is now.
 			t.State.Failures, t.State.LastError = 0, nil
 			if t.Watch != nil || t.Event != nil {
 				t.State.NextRunAt = &now
@@ -108,7 +99,6 @@ func (s *Service) prepareTriggers(ctx context.Context, old, in []domain.Trigger,
 	return out, ch, nil
 }
 
-// typeOf is the type of a trigger; a bot may leave it out.
 func typeOf(t domain.Trigger) domain.TriggerType {
 	if given := strings.TrimSpace(string(t.Type)); given != "" {
 		return domain.TriggerType(given)
@@ -126,14 +116,10 @@ func typeOf(t domain.Trigger) domain.TriggerType {
 	return ""
 }
 
-// startOver makes a watch or an event trigger look now and count nothing that
-// happened before. Its baseline must be emptied with it.
-func startOver(t *domain.Trigger, now time.Time) {
-	t.State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt, PausedReason: t.State.PausedReason, PausedItemID: t.State.PausedItemID, NextRunAt: &now}
+func startOver(old domain.TriggerState, now time.Time) (fresh domain.TriggerState, baseline string) {
+	return domain.TriggerState{LastFiredAt: old.LastFiredAt, PausedReason: old.PausedReason, PausedItemID: old.PausedItemID, NextRunAt: &now}, ""
 }
 
-// prepareSchedule works out when a schedule runs next. A run that is due stays
-// due, unless the schedule rested: then its missed runs are the past.
 func prepareSchedule(t, prev *domain.Trigger, rested bool, now time.Time) error {
 	if err := Validate(*t.Schedule); err != nil {
 		return err
@@ -144,13 +130,11 @@ func prepareSchedule(t, prev *domain.Trigger, rested bool, now time.Time) error 
 	}
 	t.State.NextRunAt = Next(*t.Schedule, now, t.State.LastFiredAt)
 	if once := t.Schedule.Type == domain.ScheduleOnce; once && !same && t.State.NextRunAt == nil && t.State.LastFiredAt == nil {
-		t.State.NextRunAt = &now // "now" is a moment ago when it gets here
+		t.State.NextRunAt = &now
 	}
 	return nil
 }
 
-// sameSchedule compares schedules; a client may send a time without its
-// fraction of a second.
 func sameSchedule(a, b domain.Schedule) bool {
 	if a.At != nil && b.At != nil && a.At.Truncate(time.Second).Equal(b.At.Truncate(time.Second)) {
 		a.At = b.At
@@ -171,9 +155,6 @@ func prepareWatch(t, prev *domain.Trigger, now time.Time) (reset bool, err error
 	return false, nil
 }
 
-// prepareEvent: another source, or a rest that the user wanted, starts from
-// now and not from the past. After a pause by the server the events of
-// that time are still wanted.
 func (s *Service) prepareEvent(ctx context.Context, t, prev *domain.Trigger, cameOn bool, now time.Time) (reset bool, err error) {
 	if err := s.apps.Normalize(ctx, t.Event); err != nil {
 		return false, err
@@ -186,7 +167,6 @@ func (s *Service) prepareEvent(ctx context.Context, t, prev *domain.Trigger, cam
 
 func sourceKey(w *domain.WatchConfig) string { return string(domain.MustJSON(w.Source)) }
 
-// normalizeWatch checks a watch and fills defaults.
 func normalizeWatch(w *domain.WatchConfig) error {
 	if w.EverySeconds == 0 {
 		w.EverySeconds = int64(DefaultWatchEvery / time.Second)
@@ -245,8 +225,6 @@ func normalizeWatch(w *domain.WatchConfig) error {
 	return nil
 }
 
-// cleanHomePath makes a path relative to the bot's home folder. It must not
-// leave the folder.
 func cleanHomePath(p string) (string, error) {
 	p = strings.TrimSpace(p)
 	p = strings.TrimPrefix(p, "~")
@@ -261,7 +239,6 @@ func cleanHomePath(p string) (string, error) {
 	return c, nil
 }
 
-// saveTriggers writes the list and makes keys and baselines as needed.
 func (s *Service) saveTriggers(ctx context.Context, routineID string, ts []domain.Trigger, ch triggerChanges, now time.Time) error {
 	if err := s.store.SaveRoutineTriggers(ctx, routineID, ts, now); err != nil {
 		return err
@@ -271,8 +248,8 @@ func (s *Service) saveTriggers(ctx context.Context, routineID string, ts []domai
 			return err
 		}
 	}
-	for _, id := range ch.resetBaselines {
-		if err := s.store.SetTriggerBaseline(ctx, id, ""); err != nil {
+	for id, baseline := range ch.baselines {
+		if err := s.store.SetTriggerBaseline(ctx, id, baseline); err != nil {
 			return err
 		}
 	}
@@ -301,8 +278,6 @@ func (s *Service) webhookOf(ctx context.Context, routineID, triggerID string) (d
 	return t, nil
 }
 
-// WebhookSecrets returns the key and the signing secret ("" when none) of a
-// webhook trigger, for the user's devices.
 func (s *Service) WebhookSecrets(ctx context.Context, routineID, triggerID string) (key, signing string, err error) {
 	if _, err := s.webhookOf(ctx, routineID, triggerID); err != nil {
 		return "", "", err
@@ -310,7 +285,6 @@ func (s *Service) WebhookSecrets(ctx context.Context, routineID, triggerID strin
 	return s.store.TriggerSecrets(ctx, triggerID)
 }
 
-// NewWebhookKey replaces the key of a webhook trigger; the old one stops working.
 func (s *Service) NewWebhookKey(ctx context.Context, routineID, triggerID string) (string, error) {
 	if _, err := s.webhookOf(ctx, routineID, triggerID); err != nil {
 		return "", err
@@ -323,9 +297,6 @@ func (s *Service) NewWebhookKey(ctx context.Context, routineID, triggerID string
 	return key, nil
 }
 
-// SetWebhookSigningSecret sets the Standard Webhooks signing secret of a
-// trigger. An empty secret with generate makes a new one; an empty secret
-// without generate removes it. It returns the secret now in use.
 func (s *Service) SetWebhookSigningSecret(ctx context.Context, routineID, triggerID, secret string, generate bool) (string, error) {
 	if _, err := s.webhookOf(ctx, routineID, triggerID); err != nil {
 		return "", err
@@ -344,9 +315,6 @@ func (s *Service) SetWebhookSigningSecret(ctx context.Context, routineID, trigge
 	return secret, nil
 }
 
-// --- words ---
-
-// triggerText says in words when a trigger starts the routine.
 func (s *Service) triggerText(ctx context.Context, t domain.Trigger) string {
 	if t.Event != nil {
 		return EventText(*t.Event, s.apps.AccountName(ctx, t.Event.AccountID))
@@ -358,7 +326,6 @@ func (s *Service) sourceLabel(ctx context.Context, src domain.WatchSource) strin
 	return SourceLabel(src, connNames(ctx, s.store))
 }
 
-// connNames turns the id of a connection into its name.
 func connNames(ctx context.Context, st *store.Store) func(string) string {
 	return func(id string) string {
 		if c, err := st.Connection(ctx, id); err == nil {
@@ -368,8 +335,6 @@ func connNames(ctx context.Context, st *store.Store) func(string) string {
 	}
 }
 
-// Describe says in words when a routine runs, from its stored triggers
-// ("Weekdays at 08:00 · Webhook").
 func Describe(ctx context.Context, st *store.Store, r domain.Routine) string {
 	ts, err := st.RoutineTriggers(ctx, r.ID)
 	if err != nil {
@@ -388,8 +353,6 @@ func Describe(ctx context.Context, st *store.Store, r domain.Routine) string {
 	return strings.Join(words, " · ")
 }
 
-// TriggerText says in words when a trigger starts a routine. connName
-// turns a connection id into its name.
 func TriggerText(t domain.Trigger, connName func(string) string) string {
 	switch t.Type {
 	case domain.TriggerSchedule:
@@ -410,7 +373,6 @@ func TriggerText(t domain.Trigger, connName func(string) string) string {
 	return ""
 }
 
-// SourceLabel names a watched source in a few words.
 func SourceLabel(src domain.WatchSource, connName func(string) string) string {
 	switch src.Kind {
 	case domain.WatchURL:

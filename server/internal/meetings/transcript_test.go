@@ -19,7 +19,7 @@ func TestCaptionsWithoutAKeyThenABetterTranscript(t *testing.T) {
 	r.speech.ready = false
 	id := r.call("POST", "/api/meetings", map[string]any{"url": meet}, 201)["id"].(string)
 	start := time.Now()
-	r.at.say("Anna", start.Add(2500*time.Millisecond), "helo every buddy") // captions come late
+	r.at.say("Anna", start.Add(2500*time.Millisecond), "helo every buddy")
 	r.at.say("Ben", start.Add(9500*time.Millisecond), "high Anna")
 	r.at.mu.Lock()
 	r.at.audio, r.at.startMs = []byte("sound"), start.UnixMilli()
@@ -29,7 +29,7 @@ func TestCaptionsWithoutAKeyThenABetterTranscript(t *testing.T) {
 	if _, ok := r.at.sent()[0]["transcription_settings"].(map[string]any)["meeting_closed_captions"]; !ok {
 		t.Fatal(r.at.sent()[0])
 	}
-	r.speech.mu.Lock() // the key came during the call
+	r.speech.mu.Lock()
 	r.speech.ready = true
 	r.speech.out["mix.mp3"] = said("deu", "speaker_1|1|Hello everybody", "speaker_0|8|Hi Anna")
 	r.speech.mu.Unlock()
@@ -42,8 +42,6 @@ func TestCaptionsWithoutAKeyThenABetterTranscript(t *testing.T) {
 		t.Fatalf("%+v %+v", m.Transcript, m.Speakers)
 	}
 
-	// A line that the user has put right is still there after a new transcript,
-	// also when that one cuts the lines at other places.
 	segs, _, _, _ := r.st.Segments(context.Background(), id, 0)
 	r.call("PATCH", "/api/meetings/"+id+"/segments/"+segs[0].ID, map[string]any{"text": "Hello, Everybody!"}, 200)
 	r.speech.mu.Lock()
@@ -101,12 +99,11 @@ func TestWhatTheUserSaysWhileTheTranscriptIsWrittenStays(t *testing.T) {
 	}
 }
 
-// frame is the head of an mp3 frame and zeros up to n bytes.
 func frame(n int, head ...byte) []byte { return append(head, make([]byte, n-len(head))...) }
 
 func TestTheLengthOfAnMP3(t *testing.T) {
 	t.Parallel()
-	xing := frame(4000, 0xff, 0xfb, 0x90, 0x00) // 128 kbit/s, 44.1 kHz, stereo
+	xing := frame(4000, 0xff, 0xfb, 0x90, 0x00)
 	copy(xing[36:], "Xing\x00\x00\x00\x01\x00\x00\x03\xe8")
 	tagged := append([]byte("ID3\x04\x00\x00\x00\x00\x01\x00"), make([]byte, 128)...)
 	for name, c := range map[string]struct {

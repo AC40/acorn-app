@@ -23,7 +23,6 @@ struct ChatListTests {
         #expect(ids(l, .pinned) == ["c", "a"])
         #expect(ids(l, .section("s1")) == ["b"])
         #expect(ids(l, .rest) == ["e", "f"])
-        // Folded parts have no numbers.
         #expect(l.visible.map(\.id) == ["c", "a", "e", "f"])
         #expect(ChatLayout(chats: chats, list: list, showsHidden: true).visible.map(\.id) == ["c", "a", "e", "f", "d"])
     }
@@ -33,7 +32,6 @@ struct ChatListTests {
         let list = ChatList(sections: [ChatSection(id: "s", name: "Work", folded: true), ChatSection(id: "empty", name: "Empty")],
                             chats: ["b": ChatPlace(sectionId: "s"), "e": ChatPlace(hidden: true)])
         let l = ChatLayout(chats: chats, list: list, needsUser: ["d"], unreadOnly: true, keep: ["c"])
-        // A folded section opens, so that what is unread is seen; the open chat and approvals stay.
         #expect(l.visible.map(\.id) == ["b", "c", "d"])
         #expect(!l.parts.contains { $0.kind == .section("empty") })
     }
@@ -64,13 +62,10 @@ struct ChatListTests {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
         func at(_ day: Int, _ hour: Int) throws -> Date { try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))) }
-        // Tuesday 22 December, 10:00.
         let tuesday = SnoozeChoice.offered(at: try at(22, 10), calendar: cal)
         #expect(tuesday.map(\.choice) == [.hour, .tonight, .tomorrow, .monday])
         #expect(tuesday.map(\.date) == [try at(22, 11), try at(22, 18), try at(23, 9), try at(28, 9)])
-        // In the evening there is no "tonight", on Sunday "Monday" is tomorrow.
         #expect(SnoozeChoice.offered(at: try at(27, 20), calendar: cal).map(\.choice) == [.hour, .tomorrow])
-        // On a Monday it is the next one.
         #expect(SnoozeChoice.monday.date(from: try at(28, 10), calendar: cal) == cal.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 9)))
     }
 
@@ -84,7 +79,6 @@ struct ChatListTests {
         #expect(try event(#"{"type":"deleted.changed","seq":1,"data":{}}"#) == .deletedChanged)
     }
 
-    /// A kind of deleted thing this app does not know must not lose the list.
     @Test func deletedThingsDecode() throws {
         let json = #"[{"kind":"bot","id":"b","name":"Ada","detail":"@ada","deletedAt":"2026-12-01T10:00:00Z","purgeAt":null},{"kind":"later","id":"x","name":"X","detail":"","deletedAt":"2026-12-01T10:00:00Z"}]"#
         let list = try AcornJSON.decoder.decode([DeletedThing].self, from: Data(json.utf8))

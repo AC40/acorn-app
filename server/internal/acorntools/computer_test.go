@@ -32,8 +32,6 @@ func (f fakeComputer) DoIn(_ context.Context, _, _, _, _, _ string, args any, _ 
 	return json.RawMessage(f.reply), nil
 }
 
-// onMac runs a computer tool of a bot against a Mac that answers with reply.
-// It returns what the bot reads and the arguments that reached the Mac.
 func onMac(t *testing.T, a *app.App, ctx context.Context, b domain.Bot, reply, tool string, args map[string]any) (tools.Result, map[string]any) {
 	t.Helper()
 	var seen any
@@ -53,7 +51,6 @@ func mkOperator(t *testing.T, a *app.App, ctx context.Context) domain.Bot {
 	return mkBotWith(t, a, ctx, "Operator", domain.BotPermissions{UseComputer: true}, domain.PresetAutonomous)
 }
 
-// Models often pass "value" to computer_ui_set_value; it must arrive as "text".
 func TestUISetValueAcceptsValue(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -63,7 +60,6 @@ func TestUISetValueAcceptsValue(t *testing.T) {
 	}
 }
 
-// The Mac gets the value of a secret, the bot never does.
 func TestComputerTypesSecrets(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -84,8 +80,6 @@ func TestComputerTypesSecrets(t *testing.T) {
 	}
 }
 
-// A secret that was typed earlier into a plain field must not come back in a
-// later result, raw or encoded.
 func TestComputerResultsHideSecrets(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -95,14 +89,11 @@ func TestComputerResultsHideSecrets(t *testing.T) {
 	if out := text(r); strings.Contains(out, "sk-live-123456789") || strings.Contains(out, "c2stbGl2ZS0xMjM0NTY3ODk=") || !strings.Contains(out, "textfield") {
 		t.Fatalf("not hidden: %q", out)
 	}
-	// The value was read only to look for it: that is no use.
 	if x, _ := a.Store.Secret(ctx, "API_KEY"); x.UseCount != 0 {
 		t.Fatalf("counted a use: %d", x.UseCount)
 	}
 }
 
-// Without the list of secrets nothing can be taken out of a result, so the
-// Mac is not asked at all.
 func TestComputerNeedsTheSecretsToHide(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)

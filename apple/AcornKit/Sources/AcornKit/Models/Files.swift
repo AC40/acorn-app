@@ -9,7 +9,6 @@ public struct FileEntry: Codable, Hashable, Identifiable, Sendable {
     public var mimeType: String?
     public var id: String { path }
 
-    /// A file known by its place only.
     public init(name: String, path: String) {
         self.name = name
         self.path = path
@@ -29,7 +28,6 @@ public enum FileRoot: Hashable, Sendable {
         }
     }
 
-    /// From `shared` or `bot:<id>`.
     public init?(queryValue: String) {
         if queryValue == "shared" { self = .shared; return }
         guard queryValue.hasPrefix("bot:"), queryValue.count > 4 else { return nil }
@@ -37,7 +35,6 @@ public enum FileRoot: Hashable, Sendable {
     }
 }
 
-/// A file that search found; `line` and `snippet` when the words are in it.
 public struct FileHit: Decodable, Hashable, Identifiable, Sendable {
     public var entry: FileEntry
     public var line: Int?
@@ -60,6 +57,5 @@ public struct FileHit: Decodable, Hashable, Identifiable, Sendable {
 
 public struct FileSearchPage: Decodable, Hashable, Sendable {
     public var hits: [FileHit]
-    /// There are more than these.
     @Lenient public var truncated: Bool
 }

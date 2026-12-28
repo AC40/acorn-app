@@ -6,33 +6,25 @@ import (
 	"unicode"
 )
 
-// What the user's words answer to "yes or no?". Plain code decides this,
-// never a model: a model can be talked into a yes by a text it read. The
-// rule is that every word must fit. A yes with anything added ("yes, but
-// only the first one") is not a yes to what was read out.
-
-// Verdict is what an answer means.
 type Verdict string
 
 const (
 	VerdictYes     Verdict = "yes"
 	VerdictNo      Verdict = "no"
-	VerdictWhy     Verdict = "why"     // wants to know more first
-	VerdictAgain   Verdict = "again"   // did not hear it
-	VerdictLater   Verdict = "later"   // not now
-	VerdictAlways  Verdict = "always"  // yes, from now on
-	VerdictAll     Verdict = "all"     // yes to all that wait
-	VerdictSoft    Verdict = "soft"    // "okay", "sure": polite, but no clear yes
-	VerdictUnclear Verdict = "unclear" // about the question, but no answer
-	VerdictOther   Verdict = "other"   // about something else
+	VerdictWhy     Verdict = "why"
+	VerdictAgain   Verdict = "again"
+	VerdictLater   Verdict = "later"
+	VerdictAlways  Verdict = "always"
+	VerdictAll     Verdict = "all"
+	VerdictSoft    Verdict = "soft"
+	VerdictUnclear Verdict = "unclear"
+	VerdictOther   Verdict = "other"
 )
 
 type words struct {
 	yes, soft, no, why, again, later, always, all, filler []string
 }
 
-// English and German always count; other languages when they are set in the
-// voice settings, because short words mean different things ("da", "no").
 var spoken = map[string]words{
 	"en": {
 		yes: []string{"yes", "yeah", "yep", "yup", "yes sir", "go ahead", "do it", "do that", "allow it", "allow that", "allow", "approve", "approve it",
@@ -101,8 +93,6 @@ var spoken = map[string]words{
 	},
 }
 
-// tokens splits spoken text into lower-case words. Apostrophes and hyphens
-// inside a word stay.
 func tokens(text string) []string {
 	text = strings.NewReplacer("’", "'", "‘", "'", "`", "'").Replace(strings.ToLower(text))
 	fs := strings.FieldsFunc(text, func(r rune) bool {
@@ -117,8 +107,6 @@ func tokens(text string) []string {
 	return out
 }
 
-// Classify reads an answer. lang is the language of the voice settings
-// ("" = detected), names are what the bot is called.
 func Classify(text, lang string, names ...string) Verdict {
 	ws := tokens(text)
 	if len(ws) == 0 {
@@ -126,7 +114,6 @@ func Classify(text, lang string, names ...string) Verdict {
 	}
 	langs := []words{spoken["en"], spoken["de"]}
 	if base, _, _ := strings.Cut(strings.ToLower(lang), "-"); base != "" && base != "en" && base != "de" {
-		// Only that language and its own meanings: "no" is Polish for "well".
 		if w, ok := spoken[base]; ok {
 			langs = []words{w, {yes: []string{"yes"}, soft: []string{"okay", "ok"}}}
 			if base != "pl" {
@@ -160,7 +147,6 @@ func Classify(text, lang string, names ...string) Verdict {
 	}
 	add(filler, names)
 
-	// Cut the words into known phrases, the longest first.
 	found := map[Verdict]int{}
 	unknown, first := 0, Verdict("")
 	for i := 0; i < len(ws); {
@@ -185,7 +171,7 @@ func Classify(text, lang string, names ...string) Verdict {
 		i += n
 	}
 	asks := strings.Contains(text, "?")
-	only := func(ok ...Verdict) bool { // nothing but these, soft words and fillers
+	only := func(ok ...Verdict) bool {
 		rest := unknown
 		for k, n := range found {
 			if k != filler && k != soft && !slices.Contains(ok, k) {
@@ -206,7 +192,7 @@ func Classify(text, lang string, names ...string) Verdict {
 	case found[VerdictLater] > 0 && only(VerdictLater, VerdictNo):
 		return VerdictLater
 	case found[VerdictNo] > 0 && found[VerdictYes] == 0 && !asks && (only(VerdictNo) || first == VerdictNo && !hedged(ws)):
-		return VerdictNo // "no, move them instead" is a no with a note
+		return VerdictNo
 	case found[VerdictWhy] > 0 && only(VerdictWhy, VerdictAgain):
 		return VerdictWhy
 	case found[VerdictAgain] > 0 && only(VerdictAgain):
@@ -219,7 +205,6 @@ func Classify(text, lang string, names ...string) Verdict {
 	return VerdictOther
 }
 
-// hedged finds the sentences that start like a no and are none.
 func hedged(ws []string) bool {
 	s := " " + strings.Join(ws, " ") + " "
 	for _, h := range []string{" no idea ", " no problem ", " no worries ", " don't know ", " do not know ", " not sure ", " don't mind ", " don't care ", " no wait ", " don't worry ",

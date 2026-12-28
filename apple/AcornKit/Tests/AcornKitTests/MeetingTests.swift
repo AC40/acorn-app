@@ -11,8 +11,6 @@ struct MeetingTests {
     }
     func store() -> AcornStore { AcornStore(account: Fixtures.account, transport: FixtureTransport()) }
 
-    // MARK: Decoding
-
     @Test func fixturesDecode() {
         #expect(MeetingFixtures.meetings.count == 11)
         #expect(MeetingFixtures.decode(UpcomingMeetings.self, "meetings-upcoming").events.count == 4)
@@ -41,7 +39,6 @@ struct MeetingTests {
         #expect(list[2].shownOwner == "You" && list[0].shownOwner == "Jonas")
     }
 
-    /// Only a recording can be given up, and a bot's call can only be left.
     @Test func whatCanBeEnded() throws {
         func m(_ source: String, _ state: String) throws -> Meeting { try AcornJSON.decoder.decode(Meeting.self, from: Data(Self.json("m", state: state, extra: #","source":"\#(source)""#).utf8)) }
         let mac = try m("mac", "live"), room = try m("room", "paused"), over = try m("room", "done"), bot = try m("bot", "live")
@@ -53,7 +50,6 @@ struct MeetingTests {
     @Test func aSmallOrStrangeAnswerStillDecodes() throws {
         let m = try AcornJSON.decoder.decode(Meeting.self, from: Data(#"{"id":"m","createdAt":"2026-12-22T10:00:00Z","updatedAt":"2026-12-22T10:00:00Z","source":"hologram","platform":null,"speakers":null,"notes":{"state":"odd"}}"#.utf8))
         #expect(m.title.isEmpty && m.platform == .none && m.notes.state == .none && m.speakers.isEmpty)
-        // One bad meeting does not take the list with it.
         let page = try AcornJSON.decoder.decode(MeetingPage.self, from: Data(#"{"meetings":[{"id":4},\#(Self.json("a"))],"more":true}"#.utf8))
         #expect(page.meetings.map(\.id) == ["a"] && page.more)
         let setup = try AcornJSON.decoder.decode(MeetingSetup.self, from: Data(#"{"joiner":{"state":"installing","progress":0.4,"step":"Getting the program"},"cal":{"connected":false,"problem":{"code":"x","message":"Wrong key."}}}"#.utf8))
@@ -65,7 +61,6 @@ struct MeetingTests {
         guard case .meeting(let d) = item.payload else { Issue.record("not a meeting"); return }
         #expect(d.meetingId == "m1" && d.actions == 2 && d.state == .done)
         #expect(AcornStore.preview(for: item) == "Meeting: Sync")
-        // The server counts a meeting as news from its first moment on.
         var live = item
         live.data = .object(["meetingId": "m1", "title": "Sync", "state": "live"])
         #expect(AcornStore.isNews(item) && AcornStore.isNews(live))
@@ -123,22 +118,18 @@ struct MeetingTests {
         #expect(parts.map(\.text) == ["a ", "b", " c ", "d"] && parts.map(\.isMatch) == [false, true, false, true])
     }
 
-    // MARK: The store
-
     @Test func listGroupsAndEvents() async throws {
         let s = store(), m = s.meetings
         await m.load()
         #expect(m.now.map(\.id) == ["mtg_live", "mtg_waiting"] && m.planned.map(\.id) == ["mtg_planned"])
         #expect(m.past.first?.id == "mtg_processing")
         s.apply(try event("meeting.updated", Self.json("x", state: "live", minute: 5)))
-        // An older word that comes late does not count.
         s.apply(try event("meeting.updated", Self.json("x", state: "joining", minute: 3)))
         #expect(m.meeting("x")?.state == .live)
         s.apply(try event("meeting.deleted", #"{"id":"x"}"#))
         #expect(m.meeting("x") == nil && m.deleted == ["x"])
         m.take(try AcornJSON.decoder.decode(Meeting.self, from: Data(Self.json("x", minute: 6).utf8)))
         #expect(m.meeting("x") == nil)
-        // Restored from the deleted things.
         s.apply(try event("meeting.updated", Self.json("x", minute: 7)))
         #expect(m.meeting("x") != nil && m.deleted.isEmpty)
     }
@@ -175,14 +166,12 @@ struct MeetingTests {
         #expect(l.segments.map(\.id) == ["a", "b", "c"] && l.segments[1].text == "zwei")
         s.apply(.meetingSegments(MeetingSegments(meetingId: "m", segments: [seg("old", 1)], rev: 5)))
         #expect(l.segments.count == 3)
-        // One was missed: it asks for what came after the last known one.
         s.apply(.meetingSegments(MeetingSegments(meetingId: "m", segments: [], rev: 7)))
         try await until("caught up") { l.rev == 7 }
         #expect(l.segments.map(\.id) == ["b", "c", "d"])
         #expect(api.requests.last?.url?.query() == "after=5")
     }
 
-    /// A page that changes its layout ends the task of the old view while the new one already waits.
     @Test func aViewThatGoesAwayDoesNotStopTheRead() async throws {
         let api = ScriptedServer()
         api.delay = .milliseconds(80)
@@ -201,14 +190,12 @@ struct MeetingTests {
         #expect(MeetingLines.index(at: 99_999_999, in: list) == 2999 && MeetingLines.index(at: 5, in: []) == nil)
     }
 
-    /// A chapter starts at a whole second, often a moment before the first word.
     @Test func aMomentBeforeTheFirstLineShowsTheFirstLine() {
         let list = [3_400, 6_000].map { MeetingSegment(id: "\($0)", speakerId: "s1", startMs: $0, endMs: $0 + 500, text: "a") }
         #expect(MeetingLines.shown(at: 3_000, in: list) == 0 && MeetingLines.shown(at: 6_100, in: list) == 1)
         #expect(MeetingLines.shown(at: 3_000, in: []) == nil)
     }
 
-    /// A page that could not be read says why, can be asked for again, and the error goes with the answer.
     @Test func olderMeetingsCanBeAskedForAgain() async throws {
         func page(_ id: String, more: Bool) -> String { #"{"meetings":[\#(Self.json(id))],"more":\#(more)}"# }
         let api = ScriptedServer()
@@ -234,7 +221,6 @@ struct MeetingTests {
         #expect(s.meetings.meeting("mtg_kitchen")?.notes.actions.count == 3)
     }
 
-    /// Two changes are on their way and one is refused: the other one stays, and so does what the server said meanwhile.
     @Test func aRefusedChangeTakesOnlyItselfBack() async throws {
         let api = Held(), m = AcornStore(account: Fixtures.account, transport: api).meetings
         var here = MeetingFixtures.meeting("mtg_kitchen")
@@ -245,7 +231,6 @@ struct MeetingTests {
         let second = Task { try await m.rename("mtg_kitchen", title: "New") }
         let good = try await api.next()
         #expect(m.meeting("mtg_kitchen")?.notes.actions.map(\.done) == [true, false] && m.meeting("mtg_kitchen")?.title == "New")
-        // Another device changes the state meanwhile.
         here.state = .failed
         here.updatedAt += 60
         m.apply(.meetingUpdated(here))
@@ -274,7 +259,6 @@ struct MeetingTests {
         }
     }
 
-    /// The list says that the meeting is gone while a change of it is on its way.
     @Test func aRefusedChangeDoesNotBringAMeetingBackThatTheListLeftOut() async throws {
         let api = Held(), m = AcornStore(account: Fixtures.account, transport: api).meetings
         m.apply(.meetingUpdated(MeetingFixtures.meeting("mtg_kitchen")))
@@ -288,7 +272,6 @@ struct MeetingTests {
         #expect(m.meetings.isEmpty)
     }
 
-    /// The notes were saved, then the meeting changed again, and the event of that comes before the answer.
     @Test func savedNotesStayWhenTheirAnswerIsLate() async throws {
         let api = Held(), m = AcornStore(account: Fixtures.account, transport: api).meetings
         var here = MeetingFixtures.meeting("mtg_kitchen")
@@ -309,7 +292,6 @@ struct MeetingTests {
         #expect(m.markdown(of: "mtg_kitchen") == "New" && m.meeting("mtg_kitchen")?.title == "Later")
     }
 
-    /// The list was read before the events, and lands after them.
     @Test func aLateListDoesNotUndoAnEvent() async throws {
         let api = Held(), m = AcornStore(account: Fixtures.account, transport: api).meetings
         for id in ["gone", "ended"] { m.apply(try event("meeting.updated", Self.json(id, state: "live", minute: 1))) }
@@ -321,14 +303,12 @@ struct MeetingTests {
         call.answer(200, #"{"meetings":[\#(Self.json("gone", state: "live", minute: 1)),\#(Self.json("ended", state: "live", minute: 1))],"more":false}"#)
         await load.value
         #expect(Set(m.meetings.map(\.id)) == ["ended", "new"] && m.meeting("ended")?.state == .done)
-        // Restored while no event could reach this app: the next answer shows it.
         let again = Task { await m.load() }
         try await api.next().answer(200, #"{"meetings":[\#(Self.json("gone", minute: 1))],"more":false}"#)
         await again.value
         #expect(m.meetings.map(\.id) == ["gone"] && m.deleted.isEmpty)
     }
 
-    /// The answer to a change of the settings is refused after the server told of a new setup.
     @Test func aRefusedSettingKeepsTheNewSetup() async throws {
         let api = Held(), m = AcornStore(account: Fixtures.account, transport: api).meetings
         m.apply(.meetingSetup(MeetingSetup()))
@@ -403,7 +383,21 @@ struct MeetingTests {
         #expect(offline.markdown(of: "mtg_kitchen")?.contains("oak fronts") == true)
     }
 
-    // MARK: Upload
+    @Test func aServerThatWasForgottenLeavesNothingOnTheDisk() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let m = MeetingStore(api: store().api, directory: dir)
+        var late = MeetingFixtures.meeting("mtg_kitchen")
+        late.notes.markdown = "Private"
+        m.take(late, inFull: true)
+        #expect(FileManager.default.fileExists(atPath: dir.path))
+        m.saveAndStopWriting()
+        try FileManager.default.removeItem(at: dir)
+        late.updatedAt += 60
+        m.take(late, inFull: true)
+        m.saveNow()
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+    }
 
     func file(_ bytes: Int) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
@@ -415,7 +409,6 @@ struct MeetingTests {
         let url = try file(5_000_000)
         defer { try? FileManager.default.removeItem(at: url) }
         let server = AudioServer()
-        // An earlier try left something, one piece gets lost, and the server once has less than thought.
         server.data["mix"] = try Data(contentsOf: url).prefix(1_000_000)
         server.breaks = [2]
         server.forgets = [4]
@@ -442,9 +435,6 @@ struct MeetingTests {
         #expect(AcornError(code: "unavailable", message: "", status: 503).canWait && !AcornError(code: "x", message: "", status: 500).canWait)
     }
 
-    // MARK: Recording
-
-    /// The recorder fails after a while: what it has is sent, and the user hears why it ended.
     @Test func aRecordingThatBreaksOffIsSent() async throws {
         let server = AudioServer(), s = AcornStore(account: Fixtures.account, transport: server)
         let desk = RecordingDesk(directory: nil), rec = FakeRecorder()
@@ -460,7 +450,7 @@ struct MeetingTests {
 
     @Test func aRecordingThatBreaksOffWithoutSoundIsGone() async throws {
         let desk = RecordingDesk(directory: nil), rec = FakeRecorder()
-        let s = AcornStore(account: Fixtures.account, transport: AudioServer()) // the desk does not hold it
+        let s = AcornStore(account: Fixtures.account, transport: AudioServer())
         desk.attach(s)
         desk.recorder = rec
         await desk.start(.room)
@@ -470,7 +460,6 @@ struct MeetingTests {
         #expect(desk.problem?.message == "The microphone is gone." && desk.jobs.isEmpty)
     }
 
-    /// The time in the background ends with the last sender, also when another server is opened.
     @Test func anotherServerEndsTheTimeInTheBackground() async throws {
         let desk = RecordingDesk(directory: nil), api = ScriptedServer()
         api.offline = true
@@ -490,7 +479,6 @@ struct MeetingTests {
     @Test func aListThatCannotBeWrittenIsSaid() async throws {
         let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), url = try file(10)
         defer { for u in [place, url] { try? FileManager.default.removeItem(at: u) } }
-        // A folder is where the list should be, so that it cannot be written.
         try FileManager.default.createDirectory(at: place.appendingPathComponent("jobs.json"), withIntermediateDirectories: true)
         let desk = RecordingDesk(directory: place), rec = FakeRecorder()
         let s = AcornStore(account: Fixtures.account, transport: AudioServer())
@@ -584,8 +572,6 @@ struct MeetingTests {
     }
 }
 
-// MARK: - Stand-ins
-
 final class Seen: @unchecked Sendable {
     private let lock = NSLock()
     private var list: [Double] = []
@@ -593,7 +579,6 @@ final class Seen: @unchecked Sendable {
     var values: [Double] { lock.withLock { list } }
 }
 
-/// Each request waits until the test answers it.
 final class Held: HTTPTransport, @unchecked Sendable {
     struct Call {
         let request: URLRequest
@@ -614,7 +599,6 @@ final class Held: HTTPTransport, @unchecked Sendable {
     }
 }
 
-/// Takes audio as the server does.
 final class AudioServer: HTTPTransport, @unchecked Sendable {
     var data: [String: Data] = [:]
     var breaks: Set<Int> = [], forgets: Set<Int> = []

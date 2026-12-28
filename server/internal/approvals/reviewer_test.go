@@ -11,7 +11,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Not parallel: it changes how long every service waits for the first reviewer.
 func TestAskTwice(t *testing.T) {
 	defer func(d time.Duration) { reviewPatience = d }(reviewPatience)
 	reviewPatience = 20 * time.Millisecond
@@ -66,7 +65,6 @@ func TestParseReview(t *testing.T) {
 	}
 }
 
-// The reviewer cannot allow what it did not see in full.
 func TestAYesToACutActionDoesNotCount(t *testing.T) {
 	t.Parallel()
 	short, long := "x", strings.Repeat("x", maxReviewInput+1)
@@ -89,8 +87,6 @@ func TestAYesToACutActionDoesNotCount(t *testing.T) {
 	}
 }
 
-// The reviewer is told which address of a command the user wrote. The shell
-// joins what stands behind a quote, and that is then another address.
 func TestTheReviewerKnowsTheAddressOfTheUser(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newService(t)

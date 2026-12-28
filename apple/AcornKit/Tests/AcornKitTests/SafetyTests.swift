@@ -32,7 +32,6 @@ struct SafetyTests {
             approval("a", state: "denied", ["decidedBy": "Safety check", "review": ["decision": "deny", "reason": "Sends your notes away."]].merging(more) { $1 })
         }
         #expect(req().isBlockedByCheck)
-        // A person who said no to an advised card is not the check.
         #expect(!req(["decidedBy": "iPhone"]).isBlockedByCheck)
         #expect(!req(["state": "allowed", "overruledBy": "Mac"]).isBlockedByCheck)
         #expect(req(["because": ["kind": "outside", "text": "x"]]).because?.kind == .outside)

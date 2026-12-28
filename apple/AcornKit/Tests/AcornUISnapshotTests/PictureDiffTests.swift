@@ -1,10 +1,8 @@
 import Foundation
 import Testing
 
-/// The comparison itself, on drawn-up pictures: what it must see and what not.
 @Suite("Comparison of pictures")
 struct PictureDiffTests {
-    /// A page with a card and rows of "text": dark strokes with soft edges.
     private func page(rowAt: Int = 40, card: UInt8 = 255, textEnds: Int = 150, soft: UInt8 = 150) -> Picture {
         var p = Picture(width: 200, height: 120, gray: 247)
         p.fill(x: 10..<190, y: 10..<110, card, card, card)

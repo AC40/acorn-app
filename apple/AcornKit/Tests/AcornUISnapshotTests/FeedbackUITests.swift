@@ -1,6 +1,7 @@
 import AcornBlob
 import AcornFixtures
 import AcornKit
+import ImageIO
 import SwiftUI
 import Testing
 @testable import AcornUI
@@ -29,7 +30,6 @@ struct FeedbackUITests {
         #expect(!d.canSend)
     }
 
-    /// A large picture gets small enough, and is a JPEG.
     @Test func picturesFit() throws {
         let side = 3000
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
@@ -41,10 +41,29 @@ struct FeedbackUITests {
         }
         let image = try #require(made)
         let png = try #require(ImageMarkup.encode(image, jpeg: false))
-        let jpeg = try #require(FeedbackSheet.small(png))
+        let jpeg = try #require(FeedbackSheet.redrawnWithoutMetadata(png))
         #expect(jpeg.count <= FeedbackReport.maxPicture)
         #expect(jpeg.prefix(3) == Data([0xFF, 0xD8, 0xFF]))
-        #expect(FeedbackSheet.small(Data("no picture".utf8)) == nil)
+        #expect(FeedbackSheet.redrawnWithoutMetadata(Data("no picture".utf8)) == nil)
+    }
+
+    @Test func aPictureThatAlreadyFitsStillLosesItsPlace() throws {
+        func hasPlace(_ jpeg: Data) throws -> Bool {
+            let source = try #require(CGImageSourceCreateWithData(jpeg as CFData, nil))
+            let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            return properties[kCGImagePropertyGPSDictionary] != nil
+        }
+        let made = CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+        let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 52.5, kCGImagePropertyGPSLatitudeRef: "N",
+                                    kCGImagePropertyGPSLongitude: 13.4, kCGImagePropertyGPSLongitudeRef: "E"]
+        let photo = NSMutableData()
+        let writer = try #require(CGImageDestinationCreateWithData(photo, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, try #require(made), [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        try #require(CGImageDestinationFinalize(writer))
+        #expect(try hasPlace(photo as Data))
+        let sent = try #require(FeedbackSheet.redrawnWithoutMetadata(photo as Data))
+        #expect(try !hasPlace(sent))
     }
 }
 
@@ -63,7 +82,7 @@ struct FeedbackPictures {
         defaults.removePersistentDomain(forName: "feedback-pictures")
         let numbers = UsageNumbers(project: project, defaults: defaults)
         let mark = try #require(Snapshot.renderPure(AcornAppIcon(style: .iOS), size: CGSize(width: 900, height: 500)))
-        let picture = try #require(ImageMarkup.encode(mark, jpeg: false).flatMap(FeedbackSheet.small))
+        let picture = try #require(ImageMarkup.encode(mark, jpeg: false).flatMap(FeedbackSheet.redrawnWithoutMetadata))
         for (name, theme, scale) in [("acorn", AcornTheme.acorn, 1.0), ("glass", .glass, 1.0), ("quiet", .quiet, 1.0), ("large", .acorn, 1.5)] as [(String, AcornTheme, CGFloat)] {
             func shot(_ state: String, _ s: CGSize? = nil, @ViewBuilder _ v: () -> some View) async {
                 await Snapshot.record("\(p)-feedback-\(state)-\(name)", size: s ?? size, schemes: name == "acorn" ? .both : .light, look: Look(theme: theme, scale: scale)) {
@@ -79,7 +98,6 @@ struct FeedbackPictures {
             await shot("question", CGSize(width: p == "macos" ? 500 : 402, height: 230 * scale)) { NumbersQuestion(numbers: numbers).padding(20) }
         }
         app.feedbackDraft = FeedbackDraft()
-        // Where people find it.
         let setup = await Stage.app()
         setup.onboarding.step = .connect
         for (name, scale) in [("", 1), ("-large", 1.5)] as [(String, CGFloat)] {

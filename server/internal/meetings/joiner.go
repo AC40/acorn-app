@@ -16,57 +16,50 @@ import (
 	"acorn/internal/meetings/stack"
 )
 
-// joiner is the program that joins calls: Acorn's own stack, or an Attendee of
-// the user.
 type joiner struct {
 	own         bool
 	client      *attendee.Client
 	callbackKey string
-	files       string // which files of Acorn the own stack was made with
+	files       string
 }
 
-// joinerCache is the joiner as it was last read.
 type joinerCache struct {
 	j        *joiner
-	remote   bool      // the user's; the own stack is not looked for
-	noRemote bool      // the user has none
-	ownStamp time.Time // of connection.json
+	remote   bool
+	noRemote bool
+	ownStamp time.Time
 }
 
-// joinerHealth is what the joiner last said about itself.
 type joinerHealth struct {
 	status    attendee.Status
 	reachable bool
-	missed    bool // the last question had no answer
-	refused   bool // the key was not accepted
+	missed    bool
+	refused   bool
 	checkedAt time.Time
 }
 
-// installation is a setup of the own stack that goes on now.
 type installation struct {
 	step     string
 	progress float64
 	cancel   context.CancelFunc
-	done     chan struct{} // closed when it is over
+	done     chan struct{}
 }
 
 type setupState struct {
-	changing sync.Mutex // one change of the stored lists and settings at a time
-	// removing keeps an update of its own from bringing back a joiner that the
-	// user takes away just now.
-	removing sync.Mutex
+	changing       sync.Mutex
+	updateOrRemove sync.Mutex
 
 	mu       sync.Mutex
 	joiner   joinerCache
 	health   joinerHealth
-	install  *installation // nil: none goes on
-	failed   string        // why the last one did not work
+	install  *installation
+	failed   string
 	docker   *stack.Docker
 	dockerAt time.Time
 
 	calProblem *domain.Problem
-	stored     *Storage // nil: not measured since the last change
-	last       string   // the setup as last published
+	stored     *Storage
+	last       string
 }
 
 func (st *setupState) zoomReady() bool {
@@ -81,8 +74,6 @@ func (st *setupState) isInstalling() bool {
 	return st.install != nil
 }
 
-// reachesAcorn is false when the containers said that they cannot reach this
-// server (it listens only on 127.0.0.1, or a firewall is in between).
 func (st *setupState) reachesAcorn() bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -96,16 +87,14 @@ type remoteJoiner struct {
 	Key string `json:"key"`
 }
 
-// joiner returns the program that joins calls, or nil. "acorn meetings
-// setup" can have made or changed it meanwhile, so the file is looked at.
 func (s *Service) joiner() *joiner {
 	st := &s.setup
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	c := &st.joiner
 	if !c.remote && !c.noRemote {
-		r, err := load[remoteJoiner](context.Background(), s.Store.OpenSetting, keyRemote)
-		if err != nil { // the own stack must not take the place of the user's
+		r, err := openSealed[remoteJoiner](context.Background(), s.Store, keyRemote)
+		if err != nil {
 			s.Log.Error("meetings: read the joiner", "err", err)
 			return nil
 		}
@@ -142,7 +131,6 @@ func (s *Service) forgetJoiner() {
 	st.joiner, st.health = joinerCache{}, joinerHealth{}
 }
 
-// look asks the joiner how it is.
 func (s *Service) look(ctx context.Context) {
 	j := s.joiner()
 	st := &s.setup
@@ -170,20 +158,17 @@ func (s *Service) look(ctx context.Context) {
 		h.reachable, h.missed, h.status = true, false, now
 		return
 	}
-	// A busy server can miss one answer. Only the second miss in a row counts.
 	h.reachable = h.reachable && !h.missed && !h.refused
 	h.missed = true
 }
 
-// lookIfOld is for an app that shows the setup.
 func (s *Service) lookIfOld(ctx context.Context) {
 	s.setup.mu.Lock()
 	old := s.Now().Sub(s.setup.health.checkedAt) > 10*time.Second
 	s.setup.mu.Unlock()
 	if old {
-		// An app that goes away meanwhile says nothing about the joiner.
 		s.look(context.WithoutCancel(ctx))
-		s.publishSetup(ctx) // else the next change back looks like no change
+		s.publishSetup(ctx)
 	}
 }
 
@@ -192,7 +177,7 @@ func (s *Service) loadSetup(ctx context.Context) {
 		s.findDocker(ctx)
 		tick := time.NewTicker(20 * time.Second)
 		defer tick.Stop()
-		updated := false // once is enough: a failure shows in the setup
+		updated := false
 		for {
 			st := &s.setup
 			st.mu.Lock()
@@ -215,11 +200,9 @@ func (s *Service) loadSetup(ctx context.Context) {
 	})
 }
 
-// updateStack starts an update of Acorn's own joiner when it is old. It
-// reports whether it tried.
 func (s *Service) updateStack(ctx context.Context) bool {
-	s.setup.removing.Lock()
-	defer s.setup.removing.Unlock()
+	s.setup.updateOrRemove.Lock()
+	defer s.setup.updateOrRemove.Unlock()
 	if !s.stackIsOld(ctx) {
 		return false
 	}
@@ -229,8 +212,6 @@ func (s *Service) updateStack(ctx context.Context) bool {
 	return true
 }
 
-// stackIsOld reports whether Acorn can bring its own stack up to date now. It
-// takes some seconds, because the big part (the image) is the same.
 func (s *Service) stackIsOld(ctx context.Context) bool {
 	j, st := s.joiner(), &s.setup
 	if j == nil || !j.own || j.files == stack.Files() {
@@ -259,13 +240,17 @@ func (s *Service) findDocker(ctx context.Context) *stack.Docker {
 	return d
 }
 
-// busy says whether a bot is on its way, in a call, or still saves one.
 func (s *Service) busy(ctx context.Context) bool {
 	calls, _, err := InUse(ctx, s.Store)
 	return err != nil || calls > 0
 }
 
-// mayEnd says why the joiner cannot be given up now.
+func (s *Service) busyAfterSends(ctx context.Context) bool {
+	s.sending.Lock()
+	defer s.sending.Unlock()
+	return s.busy(ctx)
+}
+
 func (s *Service) mayEnd(ctx context.Context) error {
 	calls, unsaved, err := InUse(ctx, s.Store)
 	switch {
@@ -279,7 +264,6 @@ func (s *Service) mayEnd(ctx context.Context) error {
 	return nil
 }
 
-// Install sets the own joiner up, or updates it, beside the caller.
 func (s *Service) Install(ctx context.Context) error {
 	if why := stack.Supported(); why != "" {
 		return httpx.Err(409, "not_supported", "This server cannot run the program that joins calls.", why)
@@ -329,16 +313,10 @@ func (s *Service) runInstall(ctx context.Context, d *stack.Docker, job *installa
 		st.mu.Unlock()
 		s.publishSetup(context.WithoutCancel(ctx))
 	}
-	// A bot that was being made just now is made; from here on they wait.
-	s.sending.Lock()
-	busy := s.busy(ctx)
-	s.sending.Unlock() //nolint:staticcheck // only waits
-	if busy {
+	if s.busyAfterSends(ctx) {
 		over("")
 		return
 	}
-	// Two Acorns on one computer must not share the containers, so a second one
-	// has a name of its own. "" is the name used before, or the usual one.
 	o := stack.Options{Dir: s.joinerDir(), Project: os.Getenv("ACORN_JOINER_PROJECT"), AcornPort: s.Port}
 	_, err := s.installStack(ctx, d, o, func(step string, f float64) {
 		st.mu.Lock()
@@ -347,10 +325,10 @@ func (s *Service) runInstall(ctx context.Context, d *stack.Docker, job *installa
 		s.publishSetup(ctx)
 	})
 	if err == nil {
-		err = s.Store.SealSetting(ctx, keyRemote, "")
+		err = seal(ctx, s.Store, keyRemote, "")
 	}
 	s.forgetJoiner()
-	s.look(context.WithoutCancel(ctx)) // the seats and keys are known before the next bot goes
+	s.look(context.WithoutCancel(ctx))
 	switch {
 	case err == nil:
 		over("")
@@ -362,7 +340,6 @@ func (s *Service) runInstall(ctx context.Context, d *stack.Docker, job *installa
 	}
 }
 
-// Connect uses an Attendee that is there already.
 func (s *Service) Connect(ctx context.Context, address, key string) error {
 	address, key = strings.TrimRight(strings.TrimSpace(address), "/"), strings.TrimSpace(key)
 	if !strings.Contains(address, "://") {
@@ -392,7 +369,7 @@ func (s *Service) Connect(ctx context.Context, address, key string) error {
 			return httpx.Err(502, "joiner_unreachable", "There is no Attendee at this address.", domain.Truncate(err.Error(), 200))
 		}
 	}
-	if err := s.Store.SealSetting(ctx, keyRemote, string(domain.MustJSON(remoteJoiner{address, key}))); err != nil {
+	if err := seal(ctx, s.Store, keyRemote, string(domain.MustJSON(remoteJoiner{address, key}))); err != nil {
 		return err
 	}
 	if err := s.forgetLeftovers(ctx); err != nil {
@@ -404,19 +381,17 @@ func (s *Service) Connect(ctx context.Context, address, key string) error {
 	return nil
 }
 
-// Disconnect forgets the joiner. An own one is stopped; its image stays, so
-// that a new setup is quick.
 func (s *Service) Disconnect(ctx context.Context) error {
 	if err := s.mayEnd(ctx); err != nil {
 		return err
 	}
 	st := &s.setup
-	st.removing.Lock()
-	defer st.removing.Unlock()
+	st.updateOrRemove.Lock()
+	defer st.updateOrRemove.Unlock()
 	st.mu.Lock()
 	job := st.install
 	st.mu.Unlock()
-	if job != nil { // else it would set up again what is removed here
+	if job != nil {
 		job.cancel()
 		select {
 		case <-job.done:
@@ -425,20 +400,20 @@ func (s *Service) Disconnect(ctx context.Context) error {
 		}
 	}
 	st.mu.Lock()
-	st.failed = "" // the user stopped it: that is no failure
+	st.failed = ""
 	st.mu.Unlock()
-	remote, err := s.Store.Setting(ctx, keyRemote)
+	remote, err := s.Store.Setting(ctx, string(keyRemote))
 	if err != nil {
 		return err
 	}
 	if remote != "" {
-		if err := s.Store.SealSetting(ctx, keyRemote, ""); err != nil {
+		if err := seal(ctx, s.Store, keyRemote, ""); err != nil {
 			return err
 		}
 	} else if _, err := os.Stat(s.joinerDir()); err == nil {
 		d := s.findDocker(ctx)
 		_, err := os.Stat(filepath.Join(s.joinerDir(), "compose.yaml"))
-		if d == nil && err == nil { // else a setup broke off early: only files
+		if d == nil && err == nil {
 			return httpx.Err(409, "docker_not_usable", "Acorn may not use Docker on the server.", "Run this on the server: acorn meetings remove")
 		}
 		if err := stack.Stop(ctx, d, s.joinerDir(), true); err != nil {
@@ -453,8 +428,6 @@ func (s *Service) Disconnect(ctx context.Context) error {
 	return nil
 }
 
-// SetZoom gives the joiner the keys of the user's Zoom app. Acorn keeps no
-// copy.
 func (s *Service) SetZoom(ctx context.Context, id, secret string) error {
 	j := s.joiner()
 	if j == nil {

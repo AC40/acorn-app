@@ -21,7 +21,6 @@ struct VoiceSessionTests {
         #expect(s.state == .idle && s.error == .microphoneDenied)
     }
 
-    /// The answer of the server for an ended call comes while the next one starts.
     @Test func aCallThatWasEndedDoesNotTouchTheNextOne() async throws {
         let (answers, answer) = AsyncStream<Void>.makeStream()
         let s = session {

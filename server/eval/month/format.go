@@ -13,17 +13,14 @@ var (
 	timeRe = regexp.MustCompile(`^d(\d+) (\d\d):(\d\d)$`)
 )
 
-// Block is one entry of a script: a line `#kind word word name="value"` and
-// the text below it. The scripts of eval/life have the same form.
 type Block struct {
 	Line  int
 	Kind  string
-	Words []string // the words that are no attribute
+	Words []string
 	Attr  map[string]string
 	Body  string
 }
 
-// Blocks divides a script. Lines that start with // are remarks.
 func Blocks(src string) []*Block {
 	var out []*Block
 	for i, l := range strings.Split(src, "\n") {
@@ -47,7 +44,6 @@ func Blocks(src string) []*Block {
 	return out
 }
 
-// DayTime reads "d3 14:00"; day 1 is start.
 func DayTime(start time.Time, v string) (time.Time, error) {
 	m := timeRe.FindStringSubmatch(v)
 	if m == nil {

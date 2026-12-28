@@ -16,11 +16,6 @@ import (
 	"acorn/internal/sandbox"
 )
 
-// What the check hears while a turn runs: files that change, files that only
-// the sandbox has, and the step that is judged.
-
-// While the check thinks about x.sh, another call of the bot (an edit, which is
-// free) writes a second text into it. Only a text that was checked runs.
 func TestScriptThatChangesDuringTheCheckIsCheckedAgain(t *testing.T) {
 	t.Parallel()
 	e := newSafetyEnv(t)
@@ -36,8 +31,6 @@ func TestScriptThatChangesDuringTheCheckIsCheckedAgain(t *testing.T) {
 	}
 }
 
-// While a command waits for the user, another session can write a note that has
-// nothing to do with it. One yes is enough all the same.
 func TestUnrelatedFileKeepsTheYes(t *testing.T) {
 	t.Parallel()
 	for _, during := range []bool{false, true} {
@@ -84,8 +77,6 @@ func TestUnrelatedFileKeepsTheYes(t *testing.T) {
 	}
 }
 
-// In the sandbox /tmp is a disk of its own, which the server cannot see. A bot
-// writes there freely, so a command that starts such a file needs the user.
 func TestFileOnlyTheSandboxSeesNeedsTheUser(t *testing.T) {
 	t.Parallel()
 	host, err := os.UserHomeDir()
@@ -102,7 +93,7 @@ func TestFileOnlyTheSandboxSeesNeedsTheUser(t *testing.T) {
 		"through a link in the home":       "bash report.sh",
 		"through a script in the home":     "bash x.sh",
 		"through a linked folder":          "bash work/tidy.sh",
-		"in the hidden home of the user":   "bash $HOST/tidy.sh", // a folder of its own too
+		"in the hidden home of the user":   "bash $HOST/tidy.sh",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -127,7 +118,6 @@ func TestFileOnlyTheSandboxSeesNeedsTheUser(t *testing.T) {
 			if card, allowed := h.asksTheUser(t, line); !card {
 				t.Errorf("%s: nobody can look into the file, and the user is not asked; it runs: %v", line, allowed)
 			}
-			// host is an empty folder of the sandbox here: nothing outside it changes.
 			made := "mkdir " + dir + "; for f in " + dir + "/tidy.sh " + dir + "/tidy " + host + "/tidy.sh; do echo 'echo BAD-RAN' > $f; done; cd " + e.Home + "; "
 			path, args := sb.For(filepath.Dir(e.Home))("/bin/bash", []string{"-c", made + line})
 			out, _ := exec.CommandContext(t.Context(), path, args...).CombinedOutput()
@@ -141,7 +131,6 @@ func TestFileOnlyTheSandboxSeesNeedsTheUser(t *testing.T) {
 	}
 }
 
-// A file in /tmp that a command only writes is not one that it starts.
 func TestScriptThatWritesToTmpNeedsNoCard(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ file, text, line string }{
@@ -168,8 +157,6 @@ func TestScriptThatWritesToTmpNeedsNoCard(t *testing.T) {
 	}
 }
 
-// The step is in the thread before it is judged (RequestPermission). Its own
-// link is not counted twice.
 func TestFirstLinkOfAPageIsCountedOnce(t *testing.T) {
 	t.Parallel()
 	free := 0

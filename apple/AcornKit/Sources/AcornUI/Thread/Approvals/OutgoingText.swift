@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// A mail or message before it goes out: who gets it and all of its text,
-/// never cut and never in a box that scrolls. A yes is for every line.
 struct OutgoingText: View {
     var lines: [OutgoingLine]
-    /// Everybody who gets it.
     var people: [String]
     var text: String
+
+    private var needsRecipientsBesideTheButtons: Bool { text.count > 300 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -15,8 +14,7 @@ struct OutgoingText: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 3)
-            // Beside the buttons, the first lines of a long text are out of sight.
-            if text.count > 300 {
+            if needsRecipientsBesideTheButtons {
                 Divider().padding(.vertical, 3)
                 Label("Goes to \(people.joined(separator: ", "))", systemImage: "paperplane").font(.acornCaption.weight(.medium))
                     .foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
@@ -44,7 +42,6 @@ struct OutgoingLine: View {
     }
 }
 
-/// What a request about Apple data will do.
 struct AppleRequestPreview: View {
     var request: ApprovalRequest
 

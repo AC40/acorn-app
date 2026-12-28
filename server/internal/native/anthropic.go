@@ -10,18 +10,14 @@ import (
 	"acorn/internal/domain"
 )
 
-// DefaultAnthropicURL is the Anthropic API base.
 const DefaultAnthropicURL = "https://api.anthropic.com"
 
-// Anthropic talks to the Messages API with streaming.
 type Anthropic struct {
 	BaseURL string
 	APIKey  string
 	Client  *http.Client
 }
 
-// anthropicLegacyThinking lists model id parts that predate adaptive
-// thinking; Acorn sends no thinking config for them.
 var anthropicLegacyThinking = []string{"claude-3", "-4-5", "-4-1", "opus-4-0", "sonnet-4-0", "claude-opus-4-2025", "claude-sonnet-4-2025"}
 
 func anthropicAdaptive(model string) bool {
@@ -59,8 +55,7 @@ type aBlock struct {
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   any             `json:"content,omitempty"`
 	IsError   bool            `json:"is_error,omitempty"`
-	// Cache asks Anthropic to keep the request up to here for the next one.
-	Cache *aType `json:"cache_control,omitempty"`
+	Cache     *aType          `json:"cache_control,omitempty"`
 }
 
 type aType struct {
@@ -177,7 +172,6 @@ func anthropicRequest(req ChatRequest) aRequest {
 	return out
 }
 
-// Chat implements Provider.
 func (a *Anthropic) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error) {
 	resp, err := postStream(ctx, a.Client, a.base()+"/v1/messages", a.headers, anthropicRequest(req))
 	if err != nil {
@@ -186,7 +180,6 @@ func (a *Anthropic) Chat(ctx context.Context, req ChatRequest, onEvent func(Stre
 	return readAnswer(ctx, resp, &anthropicStream{onEvent: onEvent})
 }
 
-// anthropicStream puts an answer together from its events.
 type anthropicStream struct {
 	onEvent func(StreamEvent)
 	stop    string
@@ -197,7 +190,7 @@ type anthropicStream struct {
 
 type aPartial struct {
 	Part
-	input strings.Builder // JSON of a tool call
+	input strings.Builder
 }
 
 type aEvent struct {
@@ -240,7 +233,7 @@ func (s *anthropicStream) handle(data string) (done bool, err error) {
 	case "content_block_delta":
 		p := s.blocks[e.Index]
 		if p == nil {
-			return false, nil // of a kind that Acorn does not know
+			return false, nil
 		}
 		p.Text += e.Delta.Text + e.Delta.Thinking
 		p.Signature += e.Delta.Signature
@@ -303,7 +296,6 @@ func (s *anthropicStream) response() ChatResponse {
 	return out
 }
 
-// Models implements Provider.
 func (a *Anthropic) Models(ctx context.Context) ([]domain.ModelInfo, error) {
 	var out []domain.ModelInfo
 	after := ""

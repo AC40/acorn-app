@@ -3,15 +3,10 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// What a user gave a bot in place of one of the shapes here: a shape made of
-/// the same tiles, or a picture.
 public struct TangramOwn: Hashable, Sendable {
     public var shape: TangramOwnShape?
-    /// Shown while the bot rests, listens or talks. While it works, the tiles
-    /// show what it does.
     public var picture: Data?
 
-    /// Nil when there is neither.
     public init?(shape: TangramOwnShape?, picture: Data?) {
         guard shape != nil || picture != nil else { return nil }
         self.shape = shape
@@ -19,15 +14,10 @@ public struct TangramOwn: Hashable, Sendable {
     }
 }
 
-/// A shape that came from the server, ready to draw.
 public struct TangramOwnShape: Hashable, Sendable {
     let figure: Figure
-    /// All its numbers: what makes two of them the same.
     private let key: [Double]
 
-    /// `tiles`: x, y, angle in degrees, and 1 for a tile turned over, in the
-    /// order of `Tile`. `eyes`: tile, x, y in the coordinates of the figure.
-    /// Moves: tile, x, y, turn in degrees, speed. Nil when it cannot be drawn.
     public init?(tiles: [[Double]], order: [String], eyes: [(String, [Double])], eyeSize: Double, talk: [(String, [Double])], life: [(String, [Double])]) {
         let order = order.compactMap(Tile.init(named:))
         guard tiles.count == Tile.allCases.count, tiles.allSatisfy({ $0.count == 4 }), Set(order).count == Tile.allCases.count, order.count == Tile.allCases.count,
@@ -54,8 +44,6 @@ extension Tile {
 }
 
 extension TangramState {
-    /// A bot with a picture shows its face. What it works on, and that it needs
-    /// the user or failed, is said by the tiles.
     var showsPicture: Bool {
         switch self {
         case .idle, .done, .asleep, .listening, .speaking: true
@@ -64,13 +52,11 @@ extension TangramState {
     }
 }
 
-/// The picture of a bot, round.
 struct TangramPicture: View {
     var image: CGImage
     var state: TangramState
     var level: Double
 
-    /// Nil for bytes that are no picture: then the tiles are shown.
     static func image(_ data: Data) -> CGImage? {
         if let known = images.object(forKey: data as NSData) { return known }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -81,7 +67,7 @@ struct TangramPicture: View {
         return image
     }
 
-    nonisolated(unsafe) private static let images: NSCache<NSData, CGImage> = { // NSCache is safe to use from every thread
+    nonisolated(unsafe) private static let images: NSCache<NSData, CGImage> = {
         let c = NSCache<NSData, CGImage>()
         c.totalCostLimit = 24 << 20
         return c

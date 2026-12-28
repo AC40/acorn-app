@@ -2,11 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// The moving glow around a screen, played by the system's render server.
-///
-/// In SwiftUI each frame drew a circular gradient of the size of the screen
-/// three times on the CPU: a whole core on the main thread, so all of Acorn
-/// was slow. Here the app draws one soft frame once, and does nothing per frame.
 struct MovingGlow: NSViewRepresentable {
     let colors: [Color]
     let stopped: Bool
@@ -21,10 +16,8 @@ struct MovingGlow: NSViewRepresentable {
 }
 
 final class GlowHost: NSView {
-    /// Turns behind the frame, which cuts it out.
     let gradient = CAGradientLayer()
     private let frameMask = CALayer()
-    /// The two blurred lines, which breathe, and the sharp one, which does not.
     let soft = CALayer()
     private let line = CALayer()
     private var drawnSize = CGSize.zero
@@ -62,12 +55,10 @@ final class GlowHost: NSView {
         guard bounds.size != drawnSize, !bounds.isEmpty else { return }
         drawnSize = bounds.size
         still {
-            // A square that covers the screen at every angle.
             let side = hypot(bounds.width, bounds.height)
             gradient.bounds = CGRect(x: 0, y: 0, width: side, height: side)
             gradient.position = CGPoint(x: bounds.midX, y: bounds.midY)
             for part in [frameMask, soft, line] { part.frame = bounds }
-            // One pixel per point is enough for something blurred.
             soft.contents = ImageRenderer(content: GlowBorder.soft(.black).frame(width: bounds.width, height: bounds.height)).cgImage
         }
         play()

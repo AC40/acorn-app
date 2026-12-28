@@ -20,26 +20,23 @@ import (
 	"acorn/internal/store"
 )
 
-// zohoMailbox is the setup and state of an email channel at Zoho Mail.
 type zohoMailbox struct {
 	DataCenter  string `json:"dataCenter"`
-	AccountsURL string `json:"accountsUrl,omitempty"` // overrides the data center (tests, proxies)
+	AccountsURL string `json:"accountsUrl,omitempty"`
 	APIURL      string `json:"apiUrl,omitempty"`
 
 	ClientID           string `json:"clientId"`
 	ClientSecretSecret string `json:"clientSecretSecret"`
 	RefreshTokenSecret string `json:"refreshTokenSecret"`
 
-	// Found at setup. FromBot: the account may send from the bot's address.
 	AccountID     string `json:"accountId,omitempty"`
 	WatchFolderID string `json:"watchFolderId,omitempty"`
 	FolderID      string `json:"folderId,omitempty"`
 	FromBot       bool   `json:"fromBot,omitempty"`
 
-	MovedAtStart *int  `json:"movedAtStart,omitempty"`
-	Watermark    int64 `json:"watermark,omitempty"` // newest receivedTime seen (ms)
-	// Unmoved are mails that still have to go to the bot's folder.
-	Unmoved []string `json:"unmoved,omitempty"`
+	MovedAtStart *int     `json:"movedAtStart,omitempty"`
+	Watermark    int64    `json:"watermark,omitempty"`
+	Unmoved      []string `json:"unmoved,omitempty"`
 }
 
 func (e *emailConfig) mergeZoho(in *EmailInput) {
@@ -52,7 +49,6 @@ func (e *emailConfig) mergeZoho(in *EmailInput) {
 	if e.DataCenter == "" {
 		e.DataCenter = "eu"
 	}
-	// The account, the folders and the sender are looked up again.
 	e.AccountID, e.WatchFolderID, e.FolderID, e.FromAddress = "", "", "", ""
 }
 
@@ -119,8 +115,6 @@ func (s *Service) checkZoho(ctx context.Context, e *emailConfig, in *EmailInput,
 	return set, nil
 }
 
-// zohoWith is a client for credentials that are not stored yet. A code works
-// once: Acorn trades it for the value of refresh.
 func (s *Service) zohoWith(ctx context.Context, e *emailConfig, secret, refresh *credential, code string) (*zohoClient, error) {
 	clientSecret, err := s.valueOf(ctx, secret)
 	if err != nil {
@@ -171,8 +165,6 @@ func (s *Service) pollZoho(ctx context.Context, id string) error {
 	return s.newMail(ctx, r, c)
 }
 
-// openMailbox signs in to the mailbox of a channel. The record it returns
-// names the account, the folders and the sender.
 func (s *Service) openMailbox(ctx context.Context, id string) (record, *zohoClient, error) {
 	r, ok := s.get(id)
 	if !ok {
@@ -188,8 +180,6 @@ func (s *Service) openMailbox(ctx context.Context, id string) (record, *zohoClie
 	return r, c, err
 }
 
-// findAccount returns the account with an address, or the first one when no
-// address is asked for.
 func findAccount(accs []zohoAccount, address string) (zohoAccount, bool) {
 	for _, a := range accs {
 		if address == "" || slices.Contains(a.addresses(), strings.ToLower(address)) {
@@ -199,7 +189,6 @@ func findAccount(accs []zohoAccount, address string) (zohoAccount, bool) {
 	return zohoAccount{}, false
 }
 
-// setupZoho finds the account, the folders and the sender address.
 func (s *Service) setupZoho(ctx context.Context, r record, c *zohoClient) (record, error) {
 	e := r.Email
 	accs, err := c.accounts(ctx)
@@ -269,8 +258,6 @@ func msTime(z zid) int64 {
 	return n
 }
 
-// primeEmail is the first poll: mail for the bot that is already in the
-// folder is moved, not delivered.
 func (s *Service) primeEmail(ctx context.Context, r record, c *zohoClient) error {
 	e := r.Email
 	var msgs []zohoMessage
@@ -313,10 +300,8 @@ func (s *Service) primeEmail(ctx context.Context, r record, c *zohoClient) error
 	return err
 }
 
-// watermarkSlack lets mail that Zoho lists a little late still count as new.
 const watermarkSlack = 10 * 60 * 1000
 
-// newMail handles mail that arrived since the last poll, oldest first.
 func (s *Service) newMail(ctx context.Context, r record, c *zohoClient) error {
 	e := r.Email
 	var fresh []zohoMessage
@@ -361,7 +346,6 @@ pages:
 	return s.moveDelivered(ctx, r.ID, c)
 }
 
-// moveDelivered moves what was handled to the bot's folder.
 func (s *Service) moveDelivered(ctx context.Context, id string, c *zohoClient) error {
 	return moveMails(ctx, s, id, func(e *emailConfig) *[]string { return &e.Unmoved }, func(e *emailConfig, m string) error {
 		err := c.move(ctx, e.AccountID, e.FolderID, m)
@@ -370,15 +354,12 @@ func (s *Service) moveDelivered(ctx context.Context, id string, c *zohoClient) e
 		}
 		var gone *zohoError
 		if _, look := c.header(ctx, e.AccountID, e.WatchFolderID, m); errors.As(look, &gone) && (gone.HTTP == 400 || gone.HTTP == 404) {
-			return nil // it is not in the watched folder any more: nothing to do
+			return nil
 		}
 		return fmt.Errorf("cannot move a mail to %q: %w", e.Folder, err)
 	})
 }
 
-// handleMail delivers one new mail when it is for the bot, and marks it seen;
-// moveDelivered moves it. Mail that is not for the bot is not read beyond its
-// headers and never changed.
 func (s *Service) handleMail(ctx context.Context, id string, c *zohoClient, m zohoMessage) error {
 	r, ok := s.get(id)
 	if !ok {
@@ -418,10 +399,9 @@ func (s *Service) handleMail(ctx context.Context, id string, c *zohoClient, m zo
 			return err
 		}
 	}
-	return s.handled(ctx, id, key, from, skip, func(e *emailConfig) { e.Unmoved = append(e.Unmoved, key) })
+	return s.markHandledBeforeMove(ctx, id, key, from, skip, func(e *emailConfig) { e.Unmoved = append(e.Unmoved, key) })
 }
 
-// mailForBot decides from the list entry and, when needed, the headers.
 func (s *Service) mailForBot(ctx context.Context, e *emailConfig, c *zohoClient, m zohoMessage) (bool, error) {
 	if e.MatchAll {
 		return true, nil
@@ -442,7 +422,6 @@ func (s *Service) mailForBot(ctx context.Context, e *emailConfig, c *zohoClient,
 	return anyMatches(addressesIn(slices.Concat(h["To"], h["Cc"])...), e.BotAddresses), nil
 }
 
-// zohoContent loads the text and the files of a mail.
 func (s *Service) zohoContent(ctx context.Context, e *emailConfig, c *zohoClient, m zohoMessage) (out mailContent, err error) {
 	id := string(m.MessageID)
 	body, err := c.content(ctx, e.AccountID, e.WatchFolderID, id)
@@ -467,7 +446,6 @@ func (s *Service) zohoContent(ctx context.Context, e *emailConfig, c *zohoClient
 	return out, s.takeFiles(ctx, &out, files)
 }
 
-// mailSource is what the thread shows about a mail.
 func mailSource(m zohoMessage, h textproto.MIMEHeader) *domain.MessageSource {
 	header := func(name string) string { return strings.TrimSpace(mailbox.DecodeWords(h.Get(name))) }
 	src := &domain.MessageSource{Kind: domain.SourceEmail, Ref: string(m.MessageID), From: mailFrom(header("From"), m.Sender, m.FromAddress),

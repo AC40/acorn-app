@@ -52,7 +52,6 @@ func TestKeepAndDrop(t *testing.T) {
 	if _, err := b.Keep(ctx, "a", "", strings.NewReader("hello!"), 5); err == nil || left() != 0 {
 		t.Fatalf("too large: %v, %d left", err, left())
 	}
-	// Without its row nobody would ever remove the file.
 	st.Close()
 	if _, err := b.Keep(ctx, "a", "", strings.NewReader("hello"), 5); err == nil || left() != 0 {
 		t.Fatalf("no row: %v, %d left", err, left())

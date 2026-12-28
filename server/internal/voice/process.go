@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// process keeps one child process running: it restarts it after a crash,
-// waiting longer after each quick failure (1 s … 1 min).
+const StopGrace = 10 * time.Second
+
 type process struct {
 	name string
 	log  *slog.Logger
-	cmd  func() *exec.Cmd // builds the command for each start
-	out  io.WriteCloser   // takes its output; closed when run ends
+	cmd  func() *exec.Cmd
+	out  io.WriteCloser
 
 	mu        sync.Mutex
 	running   bool
@@ -43,7 +43,7 @@ func (p *process) run(ctx context.Context) {
 		c.Stdout, c.Stderr = p.out, p.out
 		c.SysProcAttr = procAttr()
 		c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
-		c.WaitDelay = 10 * time.Second
+		c.WaitDelay = StopGrace
 		start := time.Now()
 		if err := c.Start(); err != nil {
 			p.set(false, err.Error())

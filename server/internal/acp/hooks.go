@@ -5,7 +5,6 @@ import (
 	"errors"
 )
 
-// Hook is a command an agent runs before each tool.
 type Hook struct {
 	Key     string `json:"key"`
 	Command string `json:"command"`
@@ -15,8 +14,6 @@ type Hook struct {
 	Trust   string `json:"trustStatus"`
 }
 
-// FindHook looks for a command among the hooks of an agent (Codex lists them
-// with method).
 func FindHook(ctx context.Context, a *Agent, method, cwd, command string) (Hook, error) {
 	var resp struct {
 		Hooks []Hook `json:"hooks"`

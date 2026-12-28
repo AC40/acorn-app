@@ -9,8 +9,6 @@ import (
 	"acorn/internal/engine/fakeruntime"
 )
 
-// A message sent twice with one clientId (the app never got the first
-// answer) is one message and one turn.
 func TestRepeatedSendAddsNothing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, fakeruntime.Echo)
@@ -23,7 +21,6 @@ func TestRepeatedSendAddsNothing(t *testing.T) {
 	if first.ID == "" || again.ID != first.ID {
 		t.Fatalf("%q then %q", first.ID, again.ID)
 	}
-	// All at once.
 	var wg sync.WaitGroup
 	ids := make([]string, 8)
 	for i := range ids {
@@ -49,14 +46,12 @@ func TestRepeatedSendAddsNothing(t *testing.T) {
 	if n != 3 {
 		t.Fatalf("%d turns, want 3", n)
 	}
-	// The same id in another thread is another message.
 	c := h.createBot("Other", nil)
 	var other domain.Item
 	h.do("POST", "/api/threads/"+c.ThreadID+"/messages", body, 201, &other)
 	if other.ID == first.ID {
 		t.Fatal("found a message of another thread")
 	}
-	// Groups too.
 	var g domain.Group
 	h.do("POST", "/api/groups", map[string]any{"memberIds": []string{b.ID, c.ID}}, 201, &g)
 	var g1, g2 domain.Item
@@ -89,7 +84,6 @@ func TestQuotesAPI(t *testing.T) {
 	if f := d.Quotes[1].File; f == nil || f.Name != "notes.md" || f.Lines() != "lines 3-4" || d.Quotes[1].Quote != "  one\n  two" {
 		t.Fatalf("file quote %s", it.Data)
 	}
-	// A quote alone says nothing; it needs a comment or a text.
 	h.do("POST", url, map[string]any{"text": " ", "quotes": []any{file}}, 400, nil)
 	for _, bad := range []map[string]any{
 		{"quote": "x"},

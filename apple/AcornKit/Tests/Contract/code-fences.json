@@ -1,0 +1,17 @@
+{
+  "opens": [
+    {"line": "```", "marks": "```", "info": ""},
+    {"line": "  ```` swift ", "marks": "````", "info": "swift"},
+    {"line": "~~~ a~b", "marks": "~~~", "info": "a~b"},
+    {"line": "~~~ a`b", "marks": "~~~", "info": "a`b"}
+  ],
+  "text": ["", "``", "~~", "a ```", "```ls -la```", "``` a`b"],
+  "inside": [
+    {"open": "```", "line": " ```` ", "closes": true},
+    {"open": "~~~", "line": "~~~", "closes": true},
+    {"open": "````", "line": "```", "closes": false},
+    {"open": "```", "line": "```swift", "closes": false},
+    {"open": "```", "line": "~~~", "closes": false},
+    {"open": "```", "line": "", "closes": false}
+  ]
+}

@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-/// Exponential backoff with jitter: 0.5 s, 1 s, 2 s … capped at 30 s.
 public struct Backoff: Sendable {
     public var base: Double = 0.5
     public var cap: Double = 30
@@ -15,19 +14,13 @@ public struct Backoff: Sendable {
     }
 }
 
-/// Connection state of the live event stream, shown in the offline banner.
 public enum StreamState: Hashable, Sendable {
     case idle
-    /// `failures`: how many tries failed since it was connected, with the last error.
     case connecting(failures: Int, error: AcornError?)
     case connected
-    /// Lost; the next try is at `retryAt`.
     case waiting(retryAt: Date, failures: Int, error: AcornError?)
-    /// The token was refused; needs pairing again. The stream goes on trying:
-    /// another Acorn at the same address may have said it.
     case unauthorized
 
-    /// Down for longer than one short gap, also while the next try runs.
     public var isOffline: Bool {
         switch self {
         case .connecting(let failures, _), .waiting(_, let failures, _): failures >= 2
@@ -36,26 +29,17 @@ public enum StreamState: Hashable, Sendable {
     }
 }
 
-/// WebSocket client for `/api/ws` with reconnect and resume by event seq.
-///
-/// After a reconnect it passes `since=<last seq>` so the server can replay
-/// missed events. The store reads its lists again after every reconnect: a
-/// replay does not say what changed while the server itself was down.
 @MainActor
 public final class EventStream {
     public private(set) var state: StreamState = .idle {
         didSet { if state != oldValue { onStateChange?(state) } }
     }
-    /// Highest global event seq seen.
     public private(set) var lastEventSeq: Int?
-    /// The server's event seq when this connection opened (`hello`). Events
-    /// up to it are replays of what happened while the app was away.
     private var replayUpTo: Int?
     private var bootId: String?
 
     public var onEvent: ((EventEnvelope) -> Void)?
     public var onStateChange: ((StreamState) -> Void)?
-    /// Called after every (re)connect with whether this was a reconnect.
     public var onConnected: ((_ isReconnect: Bool) -> Void)?
 
     private let api: APIClient
@@ -63,7 +47,6 @@ public final class EventStream {
     private var task: URLSessionWebSocketTask?
     private var loop: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
-    /// Sets the length of the next wait; "Reconnect" starts it again from the shortest.
     private var attempt = 0
     private var connectedOnce = false
     private var wakeup: CheckedContinuation<Void, Never>?
@@ -71,15 +54,11 @@ public final class EventStream {
     private let backoff = Backoff()
     private var pathMonitor: NWPathMonitor?
     private var lastPath: NWPath?
-    /// The address of the connection that is open or was tried last.
     private var base: URL?
 
-    /// How often the connection is checked, and how long the server may take to answer.
     private let pingEvery: Duration
     private let pongWithin: Duration
-    /// Messages and pongs that came in on this connection.
     private var signs = 0
-    /// The connection that was ended because the server did not answer.
     private var silent: URLSessionWebSocketTask?
     private var lastGap: Date?
 
@@ -113,8 +92,6 @@ public final class EventStream {
         state = .idle
     }
 
-    /// Skip the backoff wait (app became active, network came back, user tapped
-    /// Retry). A connection that is open may be dead by now, so it is checked.
     public func reconnectNow() {
         switch state {
         case .waiting, .unauthorized:
@@ -129,14 +106,12 @@ public final class EventStream {
     private func pathChanged(_ path: NWPath) {
         let isOther = lastPath != nil && lastPath != path
         lastPath = path
-        // What was proven in one network says nothing in the next.
         if isOther { api.route?.forget() }
         guard path.status == .satisfied else { return }
         if isOther { followAddress() }
         reconnectNow()
     }
 
-    /// Moves the open connection when another address is the right one now.
     func followAddress() {
         guard let route = api.route else { return }
         guard state == .connected else { return reconnectNow() }
@@ -160,7 +135,6 @@ public final class EventStream {
     private func run() async {
         var failures = 0, failure: AcornError?
         while !Task.isCancelled {
-            // "Signed out" stays until another answer comes.
             if state != .unauthorized { state = .connecting(failures: failures, error: failure) }
             let at: URL
             do { at = try await api.route?.resolved() ?? api.baseURL } catch {
@@ -239,8 +213,6 @@ public final class EventStream {
         }
     }
 
-    /// Ends a connection the server does not answer on. When the network
-    /// changes or the device slept, `receive` can wait on it for many minutes.
     private func check(_ ws: URLSessionWebSocketTask) async {
         let before = signs
         ws.sendPing { [weak self] error in
@@ -253,8 +225,6 @@ public final class EventStream {
         ws.cancel()
     }
 
-    /// The server sends `hello` with its current seq, then the replay
-    /// (`since`), then live events: a seq at or below the hello's is a replay.
     nonisolated static func isReplay(seq: Int?, replayUpTo: Int?) -> Bool {
         guard let seq, let replayUpTo else { return false }
         return seq <= replayUpTo
@@ -269,8 +239,6 @@ public final class EventStream {
         }
         var envelope: EventEnvelope
         do { envelope = try AcornJSON.decoder.decode(EventEnvelope.self, from: data) } catch {
-            // What this event changed is not known: the lists are read again.
-            // Once a minute at most, because the next one may be the same.
             UnreadParts.note(error, reading: EventEnvelope.self)
             if let lastGap, Date().timeIntervalSince(lastGap) < 60 { return }
             lastGap = Date()
@@ -279,7 +247,6 @@ public final class EventStream {
         }
         if let seq = envelope.seq { lastEventSeq = max(lastEventSeq ?? 0, seq) }
         if case .hello(let hello) = envelope.event {
-            // A server that started again counts from the beginning.
             if let boot = hello.bootId, boot != bootId {
                 if bootId != nil { lastEventSeq = nil }
                 bootId = boot

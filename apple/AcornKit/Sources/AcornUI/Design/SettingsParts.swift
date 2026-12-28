@@ -2,7 +2,6 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// A titled group used in settings and inspectors.
 public struct SettingsGroup<Content: View>: View {
     var title: String?
     var footer: String?
@@ -29,7 +28,6 @@ public struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// A row inside a SettingsGroup.
 public struct SettingsRow<Trailing: View>: View {
     var icon: String?
     var iconTint: Color
@@ -49,8 +47,6 @@ public struct SettingsRow<Trailing: View>: View {
     public var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
-                // As in the system's forms: beside a title of this size a
-                // choice has no room for a whole word, a switch has.
                 Group(subviews: trailing) { all in row(all, isBelow: all.contains { $0.containerValues.isChoice }) }
             } else {
                 row(trailing, isBelow: false)
@@ -83,7 +79,6 @@ public struct SettingsRow<Trailing: View>: View {
     }
 }
 
-/// A form row inside a SettingsGroup: a fixed label column, then the field.
 struct LabeledField<Field: View>: View {
     var label: String
     var field: Field
@@ -103,22 +98,17 @@ struct LabeledField<Field: View>: View {
     }
 }
 
-/// A hairline divider inset to line up with row text.
 public struct RowDivider: View {
     var inset: CGFloat
     @Environment(\.groupInset) private var groupInset
-    /// `inset` counts from a row with 12 points of room; a group with more
-    /// room (`acornGroup` on the iPhone) moves the line along with the text.
     public init(inset: CGFloat = 12) { self.inset = inset }
     public var body: some View {
         Rectangle().fill(AcornColor.hairline).frame(height: 1)
             .padding(.leading, inset < Space.m ? inset : inset + groupInset - Space.m)
-            // It ends where the text ends, as in the system's lists.
             .padding(.trailing, inset >= Space.m ? max(groupInset, Space.m) : 0)
     }
 }
 
-/// The last row of a list of settings: adds one more.
 struct AddRow: View {
     var title: String
     var action: () -> Void
@@ -136,9 +126,6 @@ struct AddRow: View {
     }
 }
 
-/// A form field for text that runs over several lines. A macOS form puts a
-/// field to the right of its label and right-aligns the text, which reads
-/// badly over more than one line, so here the label sits above the text.
 struct FormTextArea: View {
     let label: String
     @Binding var text: String
@@ -171,8 +158,6 @@ struct FormTextArea: View {
     }
 }
 
-/// The top of a page: its name, one line of explanation, and what can be
-/// added there. The iPhone shows the name and the button in its own bar.
 struct PageHeader<Actions: View>: View {
     var title: String
     var text: String?

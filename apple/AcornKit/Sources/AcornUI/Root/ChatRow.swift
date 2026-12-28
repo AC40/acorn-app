@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension ChatEntry {
-    /// The sidebar selection that opens this chat.
     var sidebarItem: SidebarItem {
         switch self {
         case .bot(let b): .bot(b.id)
@@ -25,8 +24,6 @@ extension ChatEntry {
 }
 
 extension AcornStore {
-    /// The line under the name: what happens now (in a group, who does it),
-    /// else the last message, else what the bot is for or who is in the group.
     func preview(of entry: ChatEntry) -> String {
         let status: (detail: String?, who: String?), last: String?
         switch entry {
@@ -48,8 +45,6 @@ extension AcornStore {
         }
     }
 
-    /// A row in one short sentence for VoiceOver: name, time, the first line
-    /// of the message, what waits.
     func spoken(_ entry: ChatEntry, unread: Int) -> String {
         var parts = [entry.name]
         if case .group(let g) = entry { parts.append(String(localized: "group of \(g.memberIds.count) bots")) }
@@ -66,7 +61,6 @@ extension AcornStore {
 }
 
 extension BotStatus {
-    /// What a bot in `waitingApproval` waits for, in the reader's language.
     var waitingText: String { Self.waitingText(detail) }
 
     fileprivate static func waitingText(_ detail: String?) -> String {
@@ -74,33 +68,22 @@ extension BotStatus {
     }
 }
 
-/// A bot or a group in the chat list: a line in the sidebar or on the iPhone, or a tile among the pins.
 struct ChatRow: View {
     var entry: ChatEntry
     var layout = Layout.list
 
     enum Layout {
-        /// The iPhone's list.
         case list
-        /// The Mac sidebar.
         case sidebar
-        /// A pin (`PinGrid`).
         case tile
     }
 
-    /// False for the chat that is open: what arrives there is on screen, and
-    /// a badge would flash until the server hears it was read.
     var showsUnread = true
-    /// The selected row of the Mac sidebar. Its texts use the system's label
-    /// styles, which turn light when the row has the accent colour behind it
-    /// (a focused list); the app's own colours would stay dark or orange there.
     var isSelected = false
-    /// The row's ⌘ number, while ⌘ is held.
     var number: Int?
     @Environment(AcornStore.self) private var store
 
     private var unread: Int { showsUnread ? entry.unreadCount : 0 }
-    /// Muted: its count is grey.
     private var quiet: Bool { store.isMuted(entry.id) }
     private var isNews: Bool { unread > 0 && !quiet }
 
@@ -118,7 +101,6 @@ struct ChatRow: View {
             .accessibilityIdentifier(entry.identifier)
     }
 
-    /// The Mac sidebar row.
     private var sidebarRow: some View {
         HStack(spacing: 9) {
             avatar(size: 30)
@@ -139,16 +121,12 @@ struct ChatRow: View {
                     Spacer(minLength: 0)
                     badge(.small)
                 }
-                // As tall as a badge with or without one, so a row keeps its
-                // height when its unread count comes and goes.
                 .frame(minHeight: textScaled(17), alignment: .center)
             }
         }
         .padding(.vertical, 3)
     }
 
-    /// The iPhone chat-list row: a large avatar, the name and the time on
-    /// one line, two lines of the last message, the unread count.
     private var listRow: some View {
         HStack(alignment: .center, spacing: 12) {
             avatar(size: 54)
@@ -170,14 +148,11 @@ struct ChatRow: View {
                     badge(.large).padding(.top, 8)
                 }
             }
-            // The separator starts under the text, as in Messages and Telegram.
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .padding(.vertical, 4)
     }
 
-    /// A pin: the avatar with what is new on its corner, and the name. What
-    /// the bot does shows in its figure.
     private var tile: some View {
         VStack(spacing: Self.tileGap) {
             avatar(size: Self.tileAvatar)
@@ -216,7 +191,6 @@ struct ChatRow: View {
         }
     }
 
-    /// A hand while an approval waits, else the unread count.
     @ViewBuilder private func badge(_ size: CountBadge.Size) -> some View {
         if store.pendingApprovals(thread: entry.threadId).isEmpty {
             CountBadge(unread, quiet ? .quiet : .news, size: size)
@@ -228,7 +202,6 @@ struct ChatRow: View {
 }
 
 extension SearchHit {
-    /// The name over a search hit: the bot, and in a group "Ana in Trip".
     func title(in store: AcornStore) -> String {
         let name = store.bot(botId)?.name
         guard let group = groupName ?? store.group(groupId)?.name else { return name ?? String(localized: "Bot") }

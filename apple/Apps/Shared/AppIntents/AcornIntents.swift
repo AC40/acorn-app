@@ -4,7 +4,6 @@ import AppIntents
 import CoreSpotlight
 import os
 
-/// The app behind the intents. They run in the app's own process.
 @MainActor
 enum IntentApp {
     static weak var model: AppModel? {
@@ -19,7 +18,6 @@ enum IntentApp {
         Task { await model?.take(request) }
     }
 
-    /// Shows a link in the app, with its window in front.
     static func open(_ link: DeepLink) {
         #if os(macOS)
         MacAppDelegate.open([link.url])
@@ -30,21 +28,17 @@ enum IntentApp {
 }
 
 extension AppIntent {
-    /// With the app lock on, nothing is asked, sent or read before the user
-    /// unlocked Acorn: the intent opens it and waits there.
     @MainActor func unlockFirst() async throws {
         guard let lock = IntentApp.model?.system?.lock else {
             if IntentWorld.space.isLocked { throw IntentProblem.locked }
             return
         }
-        // The app may have been started just for this intent.
         guard lock.isLocked || IntentWorld.space.isLocked else { return }
         guard systemContext.currentMode.canContinueInForeground else { throw IntentProblem.locked }
         try await continueInForeground("Unlock Acorn to go on.", alwaysConfirm: false)
         guard await lock.waitUntilUnlocked() else { throw IntentProblem.locked }
     }
 
-    /// Opens Acorn when the system lets the intent do that.
     @MainActor func show(_ link: DeepLink) async -> Bool {
         guard systemContext.currentMode.canContinueInForeground, (try? await continueInForeground(alwaysConfirm: false)) != nil else { return false }
         IntentApp.open(link)
@@ -76,7 +70,6 @@ struct AskBotIntent: AppIntent {
             case .done: return .result(value: "", dialog: "\(chat.name) is done.")
             case .working: return .result(value: "", dialog: "\(chat.name) is still working on it. You will find the answer in Acorn.")
             case .needsApproval(let id, _):
-                // Only the app answers a request: it shows what the bot wants to do.
                 _ = await show(.approval(id))
                 return .result(value: "", dialog: "\(chat.name) needs your OK first. Answer the request in Acorn.")
             case .failed(let why): throw IntentProblem.said(why)
@@ -138,7 +131,6 @@ struct OpenBotIntent: OpenIntent {
     static var parameterSummary: some ParameterSummary { Summary("Open \(\.$target)") }
 
     @MainActor func perform() async throws -> some IntentResult {
-        // Opening needs no unlocking: Acorn's own lock screen is over it.
         guard let model = IntentApp.model, let store = model.realStore else { throw IntentProblem.notConnected }
         if store.chat(target.id) == nil { await store.refreshAll() }
         guard let chat = store.chat(target.id) else { throw IntentProblem.botGone }
@@ -177,16 +169,19 @@ nonisolated struct AcornShortcuts: AppShortcutsProvider {
     }
 }
 
-/// Bots and routines in Spotlight.
 @MainActor
 enum SpotlightIndex {
-    /// What Spotlight surely holds. Nil: not known, so the next update writes all.
     private static var indexed: Set<String>?
     private static var work: Task<Void, Never>?
 
-    /// Nil takes everything away (signed out, or the lock hides content).
-    static func update(_ g: Glance?) {
-        let bots = (g?.chats ?? []).map(BotEntity.init), routines = (g?.routines ?? []).map(RoutineEntity.init)
+    static func show(_ names: SpotlightNames) {
+        switch names {
+        case .nothing: replaceAll(bots: [], routines: [])
+        case .all(let g): replaceAll(bots: g.chats.map(BotEntity.init), routines: g.routines.map(RoutineEntity.init))
+        }
+    }
+
+    private static func replaceAll(bots: [BotEntity], routines: [RoutineEntity]) {
         let now = Set(bots.map { "\($0.id)|\($0.name)|\($0.role)" } + routines.map { "\($0.id)|\($0.name)|\($0.bot)|\($0.schedule)" })
         let before = work
         work = Task {
@@ -195,7 +190,6 @@ enum SpotlightIndex {
             indexed = nil
             let index = CSSearchableIndex.default()
             do {
-                // Names that changed or went away must not stay.
                 try await index.deleteAppEntities(ofType: BotEntity.self)
                 try await index.deleteAppEntities(ofType: RoutineEntity.self)
                 if !bots.isEmpty { try await index.indexAppEntities(bots) }

@@ -15,7 +15,6 @@ import (
 
 const crab = `{"tiles":{"a":{"x":0,"y":0.95,"angle":180},"b":{"x":0,"y":0.95,"angle":270},"c":{"x":0,"y":-1.12,"angle":45},"d":{"x":-2,"y":0.9,"angle":0},"e":{"x":2,"y":0.9,"angle":90},"square":{"x":0,"y":0.25,"angle":45},"slant":{"x":0.55,"y":-1.05,"angle":20}},"order":["slant","square","d","e","a","b","c"],"eyes":[{"tile":"a","x":-0.72,"y":0.38},{"tile":"b","x":0.72,"y":0.38}],"eyeSize":1,"talk":[{"tile":"c","x":0,"y":-0.3,"turn":0}]}`
 
-// aPicture is a JPEG as the app makes one.
 func aPicture(w, h int) string {
 	var b bytes.Buffer
 	_ = jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)), nil)
@@ -36,7 +35,7 @@ func aFigure(t *testing.T) *domain.AvatarFigure {
 func TestDrawShapes(t *testing.T) {
 	var asked string
 	h := newHarness(t, nil)
-	h.fake.Review = func(prompt string) string { // sessions without tools
+	h.fake.Review = func(prompt string) string {
 		asked = prompt
 		return `{"candidates":[` + crab + `]}`
 	}
@@ -46,7 +45,6 @@ func TestDrawShapes(t *testing.T) {
 	if len(out.Shapes) != 1 || out.Shapes[0].Name != "a crab" || strings.Contains(asked, "secret garden") {
 		t.Fatalf("%+v, asked %s", out, asked)
 	}
-	// For a bot that does not exist yet.
 	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": "a crab", "brain": b.Brain}, 200, &out)
 	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": "a crab", "botId": b.ID, "from": out.Shapes[0], "change": "longer claws"}, 200, &out)
 	if !strings.Contains(asked, "longer claws") {
@@ -76,14 +74,12 @@ func TestOwnAvatar(t *testing.T) {
 	for _, bad := range []domain.Avatar{{Figure: &noTiles}, {Picture: "%"}, {Picture: "aGVsbG8="}, {Picture: aPicture(200, 100)}, {Picture: aPicture(600, 600)}, {Picture: strings.Repeat("A", 90_000)}} {
 		put(bad, 400)
 	}
-	// It travels in a bot file.
 	data := h.do("POST", "/api/bots/"+b.ID+"/share", map[string]any{}, 200, nil)
 	var in botfile.Import
 	h.sendRaw("POST", "/api/bot-imports", "application/vnd.acorn.bot+zip", data, 201, &in)
 	if y, _ := json.Marshal(in.Avatar); !bytes.Equal(x, y) {
 		t.Fatalf("imported %s", y)
 	}
-	// A copy can be told from the first one.
 	var copied domain.Bot
 	h.do("POST", "/api/bots/"+b.ID+"/duplicate", map[string]any{}, 201, &copied)
 	if copied.Avatar.Figure != nil || copied.Avatar.Picture != "" || copied.Avatar.Shape == "fox" {

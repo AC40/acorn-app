@@ -10,17 +10,12 @@ import (
 	"acorn/internal/store"
 )
 
-// Learned is one thing that a bot has learned lately, for the user to look
-// over: where it is from, what it replaces, and when.
 type Learned struct {
 	domain.Memory
-	Change string `json:"change"` // "new" or "changed"
-	// Instead is the older memory that a report stands next to.
+	Change  string         `json:"change"`
 	Instead *domain.Memory `json:"instead,omitempty"`
 }
 
-// Learned lists what changed since a time, the newest first. botID "" means
-// all bots. What the user wrote into the memory themselves is not news.
 func (s *Service) Learned(ctx context.Context, botID string, since time.Time, limit int) ([]Learned, error) {
 	list, err := s.store.MemoriesSince(ctx, botID, since, limit)
 	if err != nil {
@@ -45,10 +40,6 @@ func (s *Service) Learned(ctx context.Context, botID string, since time.Time, li
 	return out, nil
 }
 
-// settle is a correction by the user, in the app (byHand) or through the bot:
-// their word replaces the reports about a memory, and a report that they put
-// right takes the place of the older memory it was about. It returns the
-// memory as it is then, and the ids of what has to go.
 func (s *Service) settle(ctx context.Context, m domain.Memory, content string, byHand bool) (_ domain.Memory, gone []string, err error) {
 	if content, err = checkContent(content); err != nil {
 		return m, nil, err
@@ -74,7 +65,7 @@ func (s *Service) settle(ctx context.Context, m domain.Memory, content string, b
 	switch {
 	case len(reports) > 0:
 		keep(m, first)
-	case byHand && !loses(content, m.Content): // only taken out: they want it gone
+	case byHand && !loses(content, m.Content):
 		past = m.Past
 	default:
 		past = outlived(m, content, now)

@@ -1,7 +1,3 @@
-// Package calendars reads and changes the user's calendars on CalDAV servers
-// (iCloud, Fastmail, Nextcloud, others), so that the calendar tools of the
-// bots also work while no Mac is awake. The tools are those of package apple:
-// for them an account is one more device that answers the same requests.
 package calendars
 
 import (
@@ -26,12 +22,10 @@ import (
 	"acorn/internal/usertz"
 )
 
-// TypeUpdated is the event that carries a new Overview.
 const TypeUpdated = "calendars.updated"
 
 const prefix = "calendar_account:"
 
-// account is what is kept, sealed: the password is part of it.
 type account struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -40,24 +34,19 @@ type account struct {
 	User      string    `json:"user"`
 	Password  string    `json:"password"`
 	BotIDs    []string  `json:"botIds"`
-	Default   string    `json:"default,omitempty"` // the calendar for new events
+	Default   string    `json:"default,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 
-	// As the server said it last.
 	Calendars []Calendar `json:"calendars"`
 	Addresses []string   `json:"addresses,omitempty"`
 
-	// broken: what is kept cannot be opened, as after a restore with another
-	// key. Only the ID is known then.
 	broken bool
 }
 
-// login is what the server is asked with.
 type login struct{ server, user, password string }
 
 func (a account) login() login { return login{a.Server, a.User, a.Password} }
 
-// State is how an account is.
 type State string
 
 const (
@@ -66,14 +55,12 @@ const (
 	StateUnreachable State = "unreachable"
 )
 
-// Status is how the last contact with the server went.
 type Status struct {
 	State     State      `json:"state"`
 	Message   string     `json:"message,omitempty"`
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 }
 
-// Account is an account as the app shows it.
 type Account struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
@@ -87,18 +74,16 @@ type Account struct {
 	Status    Status     `json:"status"`
 }
 
-// Provider is a service whose address Acorn knows.
 type Provider struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// Server is empty when the user has to enter it.
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
 	Server      string   `json:"server"`
 	UserLabel   string   `json:"userLabel"`
 	PasswordURL string   `json:"passwordUrl,omitempty"`
 	Steps       []string `json:"steps"`
 
-	davRoot   string // CalDAV is in "dav" below it, when the user enters only the host
-	nameOfOwn bool   // the name says something, so an account can have it
+	davRoot   string
+	nameOfOwn bool
 }
 
 // Providers, in the order of the form. Google is not one of them: its CalDAV
@@ -113,7 +98,7 @@ var Providers = []Provider{
 	{ID: other, Name: "Other", UserLabel: "User name", Steps: []string{}},
 }
 
-const other = "other" // the provider of a server that Acorn does not know
+const other = "other"
 
 func providerOf(id string) (Provider, bool) {
 	i := slices.IndexFunc(Providers, func(p Provider) bool { return p.ID == id })
@@ -123,13 +108,11 @@ func providerOf(id string) (Provider, bool) {
 	return Providers[i], true
 }
 
-// Overview is GET /api/calendars.
 type Overview struct {
 	Accounts  []Account  `json:"accounts"`
 	Providers []Provider `json:"providers"`
 }
 
-// Deps are what the service works with. Log and Now have defaults.
 type Deps struct {
 	Store *store.Store
 	Bus   events.Publisher
@@ -137,17 +120,15 @@ type Deps struct {
 	Now   func() time.Time
 }
 
-// Service keeps the accounts.
 type Service struct {
 	Deps
 	http   *http.Client
-	mu     sync.Mutex // one change of an account at a time
+	mu     sync.Mutex
 	stMu   sync.Mutex
 	states map[string]Status
-	seen   map[string]time.Time // when the calendars of an account were read
+	seen   map[string]time.Time
 }
 
-// New makes the service.
 func New(d Deps) *Service {
 	deps.Check("calendars", d, "Log", "Now")
 	if d.Now == nil {
@@ -159,7 +140,6 @@ func New(d Deps) *Service {
 	return &Service{Deps: d, http: ownserver.Client(requestTime), states: map[string]Status{}, seen: map[string]time.Time{}}
 }
 
-// Run looks once at every account, so that the app shows what is wrong.
 func (s *Service) Run(ctx context.Context) {
 	l, err := s.accounts(ctx)
 	if err != nil {
@@ -185,7 +165,7 @@ func (s *Service) accounts(ctx context.Context) ([]account, error) {
 	var out []account
 	for k := range raw {
 		a, err := s.account(ctx, strings.TrimPrefix(k, prefix))
-		if errors.Is(err, store.ErrNotFound) { // deleted a moment ago
+		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {
@@ -241,7 +221,6 @@ func (s *Service) view(a account) Account {
 	return v
 }
 
-// Overview lists the accounts.
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	ov := Overview{Accounts: []Account{}, Providers: Providers}
 	l, err := s.accounts(ctx)
@@ -251,7 +230,6 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	return ov, err
 }
 
-// standard is the calendar for new events.
 func (a account) standard() (Calendar, bool) {
 	var first *Calendar
 	for i, c := range a.Calendars {
@@ -284,8 +262,6 @@ func (s *Service) client(a account) (*dav, error) {
 
 var errUnreadable = errors.New("Acorn cannot read this account any more. Enter the sign-in again, or delete the account")
 
-// stateOf is what an error says about the server. One that is about the
-// request, like an event that is not there, says that the server works.
 func stateOf(err error) State {
 	_, away := errors.AsType[unreachable](err)
 	_, down := errors.AsType[fault](err)
@@ -298,14 +274,12 @@ func stateOf(err error) State {
 	return StateOK
 }
 
-// note keeps how a contact went and tells the apps when that is new. The time
-// for the request may be over; the result counts all the same.
 func (s *Service) note(ctx context.Context, a account, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err != nil { // a sign-in that was replaced meanwhile says nothing about the new one
+	if err != nil {
 		if is, gone := s.account(ctx, a.ID); gone != nil || is.login() != a.login() {
 			return
 		}
@@ -327,7 +301,6 @@ func (s *Service) note(ctx context.Context, a account, err error) {
 	}
 }
 
-// plain says an error of a server in words for the user.
 func plain(err error) string {
 	if u, ok := errors.AsType[unreachable](err); ok {
 		return u.Error()
@@ -342,7 +315,6 @@ func plain(err error) string {
 	return strings.ToUpper(msg[:1]) + msg[1:] + "."
 }
 
-// look asks the server for the calendars of an account.
 func (s *Service) look(ctx context.Context, a account) (found, error) {
 	c, err := s.client(a)
 	if err != nil {
@@ -353,7 +325,6 @@ func (s *Service) look(ctx context.Context, a account) (found, error) {
 	return f, err
 }
 
-// refresh reads the calendars of an account again.
 func (s *Service) refresh(ctx context.Context, a account) (account, error) {
 	f, err := s.look(ctx, a)
 	if err != nil {
@@ -362,15 +333,14 @@ func (s *Service) refresh(ctx context.Context, a account) (account, error) {
 	return s.keep(ctx, a, f)
 }
 
-// keep saves the calendars that were found with the sign-in of a.
 func (s *Service) keep(ctx context.Context, a account, f found) (account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now, err := s.account(ctx, a.ID) // it may have changed or gone meanwhile
+	now, err := s.account(ctx, a.ID)
 	if err != nil {
 		return a, err
 	}
-	if now.login() != a.login() { // these are the calendars of the old sign-in
+	if now.login() != a.login() {
 		return now, nil
 	}
 	s.stMu.Lock()
@@ -387,7 +357,6 @@ func (s *Service) keep(ctx context.Context, a account, f found) (account, error)
 	return now, nil
 }
 
-// fresh is an account whose list of calendars is not older than ten minutes.
 func (s *Service) fresh(ctx context.Context, id string) (account, error) {
 	a, err := s.account(ctx, id)
 	if err != nil {
@@ -402,7 +371,6 @@ func (s *Service) fresh(ctx context.Context, id string) (account, error) {
 	return s.refresh(ctx, a)
 }
 
-// Input adds an account or changes one; fields that are nil stay.
 type Input struct {
 	Provider *string   `json:"provider"`
 	Server   *string   `json:"server"`
@@ -413,8 +381,6 @@ type Input struct {
 	Default  *string   `json:"defaultCalendar"`
 }
 
-// Set adds an account (id "") or changes one. The server is asked before
-// anything is kept. An *httpx.Error is something the user can put right.
 func (s *Service) Set(ctx context.Context, id string, in Input) (Account, error) {
 	if err := s.keepKnownBots(ctx, &in); err != nil {
 		return Account{}, err
@@ -436,8 +402,6 @@ func (s *Service) Set(ctx context.Context, id string, in Input) (Account, error)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The server took its time, and another change may have been saved
-	// meanwhile. So only what this change is about goes over it.
 	if id != "" {
 		if was, err = s.account(ctx, id); err != nil {
 			return Account{}, err
@@ -473,7 +437,6 @@ func (s *Service) Set(ctx context.Context, id string, in Input) (Account, error)
 	return s.view(a), nil
 }
 
-// keepKnownBots takes bots out of an Input that were deleted meanwhile.
 func (s *Service) keepKnownBots(ctx context.Context, in *Input) error {
 	if in.BotIDs == nil {
 		return nil
@@ -492,7 +455,6 @@ func (s *Service) keepKnownBots(ctx context.Context, in *Input) error {
 	return nil
 }
 
-// toChange is the account that an Input is for; id "" is a new one.
 func (s *Service) toChange(ctx context.Context, id string, in Input) (account, error) {
 	if id != "" {
 		return s.account(ctx, id)
@@ -504,7 +466,6 @@ func (s *Service) toChange(ctx context.Context, id string, in Input) (account, e
 	return account{ID: domain.NewID(), CreatedAt: s.Now().UTC(), Provider: p.ID, Server: p.Server, BotIDs: []string{}}, nil
 }
 
-// apply puts the fields that are given into an account.
 func (in Input) apply(was account) (account, error) {
 	a := was
 	a.broken = false
@@ -529,7 +490,6 @@ func (in Input) apply(was account) (account, error) {
 		return a, httpx.Err(400, "user", "Enter the user name.", "")
 	}
 	password := strings.TrimSpace(domain.Deref(in.Password))
-	// The old password belongs to the old server.
 	if password == "" && (was.Password == "" || a.Server != was.Server || a.User != was.User) {
 		return a, httpx.Err(400, "password", "Enter the password.", "")
 	}
@@ -556,7 +516,6 @@ func (in Input) checkDefault(a account) error {
 	return nil
 }
 
-// signIn asks the server for the calendars before an account is kept.
 func (s *Service) signIn(ctx context.Context, a account) (found, error) {
 	c, err := s.client(a)
 	if err != nil {
@@ -578,9 +537,6 @@ func (s *Service) signIn(ctx context.Context, a account) (found, error) {
 	return f, nil
 }
 
-// tellApart refuses an account that is there already and a name that another
-// one has: bots tell the accounts apart by it. A name that the user did not
-// choose gets the user name behind it.
 func (s *Service) tellApart(ctx context.Context, a *account, in Input) error {
 	all, err := s.accounts(ctx)
 	if err != nil {
@@ -611,7 +567,6 @@ func defaultName(a account) string {
 	return "Calendar"
 }
 
-// Delete forgets an account. The calendars stay on the server.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	s.mu.Lock()
 	there, err := s.Store.TakeSetting(ctx, prefix+id)
@@ -630,8 +585,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// Check reads the calendars of an account now. What is wrong with the server
-// is in its status.
 func (s *Service) Check(ctx context.Context, id string) (Account, error) {
 	a, err := s.account(ctx, id)
 	if err != nil {
@@ -645,9 +598,6 @@ func (s *Service) Check(ctx context.Context, id string) (Account, error) {
 	return s.view(a), nil
 }
 
-// ForBot lists the accounts that the user gave a bot. "" is Acorn itself: it
-// may read all of them, and also gets one that cannot be opened, so that it
-// can say so.
 func (s *Service) ForBot(ctx context.Context, botID string) ([]apple.Account, error) {
 	l, err := s.accounts(ctx)
 	var out []apple.Account

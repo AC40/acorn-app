@@ -27,7 +27,6 @@ struct AcornEntry: TimelineEntry {
     var answer: WidgetAnswer?
 }
 
-/// Asks the server, and falls back to what the app saved.
 enum GlanceTimeline {
     static func entries(chatId: String? = nil) async -> Timeline<AcornEntry> {
         let now = Date()
@@ -35,16 +34,13 @@ enum GlanceTimeline {
         AcornTheme.useShared()
         let answer = SharedSpace.current.read(.widgetAnswer, as: WidgetAnswer.self).flatMap { $0.isFresh(at: now) ? $0 : nil }
         var entries = [AcornEntry(date: now, result: result, chatId: chatId, answer: answer)]
-        // A routine that ran, or a request that ran out, leaves by itself.
         var turns = (result.glance?.routines.compactMap(\.nextRunAt) ?? []) + (result.glance?.approvals.compactMap(\.expiresAt) ?? [])
         if let answer { turns.append(answer.at + WidgetAnswer.life) }
         for d in turns.sorted().filter({ $0 > now && $0 < now + 3600 }).prefix(5) { entries.append(AcornEntry(date: d + 1, result: result, chatId: chatId, answer: answer)) }
-        // The app asks for a new timeline itself while it runs. This is for the rest of the time.
         let pause: TimeInterval = switch result { case .ready(_, isLive: true): 20 * 60; case .ready, .unreachable: 10 * 60; default: 60 * 60 }
         return Timeline(entries: entries, policy: .after(now + pause))
     }
 
-    /// For the widget gallery: made-up bots, never the user's.
     static var sample: Glance {
         func face(_ i: Int) -> Avatar { Avatar(colors: AcornColor.blobPalettes[i], seed: 11 * i + 5) }
         let now = Date(), morning = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: now + 86_400) ?? now
@@ -83,7 +79,6 @@ struct BotProvider: AppIntentTimelineProvider {
     }
 }
 
-/// `AcornWidgetView` in the size the system asks for.
 struct AcornWidgetEntryView: View {
     var kind: WidgetKind
     var entry: AcornEntry

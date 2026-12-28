@@ -46,7 +46,6 @@ func TestPageDataOverHTTP(t *testing.T) {
 	value := full.Collection.Columns[1].ID
 	row := full.Rows[0]
 
-	// One page cannot reach the data of another, by name or by id.
 	var other struct{ Collections []domain.Collection }
 	h.do("GET", "/api/pages/"+two+"/data", nil, 200, &other)
 	for _, ref := range []string{"two-data", other.Collections[0].ID} {
@@ -55,7 +54,6 @@ func TestPageDataOverHTTP(t *testing.T) {
 		h.do("DELETE", base+"/"+ref, nil, 404, nil)
 	}
 
-	// The bot changes the cell; the user's edit from version 1 is refused and says why.
 	if _, err := h.app.Pages.UpdateRows(ctx, one, "one-data", []pages.RowEdit{{ID: row.ID, Version: 1, Cells: map[string]any{"Value": 20.0}}}, pages.Actor{Author: threads.BotAuthor(b)}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +72,6 @@ func TestPageDataOverHTTP(t *testing.T) {
 	if body := string(h.do("PATCH", base+"/one-data/rows", edit(3, "much"), 400, nil)); !strings.Contains(body, "needs a number") {
 		t.Fatalf("bad value %s", body)
 	}
-	// The names of the bot's tools are not for people.
 	for _, c := range []struct {
 		method, want string
 		rows         []any
@@ -86,7 +83,6 @@ func TestPageDataOverHTTP(t *testing.T) {
 			t.Errorf("%s, want %s", body, c.want)
 		}
 	}
-	// Adding with the same id twice adds once.
 	for range 2 {
 		ev = domain.PageDataEvent{}
 		h.do("POST", base+"/one-data/rows", map[string]any{"rows": []any{map[string]any{"id": "abc12345", "cells": map[string]any{"Name": "New"}}}}, 200, &ev)
@@ -109,7 +105,6 @@ func TestPageDataOverHTTP(t *testing.T) {
 		t.Fatalf("changes %+v", chs)
 	}
 
-	// Buttons: confirm first, then the message goes to the bot.
 	key := all.Actions[0].Key
 	if b := string(h.do("POST", "/api/pages/"+one+"/actions/"+key+"/run", map[string]any{}, 409, nil)); !strings.Contains(b, "confirm_required") {
 		t.Fatal(b)
@@ -130,7 +125,6 @@ func TestPageDataOverHTTP(t *testing.T) {
 		return r != nil && r.State == "done"
 	})
 
-	// An older app reads pages as before.
 	var pg map[string]json.RawMessage
 	h.do("GET", "/api/pages/"+one, nil, 200, &pg)
 	if string(pg["version"]) != "1" {

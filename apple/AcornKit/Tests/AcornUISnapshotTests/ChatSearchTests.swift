@@ -14,7 +14,6 @@ struct ChatSearchTests {
         bot.name = "Zoë"
         bot.role = "Gardener"
         store.apply(.botUpdated(bot))
-        // The keyboard of the iPhone adds a space after a word it completed.
         #expect(store.chats(matching: "Zoë ").map(\.id) == [bot.id])
         #expect(store.chats(matching: "zoe").map(\.id) == [bot.id])
         #expect(store.chats(matching: "garden").map(\.id).contains(bot.id))
@@ -36,7 +35,6 @@ struct ChatSearchTests {
 @MainActor
 @Suite("The end of a long search")
 struct SearchEndTests {
-    /// A server with more pages than the list takes.
     private struct Many: HTTPTransport {
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             guard r.url!.path == "/api/pages" else { return try await FixtureTransport().send(r) }

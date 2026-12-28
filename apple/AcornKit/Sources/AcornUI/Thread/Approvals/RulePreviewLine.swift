@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// "Would have matched 12 requests in the last 30 days", and which ones.
 struct RulePreviewLine: View {
-    /// The rule as it would be saved; nil while there is none yet.
     var input: ApprovalRuleInput?
     @Environment(AcornStore.self) private var store
     @State private var preview: RulePreview?
@@ -90,7 +88,6 @@ struct RulePreviewLine: View {
 
     private func load() async {
         guard let input else { return }
-        // The first answer at once; then wait until the typing stops.
         if preview != nil || error != nil {
             try? await Task.sleep(for: .milliseconds(350))
             if Task.isCancelled { return }
@@ -107,7 +104,6 @@ struct RulePreviewLine: View {
 }
 
 extension RuleScope {
-    /// The rule this choice makes, to ask what it would have matched.
     func previewInput(_ choices: [RuleChoice], bot: String, action: RuleAction = .allow) -> ApprovalRuleInput? {
         guard let c = choices.first(where: { $0.id == choice }) else { return nil }
         return ApprovalRuleInput(botId: allBots ? nil : bot, match: c.match, action: action, description: "")

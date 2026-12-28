@@ -4,26 +4,23 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// The controls for Control Center, the Lock Screen and the Action button.
-// The kinds must not change: the user's controls would disappear.
-
-/// The chosen bot with its name of today; without a choice the one that was
-/// active last.
 struct ControlBotProvider: AppIntentControlValueProvider {
     func previewValue(configuration: ControlBotIntent) -> BotEntity? { configuration.bot }
 
     func currentValue(configuration: ControlBotIntent) async throws -> BotEntity? {
-        // The app lock hides names, also in Control Center.
-        if IntentWorld.space.settings.lock.hidesOutside { return configuration.bot.map { BotEntity(hidden: $0.id) } }
-        guard let chats = try? await IntentWorld.chats() else { return configuration.bot }
-        if let chosen = configuration.bot { return chats.first { $0.id == chosen.id }.map(BotEntity.init) ?? chosen }
-        return chats.first { !$0.isGroup && !$0.away }.map(BotEntity.init)
+        let hidesNames = IntentWorld.space.settings.lock.hidesOutside
+        switch await ControlBot.find(chosen: configuration.bot?.id, hidesNames: hidesNames, chats: { try await IntentWorld.chats() }) {
+        case .nobody: return nil
+        case .nameless(let id): return BotEntity(hidden: id)
+        case .asChosen: return configuration.bot
+        case .named(let chat): return BotEntity(chat)
+        }
     }
 }
 
 struct TalkControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        AppIntentControlConfiguration(kind: "app.acorn.control.talk", provider: ControlBotProvider()) { bot in
+        AppIntentControlConfiguration(kind: ControlKind.talk.id, provider: ControlBotProvider()) { bot in
             ControlWidgetButton(action: TalkControlIntent(bot: bot?.id ?? "")) {
                 Label(bot.map { String(localized: "Talk to \($0.name)") } ?? String(localized: "Talk to a Bot"), systemImage: "waveform")
                     .controlWidgetActionHint(bot.map { String(localized: "Talk to \($0.name)") } ?? String(localized: "Talk to a Bot"))
@@ -37,7 +34,7 @@ struct TalkControl: ControlWidget {
 
 struct AskControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        AppIntentControlConfiguration(kind: "app.acorn.control.ask", provider: ControlBotProvider()) { bot in
+        AppIntentControlConfiguration(kind: ControlKind.ask.id, provider: ControlBotProvider()) { bot in
             ControlWidgetButton(action: AskControlIntent(bot: bot?.id ?? "")) {
                 Label(bot.map { String(localized: "Ask \($0.name)") } ?? String(localized: "Ask a Bot"), systemImage: "bubble.left.fill")
                     .controlWidgetActionHint(bot.map { String(localized: "Ask \($0.name)") } ?? String(localized: "Ask a Bot"))
@@ -51,7 +48,7 @@ struct AskControl: ControlWidget {
 
 struct RecordControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "app.acorn.control.record") {
+        StaticControlConfiguration(kind: ControlKind.record.id) {
             ControlWidgetButton(action: RecordTalkIntent()) {
                 Label("Record a Talk", systemImage: "record.circle")
                     .controlWidgetActionHint("Record a Talk")

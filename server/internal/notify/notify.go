@@ -1,6 +1,3 @@
-// Package notify creates inbox notifications (bots via notify_user, routine
-// results), publishes them to clients, and brings back those that the user put
-// off for a while.
 package notify
 
 import (
@@ -14,19 +11,16 @@ import (
 	"acorn/internal/store"
 )
 
-// Service creates notifications.
 type Service struct {
 	store *store.Store
 	bus   events.Publisher
-	wake  chan struct{} // the next snooze may end earlier than Run thinks
+	wake  chan struct{}
 }
 
-// New returns a service. Run must be started to end snoozes.
 func New(s *store.Store, bus events.Publisher) *Service {
 	return &Service{store: s, bus: bus, wake: make(chan struct{}, 1)}
 }
 
-// Notify stores and publishes a notification.
 func (s *Service) Notify(ctx context.Context, botID, title, body string, itemID *string) (domain.Notification, error) {
 	n := domain.Notification{ID: domain.NewID(), BotID: botID, Title: domain.Truncate(strings.TrimSpace(title), 200),
 		Body: domain.Truncate(strings.TrimSpace(body), 4000), ItemID: itemID, CreatedAt: domain.Now()}
@@ -37,7 +31,6 @@ func (s *Service) Notify(ctx context.Context, botID, title, body string, itemID 
 	return n, nil
 }
 
-// Snooze hides a notification until a time, or shows it again (nil).
 func (s *Service) Snooze(ctx context.Context, id string, until *time.Time) (domain.Notification, error) {
 	if err := s.store.SnoozeNotification(ctx, id, until); err != nil {
 		return domain.Notification{}, err
@@ -53,7 +46,6 @@ func (s *Service) Snooze(ctx context.Context, id string, until *time.Time) (doma
 	return n, err
 }
 
-// Run ends snoozes until ctx ends.
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	for {
 		wait, err := s.endSnoozes(ctx)
@@ -72,9 +64,6 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	}
 }
 
-// endSnoozes ends the snoozes that are over and returns how long to sleep:
-// at most a minute, because the computer may have slept, and a full minute
-// after an error.
 func (s *Service) endSnoozes(ctx context.Context) (time.Duration, error) {
 	now := domain.Now()
 	back, err := s.store.WakeNotifications(ctx, now)

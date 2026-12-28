@@ -7,19 +7,14 @@ import AcornUI
 @main
 struct AcornPhoneApp: App {
     @State private var app: AppModel
-    /// Calendar, contacts, … of this iPhone for bots.
     private let apple = AppleDataController.system()
     @Environment(\.scenePhase) private var phase
 
     init() {
-        // UI tests start signed out. This only forgets saved servers; there is no demo mode.
         if ProcessInfo.processInfo.arguments.contains("--uitest-reset") {
             AppModel.forgetAllAccounts()
         }
         let app = AppModel()
-        // System notifications while the app runs and is connected (there is
-        // no server push yet). Not in UI or unit tests: the permission
-        // question would cover the screen.
         let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--uitest") }
         if !testing {
@@ -31,7 +26,7 @@ struct AcornPhoneApp: App {
             app.notifier = notifier
             notifier.start()
             let system = SystemHub()
-            system.indexForSpotlight = SpotlightIndex.update
+            system.showInSpotlight = SpotlightIndex.show
             system.start(app: app)
             app.recordings.recorder = AppRecorder()
             UsageNumbers.shared.start()
@@ -52,15 +47,11 @@ struct AcornPhoneApp: App {
         }
         .commands { AcornCommands(app: app) }
         .onChange(of: phase) { _, now in
-            // iOS stops the app some seconds after it leaves the screen. The
-            // server must know, so that a bot says "open Acorn" at once.
             if now == .background {
                 apple.setAwake(false)
                 BackgroundRefresh.plan()
             } else if now == .active { apple.setAwake(true) }
         }
-        // iOS wakes Acorn now and then, when it likes: shared things go out,
-        // and the widgets and the Live Activity get the latest.
         .backgroundTask(.appRefresh(BackgroundRefresh.id)) {
             await BackgroundRefresh.plan()
             await app.system?.refreshInBackground()
@@ -78,7 +69,6 @@ struct AcornPhoneApp: App {
     }
 }
 
-/// Lets a request that already runs finish when the app leaves the screen.
 @MainActor private final class AnswerTime {
     static let shared = AnswerTime()
     private var task = UIBackgroundTaskIdentifier.invalid

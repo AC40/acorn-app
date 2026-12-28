@@ -11,9 +11,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Undo takes a change back ("" = the user's last one). Cells that changed
-// again since then keep their newer value. Undoing an undo does the change
-// again. It returns the event and how many values stayed as they are.
 func (s *Service) Undo(ctx context.Context, pageID, ref, changeID string, by Actor) (domain.PageDataEvent, int, error) {
 	kept := 0
 	ev, err := s.changeAny(ctx, pageID, ref, by, true, func(e *edit) error {
@@ -59,7 +56,6 @@ func (s *Service) Undo(ctx context.Context, pageID, ref, changeID string, by Act
 	return ev, kept, err
 }
 
-// revert takes one op back and returns how many values it left alone.
 func (e *edit) revert(op domain.ChangeOp) (kept int, err error) {
 	switch op.Op {
 	case domain.OpDrop:
@@ -136,8 +132,6 @@ func (e *edit) revert(op domain.ChangeOp) (kept int, err error) {
 	return 0, fmt.Errorf("pages: cannot take back %q", op.Op)
 }
 
-// Changes lists the history of a collection, newest first, with the changed
-// cells as text.
 func (s *Service) Changes(ctx context.Context, pageID, ref string, f store.ChangeFilter) (domain.Collection, []domain.CollectionChange, error) {
 	c, err := s.Store.Collection(ctx, pageID, ref)
 	if err != nil {
@@ -153,7 +147,6 @@ func (s *Service) Changes(ctx context.Context, pageID, ref string, f store.Chang
 	return c, chs, nil
 }
 
-// fillDetails lists the cells a stored change touched.
 func (s *Service) fillDetails(ctx context.Context, c domain.Collection, ch *domain.CollectionChange) {
 	cols := map[string]domain.Column{}
 	for _, col := range c.Columns {

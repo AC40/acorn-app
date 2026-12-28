@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// How far something is, as a thin line.
 struct ProgressLine: View {
     var value: Double
     var body: some View {
@@ -15,12 +14,10 @@ struct ProgressLine: View {
     }
 }
 
-/// The steps of something that takes a while, with the one it is at.
 struct StepLine: View {
     var steps: [String]
     var current: Int
     var tint: Color
-    /// The current step is a state that lasts, not work: no ring.
     var rests = false
 
     var body: some View {

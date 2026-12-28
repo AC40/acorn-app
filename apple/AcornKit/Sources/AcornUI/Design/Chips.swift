@@ -2,13 +2,11 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// A rounded chip, used for brain, model and option pickers.
 struct Chip: View {
     var title: String
     var icon: String?
     var tint: Color?
     var isOn: Bool
-    /// An answer to choose: all of its text shows, on more lines when it is long.
     var wraps: Bool
 
     init(_ title: String, icon: String? = nil, tint: Color? = nil, isOn: Bool = false, wraps: Bool = false) {
@@ -28,12 +26,10 @@ struct Chip: View {
         .padding(.horizontal, 9).padding(.vertical, 4.5)
         .foregroundStyle(isOn ? AcornColor.accent : (tint ?? AcornColor.inkSecondary))
         let fill = isOn ? AcornColor.accentSoft : AcornColor.control, stroke = isOn ? AcornColor.accent.opacity(0.35) : AcornColor.hairline
-        // One line high it is a pill; higher, a box with round corners.
         if wraps { content.acornSurface(fill, radius: 12, stroke: stroke) } else { content.acornPill(fill, stroke: stroke) }
     }
 }
 
-/// The arrow at the end of a row that opens a page.
 struct RowChevron: View {
     var body: some View {
         Image(systemName: "chevron.right").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
@@ -41,7 +37,6 @@ struct RowChevron: View {
     }
 }
 
-/// The two arrows of a control that opens a list of choices.
 struct PopUpChevron: View {
     var body: some View {
         Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
@@ -49,10 +44,8 @@ struct PopUpChevron: View {
     }
 }
 
-/// Shows a keyboard shortcut like ⌘K.
 struct KeyCap: View {
     var keys: String
-    /// Darker, for a page where the keys are what the reader came for.
     var prominent: Bool
     init(_ keys: String, prominent: Bool = false) {
         self.keys = keys
@@ -68,22 +61,15 @@ struct KeyCap: View {
     }
 }
 
-/// A count badge.
 struct CountBadge: View {
-    /// What the count means. It decides the fill and the text that reads on it.
     enum Kind {
-        /// Something new.
         case news
-        /// Something waits for an answer.
         case waiting
-        /// New, but muted.
         case quiet
     }
 
     enum Size {
-        /// Beside one line of text.
         case small
-        /// In the chat list of the iPhone.
         case large
 
         @MainActor var height: CGFloat { textScaled(self == .small ? 17 : 22) }
@@ -117,7 +103,6 @@ struct CountBadge: View {
     }
 }
 
-/// A risk badge for approvals.
 struct RiskBadge: View {
     var risk: Risk
     init(_ risk: Risk) { self.risk = risk }
@@ -135,7 +120,6 @@ struct RiskBadge: View {
     }
 }
 
-/// On a row: a bot made this, not you.
 struct MadeByBotMark: View {
     var body: some View {
         Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
@@ -144,13 +128,10 @@ struct MadeByBotMark: View {
     }
 }
 
-/// A symbol on a softly tinted tile: what a row or a card starts with. 28
-/// points in lists and cards, 24 in dense lists, 22 for a tool call.
 struct SymbolTile: View {
     var symbol: String
     var tint: Color
     var size: CGFloat
-    /// Another ground than the soft tint (plain things stand on grey).
     var ground: Color?
     init(_ symbol: String, tint: Color, size: CGFloat = 28, ground: Color? = nil) {
         self.symbol = symbol
@@ -169,7 +150,6 @@ struct SymbolTile: View {
     }
 }
 
-/// A white symbol on a small tinted tile, as in the iPhone's Settings.
 struct IconTile: View {
     var symbol: String
     var tint: Color

@@ -2,24 +2,15 @@
 import Foundation
 import Speech
 
-/// Turns sound into words while it comes in.
 @MainActor
 protocol Recognizer: AnyObject, Sendable {
-    /// Gets ready. `onStep` tells about a longer step (a download).
     func prepare(onStep: @escaping @MainActor (String) -> Void) async throws
-    /// Starts; `onWords` gets the text of the piece being spoken and whether
-    /// it is final. A final piece never changes again. `onFailure`: it broke
-    /// off by itself and writes down nothing more.
     func start(onWords: @escaping @MainActor (_ text: String, _ isFinal: Bool) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) async throws
     nonisolated func feed(_ buffer: AVAudioPCMBuffer)
-    /// Writes down what is still open, then returns.
     func finish() async throws
     func cancel()
 }
 
-/// Apple's recognition on this device: nothing leaves it and it costs
-/// nothing. The newer model where the device has it, else the one of the
-/// system's keyboard.
 @MainActor
 final class DeviceRecognizer: Recognizer {
     private enum Module {
@@ -45,7 +36,6 @@ final class DeviceRecognizer: Recognizer {
         self.terms = terms
     }
 
-    /// The languages this device can write down.
     static func locales() async -> [Locale] {
         var all: [String: Locale] = [:]
         for l in await DictationTranscriber.supportedLocales { all[l.identifier(.bcp47)] = l }
@@ -127,19 +117,16 @@ final class DeviceRecognizer: Recognizer {
     }
 }
 
-/// Converts sound to the format the recognition wants and passes it on.
 private final class Feeder: @unchecked Sendable {
     let stream: AsyncStream<AnalyzerInput>
     private let out: AsyncStream<AnalyzerInput>.Continuation
     private let lock = NSLock()
-    /// Nil until the recognition says which format it wants.
     private var converter: SoundConverter?
 
     init() { (stream, out) = AsyncStream.makeStream() }
 
     func end() { out.finish() }
 
-    /// The microphone may run already, on a thread of its own.
     func want(_ format: AVAudioFormat) {
         lock.lock()
         defer { lock.unlock() }
@@ -153,7 +140,6 @@ private final class Feeder: @unchecked Sendable {
     }
 }
 
-/// "Hears" given words, one after another (see `SpeechStandIn`).
 @MainActor
 final class ScriptedRecognizer: Recognizer {
     private let words: [String]

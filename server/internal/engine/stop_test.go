@@ -11,8 +11,6 @@ import (
 	"acorn/internal/engine/fakeruntime"
 )
 
-// While the server stops, apps can still send. Nothing starts any more, and
-// what came in is answered after the next start, once.
 func TestMessagesThatComeDuringAStopWaitForTheNextStart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -55,7 +53,7 @@ func TestMessagesThatComeDuringAStopWaitForTheNextStart(t *testing.T) {
 	if _, err := s.eng.AskBare(s.ctx, all[0].ID, "system", "prompt", "test"); !errors.Is(err, engine.ErrStopped) {
 		t.Errorf("a question after the stop: %v", err)
 	}
-	s.eng.Stop() // whoever was started late would be waited for here
+	s.eng.Stop()
 	if it, err := s.store.Item(s.ctx, late.ID); err != nil || it.Status != domain.ItemQueued {
 		t.Errorf("the late message is %q (%v), want it to wait", it.Status, err)
 	}

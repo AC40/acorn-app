@@ -1,7 +1,6 @@
 import AcornBlob
 import SwiftUI
 
-/// The app's root: onboarding or the main UI for the platform.
 public struct AcornRootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
@@ -42,12 +41,11 @@ public struct AcornRootView: View {
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)
         #if os(iOS)
-        .onOpenURL { app.handle(url: $0) } // the Mac app takes links in its app delegate
+        .onOpenURL { app.handle(url: $0) }
         #endif
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                // Before the first unlock of an iPhone the keychain is closed.
                 if app.signInProblem != nil { app.readSignIn() }
                 app.store?.reconnectNow()
                 #if os(iOS)
@@ -67,9 +65,7 @@ public struct AcornRootView: View {
     private func main(_ store: AcornStore) -> some View {
         Group {
             #if os(macOS)
-            // Another server is another app window: a kept page has the store it was
-            // made with, and a page that loaded something once would keep showing it.
-            MacMainView().id(ObjectIdentifier(store))
+            MacMainView().rebuiltPerServer(store)
             #else
             VStack(spacing: 0) {
                 DemoBar()
@@ -77,10 +73,7 @@ public struct AcornRootView: View {
             }
             #endif
         }
-        // Not on a view that is made anew for each server: these see the bots of
-        // one server give way to those of the next.
-        .onChange(of: store.bots.map(\.id)) { old, new in app.botsChanged(from: old, to: new) }
-        .onChange(of: store.groups.map(\.id)) { _, new in app.groupsChanged(to: new) }
+        .followsChatsAcrossServers(store, app: app)
         .task(id: ObjectIdentifier(store)) {
             UpdateNotice.shared.isBusyHere = { [weak app] in app?.recordings.isRecording == true }
             await UpdateNotice.shared.watch(store)
@@ -89,9 +82,15 @@ public struct AcornRootView: View {
     }
 }
 
-// MARK: - Shared chrome
+extension View {
+    func rebuiltPerServer(_ store: AcornStore) -> some View { id(ObjectIdentifier(store)) }
 
-/// Errors over a page that has no `MainChrome`: a sheet, a full screen, Settings on the iPhone.
+    fileprivate func followsChatsAcrossServers(_ store: AcornStore, app: AppModel) -> some View {
+        onChange(of: store.bots.map(\.id)) { old, new in app.botsChanged(from: old, to: new) }
+            .onChange(of: store.groups.map(\.id)) { _, new in app.groupsChanged(to: new) }
+    }
+}
+
 struct ErrorsOnTop: ViewModifier {
     @Environment(AcornStore.self) private var store
     func body(content: Content) -> some View {
@@ -99,7 +98,6 @@ struct ErrorsOnTop: ViewModifier {
     }
 }
 
-/// Error toast + offline banner around the main content.
 struct MainChrome<Content: View>: View {
     @Environment(AcornStore.self) private var store
     @ViewBuilder var content: Content
@@ -123,20 +121,16 @@ struct MainChrome<Content: View>: View {
                 MeetingStrips()
                 content
             }
-            // With a bar on top the page no longer reaches under the title bar.
             .background(AcornColor.canvas.ignoresSafeArea())
             #endif
         }
         .overlay(alignment: .top) {
-            // The transition sets its own curves; this only makes it run.
             ErrorToast(store.lastError, clear: store.clearError).animation(Motion.enter, value: store.lastError)
         }
-        // The offline banner opens in place and pushes the content down.
         .animation(Motion.standard, value: store.streamState)
     }
 }
 
-/// Shows ⌘K while it is open. A view of its own, so that the window is not built again for it.
 struct PaletteHost: View {
     @Environment(AppModel.self) private var app
 
@@ -146,36 +140,21 @@ struct PaletteHost: View {
 }
 
 #if os(macOS)
-// MARK: - Mac
 
-/// Sidebar · thread · inspector.
 public struct MacMainView: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var columns = NavigationSplitViewVisibility.all
-    /// The inspector needs room next to the sidebar and a readable thread.
-    /// In a narrower window it would push both out of the window.
     @State private var windowSize = CGSize(width: 1240, height: 820)
     private var windowWidth: CGFloat { windowSize.width }
     private var inspectorFits: Bool { windowWidth >= 1040 }
-    /// For the title of a chat: the window without the sidebar and the buttons beside it.
     private var titleRoom: CGFloat { max(120, windowWidth - 400) }
-    /// The faces of a group stand beside its title: not where they would reach the panel or the buttons.
     private var facesRoom: CGFloat { windowWidth - 270 - (showsPanel ? 370 : 120) - 400 }
-    /// A task's thread is wider than the details.
     private var taskFits: Bool { windowWidth >= 1140 }
-    /// Below this the sidebar hides itself, so that a page keeps a readable
-    /// width in a window tiled to half a screen. It comes back when there is
-    /// room again, unless the reader hid it.
     private static let sidebarFitsFrom: CGFloat = 900
-    /// The reader can still open the sidebar in a narrower window. Both columns
-    /// then share it: the two minimums together are never more than the
-    /// smallest window (640), or the split view slides out of it at both sides.
     nonisolated static let sidebarMinWidth: CGFloat = 220
     nonisolated static let pageMinWidth: CGFloat = 400
-    /// The system's distance around the sidebar's glass, on top of its width.
     nonisolated static let sidebarMargin: CGFloat = 8
-    /// The widest sidebar that leaves the page its minimum.
     nonisolated static func sidebarMaxWidth(window: CGFloat) -> CGFloat { min(340, max(sidebarMinWidth, window - pageMinWidth - sidebarMargin)) }
     private var showsPanel: Bool { app.panel != nil ? taskFits : app.showsInspector && hasDetails && inspectorFits }
     @State private var panelEcho = PanelEcho()
@@ -212,8 +191,6 @@ public struct MacMainView: View {
         // reports its own, too wide, size to SwiftUI.
         .background { WindowSizeReader { size in if abs(size.width - windowSize.width) > 0.5 || abs(size.height - windowSize.height) > 0.5 { windowSize = size } } }
         .onChange(of: windowWidth < Self.sidebarFitsFrom, initial: true) { _, narrow in
-            // At once, while the window is being resized. Only here: the
-            // reader's own switch below is animated.
             var atOnce = Transaction(animation: nil)
             atOnce.disablesAnimations = true
             withTransaction(atOnce) {
@@ -227,14 +204,12 @@ public struct MacMainView: View {
             }
         }
         .onChange(of: inspectorFits, initial: true) { app.panelFits = inspectorFits }
-        // Slides as with the button in the title bar.
         .onChange(of: app.sidebarToggleToken) {
             sidebarAutoHidden = false
             withAnimation(Motion.standard) { columns = columns == .detailOnly ? .all : .detailOnly }
         }
         .onAppear {
             app.openSettingsWindow = { [openSettings] in openSettings() }
-            // Set already in tests, which have no window scenes.
             if app.openChatWindow == nil { app.openChatWindow = { [openWindow] id in openWindow(id: ChatWindow.id, value: id) } }
             if app.openPageWindow == nil { app.openPageWindow = { [openWindow] id in openWindow(id: PageWindow.id, value: id) } }
             if app.showMainWindow == nil { app.showMainWindow = { [openWindow] in openWindow(id: "main") } }
@@ -252,19 +227,13 @@ public struct MacMainView: View {
         .sheet(isPresented: $app.showsShortcuts) { ShortcutsSheet().environment(\.macWindowSize, windowSize) }
         .overlay(alignment: .bottom) { NoticeToast() }
         .chatSheets()
-        // Over the message field in a thread, near the edge on a page.
         .undoToasts(isRoot: true, bottom: hasDetails ? 92 : 20)
-        // Opened with ⌘K many times a day: it appears and goes at once, as
-        // Raycast and Spotlight do. A fade would make every use feel slow.
         .overlay { PaletteHost() }
-        // For the sheets of the pages too, such as a routine from the list.
         .environment(\.macWindowSize, windowSize)
     }
 
-    /// Larger text needs a wider side panel; not as much wider as the text.
     private static func panel(_ width: CGFloat) -> CGFloat { (width + textScaled(width)) / 2 }
 
-    /// A bot or a group is open: it has a side panel.
     private var hasDetails: Bool { app.currentChat != nil }
 
     private func kept(_ page: LibraryPage) -> some View {
@@ -282,8 +251,6 @@ public struct MacMainView: View {
             } else { switch app.selection {
             case .bot(let id), .group(let id):
                 if let chat = store.chat(id) { MacChatPage(chat: chat, titleRoom: titleRoom, facesRoom: facesRoom, besideDetails: showsPanel) } else { ChatNotFound() }
-            // The pages people go back to all day are kept like chats. Their
-            // title for the window is set here: a kept page is a view of its own.
             case .inbox, nil: KeptPage(id: "inbox") { InboxView() }.navigationTitle("Inbox")
             case .library(let page) where page == .routines || page == .tasks: kept(page)
             case .library(.files): kept(.files).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -294,16 +261,11 @@ public struct MacMainView: View {
         }
         .background { PageStage(keeper: keeper).ignoresSafeArea() }
         .background { PagesAhead(details: app.showsInspector && inspectorFits) }
-        // Each page has its own large title; the same name again in the
-        // toolbar was noise. The window keeps it for the Window menu.
         .toolbar(removing: .title)
         // The page takes the room there is. The inspector's split view adds
         // the sidebar's width to a page's own minimum; in a narrow window that
         // was more than the column, and the page stood off its middle.
         .frame(minWidth: 0, maxWidth: .infinity)
-        // One inspector for the window, not one per bot: its width and state
-        // stay put when you move between bots.
-        // A background task opens in its place.
         .inspector(isPresented: Binding(get: { showsPanel },
                                          set: { if panelEcho.isByHand, app.panel != nil ? taskFits : inspectorFits && hasDetails { app.showsSidePanel = $0 } })) {
             if let panel = app.panel {
@@ -312,8 +274,6 @@ public struct MacMainView: View {
                 ChatInspector(chat: chat).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
             }
         }
-        // Going from a page to a bot shows the inspector at once; sliding it
-        // in would reflow the thread while it opens.
         .onChange(of: showsPanel, initial: true) { panelEcho.changed = .now }
         .background { PanelKeeper(shows: showsPanel) }
         .transaction(value: hasDetails) { $0.animation = nil; $0.disablesAnimations = true }
@@ -338,8 +298,6 @@ public struct MacMainView: View {
                              sinceChange: Date.now.timeIntervalSince(changed))
     }
 
-    /// While the edge is dragged, or just after it was let go. Not right after
-    /// a change: a click on the app's switch ends with the mouse as well.
     nonisolated static func isByHand(pressed: Bool, afterMouse: Bool, sinceChange: TimeInterval) -> Bool {
         sinceChange > 1 && (pressed || afterMouse)
     }
@@ -364,7 +322,6 @@ struct PanelKeeper: NSViewRepresentable {
                 guard shows != oldValue else { return }
                 check?.cancel()
                 check = Task { [weak self] in
-                    // After the panel's own animation, and once more on a busy Mac.
                     for pause in [500, 1000] {
                         try? await Task.sleep(for: .milliseconds(pause))
                         guard !Task.isCancelled else { return }
@@ -388,7 +345,6 @@ struct PanelKeeper: NSViewRepresentable {
     }
 }
 
-/// Reports the size of the window a view is in, also while it is resized.
 struct WindowSizeReader: NSViewRepresentable {
     var onChange: (CGSize) -> Void
 
@@ -418,13 +374,10 @@ struct WindowSizeReader: NSViewRepresentable {
 }
 
 extension EnvironmentValues {
-    /// The size of the main window, for sheets that must fit inside it.
     @Entry var macWindowSize = CGSize(width: 1240, height: 820)
 }
 
 extension View {
-    /// A sheet at the size it was made for, smaller in a small window: a
-    /// sheet larger than its window hangs out of it. Never below the minimum.
     func macSheetFrame(width: CGFloat, height: CGFloat, minWidth: CGFloat, minHeight: CGFloat) -> some View {
         modifier(MacSheetFrame(width: width, height: height, minWidth: minWidth, minHeight: minHeight))
     }
@@ -435,26 +388,19 @@ private struct MacSheetFrame: ViewModifier {
     @Environment(\.macWindowSize) private var window
 
     func body(content: Content) -> some View {
-        // Larger text gets a larger sheet, where the window has the room.
         let grow = max(1, 1 + (TextScale.current - 1) * 0.6)
-        // The sheet hangs below the toolbar (52 points) and keeps a margin.
         content.frame(width: max(minWidth, min(width * grow, window.width - 40)),
                       height: max(minHeight, min(height * grow, window.height - 52 - 24)))
     }
 }
 
 extension View {
-    /// The system sets the font of sidebar rows itself; with another text
-    /// size the app does, and the row gets the height for it.
     @ViewBuilder func sidebarText() -> some View {
         if TextScale.current == 1 { self } else { frame(height: textScaled(24)) }
     }
 }
 
 extension Color {
-    /// This color, or on the selected row of a list the system's label color.
-    /// That one turns light when the list is focused and the row has the Mac's
-    /// accent color behind it, where the app's own colors cannot be read.
     func inRow(selected: Bool) -> AnyShapeStyle { selected ? AnyShapeStyle(.primary) : AnyShapeStyle(self) }
 }
 
@@ -482,15 +428,9 @@ struct Sidebar: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @FocusState private var focus: Part?
-    /// The Library as it is about to be while it closes: the titles and the
-    /// height follow it at once, the rows stay until the space has closed
-    /// (else they vanish and an empty gap shrinks).
     @State private var closing: LibraryPrefs?
     @State private var pinColumns = 3
 
-    /// The bots fill the top and scroll on their own; the library sits at
-    /// the bottom, above the search button and the server line. Two lists
-    /// that share one selection; the arrow keys go from one to the other.
     private enum Part { case top, library }
 
     var body: some View {
@@ -504,11 +444,9 @@ struct Sidebar: View {
         }
     }
 
-    /// Inbox, then the bots and groups, top to bottom: the order the arrow keys follow.
     private var topItems: [SidebarItem] { [.inbox] + app.visibleChats.map(\.sidebarItem) }
 
     private var topList: some View {
-        // A row that folds away leaves its page open.
         List(selection: Binding(get: { app.selection }, set: { if let item = $0 { app.selection = item } })) {
             Section {
                 sidebarRow(.inbox, String(localized: "Inbox"), "tray.fill", badge: store.inboxCount, waiting: !store.pendingApprovals.isEmpty, tint: store.pendingApprovals.isEmpty ? AcornColor.accent : AcornColor.amber)
@@ -523,7 +461,6 @@ struct Sidebar: View {
         .onKeyPress(.rightArrow) { stepPins(.right) }
         .onKeyPress(.downArrow) {
             if stepPins(.down) == .handled { return .handled }
-            // From any tile of the last row, when only pins are there.
             let onPin = pinSteps.below == nil && app.selection.map(pinSteps.pins.contains) == true
             guard onPin || app.selection == topItems.last, let first = app.library.visible.first else { return .ignored }
             app.selection = .library(first)
@@ -539,16 +476,12 @@ struct Sidebar: View {
     }
 
     private func stepPins(_ key: PinSteps.Key) -> KeyPress.Result {
-        // While a name is typed the arrows belong to the field.
         guard app.renamingChat == nil, let next = pinSteps.step(key, from: app.selection) else { return .ignored }
         app.selection = next
         return .handled
     }
 
-    /// Pinned pages under "Library", the others under "More" at the end.
-    /// Both fold with a click on their title; a page that folds away stays open.
     private var libraryList: some View {
-        // Rows from what is shown; titles and height from where it is going.
         let prefs = app.library
         let target = closing ?? prefs
         return List(selection: Binding(get: { app.selection }, set: { if let item = $0 { app.selection = item } })) {
@@ -583,13 +516,9 @@ struct Sidebar: View {
         }
     }
 
-    /// The bots keep the larger part of the sidebar; what is left out of the library scrolls.
     private var libraryRoom: CGFloat { TextScale.current == 1 ? .infinity : max(160, windowSize.height * 0.38) }
 
-    /// Rows and section titles at the standard sidebar size: a row is 32
-    /// points, the first title 26, a later title 36 (it keeps a gap above).
     private static func libraryHeight(_ prefs: LibraryPrefs) -> CGFloat {
-        // Larger text makes them higher.
         let row = 8 + textScaled(24), title = 12 + textScaled(14)
         var height = title
         guard !prefs.folded else { return height }
@@ -600,9 +529,6 @@ struct Sidebar: View {
         return height
     }
 
-    /// Folds, opens, pins or unpins with the list's fold motion. Growing: the
-    /// rows are there at once and are uncovered as the list grows. Shrinking:
-    /// the rows slide under the footer first and go when the space has closed.
     private func change(_ edit: (inout LibraryPrefs) -> Void) {
         var next = closing ?? app.library
         edit(&next)
@@ -614,7 +540,6 @@ struct Sidebar: View {
             withAnimation(Motion.collapse, completionCriteria: .logicallyComplete) {
                 closing = next
             } completion: {
-                // A later click has taken over.
                 guard closing == next else { return }
                 app.libraryPrefs = next
                 closing = nil
@@ -622,7 +547,6 @@ struct Sidebar: View {
         }
     }
 
-    /// The open tasks, on a folded title that hides the Tasks row.
     private func tasksBadge(_ hidden: [LibraryPage]) -> some View {
         CountBadge(hidden.contains(.tasks) ? store.openTasks.count : 0)
     }

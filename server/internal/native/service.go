@@ -2,6 +2,7 @@ package native
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
@@ -15,31 +16,30 @@ import (
 	"acorn/internal/runtime"
 )
 
-// VoiceServerID is the id of the one speech server.
 const VoiceServerID = "voice-server"
 
-// byAddress reports whether a provider is set up with a base URL and may
-// have no key.
 func byAddress(kind string) bool {
 	return kind == domain.ProviderOpenAICompatible || kind == domain.ProviderVoiceServer
 }
 
-// ProviderRecord is a stored provider configuration. The store keeps the
-// key encrypted; this type carries it in clear text in memory only.
 type ProviderRecord struct {
 	ID        string
 	Name      string
 	Kind      string
 	BaseURL   string
-	APIKey    string
+	APIKey    string `json:"-"`
 	Enabled   bool
 	UpdatedAt time.Time
 }
 
-// KeyStore persists provider records. The store package implements it.
+func (r ProviderRecord) String() string {
+	r.APIKey = domain.Deref(keyHint(r.APIKey))
+	type shown ProviderRecord
+	return fmt.Sprintf("%+v", shown(r))
+}
+
 type KeyStore interface {
 	ListProviders(ctx context.Context) ([]ProviderRecord, error)
-	// GetProvider returns ok=false when the id is not stored.
 	GetProvider(ctx context.Context, id string) (rec ProviderRecord, ok bool, err error)
 	PutProvider(ctx context.Context, rec ProviderRecord) error
 	DeleteProvider(ctx context.Context, id string) error
@@ -65,28 +65,17 @@ func builtin(id string) (name, kind string, ok bool) {
 
 var customIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 
-// ServiceOptions configure the provider service.
 type ServiceOptions struct {
 	HTTPClient    *http.Client
 	ClientVersion string
-	// CheckVoice asks a provider of speech whether it takes its key. It is the
-	// voice package's own request: a key counts as good when calls can use it.
-	CheckVoice func(ctx context.Context, rec ProviderRecord) error
-	// OnChanged hears of a new key or address.
-	OnChanged func(id string)
-	// WindowOf is the context window of a model whose provider does not tell
-	// it; 0 = not known. Optional.
-	WindowOf func(model string) int
-	// Runtime is what every session gets next to its provider: prices, limits
-	// and the key for searches.
-	Runtime RuntimeOptions
+	CheckVoice    func(ctx context.Context, rec ProviderRecord) error
+	OnChanged     func(id string)
+	WindowOf      func(model string) int
+	Runtime       RuntimeOptions
 }
 
-// modelsTTL is how long model lists are cached.
 const modelsTTL = time.Hour
 
-// ProviderService manages API-key providers. Its methods match the
-// /api/providers endpoints.
 type ProviderService struct {
 	store KeyStore
 	opts  ServiceOptions
@@ -101,7 +90,6 @@ type modelCache struct {
 	models []domain.ModelInfo
 }
 
-// NewProviderService makes the service.
 func NewProviderService(store KeyStore, opts ServiceOptions) *ProviderService {
 	deps.Check("providers", opts, "HTTPClient", "OnChanged", "WindowOf")
 	if opts.HTTPClient == nil {
@@ -115,7 +103,6 @@ func keyHint(k string) *string {
 		return nil
 	}
 	if len(k) <= 8 {
-		// Too short to show any of it safely ("x" would show the whole key).
 		s := "…"
 		if len(k) > 4 {
 			s += k[len(k)-2:]
@@ -147,7 +134,6 @@ func (s *ProviderService) info(rec ProviderRecord, stored bool) domain.ProviderI
 	return info
 }
 
-// List returns the built-in providers (configured or not) and custom ones.
 func (s *ProviderService) List(ctx context.Context) ([]domain.ProviderInfo, error) {
 	recs, err := s.store.ListProviders(ctx)
 	if err != nil {
@@ -174,7 +160,6 @@ func (s *ProviderService) List(ctx context.Context) ([]domain.ProviderInfo, erro
 	return append(out, custom...), nil
 }
 
-// Get returns one provider.
 func (s *ProviderService) Get(ctx context.Context, id string) (domain.ProviderInfo, error) {
 	rec, ok, err := s.store.GetProvider(ctx, id)
 	if err != nil {
@@ -189,9 +174,6 @@ func (s *ProviderService) Get(ctx context.Context, id string) (domain.ProviderIn
 	return domain.ProviderInfo{}, &runtime.Problem{Code: "provider_not_found", Message: "There is no provider " + id + ".", Status: 404}
 }
 
-// Put creates or updates a provider. Custom ids are OpenAI-compatible and
-// need a base URL. The key is checked by listing models; a failure is
-// stored as lastError but does not reject the change.
 func (s *ProviderService) Put(ctx context.Context, id string, in domain.ProviderInput) (domain.ProviderInfo, error) {
 	rec, ok, err := s.store.GetProvider(ctx, id)
 	if err != nil {
@@ -253,8 +235,6 @@ func (s *ProviderService) Put(ctx context.Context, id string, in domain.Provider
 	return info, err
 }
 
-// checkVoiceAddress cleans the address of a provider of speech. ElevenLabs has
-// none of its own: calls would not use it.
 func checkVoiceAddress(rec *ProviderRecord) error {
 	switch rec.Kind {
 	case domain.ProviderElevenLabs:
@@ -269,7 +249,6 @@ func checkVoiceAddress(rec *ProviderRecord) error {
 	return nil
 }
 
-// Delete removes a provider's configuration.
 func (s *ProviderService) Delete(ctx context.Context, id string) error {
 	if err := s.store.DeleteProvider(ctx, id); err != nil {
 		return err
@@ -281,7 +260,6 @@ func (s *ProviderService) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// ProviderFor builds the API client for a stored provider.
 func (s *ProviderService) ProviderFor(ctx context.Context, id string) (Provider, ProviderRecord, error) {
 	rec, ok, err := s.store.GetProvider(ctx, id)
 	if err != nil {
@@ -296,10 +274,9 @@ func (s *ProviderService) ProviderFor(ctx context.Context, id string) (Provider,
 	return NewProvider(rec, s.opts.HTTPClient), rec, nil
 }
 
-// NewProvider returns the API client for a record.
 func NewProvider(rec ProviderRecord, client *http.Client) Provider {
 	if domain.ProviderPurpose(rec.Kind) == domain.PurposeVoice {
-		return nil // not a brain
+		return nil
 	}
 	if rec.Kind == domain.ProviderAnthropic {
 		return &Anthropic{BaseURL: rec.BaseURL, APIKey: rec.APIKey, Client: client}
@@ -311,7 +288,6 @@ func NewProvider(rec ProviderRecord, client *http.Client) Provider {
 	return &compat
 }
 
-// Models lists a provider's models (cached for modelsTTL).
 func (s *ProviderService) Models(ctx context.Context, id string) ([]domain.ModelInfo, error) {
 	s.mu.Lock()
 	c, ok := s.models[id]
@@ -322,7 +298,6 @@ func (s *ProviderService) Models(ctx context.Context, id string) ([]domain.Model
 	return s.askModels(ctx, id)
 }
 
-// askModels asks the provider for its models, which also checks the key.
 func (s *ProviderService) askModels(ctx context.Context, id string) ([]domain.ModelInfo, error) {
 	p, rec, err := s.ProviderFor(ctx, id)
 	if err != nil {
@@ -331,7 +306,6 @@ func (s *ProviderService) askModels(ctx context.Context, id string) ([]domain.Mo
 	voice := domain.ProviderPurpose(rec.Kind) == domain.PurposeVoice
 	var models []domain.ModelInfo
 	if voice {
-		// No models: checking the key is all there is to do.
 		err = s.opts.CheckVoice(ctx, rec)
 	} else {
 		models, err = p.Models(ctx)
@@ -362,7 +336,6 @@ func (s *ProviderService) askModels(ctx context.Context, id string) ([]domain.Mo
 	return models, nil
 }
 
-// contextWindow returns the cached window of a model (0 if unknown).
 func (s *ProviderService) contextWindow(id, model string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -386,7 +359,6 @@ func (s *ProviderService) knownWindow(kind, model string) int {
 	return defaultWindow(kind, model)
 }
 
-// Factory returns the runtime.Factory for Brain.Kind "api".
 func (s *ProviderService) Factory() runtime.Factory { return apiFactory{s} }
 
 type apiFactory struct{ s *ProviderService }

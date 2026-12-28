@@ -34,7 +34,6 @@ func (g github) check(c domain.EventConfig, keep *domain.EventConfig) error {
 	return nil
 }
 
-// fetch returns the latest events of each repository.
 func (g github) fetch(ctx context.Context, c domain.EventConfig) ([][]appevents.Event, error) {
 	token, err := g.secret(ctx, c.AccountID)
 	if err != nil {

@@ -17,13 +17,10 @@ import (
 	"acorn/internal/tools"
 )
 
-// Error is an error that a bot reads as the result of its call, and that
-// the user reads when Acorn itself asked (forUser).
 type Error struct {
-	What string // what happened
-	Todo string // what the user can do, as an order: "open Acorn on the Mac."
-	Next string // what the bot does then; the user never sees it
-	// Away: the device did not answer, so another one can be asked.
+	What string
+	Todo string
+	Next string
 	Away bool
 }
 
@@ -47,8 +44,6 @@ func (e Error) forUser() string {
 
 func errorf(format string, a ...any) error { return Error{What: fmt.Sprintf(format, a...)} }
 
-// DeviceTag is the short mark of a device in ids. Ids of the same event or
-// contact differ from device to device, so an id must lead back to its own.
 func DeviceTag(deviceID string) string {
 	h := sha256.Sum256([]byte(deviceID))
 	return strings.ToLower(base32.StdEncoding.EncodeToString(h[:])[:4])
@@ -61,7 +56,6 @@ func tagID(d Device, raw string) string {
 	return DeviceTag(d.ID) + "." + raw
 }
 
-// deviceOfID finds the device an id belongs to and the device's own id.
 func deviceOfID(devs []Device, id string) (Device, string, error) {
 	tag, raw, ok := strings.Cut(strings.TrimSpace(id), ".")
 	if !ok || raw == "" {
@@ -77,8 +71,6 @@ func deviceOfID(devs []Device, id string) (Device, string, error) {
 
 func isPhone(d Device) bool { return d.Platform == domain.PlatformIOS }
 
-// candidates returns the devices that can answer for a kind now, best first:
-// a Mac before an iPhone, because it stays reachable.
 func candidates(devs []Device, kind string) []Device {
 	var out []Device
 	for _, d := range devs {
@@ -98,8 +90,6 @@ func candidates(devs []Device, kind string) []Device {
 	return out
 }
 
-// ready tells whether a device can answer for a kind now. The error says why
-// not, and what the user can do.
 func (s *Service) ready(d Device, kind string) error {
 	switch st := d.Kinds[kind]; {
 	case !st.On:
@@ -150,8 +140,6 @@ func seen(d Device, now time.Time) string {
 	return fmt.Sprintf(" (last seen %d days ago)", int(ago.Hours()/24))
 }
 
-// unavailable is the error when no device can answer for a kind. It speaks
-// about the device that is closest to working; of two, the one seen last.
 func (s *Service) unavailable(devs []Device, kind string) error {
 	var best *Device
 	rank := func(d Device) int {
@@ -179,8 +167,6 @@ func (s *Service) unavailable(devs []Device, kind string) error {
 		return s.ready(*best, kind)
 	}
 	err := outOfReach(*best, s.Now())
-	// The device with the switch on is away, but another one is here now and
-	// only needs its switch.
 	for _, d := range devs {
 		if st, ok := d.Kinds[kind]; ok && !st.On && d.Online && d.Awake {
 			err.Todo += " Or use another device: " + turnedOff(d, kind).forUser()
@@ -190,7 +176,6 @@ func (s *Service) unavailable(devs []Device, kind string) error {
 	return err
 }
 
-// howToOffer says where a kind is turned on when no device offers it yet.
 func howToOffer(kind string) Error {
 	k := info(kind)
 	mac := "in Acorn on the Mac, Settings › Connections"
@@ -209,24 +194,22 @@ func howToOffer(kind string) Error {
 	return e
 }
 
-// request is one call to a device.
 type request struct {
-	call   tools.Call
-	kind   string
-	action string
-	params any
-	// device is what the model asked for (name or id), or "".
-	device string
-	write  bool
-	// appleOnly leaves the calendar accounts out.
+	call      tools.Call
+	kind      string
+	action    string
+	params    any
+	device    string
+	write     bool
 	appleOnly bool
-	// account does the same with a calendar account and fills in the answer.
-	// Each request of the kind Calendar has it.
-	account func(ctx context.Context, id string) error
+	account   func(ctx context.Context, id string) error
 }
 
-// devices returns the devices that can take a request, best first, or the
-// reason why there is none.
+func (r request) calendar(action string, account func(ctx context.Context, id string) error) request {
+	r.kind, r.action, r.account = Calendar, action, account
+	return r
+}
+
 func (s *Service) devices(ctx context.Context, r request) ([]Device, error) {
 	all, err := s.places(ctx, r)
 	if err != nil {
@@ -248,9 +231,6 @@ func (s *Service) devices(ctx context.Context, r request) ([]Device, error) {
 	return nil, errorf("There is no device named %q. Devices with Apple data: %s. Leave device out to use the best one.", r.device, orNone(names))
 }
 
-// ask sends a request to the best device. When a reading request gets no
-// answer from one device, the next one is tried. A change is never tried
-// twice: the first device may have done it.
 func (s *Service) ask(ctx context.Context, r request, out any) (Device, error) {
 	list, err := s.devices(ctx, r)
 	if err != nil {
@@ -266,8 +246,6 @@ func (s *Service) ask(ctx context.Context, r request, out any) (Device, error) {
 	return d, err
 }
 
-// owner finds the device an id came from, ready to answer, and the device's
-// own id.
 func (s *Service) owner(ctx context.Context, id string, r request) (Device, string, error) {
 	all, err := s.places(ctx, r)
 	if err != nil {
@@ -280,8 +258,6 @@ func (s *Service) owner(ctx context.Context, id string, r request) (Device, stri
 	return d, raw, s.ready(d, r.kind)
 }
 
-// askID sends a reading request to the device an id came from. p[key] gets
-// the device's own id.
 func (s *Service) askID(ctx context.Context, id, key string, p tools.Props, r request, out any) (Device, error) {
 	d, raw, err := s.owner(ctx, id, r)
 	if err != nil {
@@ -292,7 +268,6 @@ func (s *Service) askID(ctx context.Context, id, key string, p tools.Props, r re
 	return d, s.askDevice(ctx, d, r, out)
 }
 
-// askPage asks for a page of a list. A cursor leads back to its device.
 func (s *Service) askPage(ctx context.Context, p tools.Props, cursor string, r request, out any) (Device, error) {
 	if cursor == "" {
 		r.params = p
@@ -301,9 +276,6 @@ func (s *Service) askPage(ctx context.Context, p tools.Props, cursor string, r r
 	return s.askID(ctx, cursor, "cursor", p, r, out)
 }
 
-// create adds or sends something. The device is found before the user is
-// asked: a card for something that cannot be done wastes their time. It is
-// looked at again after, because an answer can take many minutes.
 func (s *Service) create(ctx context.Context, r request, c card, out any) (Device, error) {
 	list, err := s.devices(ctx, r)
 	if err != nil {
@@ -316,15 +288,12 @@ func (s *Service) create(ctx context.Context, r request, c card, out any) (Devic
 	return s.ask(ctx, r, out)
 }
 
-// target is part of the parameters of each change to something that exists.
 type target struct {
 	ID string `json:"id,omitempty"`
 }
 
 func (t *target) setID(id string) { t.ID = id }
 
-// change asks the user and then changes or deletes what the id names, on the
-// device that it came from.
 func (s *Service) change(ctx context.Context, id string, p interface{ setID(string) }, r request, c card, out any) (Device, error) {
 	if err := s.allow(ctx, r.call, c); err != nil {
 		return Device{}, err
@@ -366,7 +335,6 @@ func (s *Service) askDevice(ctx context.Context, d Device, r request, out any) e
 	return nil
 }
 
-// Error codes a device answers with.
 const (
 	codeOff        = "kind_off"
 	codePermission = "permission_denied"
@@ -384,8 +352,6 @@ func (s *Service) deviceError(d Device, r request, err error) error {
 			if de.Message == "" {
 				return notPermitted(d, r.kind)
 			}
-			// Automation (sending, new notes) has its own switch; the device
-			// names it.
 			return Error{What: de.Message, Next: "Do not try again before the user did this."}
 		case codeNotFound:
 			return Error{What: cmp.Or(de.Message, d.Name+" does not have it."), Next: "It may have been deleted or changed. Search again for the current id."}
@@ -407,7 +373,6 @@ func (s *Service) deviceError(d Device, r request, err error) error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	}
-	// An app without this feature answers in words, without a code.
 	return errorf("%s could not do this: %s", d.Name, err)
 }
 

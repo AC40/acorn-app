@@ -1,7 +1,5 @@
 import SwiftUI
 
-// What bots may use, and how each thing is right now: words and rules, no views.
-
 extension BotAbility {
     var title: String {
         switch self {
@@ -34,7 +32,6 @@ extension BotAbility {
     }
 }
 
-/// The groups that things a bot can use are shown in, everywhere the same.
 enum AccessGroup: String, CaseIterable, Identifiable {
     case abilities, services, mail, calendars, apple, secrets
     var id: String { rawValue }
@@ -56,14 +53,12 @@ enum AccessGroup: String, CaseIterable, Identifiable {
         case .services: store.connections.map { .connection($0.id) }
         case .mail: (store.mail?.accounts ?? []).map { .mail($0.id) }
         case .calendars: (store.calendarAccounts?.accounts ?? []).map { .calendars($0.id) }
-        // Only what some device offers, or what a bot has already.
         case .apple: AppleKind.allCases.filter { k in store.apple?.devices.contains { $0[k].on } == true || !store.bots(with: .apple(k)).isEmpty }.map(AccessItem.apple)
         case .secrets: store.secrets.map { .secret($0.id) }
         }
     }
 }
 
-/// How a thing is right now.
 struct AccessState: Equatable {
     enum Level { case works, waits, broken, off }
     var level: Level
@@ -84,15 +79,12 @@ extension AcornStore {
         case .ability(let a): a.title
         case .mail(let id): mail?.account(id)?.title ?? String(localized: "Mail account")
         case .calendars(let id): calendarAccounts?.account(id)?.name ?? String(localized: "Calendar account")
-        // Beside "Mail accounts", "Mail" alone would be unclear.
         case .apple(let k): k == .mail ? String(localized: "Mail app") : AppleKindInfo.of(k).title
         case .connection(let id): connections.first { $0.id == id }?.name ?? String(localized: "Connection")
         case .secret(let id): secrets.first { $0.id == id }?.name ?? String(localized: "Secret")
         }
     }
 
-    /// What tells two services or accounts with the same name apart: the
-    /// account of one, the address of the other. nil when the name is enough.
     func distinction(of item: AccessItem) -> String? {
         switch item {
         case .connection(let id):
@@ -152,7 +144,6 @@ extension AcornStore {
         }
     }
 
-    /// All that the access pages show, read again.
     func refreshAccess() async {
         async let c: Void = refreshConnections()
         async let s: Void = refreshSecrets()

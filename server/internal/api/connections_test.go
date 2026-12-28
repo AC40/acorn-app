@@ -27,7 +27,6 @@ func TestConnectionRecords(t *testing.T) {
 		t.Fatalf("%+v, calls %v", c, live.calls)
 	}
 
-	// What a change leaves out stays, and the running connection starts again.
 	id := c.ID
 	c = domain.Connection{}
 	h.do("PATCH", "/api/connections/"+id, map[string]any{"name": "Better"}, 200, &c)

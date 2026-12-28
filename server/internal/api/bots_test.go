@@ -13,8 +13,7 @@ func TestInstructionHistoryOverHTTP(t *testing.T) {
 	b := h.createBot("Ann", map[string]any{"instructions": "one"})
 	path := "/api/bots/" + b.ID
 	h.do("PATCH", path, map[string]any{"instructions": "two"}, 200, nil)
-	h.do("PATCH", path, map[string]any{"instructions": "two", "role": "x"}, 200, nil) // no new version
-	// Another bot changes them.
+	h.do("PATCH", path, map[string]any{"instructions": "two", "role": "x"}, 200, nil)
 	bob := h.createBot("Bob", nil)
 	if _, err := h.app.Bots.Update(auth.WithBot(t.Context(), bob.ID), b.ID, domain.BotInput{Instructions: domain.Ptr("three")}); err != nil {
 		t.Fatal(err)

@@ -51,7 +51,6 @@ func TestDiagnosticsKnowNamesInTheTrash(t *testing.T) {
 	}
 }
 
-// A text that may still hold a secret must not go out.
 func TestNoDiagnosticsWithoutTheSecrets(t *testing.T) {
 	t.Parallel()
 	a := opsApp(t)
@@ -89,7 +88,7 @@ func TestBackupCheck(t *testing.T) {
 	}
 	look(doctor.OK, "pending")
 	room := a.Backups.Disk
-	a.Backups.Disk = func(dir string) (backup.Disk, error) { a.Backups.Cancel(); return room(dir) } // while the backup is made
+	a.Backups.Disk = func(dir string) (backup.Disk, error) { a.Backups.Cancel(); return room(dir) }
 	if _, err := a.Backups.Make(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled backup: %v", err)
 	}

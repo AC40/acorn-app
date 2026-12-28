@@ -13,16 +13,10 @@ import (
 	"acorn/internal/skills"
 )
 
-// What a bot said about itself. The user sends the bot a prompt that the apps
-// hold (BotImportText in AcornKit) and pastes its answer: one JSON object.
-// Bots are loose with such a form, so it is read loosely: a text where a list
-// should be, a name in an object, words around the block.
-
-// answer is that object.
 type answer struct {
 	Name         looseText `json:"name"`
 	Role         looseText `json:"role"`
-	Description  looseText `json:"description"` // some say this for the role
+	Description  looseText `json:"description"`
 	Instructions looseText `json:"instructions"`
 	Memories     looseList `json:"memories"`
 	Routines     many[struct {
@@ -45,16 +39,13 @@ type answer struct {
 	} `json:"abilities"`
 }
 
-// maxBraces is how many places in a text are tried as the start of the object.
 const maxBraces = 200
 
 var curlyQuotes = strings.NewReplacer("“", `"`, "”", `"`, "„", `"`, "‘", "'", "’", "'")
 
-// fromAnswer reads the object out of a text. errNoBot: there is none.
 func fromAnswer(ctx context.Context, text string) (contents, error) {
 	a, ok := findAnswer(text)
 	if !ok {
-		// A chat app can have turned the quotes into curly ones.
 		if a, ok = findAnswer(curlyQuotes.Replace(text)); !ok {
 			return contents{}, errNoBot
 		}
@@ -110,7 +101,6 @@ func fromAnswer(ctx context.Context, text string) (contents, error) {
 	return c, nil
 }
 
-// findAnswer looks for the first object in a text that describes a bot.
 func findAnswer(text string) (answer, bool) {
 	at := 0
 	for range maxBraces {
@@ -140,7 +130,6 @@ func describesBot(keys map[string]json.RawMessage) bool {
 
 var notInName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// skillName makes a name that a skill may have out of any title.
 func skillName(title string) string {
 	name := strings.Trim(notInName.ReplaceAllString(strings.ToLower(title), "-"), "-")
 	if len(name) > skills.MaxNameLen {
@@ -149,8 +138,6 @@ func skillName(title string) string {
 	return name
 }
 
-// names cleans a list of names. secret is set when one of them looks like a
-// password or a key; that one is left out.
 func names(list []string, secret *bool) []string {
 	var out []string
 	for _, n := range list {
@@ -166,7 +153,6 @@ func names(list []string, secret *bool) []string {
 	return out
 }
 
-// looseText is a text, also when the bot wrote a list of lines or a number.
 type looseText string
 
 func (t *looseText) UnmarshalJSON(b []byte) error {
@@ -178,14 +164,12 @@ func (t *looseText) UnmarshalJSON(b []byte) error {
 		s = strings.Join(list, "\n")
 	case bytes.HasPrefix(b, []byte("{")) || bytes.HasPrefix(b, []byte("[")) || string(b) == "null":
 	default:
-		s = string(b) // a number, true
+		s = string(b)
 	}
 	*t = looseText(s)
 	return nil
 }
 
-// looseList is a list of texts, also when the bot wrote objects with a name
-// or a text in them, or one text with a line for each.
 type looseList []string
 
 func (l *looseList) UnmarshalJSON(b []byte) error {
@@ -222,7 +206,6 @@ func (l *looseList) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// looseBool is true also for "yes".
 type looseBool bool
 
 func (v *looseBool) UnmarshalJSON(b []byte) error {
@@ -233,8 +216,6 @@ func (v *looseBool) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// many is a list of objects. What is no object in it is left out, and
-// something else than a list is an empty one.
 type many[T any] []T
 
 func (m *many[T]) UnmarshalJSON(b []byte) error {

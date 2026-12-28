@@ -2,7 +2,6 @@ import AcornKit
 import Charts
 import SwiftUI
 
-/// A ```chart block of an answer, drawn like the charts of pages.
 struct InlineChartView: View {
     var chart: InlineChart
     @State private var picked: String?
@@ -18,7 +17,6 @@ struct InlineChartView: View {
         var tint: Color
     }
 
-    /// Rows may have the same name: the place makes them different.
     private var names: [String] { chart.labels.indices.map { "\($0)" } }
     private func tint(_ i: Int) -> Color { chart.series.count == 1 ? AcornColor.accent : PieChart.hues[i % PieChart.hues.count] }
 

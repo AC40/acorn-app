@@ -13,7 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// newUpdates lets the app update this server.
 func (a *App) newUpdates() *selfupdate.Service {
 	return selfupdate.New(selfupdate.Options{Store: a.Store, DataDir: a.Opts.DataDir, Version: api.Version, Log: a.Opts.Log,
 		Source: release.From(os.Getenv("ACORN_RELEASE_URL"), os.Getenv("ACORN_RELEASE_KEY")),
@@ -26,7 +25,6 @@ func (a *App) newUpdates() *selfupdate.Service {
 		}})
 }
 
-// busy names what a restart would interrupt.
 func (a *App) busy(ctx context.Context) ([]string, error) {
 	var out []string
 	bots, err := a.Store.Bots(ctx)

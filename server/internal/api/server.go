@@ -1,4 +1,3 @@
-// Package api serves the REST API and WebSocket of docs/PROTOCOL.md.
 package api
 
 import (
@@ -45,10 +44,8 @@ import (
 	"acorn/internal/voice"
 )
 
-// Version is the server version (set at build time with -ldflags).
 var Version = "0.4.5-dev"
 
-// Options wires the API to the services.
 type Options struct {
 	Store       *store.Store
 	Bus         *events.Bus
@@ -76,25 +73,22 @@ type Options struct {
 	Backups     *backup.Service
 	Doctor      *doctor.Service
 	Updates     *selfupdate.Service
-	BotFiles    *botfile.Service // bots as files, to give away and to take in
+	BotFiles    *botfile.Service
 	Diagnostics *Diagnostics
 
 	Agents      AgentService
 	Providers   ProviderService
 	Connections ConnectionService
-	Voice       *voice.Service // nil: the voice endpoints answer not_configured
+	Voice       *voice.Service
 
-	// FeatureChanged is told when the user turned a feature on or off.
 	FeatureChanged func(feature string, on bool)
 
-	DataDir string
-	Addr    string // where the server listens, e.g. ":7777"
-	// PublicURL is how browsers reach the server (OAuth callback). Optional.
+	DataDir   string
+	Addr      string
 	PublicURL string
 	Log       *slog.Logger
 }
 
-// Server is the HTTP API.
 type Server struct {
 	Options
 	mux     *http.ServeMux
@@ -103,24 +97,22 @@ type Server struct {
 	pairMu   sync.Mutex
 	pairFail []time.Time
 
-	glossary *voice.Glossary // names and terms; there even when voice calls are off
+	glossary *voice.Glossary
 
-	favoritesMu sync.Mutex // the list of favorite models
+	favoritesMu sync.Mutex
 
 	askedMu sync.Mutex
-	asked   map[string]time.Time // when an agent was last asked for its models
+	asked   map[string]time.Time
 
 	seenMu sync.Mutex
 	seen   map[string]time.Time
 
-	// streams ends when the server stops (EndStreams).
 	streams    context.Context
 	endStreams context.CancelFunc
 
-	forDevices []string // the routes as registered, for the test of rights.go
+	forDevices []string
 }
 
-// New builds the server and its routes.
 func New(o Options) *Server {
 	deps.Check("api", o, "Agents", "Providers", "Connections", "Voice", "Log")
 	if o.Log == nil {
@@ -132,49 +124,35 @@ func New(o Options) *Server {
 	return s
 }
 
-// Handler returns the root handler.
 func (s *Server) Handler() http.Handler { return s.logged(s.recoverer(compress(s.mux))) }
 
-// EndStreams ends the requests that have no end of their own: the live
-// connections of the apps, and what bots and calls have open. The server calls
-// it when it stops, after the turns have ended.
 func (s *Server) EndStreams() { s.endStreams() }
 
-// untilStop gives a request the end that EndStreams brings.
 func (s *Server) untilStop(r *http.Request) (*http.Request, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(r.Context())
 	off := context.AfterFunc(s.streams, cancel)
 	return r.WithContext(ctx), func() { off(); cancel() }
 }
 
-// public routes need no token.
 func (s *Server) public(pattern string, h httpx.HandlerFunc) {
 	s.mux.Handle(pattern, wrap(h))
 }
 
-// device routes need a device token.
 func (s *Server) device(pattern string, h httpx.HandlerFunc) { s.MountDevice(pattern, wrap(h)) }
 
-// bot routes need a bot token.
 func (s *Server) bot(pattern string, h httpx.HandlerFunc) {
 	s.mux.Handle(pattern, s.botAuth(wrap(h)))
 }
 
-// MountBot serves h under pattern with bot-token auth. For /mcp/bots/{id}
-// paths the token must belong to that bot. Use it for the Acorn MCP server
-// (internal/mcpx) and the connection gateway.
 func (s *Server) MountBot(pattern string, h http.Handler) { s.mux.Handle(pattern, s.botAuth(h)) }
 
-// MountDevice serves h under pattern with device-token auth.
 func (s *Server) MountDevice(pattern string, h http.Handler) {
 	s.forDevices = append(s.forDevices, pattern)
 	s.mux.Handle(pattern, s.deviceAuth(h))
 }
 
-// MountPublic serves h under pattern without auth.
 func (s *Server) MountPublic(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
 
-// wrap answers with the error of h in words for the user.
 func wrap(h httpx.HandlerFunc) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error { return inWords(h(w, r)) }
 }
@@ -197,9 +175,9 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 type ctxKey int
 
 const (
-	deviceNameKey ctxKey = iota // the name of the device that calls
-	rightsKey                   // what this device may do (domain.Rights)
-	sessionKey                  // the bot session that calls (domain.Session)
+	deviceNameKey ctxKey = iota
+	rightsKey
+	sessionKey
 )
 
 func bearer(r *http.Request) string {
@@ -211,8 +189,6 @@ func bearer(r *http.Request) string {
 	return ""
 }
 
-// notSignedIn is the answer to a token that was not found. A fault of the
-// database is not that: the app would take it for "signed out" and stop.
 func notSignedIn(err error) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return errUnauthorized
@@ -245,7 +221,6 @@ func (s *Server) deviceAuth(next http.Handler) http.Handler {
 	})
 }
 
-// touch updates last_seen_at at most once a minute per device.
 func (s *Server) touch(id string) {
 	now := time.Now()
 	s.seenMu.Lock()
@@ -276,11 +251,7 @@ func (s *Server) botAuth(next http.Handler) http.Handler {
 				return
 			}
 		}
-		// Which session calls stands in its token; what the call says about
-		// that does not count.
 		mcpx.SetSession(r.Header, session)
-		// A tool or a stream of a bot can wait for hours, and nobody reads the
-		// answer when the turns have ended.
 		r, done := s.untilStop(r)
 		defer done()
 		ctx := context.WithValue(auth.WithBot(r.Context(), session.BotID), sessionKey, session)
@@ -332,13 +303,11 @@ func (s *Server) routes() {
 	})
 }
 
-// Settings keys.
 const (
 	SettingServerName    = "server_name"
 	SettingSetupComplete = "setup_complete"
 )
 
-// abilities are what this server can do and an older one cannot (ServerInfo.Can).
 var abilities = []string{"bot-files", "files.organize", "memory-imports", "routines.week", "threads.export"}
 
 func (s *Server) serverInfo(ctx context.Context) domain.ServerInfo {
@@ -353,9 +322,8 @@ func (s *Server) serverInfo(ctx context.Context) domain.ServerInfo {
 		Can: abilities, Nightlies: s.Updates != nil && s.Updates.Nightlies(ctx)}
 }
 
-// info answers anyone. Where the server runs is only for paired devices.
 func (s *Server) info(w http.ResponseWriter, r *http.Request) error {
-	var d domain.Device // without rights for a stranger
+	var d domain.Device
 	if tok := bearer(r); tok != "" {
 		var err error
 		if d, err = s.knownDevice(r.Context(), tok); err != nil && !errors.Is(err, store.ErrNotFound) {

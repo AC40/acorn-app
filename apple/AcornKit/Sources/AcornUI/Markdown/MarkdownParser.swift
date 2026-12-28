@@ -1,30 +1,19 @@
 import AcornKit
 import Foundation
 
-/// Block-level markdown for chat: headings, paragraphs, lists (nested,
-/// ordered, tasks), fenced code, quotes, tables and rules. Inline syntax is
-/// handled by `AttributedString(markdown:)` when rendering.
-///
-/// The parser also decides which text is shown as something else (a link on
-/// its own line, a diagram): its result is kept, a view asks at each draw.
 nonisolated indirect enum MarkdownBlock: Hashable, Sendable {
     case heading(level: Int, text: String)
     case paragraph(String)
-    /// A paragraph that is one web address.
     case link(LinkLine)
     case list(ordered: Bool, start: Int, items: [MarkdownListItem])
     case code(language: String?, code: String, closed: Bool)
-    /// "> `command`": a command set apart, not a quotation.
     case command(String)
     case mermaid(String)
     case chart(InlineChart, source: String)
-    /// ```html show: a small result, to be looked at.
     case html(String)
-    /// A view of a page's data, or its buttons.
     case pageBlock(String)
     case quote([MarkdownBlock])
     case table(header: [String], alignments: [TableText.Alignment], rows: [[String]])
-    /// LaTeX on lines of its own.
     case math(String)
     case rule
 }
@@ -35,15 +24,12 @@ nonisolated struct MarkdownListItem: Hashable, Sendable {
 }
 
 nonisolated enum MarkdownParser {
-    /// Quotes and lists in each other. Nobody writes more levels, and each one
-    /// is a view in a view: a line of a thousand ">" would end the app.
     static let maxDepth = 12
 
     static func parse(_ text: String) -> [MarkdownBlock] {
         parse(text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")[...], depth: 0)
     }
 
-    /// A block and the line after it.
     private typealias Found = (block: MarkdownBlock, next: Int)
 
     private static func parse(_ lines: ArraySlice<String>, depth: Int) -> [MarkdownBlock] {
@@ -69,7 +55,6 @@ nonisolated enum MarkdownParser {
         return blocks + paragraphs(words)
     }
 
-    /// An address on a line of its own is a card, also right under a line of text.
     private static func paragraphs(_ lines: [String]) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var words: [String] = []
@@ -91,8 +76,6 @@ nonisolated enum MarkdownParser {
         return blocks
     }
 
-    // MARK: Code
-
     private static func code(_ lines: ArraySlice<String>, from start: Int) -> Found? {
         guard let fence = CodeFence(lines[start]) else { return nil }
         let indent = spaces(lines[start])
@@ -101,8 +84,6 @@ nonisolated enum MarkdownParser {
         return (fenced(fence.info, code, closed: end != nil), end.map { $0 + 1 } ?? lines.endIndex)
     }
 
-    /// What a block of code is shown as. One without its end is still being
-    /// written, and stays code until then.
     private static func fenced(_ info: String, _ code: String, closed: Bool) -> MarkdownBlock {
         let language = info.lowercased()
         let isResult = language.split(separator: " ").prefix(2) == ["html", "show"]
@@ -117,8 +98,6 @@ nonisolated enum MarkdownParser {
         return .code(language: isResult ? "html" : info.isEmpty ? nil : info, code: code, closed: closed)
     }
 
-    // MARK: Lines
-
     private static func math(_ lines: ArraySlice<String>, from start: Int) -> Found? {
         let text = lines[start].trimmingCharacters(in: .whitespaces)
         guard text.hasPrefix("$$") || text.hasPrefix("\\["), let (tex, next) = MathText.block(lines, from: start) else { return nil }
@@ -131,7 +110,6 @@ nonisolated enum MarkdownParser {
         let rest = text.dropFirst(level)
         guard (1...6).contains(level), rest.first.map({ $0 == " " }) ?? true else { return nil }
         var title = rest.trimmingCharacters(in: .whitespaces)
-        // "## Title ##" closes with marks of its own; the one of "C#" is a letter.
         let words = title.dropLast(title.reversed().prefix { $0 == "#" }.count)
         if words.last.map({ $0 == " " }) ?? true { title = words.trimmingCharacters(in: .whitespaces) }
         return (.heading(level: level, text: title), start + 1)
@@ -140,8 +118,6 @@ nonisolated enum MarkdownParser {
     private static func rule(_ lines: ArraySlice<String>, from start: Int) -> Found? {
         isRule(lines[start].trimmingCharacters(in: .whitespaces)) ? (.rule, start + 1) : nil
     }
-
-    // MARK: Quotes and tables
 
     private static func quote(_ lines: ArraySlice<String>, from start: Int, depth: Int) -> Found? {
         var inner: [String] = []
@@ -155,8 +131,6 @@ nonisolated enum MarkdownParser {
         return (command(in: blocks).map(MarkdownBlock.command) ?? .quote(blocks), start + inner.count)
     }
 
-    /// The command of a quote that holds nothing but one inline code span
-    /// ("> `git log`"), nil for any other quote.
     private static func command(in quote: [MarkdownBlock]) -> String? {
         guard quote.count == 1, case .paragraph(let p) = quote[0] else { return nil }
         let t = p.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,19 +143,14 @@ nonisolated enum MarkdownParser {
     private static func table(_ lines: ArraySlice<String>, from start: Int) -> Found? {
         guard lines[start].contains("|"), start + 1 < lines.endIndex, isTableSeparator(lines[start + 1]) else { return nil }
         let header = splitRow(lines[start])
-        /// As many cells as the header has.
         func fitted<T>(_ cells: [T], _ empty: T) -> [T] { header.indices.map { $0 < cells.count ? cells[$0] : empty } }
         let rows = lines[(start + 2)...].prefix { $0.contains("|") }.map { fitted(splitRow($0), "") }
         return (.table(header: header, alignments: fitted(splitRow(lines[start + 1]).map(alignment), .leading), rows: rows), start + 2 + rows.count)
     }
 
-    // MARK: Lists
-
     private struct Marker {
         var indent: Int
-        /// The number of an ordered item.
         var number: Int?
-        /// Where the words of the item start.
         var contentOffset: Int
     }
 
@@ -204,7 +173,6 @@ nonisolated enum MarkdownParser {
         var items: [MarkdownListItem] = []
         var content: [String] = []
         var blanks = 0
-        /// Code that is still open belongs to the item, whatever stands in it.
         var fence: CodeFence?
 
         func add(_ line: String) {
@@ -216,7 +184,6 @@ nonisolated enum MarkdownParser {
         var i = start + 1
         while i < lines.endIndex {
             let line = lines[i]
-            /// The line without the room before the words of the item.
             var inner: String { String(line.dropFirst(min(line.prefix { $0 == " " || $0 == "\t" }.count, first.contentOffset))) }
             if fence != nil {
                 add(inner)
@@ -234,7 +201,6 @@ nonisolated enum MarkdownParser {
             } else if width(line) > first.indent {
                 add(inner)
             } else if blanks == 0, CodeFence(line) == nil, !line.hasPrefix("#"), !line.hasPrefix(">") {
-                // The paragraph of the item goes on without the room before it.
                 add(line)
             } else {
                 break
@@ -246,7 +212,6 @@ nonisolated enum MarkdownParser {
         return (.list(ordered: first.number != nil, start: first.number ?? 0, items: items), i)
     }
 
-    /// The fence a line of an item opens, also behind the marks of more items ("- - ```").
     private static func openedFence(_ line: String) -> CodeFence? {
         var rest = line
         for _ in 0..<maxDepth {
@@ -268,13 +233,10 @@ nonisolated enum MarkdownParser {
         return MarkdownListItem(checked: checked, blocks: parse(content[...], depth: depth + 1))
     }
 
-    // MARK: Helpers
-
     private static func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
 
     private static func spaces(_ line: String) -> Int { line.prefix { $0 == " " }.count }
 
-    /// The room before a line, a tab as four spaces.
     private static func width(_ line: String) -> Int { line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } }
 
     private static func isRule(_ t: String) -> Bool {
@@ -303,7 +265,6 @@ nonisolated enum MarkdownParser {
         var escaped = false
         var inCode = false
         for ch in t {
-            // Only "\|" is the table's own; other marks stay for the cell's text.
             if escaped { if ch != "|" { cur.append("\\") }; cur.append(ch); escaped = false; continue }
             if ch == "\\" { escaped = true; continue }
             if ch == "`" { inCode.toggle() }

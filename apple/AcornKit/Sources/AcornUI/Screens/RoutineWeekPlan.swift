@@ -6,13 +6,10 @@ enum RoutineLayout: String, CaseIterable {
     var title: String { self == .list ? String(localized: "List") : String(localized: "Week") }
 }
 
-/// A week of routines, sorted into days and, where runs meet, side by side.
 struct RoutineWeekPlan: Equatable {
     struct Mark: Equatable, Identifiable {
         var entry: RoutineWeek.Entry
-        /// Minutes since midnight.
         var minute: Int
-        /// Its place among the runs around the same time, and how many there are.
         var lane = 0
         var lanes = 1
         var id: String { entry.run?.id ?? "\(entry.routineId)-\(entry.at.timeIntervalSince1970)" }
@@ -28,12 +25,9 @@ struct RoutineWeekPlan: Equatable {
 
     var days: [Day]
     var calendar: Calendar
-    /// The hours the grid shows.
     var hours: ClosedRange<Int>
-    /// The routines that run often, each with a row of its own.
     var often: [String]
 
-    /// Two runs closer than this many minutes stand side by side: a mark is that high.
     static let height = 40
 
     init(_ week: RoutineWeek) {
@@ -70,7 +64,6 @@ struct RoutineWeekPlan: Equatable {
         return out
     }
 
-    /// "every 5 minutes", "every hour"
     static func every(_ seconds: Int) -> String {
         let text = ScheduleText.describe(.every(seconds: seconds))
         return text.prefix(1).lowercased() + text.dropFirst()

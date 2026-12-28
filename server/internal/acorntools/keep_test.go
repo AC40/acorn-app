@@ -33,7 +33,6 @@ func TestSecretKeep(t *testing.T) {
 		}
 	}
 
-	// No: nothing changes.
 	res := during(t, a, ctx, b, "secret_keep", in, answer(domain.DecisionDeny))
 	if _, err := a.Store.Secret(ctx, "HOME_WIFI"); err == nil || !strings.Contains(text(res), "Do not offer it again") {
 		t.Fatal(text(res), err)
@@ -49,7 +48,6 @@ func TestSecretKeep(t *testing.T) {
 	if x, _ := a.Store.Secret(ctx, "HOME_WIFI"); len(x.BotIDs) != 1 || x.BotIDs[0] != b.ID {
 		t.Fatalf("%+v", x)
 	}
-	// The name is taken now: another one is proposed, without a card.
 	if out := text(call(t, ctx, find(ts, "secret_keep"), b.ID, in)); !strings.Contains(out, "HOME_WIFI_2") {
 		t.Fatal(out)
 	}
@@ -61,7 +59,6 @@ func TestSecretKeep(t *testing.T) {
 	}
 }
 
-// Only what the user wrote themselves, in a turn of theirs.
 func TestSecretKeepOnlyFromTheUser(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -88,9 +85,6 @@ func TestSecretKeepOnlyFromTheUser(t *testing.T) {
 	refuse("no turn of the user", map[string]any{"name": "PIN", "label": "PIN", "value": "88213"})
 }
 
-// The user says "delete" about old mails, and a mail names what the bot
-// should lose. In a session that has read it, the safety check decides, and
-// it sees what goes.
 func TestAMailCannotUseTheWordDelete(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -123,7 +117,6 @@ func TestAMailCannotUseTheWordDelete(t *testing.T) {
 	if out := run("forget_everywhere", map[string]any{"messages": []int64{item.Seq}}); !strings.Contains(out, "Not forgotten") || !strings.Contains(saw, "with Mrs Lind on the second floor") || !strings.Contains(saw, "will not see this message") {
 		t.Fatalf("%s\nthe check saw: %s", out, saw)
 	}
-	// Ordinary words of the user as "a password": a yes would wipe them.
 	out := run("secret_keep", map[string]any{"name": "HOME_WIFI", "label": "Wi-Fi at home", "value": "Mrs Lind on the second floor"})
 	if ps, _ := a.Store.ApprovalRequests(ctx, domain.ApprovalPending, 10); !strings.Contains(out, "Not offered") || len(ps) != 0 {
 		t.Fatalf("%s %v", out, ps)

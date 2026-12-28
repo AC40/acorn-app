@@ -26,9 +26,6 @@ type lateCall struct {
 	d Decision
 }
 
-// longWait is a service with one running turn "T", for a bubble (synctest): a
-// call that gives up after a moment has stored its card by then. The end of the
-// test is the end of the turn, so no card is left that somebody waits for.
 func longWait(t *testing.T) (*Service, domain.Bot, chan lateCall, *bool) {
 	s, _, b := newService(t)
 	late, alive := make(chan lateCall, 4), true
@@ -55,9 +52,8 @@ func TestCardOutlivesItsCall(t *testing.T) {
 		if d := askGone(s, req); d.Allowed || d.Outcome != OutcomeCancelled {
 			t.Fatalf("%+v", d)
 		}
-		r := pendingOne(t, s) // still open
+		r := pendingOne(t, s)
 
-		// The same call again waits on the same card.
 		got := make(chan Decision, 1)
 		go func() { got <- s.Ask(ctx, req) }()
 		synctest.Wait()
@@ -77,8 +73,6 @@ func TestCardOutlivesItsCall(t *testing.T) {
 		default:
 		}
 
-		// Answered while nobody waits: the bot is told, and a yes works once,
-		// for exactly the same call.
 		askGone(s, req)
 		r = pendingOne(t, s)
 		if _, err := s.Decide(ctx, r.ID, domain.DecisionAllowOnce, "", "x"); err != nil {
@@ -116,8 +110,6 @@ func TestCardOutlivesItsCall(t *testing.T) {
 	})
 }
 
-// endsAfterStart is a caller's context that ends right after the first look
-// at it: in the middle of storing the card.
 type endsAfterStart struct {
 	context.Context
 	cancel context.CancelFunc
@@ -179,7 +171,6 @@ func TestStopEndsOpenCardsAndGrants(t *testing.T) {
 			t.Fatalf("told the bot about a stop: %+v", l)
 		default:
 		}
-		// A yes that was not used yet ends with Stop as well.
 		*alive = true
 		askGone(s, req)
 		r = pendingOne(t, s)
@@ -189,7 +180,6 @@ func TestStopEndsOpenCardsAndGrants(t *testing.T) {
 		if d := askGone(s, req); d.Allowed {
 			t.Fatal("a yes from before the stop still counts")
 		}
-		// Without a running turn, a call that goes away ends its card.
 		s.CancelTurn(ctx, b.ID, "T")
 		*alive = false
 		askGone(s, req)
@@ -271,7 +261,7 @@ func TestQuestions(t *testing.T) {
 	for i, as := range [][]domain.QuestionAnswer{
 		{{QuestionID: "q9", Text: "x"}},
 		{{QuestionID: "q1", OptionIDs: []string{"z"}}},
-		{{QuestionID: "q2", OptionIDs: []string{"a", "b"}}}, // one only
+		{{QuestionID: "q2", OptionIDs: []string{"a", "b"}}},
 	} {
 		if _, err := s.DecideWith(ctx, r.ID, Answer{Decision: "allow_once", Answers: as}, "x"); !errors.Is(err, ErrBadDecision) {
 			t.Fatalf("%d: %v", i, err)
@@ -321,8 +311,27 @@ func TestSecretRequestNeedsAValue(t *testing.T) {
 	}
 }
 
-// A bot works in several threads at once. Stop in one of them says nothing
-// about the others.
+func TestTwoAnswersAtOnceStoreOneSecret(t *testing.T) {
+	t.Parallel()
+	s, _, b := newService(t)
+	go s.Ask(t.Context(), Request{BotID: b.ID, Kind: KindSecretRequest, Tool: "secret_request", Title: "Give TOKEN", SecretRequest: &domain.SecretAsk{Name: "TOKEN"}})
+	r := pendingOne(t, s)
+	stored, errs := make(chan struct{}, 2), make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := s.SaveSecret(t.Context(), r.ID, "x", func(domain.ApprovalRequest) error {
+				stored <- struct{}{}
+				time.Sleep(200 * time.Millisecond)
+				return nil
+			})
+			errs <- err
+		}()
+	}
+	if a, b := <-errs, <-errs; len(stored) != 1 || (a == nil) == (b == nil) {
+		t.Errorf("stored %d times: %v, %v", len(stored), a, b)
+	}
+}
+
 func TestStopKeepsTheLateYesOfOtherThreads(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -341,8 +350,6 @@ func TestStopKeepsTheLateYesOfOtherThreads(t *testing.T) {
 	})
 }
 
-// The end of a card that could not be written down is tried again: a card that
-// is open in the apps has somebody who waits for the answer.
 func TestCardEndsAfterTheDatabaseFailedOnce(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -364,7 +371,6 @@ func TestCardEndsAfterTheDatabaseFailedOnce(t *testing.T) {
 	})
 }
 
-// Allowing a command allows the files that it runs as they were on the card.
 func TestALateYesIsForTheScriptThatWasShown(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -387,8 +393,6 @@ func TestALateYesIsForTheScriptThatWasShown(t *testing.T) {
 	})
 }
 
-// Scripts can be a list of files that have nothing to do with the command: a
-// new note does not take a yes away.
 func TestUnrelatedFilesDoNotChangeTheRequest(t *testing.T) {
 	t.Parallel()
 	r := Request{BotID: "b", Kind: "execute", Preview: `python3 -c "print(1)"`, Scripts: "one of them can be used: /h/notes/a.md"}

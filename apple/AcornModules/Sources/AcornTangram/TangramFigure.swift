@@ -1,10 +1,8 @@
 import Foundation
 
-/// What a bot does, as far as its avatar shows it.
 public enum TangramState: String, CaseIterable, Sendable, Hashable {
     case idle, thinking, reading, writing, computer, waiting, done, error, asleep, listening, speaking
 
-    /// The bot rests: one still picture is enough.
     public var isCalm: Bool {
         switch self {
         case .idle, .done, .error, .asleep: return true
@@ -12,8 +10,6 @@ public enum TangramState: String, CaseIterable, Sendable, Hashable {
         }
     }
 
-    /// The motion repeats (`TangramFigure.loop`), so it can be
-    /// drawn once and played again.
     var isFilm: Bool {
         switch self {
         case .thinking, .reading, .writing, .computer, .waiting: return true
@@ -21,10 +17,8 @@ public enum TangramState: String, CaseIterable, Sendable, Hashable {
         }
     }
 
-    /// The bot has something to do.
     var isWork: Bool { isFilm && self != .waiting }
 
-    /// nil: the bot keeps its own shape.
     var pose: Figure? {
         switch self {
         case .thinking: return Pose.orbit
@@ -39,14 +33,10 @@ public enum TangramState: String, CaseIterable, Sendable, Hashable {
     }
 }
 
-/// Everything that makes one bot look like itself.
 public struct TangramLook: Hashable, Sendable {
     public var shape: TangramShape
-    /// Three colors from the bot; seven shades come from them.
     public var colors: [TangramColor]
-    /// Shifts blinks and small motions, so two bots do not move in step.
     public var seed: Int
-    /// The user's own shape or picture. It goes before `shape`.
     public var own: TangramOwn?
 
     public init(shape: TangramShape, colors: [TangramColor], seed: Int, own: TangramOwn? = nil) {
@@ -56,13 +46,10 @@ public struct TangramLook: Hashable, Sendable {
         self.own = own
     }
 
-    /// The figure at rest.
     var rest: Figure { own?.shape?.figure ?? shape.figure }
 
-    /// Without the picture: what the tiles need to know.
     var tiles: TangramLook { TangramLook(shape: shape, colors: colors, seed: seed, own: TangramOwn(shape: own?.shape, picture: nil)) }
 
-    /// One shade for each tile.
     public var shades: [TangramColor] {
         var c = colors
         while c.count < 3 { c.append(TangramColor(0.6, 0.6, 0.6)) }
@@ -71,17 +58,12 @@ public struct TangramLook: Hashable, Sendable {
     }
 }
 
-/// The look of an eye in numbers, so that every look melts into the next.
 struct EyeLook: Sendable {
     var open = 1.0
-    /// Upper lid, its slope (inner end down), lower lid.
     var upper = 1.05, slope = 0.0, lower = -1.05
-    /// How a closed eye bends: up is happy, down is asleep.
     var bend = -0.2
     var size = 1.0
-    /// Crossed out.
     var cross = 0.0
-    /// Looks up or down.
     var gaze = 0.0
 
     static func of(_ state: TangramState) -> EyeLook {
@@ -113,29 +95,19 @@ struct EyeLook: Sendable {
     }
 }
 
-/// One bot at one moment: seven tiles on springs, two eyes, and the frame
-/// around them. A value without a view, so films can be drawn off the main thread.
 public struct TangramFigure: Sendable {
-    /// The motion of a working bot repeats after this many seconds.
     static func loop(_ state: TangramState) -> Double { state == .thinking ? 9.6 : 4.8 }
     private static let turn = 2 * Double.pi
-    /// All speeds of a working bot are a multiple of this one.
     private static let beat = 2 * Double.pi / 4.8
 
-    /// A tile on its springs: where it lies, and how fast each of that changes.
     struct Piece: Sendable { var at = P(0, 0, 0), vx = 0.0, vy = 0.0, va = 0.0, vf = 0.0 }
     struct LiveEye: Sendable { var tile = -1, u = 0.0, v = 0.0, shown = 0.0 }
 
     public var look: TangramLook { didSet { if look.colors != oldValue.colors { shades = look.shades } } }
-    /// Voice level, 0…1.
     public var level = 0.0
-    /// Where the pointer is, -1…1. The eyes look there and the tiles tilt.
     public var pointer = SIMD2<Double>(0, 0)
-    /// Off for a picture that must not have a face.
     public var showsEyes = true
-    /// A tile the user holds, at this place.
     var held: (tile: Int, at: SIMD2<Double>)?
-    /// Small motions at rest: 0 none, 1 all.
     var liveliness = 0.0
 
     private(set) var pieces = [Piece](repeating: Piece(), count: 7)
@@ -148,7 +120,6 @@ public struct TangramFigure: Sendable {
     private(set) var center = SIMD2<Double>(0, 0)
     private(set) var radius = 2.1
     private(set) var blink = 1.0
-    /// The dot of the exclamation mark is amber in every color theme.
     private(set) var amber = 0.0
     private(set) var shades: [TangramColor]
     private var state: TangramState?
@@ -162,7 +133,6 @@ public struct TangramFigure: Sendable {
         snap(to: state, time: time)
     }
 
-    /// Nothing moves any more, apart from what `liveliness` moves.
     var isSettled: Bool {
         guard since > 0.8, held == nil, abs(tilt.x) + abs(tilt.y) < 0.004 else { return false }
         return pieces.allSatisfy { abs($0.vx) + abs($0.vy) + abs($0.va) + abs($0.vf) < 0.02 }
@@ -170,7 +140,6 @@ public struct TangramFigure: Sendable {
 
     private var seed: Double { Double(look.seed.magnitude % 97) }
 
-    /// Jumps to the state without a motion.
     mutating func snap(to state: TangramState, time: Double) {
         self.state = state
         since = 10
@@ -192,7 +161,6 @@ public struct TangramFigure: Sendable {
         blink = 1
     }
 
-    /// Where the tiles want to be.
     private func target(_ state: TangramState, _ f: Figure, _ t: Double) -> [P] {
         var p = f.pieces
         let base = look.rest, w = Self.beat
@@ -222,11 +190,8 @@ public struct TangramFigure: Sendable {
                 if base.rock != 0 { rotate(base.rock * .pi / 180 * sin(t * 1.3) * k) }
             }
             if state == .speaking { for m in base.talk { move(m.tile, m.x * level * 1.5, m.y * level * 1.5, m.turn * level * 1.4) } }
-            // Leans over to hear better.
             if state == .listening { rotate(-0.07 - 0.10 * level, around: f.center) }
         case .thinking:
-            // The large tiles circle inside, the small ones outside the other
-            // way. Each turns a quarter now and then.
             for (i, corners) in Tile.corners.enumerated() {
                 let step = floor(t / 1.2 + Double(i) * 0.31)
                 let b = (step * 90 + Double(i) * 45) * .pi / 180, c = cos(b), s = sin(b)
@@ -238,7 +203,6 @@ public struct TangramFigure: Sendable {
                 p[i].angle = b
             }
         case .reading:
-            // The right page lifts.
             let lift = max(0, sin(t * w * 2)) * 0.09, c = cos(lift), s = sin(lift)
             for i in 2..<7 {
                 let x = p[i].x, y = p[i].y
@@ -265,14 +229,12 @@ public struct TangramFigure: Sendable {
         return p
     }
 
-    /// Goes on by `dt` seconds. `time` is the clock that drives what repeats.
     public mutating func step(to state: TangramState, time t: Double, dt: Double) {
         if self.state != state { self.state = state; since = 0 }
         since += dt
         restless += (liveliness - restless) * ease(3, dt)
         if abs(liveliness - restless) < 0.002 { restless = liveliness }
         let f = state.pose ?? look.rest, goal = target(state, f, t)
-        // The tiles change places while they fly, not before.
         if since > 0.13 { order = f.order }
         easeFrame(to: f, dt)
         moveTiles(to: goal, dt)
@@ -282,8 +244,6 @@ public struct TangramFigure: Sendable {
 
     private func ease(_ speed: Double, _ dt: Double) -> Double { min(1, dt * speed) }
 
-    /// The frame widens while tiles fly, so none is cut off. It does not follow
-    /// a tile that the user holds.
     private mutating func easeFrame(to f: Figure, _ dt: Double) {
         var far = 0.0
         if held == nil {
@@ -327,7 +287,6 @@ public struct TangramFigure: Sendable {
         }
     }
 
-    /// The look of the eyes, and where they look.
     private mutating func easeFace(to state: TangramState, _ f: Figure, _ t: Double, _ dt: Double) {
         let l = EyeLook.of(state)
         eyeLook.ease(to: l, ease(state == .waiting ? 14 : 10, dt))
@@ -337,7 +296,6 @@ public struct TangramFigure: Sendable {
         var to = pointer + SIMD2(0, l.gaze)
         switch state {
         case .reading:
-            // Along a line, then quickly back.
             let g = (t / 1.6).truncatingRemainder(dividingBy: 1)
             to.x += g < 0.86 ? -0.8 + 1.6 * g / 0.86 : 0.8 - 1.6 * (g - 0.86) / 0.14
         case .writing: to.x += -0.45 + 0.25 * sin(t * Self.beat * 5)
@@ -364,7 +322,6 @@ public struct TangramFigure: Sendable {
                 eyes[i].v += (g.y - eyes[i].v) * ease(9, dt)
                 eyes[i].shown = min(1, eyes[i].shown + dt * 6)
             } else {
-                // Another tile has the eye now: close here, open there.
                 eyes[i].shown = max(0, eyes[i].shown - dt * 9)
             }
         }
@@ -378,20 +335,15 @@ public struct TangramFigure: Sendable {
         return lid(phase) * (twice ? lid(phase - 0.26) : 1)
     }
 
-    /// Goes on without drawing, so that a figure is in the middle of its motion.
     mutating func warmUp(_ state: TangramState, until t: Double, seconds: Double = 1.2) {
         let n = Int(seconds * 60)
         for i in 1...n { step(to: state, time: t - seconds + seconds * Double(i) / Double(n), dt: seconds / Double(n)) }
     }
 
-    // MARK: Touch
-
-    /// The figure's coordinates of a point in the unit frame (0…1, y down).
     func place(_ q: SIMD2<Double>) -> SIMD2<Double> {
         SIMD2(center.x + (q.x * 2 - 1) * radius, center.y + (1 - q.y * 2) * radius)
     }
 
-    /// The front tile at that place.
     func tile(at q: SIMD2<Double>) -> Int? {
         for t in order.reversed() {
             let own = pieces[t.rawValue].at.unplace(q), shape = Tile.corners[t.rawValue]
@@ -406,7 +358,6 @@ public struct TangramFigure: Sendable {
         return nil
     }
 
-    /// The tiles jump apart and find back.
     mutating func hop() {
         for i in pieces.indices {
             let a = atan2(pieces[i].at.y - center.y, pieces[i].at.x - center.x)

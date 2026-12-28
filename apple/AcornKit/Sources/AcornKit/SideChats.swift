@@ -1,7 +1,6 @@
 import Foundation
 
 extension AcornStore {
-    /// The side chat of a bot; a draft while nothing was asked.
     public func side(of botId: String) -> SideChat { sides[botId] ?? .draft(botId: botId) }
 
     func side(ownerId: String) -> SideChat? { sides.values.first { $0.id == ownerId } }
@@ -12,8 +11,6 @@ extension AcornStore {
 
     func setSide(_ side: SideChat?, botId: String) { sides[botId] = side }
 
-    /// The server opened the side chat for its first question: what else was
-    /// written on the side goes there too.
     func sideOpened(_ answer: SideAnswer) {
         let draft = SideChat.draft(botId: answer.side.botId), next = thread(for: answer.side)
         next.upsert(answer.item)
@@ -25,10 +22,8 @@ extension AcornStore {
         setSide(answer.side, botId: answer.side.botId)
     }
 
-    /// Puts the side chat's messages into the bot's chat.
     public func moveSide(_ side: SideChat) async throws -> SideMoved {
         let moved = try await api.moveSide(side.id)
-        // What could not be sent on the side stays with the user.
         if let bot = bot(side.botId) { outbox.move(from: side.threadId, to: thread(for: bot)) }
         setSide(nil, botId: side.botId)
         return moved
@@ -40,8 +35,6 @@ extension AcornStore {
         setSide(nil, botId: side.botId)
     }
 
-    /// A bot-shaped stand-in for a side chat, for the views made for a bot's
-    /// thread. Never sent to the server.
     public func standIn(for side: SideChat) -> Bot {
         let bot = bot(side.botId)
         return Bot(id: side.id, handle: side.id, name: bot?.name ?? String(localized: "Bot"), role: "",

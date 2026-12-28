@@ -5,7 +5,6 @@ import AcornFixtures
 
 @Suite("Search query")
 struct SearchQueryTests {
-    /// A newer server can have places for files that this app does not know.
     @Test func filesInAnUnknownPlaceAreLeftOutOfTheHits() throws {
         let found = try AcornJSON.decoder.decode(FileMatches.self, from: Data(#"{"hits":[{"root":"team:1","name":"a","path":"/a"},{"root":"shared","name":"b","path":"/b"}]}"#.utf8))
         #expect(found.hits.map(\.entry.path) == ["/b"])
@@ -26,7 +25,6 @@ struct SearchQueryTests {
         let q = SearchQuery(#"deplo "new server" cafe"#)
         let found = q.matches(in: text).map { String(text[$0]) }
         #expect(found == ["deployment", "NEW server", "Café"])
-        // A word matches only at its start.
         #expect(SearchQuery("ploy").matches(in: text).isEmpty)
     }
 }
@@ -57,7 +55,6 @@ struct ReactionTests {
         #expect(it.replyTo?.seq == 7 && it.replyTo?.excerpt == "Quoted")
         let again = try AcornJSON.decoder.decode(Item.self, from: AcornJSON.encoder.encode(it))
         #expect(again == it)
-        // An item without reactions has none.
         let plain = try AcornJSON.decoder.decode(Item.self, from: Data(json.replacingOccurrences(of: #","reactions":[{"emoji":"👍","author":{"type":"bot","id":"b"},"createdAt":"2026-12-18T12:00:01Z"}]"#, with: "").utf8))
         #expect(plain.reactions.isEmpty)
     }
@@ -67,7 +64,6 @@ struct ReactionTests {
         #expect(part.excerpt == "one two" && part.quote == "one\ntwo")
         let body = try JSONEncoder().encode(ReplyTarget(part))
         #expect(String(decoding: body, as: UTF8.self).contains(#""quote":"one\ntwo""#))
-        // A reply to the whole message sends no quote.
         let whole = try JSONEncoder().encode(ReplyTarget(ReplyRef(itemId: "i", seq: 7, author: Author(type: .user), excerpt: "x")))
         #expect(String(decoding: whole, as: UTF8.self) == #"{"itemId":"i"}"#)
         #expect(ReplyRef(itemId: "i", seq: 1, author: Author(type: .user), quote: String(repeating: "a", count: 9000)).quote?.count == ReplyRef.maxQuote)
@@ -96,7 +92,6 @@ struct ReactionTests {
         #expect(hit.snippetRanges.map { String(hit.snippet[$0]) } == ["bill"])
     }
 
-    /// The chip changes at once; the server's copy then decides.
     @Test func toggleIsOptimisticAndUndoneOnError() async throws {
         let store = AcornStore(account: Fixtures.account, transport: ReactionTransport(fail: false))
         await store.refreshAll()
@@ -118,14 +113,12 @@ struct ReactionTests {
         #expect(t2.item(m.id)?.reactions == m.reactions)
     }
 
-    /// "Not there" is what the server said; a lost connection says nothing.
     @Test @MainActor func aLookForAnOldMessageTellsAFailureFromNothing() async throws {
         let store = AcornStore(account: Fixtures.account, transport: OldPagesTransport(fails: true))
         let thread = ThreadStore(threadId: "t", botId: "b", store: store)
         await thread.loadInitial()
         #expect(try await thread.loadUntil(seq: 100) == "i100")
         await #expect(throws: AcornError.self) { try await thread.loadUntil(seq: 7) }
-        // A load that failed is over: the next one asks again.
         for _ in 0..<2 { await #expect(throws: AcornError.self) { try await thread.loadOlder() } }
         #expect(thread.hasMoreBefore)
 
@@ -137,7 +130,6 @@ struct ReactionTests {
     }
 }
 
-/// Message 100, and before it nothing or an error.
 nonisolated private struct OldPagesTransport: HTTPTransport {
     var fails: Bool
 
@@ -149,7 +141,6 @@ nonisolated private struct OldPagesTransport: HTTPTransport {
     }
 }
 
-/// Answers reaction calls like the server: the item with the change.
 nonisolated struct ReactionTransport: HTTPTransport {
     var fail: Bool
 

@@ -57,7 +57,6 @@ func (s *Server) unreadNotifications(w http.ResponseWriter, r *http.Request) err
 	return nil
 }
 
-// publishNotes tells the other devices about changed notes.
 func (s *Server) publishNotes(r *http.Request, ids []string) {
 	for _, id := range ids {
 		if n, err := s.Store.Notification(r.Context(), id); err == nil {

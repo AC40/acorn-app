@@ -1,6 +1,3 @@
-// Package chatlist keeps how the user arranged the list of bots and groups
-// (pins, sections, hidden and muted chats), so that every device shows the
-// same list.
 package chatlist
 
 import (
@@ -20,20 +17,17 @@ import (
 
 const settingKey = "chat_list"
 
-// Limits of what a user can make.
 const (
 	MaxSections    = 50
 	MaxSectionName = 60
 )
 
-// ErrInvalid wraps validation errors; the text is for people.
 var ErrInvalid = errors.New("invalid list change")
 
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
-// Service keeps the list.
 type Service struct {
 	store *store.Store
 	bus   events.Publisher
@@ -41,7 +35,6 @@ type Service struct {
 	mu    sync.Mutex
 }
 
-// New returns a service.
 func New(s *store.Store, bus events.Publisher, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
@@ -87,8 +80,6 @@ func (s *Service) live(ctx context.Context) (map[string]bool, error) {
 	return out, nil
 }
 
-// visible leaves out deleted chats. They stay in the saved list, so that a
-// restored bot is back in its old place.
 func visible(l domain.ChatList, live map[string]bool) domain.ChatList {
 	out := domain.ChatList{Pins: []string{}, Sections: l.Sections, Chats: map[string]domain.ChatPlace{}}
 	for _, id := range l.Pins {
@@ -104,7 +95,6 @@ func visible(l domain.ChatList, live map[string]bool) domain.ChatList {
 	return out
 }
 
-// Get returns the list.
 func (s *Service) Get(ctx context.Context) (domain.ChatList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,7 +106,6 @@ func (s *Service) Get(ctx context.Context) (domain.ChatList, error) {
 	return visible(l, live), err
 }
 
-// Muted reports whether the user wants no notifications from a chat.
 func (s *Service) Muted(ctx context.Context, id string) bool {
 	l, err := s.load(ctx)
 	if err != nil {
@@ -125,7 +114,6 @@ func (s *Service) Muted(ctx context.Context, id string) bool {
 	return l.Chats[id].Muted
 }
 
-// change applies fn to the saved list, saves and publishes it.
 func (s *Service) change(ctx context.Context, fn func(l *domain.ChatList, live map[string]bool) error) (domain.ChatList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -161,7 +149,6 @@ func without(ids []string, id string) []string {
 	return slices.DeleteFunc(slices.Clone(ids), func(x string) bool { return x == id })
 }
 
-// SetChat changes the place of one chat.
 func (s *Service) SetChat(ctx context.Context, id string, in domain.ChatPlaceInput) (domain.ChatList, error) {
 	return s.change(ctx, func(l *domain.ChatList, live map[string]bool) error {
 		if !live[id] {
@@ -176,7 +163,6 @@ func (s *Service) SetChat(ctx context.Context, id string, in domain.ChatPlaceInp
 				}
 				p.SectionID = in.SectionID.Value
 			}
-			// Moving a chat somewhere takes it out of the pins.
 			if in.Pinned == nil {
 				l.Pins = without(l.Pins, id)
 			}
@@ -199,7 +185,6 @@ func (s *Service) SetChat(ctx context.Context, id string, in domain.ChatPlaceInp
 	})
 }
 
-// SetPins makes ids the pinned chats, in this order.
 func (s *Service) SetPins(ctx context.Context, ids []string) (domain.ChatList, error) {
 	return s.change(ctx, func(l *domain.ChatList, live map[string]bool) error {
 		pins := []string{}
@@ -212,7 +197,6 @@ func (s *Service) SetPins(ctx context.Context, ids []string) (domain.ChatList, e
 				}
 			}
 		}
-		// Deleted chats keep their pin for a restore.
 		for _, id := range l.Pins {
 			if !live[id] && !slices.Contains(pins, id) {
 				pins = append(pins, id)
@@ -234,7 +218,6 @@ func sectionName(name string) (string, error) {
 	return name, nil
 }
 
-// AddSection makes a section.
 func (s *Service) AddSection(ctx context.Context, in domain.ChatSectionInput) (domain.ChatList, error) {
 	return s.change(ctx, func(l *domain.ChatList, live map[string]bool) error {
 		name, err := sectionName(domain.Deref(in.Name))
@@ -262,7 +245,6 @@ func (s *Service) AddSection(ctx context.Context, in domain.ChatSectionInput) (d
 	})
 }
 
-// UpdateSection renames, folds or moves a section.
 func (s *Service) UpdateSection(ctx context.Context, id string, in domain.ChatSectionInput) (domain.ChatList, error) {
 	return s.change(ctx, func(l *domain.ChatList, _ map[string]bool) error {
 		i := slices.IndexFunc(l.Sections, func(x domain.ChatSection) bool { return x.ID == id })
@@ -289,7 +271,6 @@ func (s *Service) UpdateSection(ctx context.Context, id string, in domain.ChatSe
 	})
 }
 
-// DeleteSection removes a section; its chats go back to the main list.
 func (s *Service) DeleteSection(ctx context.Context, id string) (domain.ChatList, error) {
 	return s.change(ctx, func(l *domain.ChatList, _ map[string]bool) error {
 		i := slices.IndexFunc(l.Sections, func(x domain.ChatSection) bool { return x.ID == id })
@@ -307,7 +288,6 @@ func (s *Service) DeleteSection(ctx context.Context, id string) (domain.ChatList
 	})
 }
 
-// Forget drops everything about a chat that is gone for good.
 func (s *Service) Forget(ctx context.Context, id string) {
 	_, err := s.change(ctx, func(l *domain.ChatList, _ map[string]bool) error {
 		l.Pins = without(l.Pins, id)

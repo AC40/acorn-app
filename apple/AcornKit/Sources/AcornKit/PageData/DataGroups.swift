@@ -1,11 +1,9 @@
 import Foundation
 
-/// Rows that share a value.
 public struct DataGroup: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
     public var option: PageColumnOption?
-    /// What a row gets when it moves here.
     public var value: JSONValue
     public var rows: [PageDataRow]
     public var count: Int
@@ -19,7 +17,6 @@ public struct DataGroup: Identifiable, Equatable, Sendable {
         self.count = count
     }
 
-    /// `all`: the rows to count, when only the first ones are shown.
     public static func make(_ c: PageColumn, _ rows: [PageDataRow], all: [PageDataRow]? = nil, showsEmpty: Bool) -> [DataGroup] {
         func id(_ r: PageDataRow) -> String {
             if c.type == .checkbox { return r.cells[c.id] == true ? "yes" : "no" }
@@ -47,7 +44,6 @@ public struct DataGroup: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The rows of a chart, added up by one column.
 public struct DataSums: Equatable, Sendable {
     public struct Point: Identifiable, Equatable, Sendable {
         public var id: String
@@ -55,15 +51,12 @@ public struct DataSums: Equatable, Sendable {
         public var value: Double
         public var day: Date?
         public var option: PageColumnOption?
-        /// Everything that is not among the largest ones.
         public var isRest = false
     }
 
     public let points: [Point]
-    /// The dates lie so far apart that each point is a month.
     public let monthly: Bool
 
-    /// One point for each value of `x`: the sum of `y`, or how many rows.
     public init(_ rows: [PageDataRow], x: PageColumn, y: PageColumn?) {
         let monthly = x.type == .date && Self.spansMonths(rows.compactMap { $0.cells[x.id]?.stringValue })
         var sums: [String: Double] = [:], order: [String] = []
@@ -81,7 +74,7 @@ public struct DataSums: Equatable, Sendable {
             order.sort { rank[$0] ?? .max < rank[$1] ?? .max }
         case .date: order.sort()
         case .number: order.sort { Double($0) ?? .infinity < Double($1) ?? .infinity }
-        default: break // as the rows are sorted
+        default: break
         }
         let points = order.map { key -> Point in
             let day = x.type == .date ? DataCells.parseDate(monthly ? key + "-01" : key)?.date : nil
@@ -90,7 +83,6 @@ public struct DataSums: Equatable, Sendable {
             return Point(id: key, label: label, value: sums[key] ?? 0, day: day, option: x.type == .choice ? x.options.first { $0.name == key } : nil)
         }
         self.monthly = monthly
-        // Bars nobody can read say less than the largest ones.
         guard x.type != .date, points.count > 24 else { self.points = points; return }
         let top = Set(points.sorted { $0.value > $1.value }.prefix(23).map(\.id))
         let rest = points.filter { !top.contains($0.id) }

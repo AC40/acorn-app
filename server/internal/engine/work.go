@@ -12,42 +12,30 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Work that goes on after a turn that failed or was cut off. The new turn
-// gets the same input, and with it a list of what already ran, so that the
-// brain goes on instead of doing it all again.
-
-// Who made a turn go on.
 const (
 	byUser     = "user"
-	byAuto     = "auto"     // the limit started again
-	byRestart  = "restart"  // the server came back
-	byFallback = "fallback" // another brain took over in the same turn
+	byAuto     = "auto"
+	byRestart  = "restart"
+	byFallback = "fallback"
 )
 
-// continuation marks an input that takes up work of earlier turns.
 type continuation struct {
 	Turns []string `json:"turns"`
-	Why   string   `json:"why"` // for the brain: "the server restarted"
+	Why   string   `json:"why"`
 	By    string   `json:"by"`
-	// Item is the error item this work comes from ("" = none).
-	Item string `json:"item,omitempty"`
-	// Auto: the user (or the setting) wants it to go on by itself when a
-	// limit starts again.
-	Auto bool `json:"auto,omitempty"`
-	// claim is the setting that stands for this continuation. Whoever
-	// deletes it runs it, so it runs once.
+	Item  string   `json:"item,omitempty"`
+	Auto  bool     `json:"auto,omitempty"`
 	claim string
 }
 
-// workDone is what the turns of some work did.
 type workDone struct {
-	ran     []string // titles of actions with an effect
-	unclear []string // ran when the turn ended
-	lines   []string // every action, for the brain
-	notRun  []string // waited for the user's approval
-	wrote   []string // what the user wrote into the running turn
-	any     bool     // the turns left something in the thread
-	unread  bool     // a turn could not be read: there may be more than this says
+	ran     []string
+	unclear []string
+	lines   []string
+	notRun  []string
+	wrote   []string
+	any     bool
+	unread  bool
 }
 
 const (
@@ -56,8 +44,6 @@ const (
 	maxWorkTitles = 5
 )
 
-// workOf reads what turns did. The items may be those of a turn that a
-// server stop cut off.
 func (e *Engine) workOf(ctx context.Context, threadID string, turns []string) workDone {
 	var w workDone
 	for _, turn := range turns {
@@ -89,13 +75,9 @@ func (e *Engine) workOf(ctx context.Context, threadID string, turns []string) wo
 	return w
 }
 
-// notAllowed are the ids of the tool calls in a turn that waited for a yes
-// that did not come. A card names its action by the title only. It stands
-// below the step it asks about, so it belongs to the nearest one above that
-// has no card yet; a step that was asked about twice has two.
 func notAllowed(items []domain.Item) map[string]bool {
 	no := map[string]bool{}
-	steps := map[string][]string{} // by title
+	steps := map[string][]string{}
 	for _, it := range items {
 		switch it.Kind {
 		case domain.KindToolCall:
@@ -146,7 +128,6 @@ func (w *workDone) add(it domain.Item, d domain.ToolCallData, waited bool) {
 	w.lines = append(w.lines, line)
 }
 
-// titles are the last few names for the card.
 func titles(all []string) []string {
 	if len(all) > maxWorkTitles {
 		all = all[len(all)-maxWorkTitles:]
@@ -159,8 +140,6 @@ var (
 	writeWords = []string{"create", "update", "delete", "send", "write", "post", "set", "add", "remove", "run", "start", "move", "edit", "insert", "reply", "message", "save", "stop", "cancel", "react", "attach", "click", "type", "key"}
 )
 
-// hasEffect says whether an action may have changed something. When it is
-// not clear, it counts as one that did.
 func hasEffect(d domain.ToolCallData) bool {
 	switch d.Kind {
 	case "read", "search", "think", "fetch":
@@ -182,7 +161,6 @@ func startsWithRead(title string) bool {
 	return len(w) > 0 && slices.Contains(readWords, w[0])
 }
 
-// splitWords takes a tool name apart: search_history, listIssues, …
 func splitWords(s string) []string {
 	var b strings.Builder
 	prevLower := false
@@ -201,7 +179,6 @@ func splitWords(s string) []string {
 	return strings.Fields(b.String())
 }
 
-// addContinuation puts in front of an input what the turns before it did.
 func (e *Engine) addContinuation(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {
 	c := in.again
 	if c == nil || len(blocks) == 0 || isSlashCommand(bot, in) {

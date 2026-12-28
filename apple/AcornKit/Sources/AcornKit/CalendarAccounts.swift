@@ -1,11 +1,6 @@
 import Foundation
 
-// Calendars that the server reads by itself (CalDAV): `/api/calendars` and the
-// event `calendars.updated`. The calendar tools of the chosen bots work on
-// them while no Mac is awake.
-
 public enum CalendarState: String, OpenEnum {
-    /// `signIn`: the user has to do something. `unreachable`: Acorn tries again by itself.
     case ok, signIn = "sign_in", unreachable
     public static let unknownValue = CalendarState.ok
 }
@@ -16,11 +11,9 @@ public struct CalendarStatus: Codable, Hashable, Sendable {
     public var checkedAt: Date?
 }
 
-/// One calendar of an account.
 public struct RemoteCalendar: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var name: String
-    /// "#RRGGBB"
     public var color: String?
     public var readOnly: Bool?
 }
@@ -32,15 +25,12 @@ public struct CalendarAccount: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var server: String
     @Lenient public var user: String
     @Lenient public var botIds: [String]
-    /// Where new events go when the bot names no calendar.
     @Lenient public var defaultCalendar: String
     @Lenient public var calendars: [RemoteCalendar]
     public var status: CalendarStatus
 
-    /// Those that can take new events.
     public var writable: [RemoteCalendar] { calendars.filter { $0.readOnly != true } }
 
-    /// One line about how it is.
     public var statusLine: String {
         switch status.state {
         case .ok: String(localized: "Connected · \(calendars.count == 1 ? String(localized: "1 calendar") : String(localized: "\(calendars.count) calendars"))")
@@ -50,14 +40,11 @@ public struct CalendarAccount: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// A calendar service whose address the server knows, or "other".
 public struct CalendarProvider: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var name: String
-    /// Empty: the user enters it.
     @Lenient public var server: String
     @Lenient public var userLabel: String
-    /// Where the user makes an app password, and how.
     public var passwordUrl: String?
     @Lenient public var steps: [String]
 }
@@ -69,7 +56,6 @@ public struct CalendarOverview: Codable, Hashable, Sendable {
     public func account(_ id: String?) -> CalendarAccount? { accounts.first { $0.id == id } }
 }
 
-/// Adds an account or changes one; nil leaves a field as it is.
 public struct CalendarAccountInput: Codable, Hashable, Sendable {
     public var provider: String?
     public var server: String?
@@ -92,7 +78,6 @@ public struct CalendarAccountInput: Codable, Hashable, Sendable {
 }
 
 extension APIClient {
-    /// The server asks the calendar service several times before it answers.
     private static let serviceTimeout: TimeInterval = 90
 
     public func calendars() async throws -> CalendarOverview { try await request(.get, "/api/calendars") }
@@ -117,7 +102,6 @@ extension APIClient {
 extension AcornStore {
     public func refreshCalendars() async { await refresh({ try await self.api.calendars() }) { self.calendarAccounts = $0 } }
 
-    /// For a page that cannot go on without them, and says why itself.
     public func loadCalendars() async throws { try await readList({ try await self.api.calendars() }) { self.calendarAccounts = $0 } }
 
     private func take(_ a: CalendarAccount) {
@@ -134,7 +118,6 @@ extension AcornStore {
 
     public func checkCalendarAccount(_ id: String) async throws { take(try await api.checkCalendarAccount(id)) }
 
-    /// Lets a bot use an account, or takes it away.
     func setCalendarAccount(_ id: String, bot: String, on: Bool) async throws {
         guard let a = calendarAccounts?.account(id) else {
             throw AcornError(code: "not_found", message: String(localized: "Acorn doesn't have this calendar account."), hint: String(localized: "Open the calendar accounts again."))

@@ -20,7 +20,6 @@ import (
 
 const maxChangeText = 20000
 
-// changeSet collects the fields that a call changes.
 type changeSet []domain.ApprovalChange
 
 func (c *changeSet) add(label, before, after string) {
@@ -35,7 +34,6 @@ func (c *changeSet) text(label, before string, after *string) {
 	}
 }
 
-// options shows which options of a routine change.
 func (c *changeSet) options(before, after domain.RoutineOptions, loc *time.Location) {
 	where := map[bool]string{false: "In the chat", true: "In a session of its own, next to the chat"}
 	missed := func(s string) string {
@@ -148,7 +146,6 @@ func startsText(ts []domain.Trigger) string {
 	return strings.Join(lines, "\n")
 }
 
-// newRoutine shows a routine before it is made: what starts it, what it does.
 func (p *Provider) newRoutine(ctx context.Context, call tools.Call) []domain.ApprovalChange {
 	var a routineCreateArgs
 	if json.Unmarshal(call.Args, &a) != nil {
@@ -194,7 +191,6 @@ func webWords(p domain.BotPermissions) string {
 	return "open only " + strings.Join(p.Sites, ", ")
 }
 
-// newBot shows a bot before it is made, with the rights it really gets.
 func (p *Provider) newBot(ctx context.Context, call tools.Call) []domain.ApprovalChange {
 	var a botCreateArgs
 	if json.Unmarshal(call.Args, &a) != nil {
@@ -206,7 +202,7 @@ func (p *Provider) newBot(ctx context.Context, call tools.Call) []domain.Approva
 	}
 	var in domain.BotInput
 	if p.limitChild(ctx, me, &in, a.Permissions, a.ApprovalPreset, a.ConnectionIDs, a.Secrets) != nil {
-		return nil // the call will fail with a reason
+		return nil
 	}
 	var may []string
 	for _, r := range []struct {
@@ -325,7 +321,7 @@ func (p *Provider) pageWriteChanges(ctx context.Context, call tools.Call) []doma
 	if err == nil {
 		c.add("Title", cur.Title, strings.TrimSpace(a.Title))
 	}
-	c.add("Content", domain.Deref(cur.Content), a.Content) // a new page has nothing before
+	c.add("Content", domain.Deref(cur.Content), a.Content)
 	return c
 }
 
@@ -340,7 +336,7 @@ func (p *Provider) pageUpdateChanges(ctx context.Context, call tools.Call) []dom
 	}
 	next, err := pages.Apply(cur, pages.UpdateInput{Name: a.Name, Title: a.Title, Edits: a.Edits, Section: a.Section, SectionContent: a.Content})
 	if err != nil {
-		return nil // the call itself will say what is wrong
+		return nil
 	}
 	var c changeSet
 	c.add("Title", cur.Title, next.Title)

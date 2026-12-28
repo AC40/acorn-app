@@ -48,10 +48,9 @@ func TestUpdateOverHTTP(t *testing.T) {
 	}
 	h.do("POST", "/api/update", map[string]any{}, 409, nil)
 	h.do("PUT", "/api/update", map[string]any{}, 400, nil)
-	h.do("PUT", "/api/update", map[string]any{"nightlies": true}, 409, nil) // releases from another place
+	h.do("PUT", "/api/update", map[string]any{"nightlies": true}, 409, nil)
 	h.do("PUT", "/api/update", map[string]any{"nightlies": false}, 200, nil)
 
-	// Every device hears about the choice, also one that may not make it.
 	source := release.From(rel.URL, release.AnyRelease)
 	source.Nightly = rel.URL + "/nightly"
 	h.app.API.Updates = selfupdate.New(selfupdate.Options{Store: h.app.Store, DataDir: t.TempDir(), Version: "0.3.0", Source: source,

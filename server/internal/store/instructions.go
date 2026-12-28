@@ -8,12 +8,8 @@ import (
 	"acorn/internal/domain"
 )
 
-// KeepInstructionVersions is how many versions of a bot's instructions are
-// kept, the current one included.
 const KeepInstructionVersions = 100
 
-// instructionsMigration keeps every version of a bot's instructions. What a
-// bot has today becomes its first version (nobody knows who wrote it).
 const instructionsMigration = `
 CREATE TABLE instruction_versions (
 	bot_id        TEXT NOT NULL,
@@ -30,8 +26,6 @@ INSERT INTO instruction_versions (bot_id, version, text, author, created_at)
 	SELECT id, 1, instructions, 'unknown', updated_at FROM bots;
 `
 
-// AddInstructionVersion records text as the newest version of a bot's
-// instructions. Nothing is added when it is what the newest version says.
 func (s *Store) AddInstructionVersion(ctx context.Context, botID, text string, by domain.InstructionAuthor, restoredFrom *int, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var last int
@@ -52,7 +46,6 @@ func (s *Store) AddInstructionVersion(ctx context.Context, botID, text string, b
 	})
 }
 
-// InstructionVersions lists the versions of a bot's instructions, newest first.
 func (s *Store) InstructionVersions(ctx context.Context, botID string) ([]domain.InstructionVersion, error) {
 	return list(ctx, s.db, func(row scanner) (v domain.InstructionVersion, err error) {
 		err = row.Scan(&v.Version, &v.Text, &v.Author.Kind, &v.Author.ID, &v.Author.Name, &v.RestoredFrom, asTime(&v.CreatedAt))

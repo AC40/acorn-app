@@ -13,7 +13,6 @@ import (
 	"testing"
 )
 
-// fakeZoho is the Zoho accounts server (OAuth) and the Mail API in one.
 type fakeZoho struct {
 	t   *testing.T
 	srv *httptest.Server
@@ -22,17 +21,17 @@ type fakeZoho struct {
 	clientID     string
 	clientSecret string
 	grantCodes   map[string]bool
-	refresh      string // the valid refresh token
+	refresh      string
 	access       map[string]bool
 	tokenCalls   int
-	aliases      []string // extra confirmed addresses of the account
+	aliases      []string
 	folders      []zFolder
 	msgs         map[string]*zMsg
 	nextID       int64
 	sends        []map[string]any
-	reads        map[string][]string // msgID → "header"/"content"/… reads
-	broken       string              // paths with this in them fail
-	onAttachment func()              // runs before a file is sent
+	reads        map[string][]string
+	broken       string
+	onAttachment func()
 }
 
 func (f *fakeZoho) breakAt(part string) { f.mu.Lock(); f.broken = part; f.mu.Unlock() }
@@ -45,17 +44,17 @@ type zMsg struct {
 	ID       string
 	Folder   string
 	Received int64
-	From     string // address
+	From     string
 	FromName string
 	To, Cc   string
 	Subject  string
-	Trace    string // header lines that Zoho puts on top
-	Headers  string // extra raw header lines of the sender
-	Body     string // HTML
+	Trace    string
+	Headers  string
+	Body     string
 	Atts     map[string][]byte
 }
 
-const zAccountID = "1234567890123456789" // larger than float64 keeps exactly
+const zAccountID = "1234567890123456789"
 
 func newFakeZoho(t *testing.T) *fakeZoho {
 	f := &fakeZoho{t: t, clientID: "1000.CLIENT", clientSecret: "client-secret-value", grantCodes: map[string]bool{"1000.good-code": true},
@@ -72,7 +71,6 @@ func (f *fakeZoho) json(w http.ResponseWriter, code int, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": map[string]any{"code": code, "description": http.StatusText(code)}, "data": data})
 }
 
-// add puts a mail into a folder and returns its id.
 func (f *fakeZoho) add(folder string, m zMsg) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -86,7 +84,6 @@ func (f *fakeZoho) add(folder string, m zMsg) string {
 	return m.ID
 }
 
-// folder is the id of the folder with a name, "" when there is none.
 func (f *fakeZoho) folder(name string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -157,13 +154,11 @@ func (f *fakeZoho) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	// p: api accounts {acc} ...
 	if len(p) == 2 && p[1] == "accounts" {
 		addrs := []map[string]any{{"mailId": "me@example.com", "isPrimary": true, "isAlias": false, "isConfirmed": true}}
 		for _, a := range f.aliases {
 			addrs = append(addrs, map[string]any{"mailId": a, "isPrimary": false, "isAlias": true, "isConfirmed": true})
 		}
-		// The account id is sent as a bare JSON number, as Zoho does in places.
 		w.Header().Set("Content-Type", "application/json")
 		raw := fmt.Sprintf(`{"status":{"code":200,"description":"success"},"data":[{"accountId":%s,"primaryEmailAddress":"me@example.com","mailboxAddress":"me@example.com","emailAddress":%s,"sendMailDetails":[]}]}`,
 			zAccountID, mustJSON(addrs))

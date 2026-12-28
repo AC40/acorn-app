@@ -6,11 +6,8 @@ import Testing
 @testable import AcornUI
 
 extension String {
-    /// Swift code with the texts as they were before their translation:
-    /// `Button(String(localized: "Open"))` as `Button("Open")`, for the tests that read the source.
     var withPlainTexts: String {
         replacing(/(?:String\(localized: |LocalizedStringResource\()"((?:[^"\\]|\\.)*)"(?:, defaultValue: "((?:[^"\\]|\\.)*)")?\)/) { m in
-            // What an interpolation holds can have brackets and quotes of its own: such a text stays as it is.
             m.1.contains("\\(") ? String(m.0) : "\"\(m.2 ?? m.1)\""
         }
     }
@@ -24,14 +21,12 @@ struct LanguageTests {
         var strings: [String: Entry]
     }
 
-    /// apple/Tools/texts.py checks more than this; here it stops a build on the Mac.
     @Test(.readsTheSource, arguments: ["Localizable", "InfoPlist", "AppShortcuts"]) func germanIsComplete(_ name: String) throws {
         let file = SourceFiles.apple.appendingPathComponent("Apps/Texts/\(name).xcstrings")
         let missing = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: file)).strings.filter { $0.value.localizations?["de"] == nil }.keys
         #expect(missing.isEmpty, "No German: \(missing.sorted().prefix(20).joined(separator: "; "))")
     }
 
-    /// `String(localized: name)` reads the whole file of texts each time: a menu took 0.3 s.
     @Test(.readsTheSource) func aNameIsLookedUpTheFastWay() throws {
         for file in try SourceFiles.swift(in: "AcornKit/Sources") where !file.name.hasSuffix("/AppLanguage.swift") {
             let slow = file.text.matches(of: /String\(localized: *[a-z$][^)]*\)/).map { String($0.0) }
@@ -55,8 +50,6 @@ struct LanguageTests {
         #expect(ScheduleWords.inEnglish("Every day", language: "fr") == "Every day")
     }
 
-    // The tests of the package run in English. The two below run in the iOS app:
-    // TEST_RUNNER_ACORN_SNAPSHOT_DIR=/tmp/acorn-snapshots xcodebuild test … -only-testing:AcornIOSSnapshotTests/LanguageTests -testLanguage de -testRegion DE
     nonisolated static var isGerman: Bool { Locale.app.language.languageCode == .german }
 
     @Test(.enabled(if: isGerman)) func germanAndEnglishWordsFindASetting() {
@@ -64,7 +57,6 @@ struct LanguageTests {
         for q in ["dunkelmodus", "dark mode"] { #expect(first(q) == "Hell oder dunkel", "\(q)") }
         for q in ["schrift größer", "font bigger"] { #expect(first(q) == "Textgröße", "\(q)") }
         #expect(AppAction.newBot.title == "Neuer Bot …")
-        // Names that people and bots give stay as they are.
         #expect(Fixtures.bot("pip").name == "Pip")
     }
 

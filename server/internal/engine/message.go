@@ -9,10 +9,8 @@ import (
 	"acorn/internal/threads"
 )
 
-// message is what somebody wrote to a bot. It travels as a whole through the
-// queues, so that no part of it gets lost on the way.
 type message struct {
-	itemID string // the item that shows it in the thread ("" for system)
+	itemID string
 	seq    int64
 	text   string
 
@@ -21,23 +19,19 @@ type message struct {
 	mentions    []domain.Mention
 	replyTo     *domain.ReplyRef
 	quotes      []domain.Quote
-	source      *domain.MessageSource // a Telegram chat or an email
-	// prepared: Acorn wrote the text when the user pressed a button; others
-	// names whose words it can hold (domain.UserMessageData).
-	prepared bool
-	others   string
+	source      *domain.MessageSource
+	prepared    bool
+	others      string
 }
 
-// userMessage reads a message of the user back from its item.
 func userMessage(it domain.Item) message {
 	d := userData(it)
 	return message{itemID: it.ID, seq: it.Seq, text: domain.Deref(it.Text), attachments: d.Attachments, voice: d.Voice,
 		mentions: d.Mentions, replyTo: d.ReplyTo, quotes: d.Quotes, source: d.Source, prepared: d.Prepared, others: d.Others}
 }
 
-// checkMessage checks what the user wrote for a thread.
 func (e *Engine) checkMessage(ctx context.Context, threadID string, m MessageInput) (message, error) {
-	out := message{text: m.Text, attachments: domain.NonNil(m.Attachments), voice: m.Voice, source: m.Source, prepared: m.Prepared, others: m.Others}
+	out := message{text: m.Text, attachments: domain.NonNil(m.Attachments), voice: m.Voice, source: m.Source, prepared: m.NotTypedByUser, others: m.WordsOfOthersIn}
 	if m.Empty() {
 		return out, errors.New("the message is empty")
 	}
@@ -53,9 +47,6 @@ func (e *Engine) checkMessage(ctx context.Context, threadID string, m MessageInp
 	return out, err
 }
 
-// newMessage checks a message of the user and writes it into a thread. An
-// app that got no answer sends again with the same client id: repeat is true
-// then, and the item is the one that is there already.
 func (e *Engine) newMessage(ctx context.Context, threadID string, m MessageInput) (it domain.Item, msg message, repeat bool, err error) {
 	if it, ok := e.sentBefore(ctx, threadID, m.ClientID); ok {
 		return it, msg, true, nil

@@ -11,18 +11,15 @@ import (
 	"time"
 )
 
-// simClock moves the clock of a test server. Only this process holds the
-// pipe to it (simclock/clock.go.txt).
 type simClock struct {
 	mu   sync.Mutex
-	base time.Time // what it showed …
-	real time.Time // … at this real moment
+	base time.Time
+	real time.Time
 	w    *os.File
 	acks *bufio.Scanner
 	ackR *os.File
 }
 
-// Now is the simulated time. It also runs on by itself.
 func (c *simClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -31,8 +28,6 @@ func (c *simClock) Now() time.Time {
 
 func (c *simClock) set(t time.Time) { c.base, c.real = t, time.Now() }
 
-// To moves the clock forward. A time that has passed already is no move: a
-// long turn can take longer than the script thinks.
 func (c *simClock) To(t time.Time) error {
 	if !t.After(c.Now()) {
 		return nil
@@ -53,7 +48,6 @@ func (c *simClock) To(t time.Time) error {
 	return nil
 }
 
-// Prepare gives a command of the test server its clock.
 func (c *simClock) Prepare(cmd *exec.Cmd, env []string) error {
 	cmd.Env = append(append(os.Environ(), env...), fmt.Sprintf("ACORN_SIM_NOW=%d", c.Now().Unix()))
 	if len(cmd.Args) < 2 || cmd.Args[1] != "serve" {
@@ -75,7 +69,6 @@ func (c *simClock) Prepare(cmd *exec.Cmd, env []string) error {
 	return nil
 }
 
-// Drop closes the pipes; a server that still runs then ends itself.
 func (c *simClock) Drop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -86,8 +79,6 @@ func (c *simClock) Drop() {
 	}
 }
 
-// dateShim lets `date` in the assistant's shell tell the simulated time. The
-// clocks of other programs there (python, node) stay real; README.md says so.
 func (r *monthRun) dateShim() error {
 	dir := filepath.Join(r.h.DataDir, "bots", r.bot.Handle, "bin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -122,7 +113,6 @@ done
 exec /usr/bin/date "${args[@]}"
 `
 
-// move sets the clock everywhere.
 func (r *monthRun) move(t time.Time) error {
 	if err := r.clock.To(t); err != nil {
 		return err

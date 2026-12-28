@@ -17,11 +17,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// A Slack channel is a Slack app of the user's own workspace. Acorn opens the
-// connection (Socket Mode), so Slack needs no public address of the server.
-// One Slack user is linked; what others write to the app goes nowhere.
-
-// slackConfig is the stored setup and state of a Slack channel.
 type slackConfig struct {
 	BotTokenSecret string `json:"botTokenSecret"`
 	AppTokenSecret string `json:"appTokenSecret"`
@@ -29,25 +24,18 @@ type slackConfig struct {
 	TeamID         string `json:"teamId,omitempty"`
 	BotName        string `json:"botName,omitempty"`
 	BotUserID      string `json:"botUserId,omitempty"`
-	AppID          string `json:"appId,omitempty"` // known after the first connection
+	AppID          string `json:"appId,omitempty"`
 
 	User *slackUser `json:"user,omitempty"`
 	linkCode
 	ChatSwitches
 
-	// Seen are the last messages taken, by timestamp. Slack may send an event
-	// again, and after a pause Acorn reads the history.
-	Seen []string `json:"seen,omitempty"`
-	// ReadTo is the newest message with nothing unread before it, Threads are
-	// the threads in which the user wrote last.
-	ReadTo  string   `json:"readTo,omitempty"`
-	Threads []string `json:"threads,omitempty"`
-	// SecretCards are cards that asked for a secret. A reply to one is most
-	// likely the secret, also when the card has ended.
+	Seen        []string `json:"seen,omitempty"`
+	ReadTo      string   `json:"readTo,omitempty"`
+	Threads     []string `json:"threads,omitempty"`
 	SecretCards []string `json:"secretCards,omitempty"`
 }
 
-// slackUser is the linked user and the direct message with them.
 type slackUser struct {
 	ID       string    `json:"id"`
 	Channel  string    `json:"channel"`
@@ -68,8 +56,6 @@ func (t *slackConfig) clone() *slackConfig {
 	return &c
 }
 
-// identify notes which app the tokens belong to, and reports whether something
-// changed. The direct message with the user is not there in another app.
 func (t *slackConfig) identify(me slackAuth) bool {
 	if t.Team == me.Team && t.TeamID == me.TeamID && t.BotName == me.User && t.BotUserID == me.UserID {
 		return false
@@ -82,13 +68,10 @@ func (t *slackConfig) identify(me slackAuth) bool {
 	return true
 }
 
-// forgetUser forgets the user, and what was read from them.
 func (t *slackConfig) forgetUser() {
 	t.User, t.Seen, t.ReadTo, t.Threads, t.SecretCards = nil, nil, "", nil, nil
 }
 
-// linked reports whether a message or press is from the linked user, in the
-// direct message with them.
 func (t *slackConfig) linked(user, channel string) bool {
 	return t.User != nil && t.User.ID == user && t.User.Channel == channel
 }
@@ -124,13 +107,10 @@ func (t *slackConfig) test(ctx context.Context, s *Service, r record) (bool, str
 	return testChat(ctx, s, r)
 }
 
-// open returns the client. Slack knows no silent messages.
 func (t *slackConfig) open(ctx context.Context, s *Service, _ bool) (chatClient, error) {
 	return t.client(ctx, s)
 }
 
-// working puts the eyes on the message that a turn answers. Slack has no
-// "typing…" for apps like this one.
 func (t *slackConfig) working(s *Service, id string, at place) (done func()) {
 	eyes := func(on bool) {
 		s.toChat(id, false, func(ctx context.Context, _ messenger, c chatClient) { _ = c.(*slackClient).seen(ctx, at, on) })
@@ -152,30 +132,30 @@ func (s *Service) slackClient(bot, app string) *slackClient {
 	return &slackClient{http: s.http, base: s.SlackURL, botToken: bot, appToken: app, log: s.Log}
 }
 
-// --- the connection ---
-
-// slackRunner keeps the connection of one channel.
 type slackRunner struct {
 	s  *Service
 	id string
 	// jobs is what came in. It is taken one after the other: Slack wants an
 	// answer to each frame within three seconds, and a file can take longer.
-	jobs chan func()
-	// caughtUp: all that was written before the newest message of this
-	// connection was read. Only jobs use it.
-	caughtUp bool
-	fails    int // rounds in a row that ended with a fault
-	crowded  int // connections in a row that were not the only one of the app
+	jobs    chan func(*slackReader)
+	fails   int
+	crowded int
 }
 
-// run keeps a Socket Mode connection open until ctx ends.
+type slackReader struct {
+	s        *Service
+	id       string
+	caughtUp bool
+}
+
 func (t *slackConfig) run(ctx context.Context, s *Service, id string, _ <-chan struct{}) {
-	run := &slackRunner{s: s, id: id, jobs: make(chan func(), 256)}
+	run := &slackRunner{s: s, id: id, jobs: make(chan func(*slackReader), 256)}
 	worker := make(chan struct{})
 	s.wg.Go(func() {
 		defer close(worker)
+		reader := &slackReader{s: s, id: id}
 		for job := range run.jobs {
-			run.do(job)
+			reader.do(job)
 		}
 	})
 	// Slack was told that these have arrived, and does not send them again. The
@@ -198,8 +178,6 @@ func (t *slackConfig) run(ctx context.Context, s *Service, id string, _ <-chan s
 	}
 }
 
-// round holds one connection to its end. It returns what is wrong, for the
-// user, or "" when a new connection is due.
 func (run *slackRunner) round(ctx context.Context) (problem string) {
 	s, id := run.s, run.id
 	r, ok := s.get(id)
@@ -230,29 +208,26 @@ func (run *slackRunner) round(ctx context.Context) (problem string) {
 	case reason == "link_disabled":
 		return "Socket Mode is off in the Slack app. Turn it on at api.slack.com/apps › your app › Socket Mode."
 	case err == nil:
-		return "" // Slack renews connections every few hours
+		return ""
 	case run.fails == 0:
-		run.fails++ // once is no reason to tell the user
+		run.fails++
 		return ""
 	}
 	return "The connection to Slack ended: " + err.Error()
 }
 
-func (run *slackRunner) do(job func()) {
+func (reader *slackReader) do(job func(*slackReader)) {
 	defer func() {
 		if v := recover(); v != nil {
-			run.s.Log.Error("channels: slack message panicked", "channel", run.id, "panic", v)
+			reader.s.Log.Error("channels: slack message panicked", "channel", reader.id, "panic", v)
 		}
 	}()
-	job()
+	job(reader)
 }
 
-// slackPing is how often a quiet connection is checked.
 const slackPing = 30 * time.Second
 
-// connection reads one connection to its end. reason is what Slack says when
-// it is the one to end it.
-func (run *slackRunner) connection(ctx context.Context, c *slackClient, address string) (reason string, err error) {
+func (run *slackRunner) connection(ctx context.Context, c *slackClient, address ticketURL) (reason string, err error) {
 	s, id := run.s, run.id
 	conn, err := c.dial(ctx, address)
 	if err != nil {
@@ -261,7 +236,7 @@ func (run *slackRunner) connection(ctx context.Context, c *slackClient, address 
 	defer conn.CloseNow()
 	ctx, end := context.WithCancelCause(ctx)
 	defer end(nil)
-	s.wg.Go(func() { // a connection that died without a word
+	s.wg.Go(func() {
 		for sleep(ctx, slackPing) {
 			pctx, done := context.WithTimeout(ctx, 10*time.Second)
 			err := conn.Ping(pctx)
@@ -289,14 +264,13 @@ func (run *slackRunner) connection(ctx context.Context, c *slackClient, address 
 				return "", err
 			}
 		}
-		// What has begun is finished, also when the runner is stopped.
 		switch e.Type {
 		case "hello":
 			if err := run.hello(ctx, e); err != nil {
 				return "", err
 			}
-			run.jobs <- func() {
-				if err := run.catchUp(s.work, c); err != nil {
+			run.jobs <- func(reader *slackReader) {
+				if err := reader.catchUp(s.finishing, c); err != nil {
 					end(fmt.Errorf("what you wrote meanwhile could not be read: %w", err))
 				}
 			}
@@ -305,12 +279,12 @@ func (run *slackRunner) connection(ctx context.Context, c *slackClient, address 
 				Event slackMessage `json:"event"`
 			}
 			if json.Unmarshal(e.Payload, &p) == nil && p.Event.Type == "message" && p.Event.ChannelType == "im" {
-				run.jobs <- func() { run.take(s.work, c, p.Event) }
+				run.jobs <- func(reader *slackReader) { reader.take(s.finishing, c, p.Event) }
 			}
 		case "interactive":
 			var p slackPress
 			if json.Unmarshal(e.Payload, &p) == nil && p.Type == "block_actions" && len(p.Actions) > 0 {
-				run.jobs <- func() { s.handleSlackPress(s.work, id, c, p) }
+				run.jobs <- func(*slackReader) { s.handleSlackPress(s.finishing, id, c, p) }
 			}
 		case "disconnect":
 			return e.Reason, nil
@@ -318,7 +292,6 @@ func (run *slackRunner) connection(ctx context.Context, c *slackClient, address 
 	}
 }
 
-// hello notes what Slack says when a connection begins.
 func (run *slackRunner) hello(ctx context.Context, e slackEnvelope) error {
 	r, err := run.s.update(ctx, run.id, true, func(r *record) bool {
 		changed := r.Slack.AppID != e.Info.AppID
@@ -343,15 +316,14 @@ func (run *slackRunner) hello(ctx context.Context, e slackEnvelope) error {
 	return nil
 }
 
-// take handles a message that has just come in.
-func (run *slackRunner) take(ctx context.Context, c *slackClient, m slackMessage) {
-	if !run.s.handleSlackMessage(ctx, run.id, c, m) || ctx.Err() != nil {
-		return // when the server stops, the history brings it again
+func (reader *slackReader) take(ctx context.Context, c *slackClient, m slackMessage) {
+	if !reader.s.handleSlackMessage(ctx, reader.id, c, m) || ctx.Err() != nil {
+		return
 	}
-	_, err := run.s.update(ctx, run.id, false, func(r *record) bool {
+	_, err := reader.s.update(ctx, reader.id, false, func(r *record) bool {
 		t := r.Slack
 		t.Seen = keepLast(append(t.Seen, m.TS), slackSeen)
-		if run.caughtUp {
+		if reader.caughtUp {
 			t.ReadTo = max(t.ReadTo, m.TS)
 		}
 		if m.ThreadTS != "" {
@@ -360,20 +332,18 @@ func (run *slackRunner) take(ctx context.Context, c *slackClient, m slackMessage
 		return true
 	})
 	if err != nil {
-		run.s.Log.Error("channels: Slack message not marked as read", "channel", run.id, "err", err)
+		reader.s.Log.Error("channels: Slack message not marked as read", "channel", reader.id, "err", err)
 	}
 }
 
-// catchUp takes what the linked user wrote while Acorn was not connected, at
-// most a day back (as long as Telegram keeps messages).
-func (run *slackRunner) catchUp(ctx context.Context, c *slackClient) error {
-	run.caughtUp = false
-	r, ok := run.s.get(run.id)
+func (reader *slackReader) catchUp(ctx context.Context, c *slackClient) error {
+	reader.caughtUp = false
+	r, ok := reader.s.get(reader.id)
 	if !ok {
 		return nil
 	}
 	if r.Slack.User == nil {
-		run.caughtUp = true // the user is linked later; what was before that is not for Acorn
+		reader.caughtUp = true
 		return nil
 	}
 	t, channel := r.Slack, r.Slack.User.Channel
@@ -395,7 +365,7 @@ func (run *slackRunner) catchUp(ctx context.Context, c *slackClient) error {
 	for _, thread := range threads {
 		replies, err := c.replies(ctx, channel, thread, since)
 		if isSlackError(err, "thread_not_found") {
-			continue // the user deleted it
+			continue
 		}
 		if err != nil {
 			return err
@@ -406,17 +376,17 @@ func (run *slackRunner) catchUp(ctx context.Context, c *slackClient) error {
 	for _, m := range list {
 		m.Channel = channel
 		if m.TS > since && m.User == t.User.ID {
-			run.take(ctx, c, m)
+			reader.take(ctx, c, m)
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	run.caughtUp = true
+	reader.caughtUp = true
 	if len(list) == 0 {
 		return nil
 	}
-	_, err = run.s.update(ctx, run.id, false, func(r *record) bool {
+	_, err = reader.s.update(ctx, reader.id, false, func(r *record) bool {
 		to := max(r.Slack.ReadTo, list[len(list)-1].TS)
 		changed := to != r.Slack.ReadTo
 		r.Slack.ReadTo = to
@@ -425,8 +395,6 @@ func (run *slackRunner) catchUp(ctx context.Context, c *slackClient) error {
 	return err
 }
 
-// slackHuman turns an API error into a sentence for the app. token names the
-// token the call used.
 func slackHuman(err error, token string) string {
 	var se *slackError
 	if !errors.As(err, &se) {
@@ -447,24 +415,19 @@ func slackHuman(err error, token string) string {
 	return "Slack answered: " + se.Code + "."
 }
 
-// --- messages from Slack ---
-
-// slackSeen and slackThreads are how many timestamps are kept.
 const (
 	slackSeen    = 200
 	slackThreads = 20
 )
 
-// handleSlackMessage takes a message, or leaves it. It reports whether the
-// linked user wrote it.
 func (s *Service) handleSlackMessage(ctx context.Context, id string, c *slackClient, m slackMessage) bool {
 	r, ok := s.get(id)
 	if !ok || m.User == "" || m.BotID != "" || m.User == r.Slack.BotUserID ||
 		!slices.Contains([]string{"", "file_share", "thread_broadcast"}, m.Subtype) || slices.Contains(r.Slack.Seen, m.TS) {
-		return false // edits, deletions, what the app itself wrote, repeats
+		return false
 	}
 	if m.ThreadTS == m.TS {
-		m.ThreadTS = "" // the first message of a thread stands outside of it
+		m.ThreadTS = ""
 	}
 	t, to := r.Slack, m.place()
 	text, shared := slackText(m.Text), sharedText(m)
@@ -481,9 +444,8 @@ func (s *Service) handleSlackMessage(ctx context.Context, id string, c *slackCli
 	}
 	files := sync.OnceValues(func() ([]domain.AttachmentRef, []string) { return s.slackFiles(ctx, c, m) })
 
-	// An answer to a question card, in the card's thread.
 	if m.ThreadTS != "" {
-		s.awaitCard(id) // one may be on its way
+		s.awaitCard(id)
 		if r, ok = s.get(id); !ok {
 			return true
 		}
@@ -506,11 +468,8 @@ func (s *Service) handleSlackMessage(ctx context.Context, id string, c *slackCli
 	return true
 }
 
-// linkSlack links the user who sent the code. An earlier one is replaced.
 func (s *Service) linkSlack(ctx context.Context, r record, c *slackClient, m slackMessage) {
 	id := r.ID
-	// The answer goes first: when it does not arrive, the two tokens are not
-	// of the same app.
 	err := c.say(ctx, place{Chat: m.Channel}, "Linked to Acorn. Messages you send here go to "+s.botName(ctx, r.BotID)+
 		". Write “stop” to stop what it is doing, “tasks” to see its background tasks.")
 	if err != nil {
@@ -524,8 +483,6 @@ func (s *Service) linkSlack(ctx context.Context, r record, c *slackClient, m sla
 	_, err = s.update(ctx, id, true, func(r *record) bool {
 		r.Slack.User = &slackUser{ID: m.User, Channel: m.Channel, LinkedAt: domain.Now()}
 		r.Slack.linkCode = linkCode{}
-		// What came before was not for Acorn. The cards that asked for a secret
-		// stay: it can be the same user, who still sees them.
 		r.Slack.Seen, r.Slack.ReadTo, r.Slack.Threads = []string{m.TS}, m.TS, nil
 		return true
 	})
@@ -534,7 +491,6 @@ func (s *Service) linkSlack(ctx context.Context, r record, c *slackClient, m sla
 	}
 }
 
-// linkWord is the code in "link abc…" or "abc…".
 func linkWord(text string) string {
 	f := strings.Fields(strings.ToLower(text))
 	if len(f) == 2 && f[0] == "link" {
@@ -546,8 +502,6 @@ func linkWord(text string) string {
 	return ""
 }
 
-// slackRef is the address of a message in a MessageSource:
-// "channel:message" or "channel:message:thread".
 func slackRef(at place) string {
 	ref := at.Chat + ":" + at.Message
 	if at.Thread != "" {
@@ -561,12 +515,11 @@ func readSlackRef(ref string) place {
 	return place{Chat: p[0], Message: p[1], Thread: p[2]}
 }
 
-// sharedText is what others wrote in messages the user passes on.
 func sharedText(m slackMessage) string {
 	var out []string
 	for _, a := range m.Attachments {
 		if !a.IsShare {
-			continue // the preview of a link, which Slack adds by itself
+			continue
 		}
 		text := slackText(cmp.Or(a.Text, a.Fallback))
 		if text == "" {
@@ -580,12 +533,10 @@ func sharedText(m slackMessage) string {
 	return strings.Join(out, "\n\n")
 }
 
-// slackMark is <https://…|label>, <@U123>, <#C123|name> or <!here>.
 var slackMark = regexp.MustCompile(`<([^<>|]+)(?:\|([^<>]*))?>`)
 
 var slackUnescape = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
 
-// slackText turns the text of a Slack message into plain Markdown.
 func slackText(s string) string {
 	s = slackMark.ReplaceAllStringFunc(s, func(all string) string {
 		m := slackMark.FindStringSubmatch(all)
@@ -606,7 +557,6 @@ func slackText(s string) string {
 	return slackUnescape.Replace(s)
 }
 
-// slackFiles downloads the files of a message into uploads.
 func (s *Service) slackFiles(ctx context.Context, c *slackClient, m slackMessage) (out []domain.AttachmentRef, problems []string) {
 	for _, f := range m.Files {
 		name := cmp.Or(f.Name, f.Title, "file")

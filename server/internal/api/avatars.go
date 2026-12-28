@@ -14,16 +14,13 @@ import (
 	"acorn/internal/runtime"
 )
 
-// drawShapes lets a brain draw shapes for an avatar. Nothing is saved: the
-// user picks one, and the app saves it with the bot.
+const drawShapesTimeoutBelowApp270s = 4 * time.Minute
+
 func (s *Server) drawShapes(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Idea string `json:"idea"`
-		// BotID is the bot whose brain draws; without it Brain does, for a
-		// bot that is only being made.
-		BotID string        `json:"botId"`
-		Brain *domain.Brain `json:"brain"`
-		// From is a shape to change, and Change what shall be different.
+		Idea   string               `json:"idea"`
+		BotID  string               `json:"botId"`
+		Brain  *domain.Brain        `json:"brain"`
 		From   *domain.AvatarFigure `json:"from"`
 		Change string               `json:"change"`
 	}
@@ -57,8 +54,7 @@ func (s *Server) drawShapes(w http.ResponseWriter, r *http.Request) error {
 		}
 		brain = *in.Brain
 	}
-	// The app waits a little longer than this.
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), drawShapesTimeoutBelowApp270s)
 	defer cancel()
 	// Low effort: tried on 2026-12-26, the shapes are as good as with more, in
 	// 25 seconds and not in 100.

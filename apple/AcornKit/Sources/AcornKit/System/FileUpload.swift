@@ -1,9 +1,6 @@
 import Foundation
 
-/// Sends a file from disk, so that a large one never has to fit in memory
-/// (a share extension gets about 120 MB in all).
 public protocol FileTransport: Sendable {
-    /// - progress: 0…1, from any thread.
     func upload(_ request: URLRequest, file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse)
 }
 
@@ -37,11 +34,8 @@ public struct URLSessionFileTransport: FileTransport {
 }
 
 extension APIClient {
-    /// What the server takes at most (server/internal/api, `MaxUpload`).
     public static let maxUploadBytes = 100 << 20
 
-    /// `POST /api/uploads` with a file from disk. The request's body is
-    /// written to `scratch` first and removed again.
     public func upload(file: URL, name: String, mimeType: String, scratch: URL, by files: any FileTransport = URLSessionFileTransport(),
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> AttachmentRef {
         try needsServer()
@@ -51,7 +45,7 @@ extension APIClient {
         try MultipartFile.write(file: file, name: name, mimeType: mimeType, boundary: boundary, to: body)
         var req = try makeRequest(.post, "/api/uploads")
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 60 // without any byte moving
+        req.timeoutInterval = 60
         let data: Data, response: HTTPURLResponse
         do { (data, response) = try await files.upload(addressed(req), file: body, progress: progress) } catch { throw AcornError.from(error) }
         guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
@@ -59,7 +53,6 @@ extension APIClient {
     }
 }
 
-/// A multipart body with one file.
 enum MultipartFile {
     static func head(name: String, mimeType: String, boundary: String) -> Data {
         Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safe(name))\"\r\nContent-Type: \(safe(mimeType))\r\n\r\n".utf8)
@@ -67,7 +60,6 @@ enum MultipartFile {
 
     static func end(boundary: String) -> Data { Data("\r\n--\(boundary)--\r\n".utf8) }
 
-    /// Writes it piece by piece.
     static func write(file: URL, name: String, mimeType: String, boundary: String, to out: URL) throws {
         guard FileManager.default.createFile(atPath: out.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
             throw AcornError(code: "disk", message: String(localized: "There is no space left on this device."))
@@ -79,7 +71,6 @@ enum MultipartFile {
         try to.write(contentsOf: end(boundary: boundary))
     }
 
-    /// A name from another app must not end the header line.
     private static func safe(_ s: String) -> String {
         String(s.map { $0 == "\"" ? "'" : ($0.isNewline || $0 == "\0" || $0 == "\\" ? " " : $0) })
     }

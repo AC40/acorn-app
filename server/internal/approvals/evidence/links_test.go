@@ -13,7 +13,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// A link that came in a message is one the bot was given.
 func TestLinkFromMessagesIsGiven(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"message_read", "message_search"} {
@@ -26,18 +25,15 @@ func TestLinkFromMessagesIsGiven(t *testing.T) {
 	}
 }
 
-// noCalendars: the user has no calendar account.
 type noCalendars struct{ apple.Accounts }
 
 func (noCalendars) ForBot(context.Context, string) ([]apple.Account, error) { return nil, nil }
 
-// The table goes by the names of the tools: a tool with a new name must not
-// drop out of it.
 func TestToolsThatGiveTextOfOthersExist(t *testing.T) {
 	t.Parallel()
 	e, ctx := newEnv(t), t.Context()
 	phone := apple.New(apple.Deps{Store: e.Store, Bus: events.NewBus(1), Approvals: e.Approvals, Engine: struct{ apple.Engine }{},
-		Sender: struct{ apple.Sender }{}, Presence: struct{ apple.Presence }{}, Accounts: noCalendars{}}) // no device is asked
+		Sender: struct{ apple.Sender }{}, Presence: struct{ apple.Presence }{}, Accounts: noCalendars{}})
 	if err := phone.SetGrants(ctx, e.Bot.ID, []string{apple.Mail, apple.Messages}); err != nil {
 		t.Fatal(err)
 	}

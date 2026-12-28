@@ -1,12 +1,6 @@
 import AcornTangram
 import SwiftUI
 
-// A bot's avatar: seven tiles that form a figure and, while the bot works, a
-// book, a pencil or a laptop. The drawing is in AcornModules/AcornTangram.
-// The names here (BlobView, BlobMood, blobPalettes) are from the time of the
-// first avatars, which were blobs.
-
-/// What the avatar shows.
 enum BlobMood: Hashable, Sendable {
     case idle
     case thinking
@@ -19,7 +13,6 @@ enum BlobMood: Hashable, Sendable {
     case error
     case sleeping
 
-    /// The mood of a bot. While it is busy, the kind of its work counts.
     init(_ status: BotStatus) {
         self.init(status.state)
         guard self == .thinking || self == .working else { return }
@@ -58,18 +51,12 @@ enum BlobMood: Hashable, Sendable {
     }
 }
 
-/// A bot's avatar. It rests as a still picture, flies to its next figure when
-/// the mood changes, and moves while the bot works; see `TangramView` for
-/// what that costs. `audioLevel` (0…1) drives it in voice mode.
 struct BlobView: View {
     var avatar: Avatar
     var mood: BlobMood = .idle
     var audioLevel: Double = 0
-    /// False: a still picture that never moves.
     var animated: Bool = true
-    /// Also moves at rest (blinks, a tail, a sail): for small windows where the bot is the subject.
     var breathes: Bool = false
-    /// Looks at the pointer, and its tiles can be pulled out.
     var touch: Bool = false
 
     var body: some View {
@@ -78,8 +65,6 @@ struct BlobView: View {
 }
 
 extension Avatar {
-    /// The three colors (falls back to a palette picked by the seed).
-    /// For views outside AcornUI (voice mode, computer overlay).
     public var paletteColors: [Color] { hexColors.map { Color(hex: $0) } }
 
     var hexColors: [String] {
@@ -93,7 +78,6 @@ extension Avatar {
         TangramLook(shape: figure, colors: hexColors.map { TangramColor(hex: $0) ?? TangramColor(0.6, 0.6, 0.6) }, seed: seed, own: own)
     }
 
-    /// The user's own shape or picture, for drawing.
     public var own: TangramOwn? { TangramOwn(shape: ownShape?.drawn, picture: picture) }
 }
 
@@ -106,7 +90,6 @@ extension AvatarFigure {
     private static func moves(_ list: [Move]?) -> [(String, [Double])] { (list ?? []).map { ($0.tile, [$0.x, $0.y, $0.turn, $0.speed ?? 0]) } }
 }
 
-/// A bot's avatar with its status, sized for lists.
 struct BotAvatar: View {
     var bot: Bot
     var size: CGFloat = 32
@@ -116,7 +99,6 @@ struct BotAvatar: View {
         BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
             .frame(width: size, height: size)
             .overlay(alignment: .bottomTrailing) {
-                // A busy bot shows with its figure what it does.
                 if showsStatus, bot.status.state != .idle, !bot.status.state.isBusy {
                     StatusDot(state: bot.status.state, size: max(7, size * 0.26))
                         .padding(1.5)
@@ -127,8 +109,6 @@ struct BotAvatar: View {
     }
 }
 
-/// A group's avatar: its members' avatars in a small stack (two or three,
-/// the lead in front). The member answering now moves to the front.
 struct GroupAvatar: View {
     var group: BotGroup
     var size: CGFloat = 32
@@ -145,7 +125,6 @@ struct GroupAvatar: View {
         let faces = faces
         let three = faces.count >= 3
         let blob = size * (three ? 0.56 : 0.66)
-        // Back to front: the last face is drawn first.
         let spots: [CGPoint] = three
             ? [CGPoint(x: 0.5, y: 0.70), CGPoint(x: 0.27, y: 0.32), CGPoint(x: 0.73, y: 0.32)]
             : [CGPoint(x: 0.66, y: 0.66), CGPoint(x: 0.34, y: 0.34)]

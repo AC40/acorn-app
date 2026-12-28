@@ -3,9 +3,6 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The card a bot's turn leaves in the thread when it creates or changes a
-/// page. It shows the page as it is now (title, start, "Updated 5 min ago")
-/// and opens it.
 struct PageCardView: View {
     var item: Item
     var data: PageCardData
@@ -64,7 +61,6 @@ struct PageCardView: View {
         }
     }
 
-    /// "Created" or "Updated", and how long ago the page last changed.
     private var status: String {
         if deleted { return String(localized: "Deleted") }
         let when = (live?.updatedAt ?? item.updatedAt)
@@ -85,7 +81,6 @@ struct PageCardView: View {
 }
 
 extension View {
-    /// The question before a page is deleted.
     func asksToDelete(page title: String, isPresented: Binding<Bool>, delete: @escaping () -> Void) -> some View {
         self.confirmationDialog("Delete “\(title)”?", isPresented: isPresented, titleVisibility: .visible) {
             Button("Delete Page", role: .destructive, action: delete)
@@ -95,7 +90,6 @@ extension View {
     }
 }
 
-/// The id of the Mac window scene that shows one page.
 public enum PageWindow {
     public static let id = "page"
 }

@@ -15,7 +15,6 @@ struct ChatListUITests {
         #expect(h.step(back: true, from: .bot("a")) { _ in true } == .inbox)
         #expect(h.step(back: true, from: .inbox) { _ in true } == nil)
         #expect(h.step(back: false, from: .inbox) { _ in true } == .bot("a"))
-        // A new page ends "forward".
         h.visit(from: .bot("a"), to: .library(.files), at: t + 20)
         #expect(!h.canStep(back: false, from: .library(.files)) { _ in true })
     }
@@ -38,7 +37,6 @@ struct LibraryPrefsTests {
         #expect(p.pinned == [.routines, .meetings, .tasks, .files, .pages, .skills, .usage])
         #expect(p.more.isEmpty)
         #expect(p.visible == p.pinned)
-        // A pin keeps the Library's order, not the order of pinning.
         p.setPinned(.usage, false)
         p.setPinned(.skills, false)
         p.setPinned(.usage, true)
@@ -53,13 +51,11 @@ struct LibraryPrefsTests {
         #expect(LibraryPrefs.load(d) == LibraryPrefs())
         p.save(d)
         #expect(LibraryPrefs.load(d) == p)
-        // Nothing pinned is kept as such, not as the defaults.
         p.pins = []
         p.save(d)
         #expect(LibraryPrefs.load(d).pinned.isEmpty)
     }
 
-    /// A page that comes with an update is pinned once; unpinned later, it stays so.
     @Test func aNewPageIsPinnedOnce() throws {
         let d = try #require(UserDefaults(suiteName: "library-test-\(UUID())"))
         d.set(["files"], forKey: LibraryPrefs.pinsKey)
@@ -84,7 +80,6 @@ struct ChatRowTests {
         #expect(store.spoken(.group(group), unread: 0).contains("1 background task"))
     }
 
-    /// Makes a bot, but no routines.
     nonisolated struct NoRoutines: HTTPTransport {
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let fails = r.url!.path == "/api/routines"
@@ -107,19 +102,15 @@ struct PinGridTests {
     let steps = PinSteps(above: .inbox, pins: ["a", "b", "c", "d", "e"].map { .bot($0) }, below: .bot("x"), columns: 3)
 
     @Test func arrowsGoThroughTheTiles() {
-        // a b c
-        // d e
         #expect(steps.step(.down, from: .inbox) == .bot("a"))
         #expect(steps.step(.right, from: .bot("a")) == .bot("b"))
         #expect(steps.step(.left, from: .bot("a")) == nil)
         #expect(steps.step(.down, from: .bot("b")) == .bot("e"))
-        // Under c is nothing: the last tile is the nearest.
         #expect(steps.step(.down, from: .bot("c")) == .bot("e"))
         #expect(steps.step(.down, from: .bot("d")) == .bot("x"))
         #expect(steps.step(.up, from: .bot("e")) == .bot("b"))
         #expect(steps.step(.up, from: .bot("b")) == .inbox)
         #expect(steps.step(.up, from: .bot("x")) == .bot("d"))
-        // Everything else is the list's own.
         #expect(steps.step(.up, from: .inbox) == nil)
         #expect(steps.step(.down, from: .bot("x")) == nil)
         #expect(PinSteps(above: .inbox, pins: [], below: .bot("x"), columns: 3).step(.down, from: .inbox) == nil)
@@ -135,7 +126,6 @@ struct PinGridTests {
         let store = Fixtures.store()
         await Fixtures.load(store, threadsFor: [])
         let open = try #require(store.pendingApprovals.first)
-        // A newer one in the same chat waits behind it.
         var newer = open
         newer.id = "apr_newer"
         newer.createdAt = open.createdAt + 60

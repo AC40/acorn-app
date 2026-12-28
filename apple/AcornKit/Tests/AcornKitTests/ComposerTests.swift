@@ -40,7 +40,6 @@ struct SkillDecodingTests {
 
     @Test func mentionsRoundTrip() throws {
         let req = SendMessageRequest(text: "hi @Pac", mentions: [Mention(kind: .bot, id: "b1", label: "Pac")])
-        // Key order in the encoder's output is not fixed: compare the parsed object.
         let object = try JSONSerialization.jsonObject(with: try AcornJSON.encoder.encode(req)) as? [String: Any]
         let sent = object?["mentions"] as? [[String: String]]
         #expect(sent == [["kind": "bot", "id": "b1", "label": "Pac"]])
@@ -70,7 +69,6 @@ struct SkillDecodingTests {
 @Suite("Composer tokens")
 struct ComposerTokenTests {
     func trig(_ s: String) -> ComposerTrigger? {
-        // "|" marks the cursor; without one it is at the end.
         if let r = s.range(of: "|") {
             let text = s.replacingCharacters(in: r, with: "")
             return ComposerTokens.trigger(in: text, cursor: text.index(text.startIndex, offsetBy: s.distance(from: s.startIndex, to: r.lowerBound)))

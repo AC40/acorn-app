@@ -1,13 +1,9 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// Where dictation gets its sound from.
 @MainActor
 protocol DictationInput: AnyObject {
-    /// Starts and calls `onBuffer` on any thread. `onFailure`: it stopped in
-    /// the middle and gives no more sound.
     func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) throws
-    /// Goes on with the microphone that is chosen now.
     func restart() throws
     func stop()
 }
@@ -26,7 +22,6 @@ extension SystemAudioHardware {
     func makePlayer(for url: URL) throws -> any SoundPlayer { try FilePlayer(url) }
 }
 
-/// The real microphone: the one chosen in `AudioDevices`.
 @MainActor
 final class Microphone: DictationInput {
     private let devices: AudioDevices
@@ -86,7 +81,6 @@ final class Microphone: DictationInput {
         engine.prepare()
         do { try engine.start() } catch { throw SpeechProblem.microphoneFailed(error.localizedDescription) }
         self.engine = engine
-        // The system changed the device under us (a headset was plugged in).
         token = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.engine?.isRunning == false else { return }

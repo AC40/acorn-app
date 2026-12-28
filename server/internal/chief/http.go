@@ -12,11 +12,8 @@ import (
 	"acorn/internal/store"
 )
 
-// view is what the app shows for one bot.
 type view struct {
 	domain.ChiefSettings
-	// Mail and Calendar: what it can watch. Without mail there is little for
-	// a chief of staff to do, and the app says so.
 	Mail     int             `json:"mail"`
 	Calendar bool            `json:"calendar"`
 	Open     int             `json:"open"`
@@ -42,17 +39,15 @@ func (s *Service) view(ctx context.Context, botID string) (view, error) {
 	return v, err
 }
 
-// workInput is work as the user types it. A field that is not there stays.
 type workInput struct {
 	What  *string `json:"what"`
 	Who   *string `json:"who"`
 	Owner *string `json:"owner"`
 	Note  *string `json:"note"`
-	Due   *string `json:"due"` // RFC 3339, "2026-03-14", or "" for none
+	Due   *string `json:"due"`
 	State *string `json:"state"`
 }
 
-// apply makes a change of the user.
 func (s *Service) apply(ctx context.Context, w *domain.WorkItem, in workInput) error {
 	if in.Due != nil {
 		if t, err := time.Parse(time.RFC3339, *in.Due); err == nil {
@@ -77,10 +72,8 @@ func (s *Service) apply(ctx context.Context, w *domain.WorkItem, in workInput) e
 	return nil
 }
 
-// Handler serves /api/chief for the user's devices.
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// handle checks the bot in the path and answers.
 	handle := func(pattern string, f func(r *http.Request, botID string) (any, error)) {
 		mux.Handle(pattern, httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 			id := r.PathValue("botId")
@@ -125,7 +118,7 @@ func (s *Service) Handler() http.Handler {
 		if err := s.apply(r.Context(), &w, in); err != nil {
 			return nil, err
 		}
-		if err := s.save(r.Context(), w, domain.ChangedByUser); err != nil {
+		if err := s.saveAsTyped(r.Context(), w, domain.ChangedByUser); err != nil {
 			return nil, err
 		}
 		return s.Store.Work(r.Context(), w.ID)
@@ -143,9 +136,9 @@ func (s *Service) Handler() http.Handler {
 			if err := s.apply(r.Context(), &w, in); err != nil {
 				return nil, err
 			}
-			err = s.save(r.Context(), w, domain.ChangedByUser)
+			err = s.saveAsTyped(r.Context(), w, domain.ChangedByUser)
 			if errors.Is(err, store.ErrConflict) {
-				continue // a run was faster: the user's change goes on top of its
+				continue
 			}
 			if err != nil {
 				return nil, err
@@ -187,7 +180,6 @@ func (s *Service) Handler() http.Handler {
 	return mux
 }
 
-// inWords puts an error into words for the user.
 func inWords(err error) error {
 	var bad invalid
 	switch {

@@ -5,25 +5,15 @@ import CoreGraphics
 import Foundation
 @preconcurrency import ScreenCaptureKit
 
-// Background mode (docs/DECISIONS.md D29): bots work inside one app without moving the
-// user's pointer, taking keyboard focus or bringing windows to the front.
-// - ui_tree / ui_press / ui_set_value use the Accessibility API on the app's
-//   elements (AXPress, AXValue), not synthetic mouse events.
-// - window_screenshot captures one window with ScreenCaptureKit, even when it is
-//   behind other windows.
-// - key / type with an `app` post events to that app's process only.
-
 /// Runs Accessibility work on an app. For our own process AppKit answers only on the
 /// main thread; other apps are plain IPC and stay off the main thread.
 func withAccessibility<T: Sendable>(_ target: TargetApp, _ body: @escaping @Sendable (AXApp) throws -> T) async throws -> T {
     if target.pid == getpid() { return try await MainActor.run { try body(AXApp(target)) } }
-    // Works for other apps only with the permission.
     guard ComputerPermissions.accessibility else { throw ComputerPermissions.accessibilityError() }
     return try body(AXApp(target))
 }
 
 extension ComputerExecutor {
-    /// `ui_tree {app, window?, maxDepth?, maxNodes?}`.
     func uiTree(app: String, window: Int?, maxDepth: Int, maxNodes: Int) async throws -> JSONValue {
         let target = try await self.target(app)
         let r = try await withAccessibility(target) { try $0.tree(window: window, maxDepth: maxDepth, maxNodes: maxNodes) }
@@ -35,7 +25,6 @@ extension ComputerExecutor {
                 "text": .string(text), "nodes": .array(r.nodes.map(\.json))]
     }
 
-    /// `ui_press {app, element | query+role?, action?}`: presses a button, menu item, checkbox, link...
     func uiPress(app: String, _ ref: ComputerCommand.ElementRef, action: UIAction?) async throws -> JSONValue {
         let target = try await self.target(app)
         try await checkStillAllowed()
@@ -59,15 +48,11 @@ extension ComputerExecutor {
         }
     }
 
-    /// `ui_set_value {app, element | query+role?, text}`: fills a text field (or sets a checkbox/slider)
-    /// without keystrokes. The value is never echoed back.
     func uiSetValue(app: String, _ ref: ComputerCommand.ElementRef, text: String) async throws -> JSONValue {
         let target = try await self.target(app)
         try await checkStillAllowed()
         return try await withAccessibility(target) { ax in
             let (el, node) = try ax.locate(ref)
-            // Checkboxes, switches and radio buttons rarely accept a new AXValue;
-            // press them when they are not already in the wanted state.
             if ["AXCheckBox", "AXRadioButton", "AXSwitch"].contains(node.role) {
                 let on = ["1", "true", "on", "yes", "checked"].contains(text.lowercased())
                 let isOn = (AXApp.value(el, kAXValueAttribute) as? NSNumber)?.intValue == 1
@@ -101,7 +86,6 @@ extension ComputerExecutor {
         }
     }
 
-    /// `window_screenshot {app, title? | window?}`: one window, even when covered by others.
     func windowScreenshot(app: String, _ ref: ComputerCommand.WindowRef?) async throws -> JSONValue {
         let target = try await self.target(app)
         let content = try await ScreenCapture.content(withoutDesktop: true, onScreenOnly: false)
@@ -135,8 +119,6 @@ extension ComputerExecutor {
                 "windows": .int(wins.count), "onScreen": .bool(window.isOnScreen)]
     }
 
-    /// `type {text, app}`: inserts the text at that app's focused text element through
-    /// Accessibility; falls back to key events sent to the app's process.
     func typeToApp(_ text: String, app: String) async throws -> JSONValue {
         let target = try await self.target(app)
         try await checkStillAllowed()
@@ -150,13 +132,11 @@ extension ComputerExecutor {
     }
 }
 
-/// What tells the windows of one app apart, front first.
 struct AppWindow {
     var title: String
     var isOnScreen: Bool
     var area: Double
 
-    /// The place of the window a bot means; without a wish the largest that can be seen.
     static func pick(_ ref: ComputerCommand.WindowRef?, from windows: [AppWindow], of app: String) throws -> Int {
         let found: Int? = switch ref {
         case .title(let part): windows.firstIndex { $0.title.localizedCaseInsensitiveContains(part) }

@@ -23,8 +23,6 @@ func TestBrainHosts(t *testing.T) {
 	}
 }
 
-// The search of Codex runs at OpenAI: a limited bot would read any website
-// through it.
 func TestCodexSearchIsOffWithLimitedInternet(t *testing.T) {
 	env := func(id, config string, limited bool) (string, error) {
 		s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir(), CodexConfig: config})

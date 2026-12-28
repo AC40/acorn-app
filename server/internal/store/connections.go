@@ -6,7 +6,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// connConfig is the stored part of ConnectionInput besides name and botIds.
 type connConfig struct {
 	Transport string             `json:"transport"`
 	URL       *string            `json:"url,omitempty"`
@@ -31,7 +30,6 @@ func configOf(in domain.ConnectionInput) connConfig {
 	return connConfig{Transport: in.Transport, URL: in.URL, Headers: in.Headers, Command: in.Command, Args: in.Args, Env: in.Env}
 }
 
-// CreateConnection stores a connection.
 func (s *Store) CreateConnection(ctx context.Context, c domain.Connection) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO connections (`+connCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.ID, c.Name, toJSON(configOf(c.ConnectionInput)), jsonOrNull(c.BotIDs), c.Status, c.Auth,
@@ -39,7 +37,6 @@ func (s *Store) CreateConnection(ctx context.Context, c domain.Connection) error
 	return err
 }
 
-// UpdateConnection writes all fields except the OAuth blob.
 func (s *Store) UpdateConnection(ctx context.Context, c domain.Connection) error {
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE connections SET name = ?, config = ?, bot_ids = ?, status = ?, auth = ?,
 		tools = ?, last_error = ?, updated_at = ? WHERE id = ?`,
@@ -47,22 +44,23 @@ func (s *Store) UpdateConnection(ctx context.Context, c domain.Connection) error
 		toJSON(domain.NonNil(c.Tools)), c.LastError, ms(c.UpdatedAt), c.ID))
 }
 
-// Connection returns one connection.
+func (s *Store) SetConnectionStatus(ctx context.Context, c domain.Connection) error {
+	return checkAffected(s.db.ExecContext(ctx, `UPDATE connections SET status = ?, auth = ?, tools = ?, last_error = ?, updated_at = ? WHERE id = ?`,
+		c.Status, c.Auth, toJSON(domain.NonNil(c.Tools)), c.LastError, ms(c.UpdatedAt), c.ID))
+}
+
 func (s *Store) Connection(ctx context.Context, id string) (domain.Connection, error) {
 	return scanConn(s.db.QueryRowContext(ctx, `SELECT `+connCols+` FROM connections WHERE id = ?`, id))
 }
 
-// Connections lists connections by name.
 func (s *Store) Connections(ctx context.Context) ([]domain.Connection, error) {
 	return list(ctx, s.db, scanConn, `SELECT `+connCols+` FROM connections ORDER BY name, id`)
 }
 
-// DeleteConnection removes a connection.
 func (s *Store) DeleteConnection(ctx context.Context, id string) error {
 	return checkAffected(s.db.ExecContext(ctx, `DELETE FROM connections WHERE id = ?`, id))
 }
 
-// SetConnectionOAuth seals and stores the OAuth token blob (nil clears it).
 func (s *Store) SetConnectionOAuth(ctx context.Context, id string, token []byte) error {
 	var sealed []byte
 	if token != nil {
@@ -74,7 +72,6 @@ func (s *Store) SetConnectionOAuth(ctx context.Context, id string, token []byte)
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE connections SET oauth_sealed = ? WHERE id = ?`, sealed, id))
 }
 
-// ConnectionOAuth opens the OAuth token blob (nil when none).
 func (s *Store) ConnectionOAuth(ctx context.Context, id string) ([]byte, error) {
 	var sealed []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT oauth_sealed FROM connections WHERE id = ?`, id).Scan(&sealed); err != nil {

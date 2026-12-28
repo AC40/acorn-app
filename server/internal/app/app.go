@@ -1,4 +1,3 @@
-// Package app wires all server packages together. cmd/acorn uses it.
 package app
 
 import (
@@ -51,6 +50,7 @@ import (
 	"acorn/internal/mailaccounts"
 	"acorn/internal/mcpx"
 	"acorn/internal/meetings"
+	"acorn/internal/meetings/stack"
 	"acorn/internal/memory"
 	"acorn/internal/native"
 	"acorn/internal/notify"
@@ -73,62 +73,31 @@ import (
 	"acorn/internal/voice"
 )
 
-// Options configure the app.
 type Options struct {
-	DataDir string // absolute
-	Addr    string // listen address, e.g. ":7777"
-	// BaseURL is how agent processes on this machine reach the server.
-	// Default: http://127.0.0.1:<port>.
-	BaseURL string
-	// PublicURL is how browsers and clients reach it (OAuth callback).
+	DataDir   string
+	Addr      string
+	BaseURL   string
 	PublicURL string
-	// Domain makes the server answer https for this name on the ports 443
-	// and 80, next to Addr. PublicURL is then https://<Domain>.
-	Domain string
-	// Hosted: somebody runs this server for its user (ACORN_HOSTED=1).
-	Hosted bool
-	Sealer store.Sealer
-	Log    *slog.Logger
-	// Logs holds the last lines of Log. nil: the diagnostics have none.
-	Logs *diag.Logs
+	Domain    string
+	Hosted    bool
+	Sealer    store.Sealer
+	Log       *slog.Logger
+	Logs      *diag.Logs
 
-	// Factories are more brains than the agents and providers of Full, and are
-	// asked before them: tests put in a fake one.
 	Factories []runtime.Factory
 
-	// Full builds the real services: ACP agents, API-key providers, the MCP
-	// gateway, the Acorn MCP endpoint, voice mode, a sandbox that
-	// works, the bin folder. acorn serve sets it; unit tests leave it off so
-	// they stay offline.
-	Full bool
-	// AgentHome is the HOME agents sign in with (default: the server
-	// user's HOME). Bot homes link to its credential folders.
-	AgentHome string
-	// RegistryURL overrides the ACP registry ("-" = offline snapshot).
-	RegistryURL string
-	// SandboxMode is auto | bwrap | seatbelt | off (ACORN_SANDBOX).
-	SandboxMode sandbox.Mode
-	// SandboxShowHome lets bots read the server user's home folder
-	// (ACORN_SANDBOX_HOME=show). By default it is hidden from them.
-	SandboxShowHome bool
-	// SandboxHomeAllow are more paths of that home to show to bots,
-	// read-only (ACORN_SANDBOX_HOME_ALLOW).
-	SandboxHomeAllow []string
-	// SandboxShowDocker lets bots talk to Docker and the like, which makes them
-	// root on this machine (ACORN_SANDBOX_DOCKER=show).
+	Full              bool
+	AgentHome         string
+	RegistryURL       string
+	SandboxMode       sandbox.Mode
+	SandboxShowHome   bool
+	SandboxHomeAllow  []string
 	SandboxShowDocker bool
-	// TelegramURL overrides the Telegram Bot API address (tests).
-	TelegramURL string
-	// SlackURL overrides the address of the Slack Web API (tests).
-	SlackURL string
-	// SkillsClient fetches the skills that the user names by an address
-	// (tests). nil: a client that reaches public addresses only.
-	SkillsClient *http.Client
+	TelegramURL       string
+	SlackURL          string
+	SkillsClient      *http.Client
 }
 
-// App is a running server.
-// addressClient fetches what the user names by an address: skills, and bots
-// from elsewhere. It goes only to the public internet.
 func (o Options) addressClient() *http.Client {
 	if o.SkillsClient != nil {
 		return o.SkillsClient
@@ -155,26 +124,25 @@ type App struct {
 	Bots      *bots.Service
 	Groups    *groups.Service
 	Tools     *acorntools.Provider
-	// BotTools is all that a bot can call, as its brain gets it.
-	BotTools tools.Provider
-	API      *api.Server
-	Skills   *skills.Library
-	Pages    *pages.Service
-	Usage    *usage.Service
-	Limits   *usage.LimitsService
-	Prices   *usage.Prices
-	Channels *channels.Service
-	ChatList *chatlist.Service
-	Trash    *trash.Service
-	Backups  *backup.Service
-	Meetings *meetings.Service
-	Ntfy     *ntfy.Service
+	BotTools  tools.Provider
+	API       *api.Server
+	Skills    *skills.Library
+	Pages     *pages.Service
+	Usage     *usage.Service
+	Limits    *usage.LimitsService
+	Prices    *usage.Prices
+	Channels  *channels.Service
+	ChatList  *chatlist.Service
+	Trash     *trash.Service
+	Backups   *backup.Service
+	Meetings  *meetings.Service
+	Ntfy      *ntfy.Service
 
-	restart chan struct{} // a prepared restore wants to go in
-	started time.Time     // for the diagnostics
+	restart chan struct{}
+	started time.Time
 
-	stop  context.CancelFunc // ends the loops; nil before Start
-	loops sync.WaitGroup     // what works in the background until then
+	stop  context.CancelFunc
+	loops sync.WaitGroup
 
 	Calendars *calendars.Service
 	Mail      *mailaccounts.Service
@@ -184,24 +152,19 @@ type App struct {
 	Sites     *sites.Service
 	agentHome string
 
-	// Set when Options.Full is on.
 	AgentSvc    *agents.Service
 	ProviderSvc *native.ProviderService
 	Gateway     *gateway.Service
 	MCP         *mcpx.Handler
-	VoiceSup    *voice.Supervisor // nil when voice mode is off (ACORN_VOICE=off)
+	VoiceSup    *voice.Supervisor
 	connections *connections.Service
-	voice       *voice.Service // nil with VoiceSup
+	voice       *voice.Service
 }
 
-// BinDir is the folder with the acorn helper CLI that starts every bot's
-// PATH.
 func BinDir(dataDir string) string { return filepath.Join(dataDir, "bin") }
 
-// AgentsDir holds installed ACP agents.
 func AgentsDir(dataDir string) string { return filepath.Join(dataDir, "agents") }
 
-// linkSelf makes dataDir/bin/acorn a symlink to the running binary.
 func linkSelf(dataDir string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -222,15 +185,10 @@ func linkSelf(dataDir string) error {
 	return os.Symlink(exe, link)
 }
 
-// SkillsDir holds the skill library (one folder per skill). Bots read it.
 func SkillsDir(dataDir string) string { return filepath.Join(dataDir, "skills") }
 
-// MasterKeyFile is the vault key file in the data folder.
 const MasterKeyFile = vault.KeyFileName
 
-// LoadMasterKey returns the vault sealer: ACORN_MASTER_KEY (base64) or
-// data/master.key. Unlike vault.Load it never creates a key; a missing key
-// file returns an error that wraps os.ErrNotExist.
 func LoadMasterKey(dataDir string) (*vault.AESGCM, error) {
 	if os.Getenv(vault.EnvMasterKey) == "" {
 		if _, err := os.Stat(filepath.Join(dataDir, MasterKeyFile)); err != nil {
@@ -240,21 +198,17 @@ func LoadMasterKey(dataDir string) (*vault.AESGCM, error) {
 	return vault.Load(dataDir)
 }
 
-// CreateMasterKey makes data/master.key (mode 0600) in the vault format.
-// It returns an error wrapping fs.ErrExist when the file is already there.
 func CreateMasterKey(dataDir string) error {
 	path := filepath.Join(dataDir, MasterKeyFile)
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s: %w", path, iofs.ErrExist)
 	}
-	_, err := vault.LoadKey(dataDir) // creates the file when missing
+	_, err := vault.LoadKey(dataDir)
 	return err
 }
 
-// DBPath is where the database lives in a data folder.
 func DBPath(dataDir string) string { return filepath.Join(dataDir, "acorn.db") }
 
-// New opens the database and builds every service.
 func New(ctx context.Context, o Options) (*App, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -287,9 +241,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	return a, nil
 }
 
-// build makes the services in the order in which they need each other.
 func (a *App) build(ctx context.Context) error {
-	// eng is given to the services that the engine needs, and buildEngine fills it.
 	eng := new(engine.Ref)
 	if err := a.buildCore(ctx, eng); err != nil {
 		return err
@@ -311,8 +263,6 @@ func (a *App) build(ctx context.Context) error {
 	return nil
 }
 
-// buildCore makes what all others stand on: events, threads, approvals,
-// memory, files.
 func (a *App) buildCore(ctx context.Context, eng *engine.Ref) error {
 	o, st := a.Opts, a.Store
 	keyHex, err := st.SetSettingIfMissing(ctx, "bot_token_key", auth.NewKey())
@@ -350,8 +300,6 @@ func (a *App) buildCore(ctx context.Context, eng *engine.Ref) error {
 	return nil
 }
 
-// buildHelpers makes the features that the engine works with: Apple data,
-// calendars, mail, routines, the chief of staff, meetings.
 func (a *App) buildHelpers(ctx context.Context, eng *engine.Ref) error {
 	o, st := a.Opts, a.Store
 	a.Calendars = calendars.New(calendars.Deps{Store: st, Bus: a.Bus, Log: o.Log})
@@ -363,7 +311,6 @@ func (a *App) buildHelpers(ctx context.Context, eng *engine.Ref) error {
 			h, err := a.Memory.Hidden(ctx, botID)
 			return h.Text, err
 		},
-		// Mail connects in Start, when the routines and the channels are there.
 		Arrived: func(id string) {
 			a.loops.Go(func() { a.Routines.EventsArrived(context.WithoutCancel(ctx), id) })
 			a.Channels.MailArrived(id)
@@ -379,7 +326,7 @@ func (a *App) buildHelpers(ctx context.Context, eng *engine.Ref) error {
 		}})
 	a.Chief = chief.New(chief.Deps{Store: st, Engine: eng, Routines: a.Routines, Mail: a.Mail, Notify: a.Notify, Writer: a.Writer, Bus: a.Bus, Log: o.Log,
 		Calendar: a.Apple.MayReadCalendar,
-		Reading:  a.Approvals.Reading, Partner: look.Partner, Wrote: look.Wrote, Familiar: look.Familiar, MailDoes: a.mailDoes, UserMeans: a.userMeans, StillForgotten: a.Memory.StillForgotten, Marker: a.Approvals,
+		Reading:  a.Approvals.Reading, Partner: look.Partner, Wrote: look.Wrote, FamiliarEnoughToAsk: look.FamiliarEnoughToAsk, MailDoes: a.mailDoes, UserMeans: a.userMeans, StillForgotten: a.Memory.StillForgotten, Marker: a.Approvals,
 		MarkKept: func(ctx context.Context, botID, turnID, label string) {
 			if _, ok := a.Approvals.ReadOutside(ctx, botID); ok {
 				a.Approvals.MarkOutside(ctx, outside.Source{Kind: "history", Label: label, BotID: botID, TurnID: turnID})
@@ -431,7 +378,6 @@ func (a *App) buildConnections(ctx context.Context) error {
 	return nil
 }
 
-// buildVoice makes voice mode. The server works without it.
 func (a *App) buildVoice() {
 	if os.Getenv("ACORN_VOICE") == "off" {
 		return
@@ -446,7 +392,6 @@ func (a *App) buildVoice() {
 	a.voice = voice.New(voice.Deps{Store: a.Store, Engine: a.Engine, Bus: a.Bus, Log: o.Log, Approvals: a.Approvals, Usage: a.Usage}, lk, sup, secret)
 }
 
-// buildAroundEngine makes the services that need the engine.
 func (a *App) buildAroundEngine() {
 	o, st := a.Opts, a.Store
 	a.Groups = groups.New(st, a.Bus, a.Approvals, a.Engine)
@@ -501,7 +446,7 @@ func (a *App) buildAPI() {
 	a.API.MountDevice("/api/meetings/", mh)
 	a.API.MountDevice("/api/ntfy", a.Ntfy.Handler())
 	a.API.MountDevice("/api/ntfy/", a.Ntfy.Handler())
-	a.API.MountPublic(meetings.CallbackPath, a.Meetings.Callback())
+	a.API.MountPublic(stack.CallbackPath, a.Meetings.Callback())
 	if a.VoiceSup != nil && o.Domain != "" {
 		p := callProxy(a.VoiceSup.LocalURL())
 		a.API.MountPublic("/rtc", p)
@@ -514,7 +459,6 @@ func (a *App) buildAPI() {
 	}
 }
 
-// featureChanged starts or stops what runs by itself.
 func (a *App) featureChanged(feature string, on bool) {
 	switch {
 	case feature == features.Channels:
@@ -526,8 +470,6 @@ func (a *App) featureChanged(feature string, on bool) {
 	}
 }
 
-// quiet passes only warnings and errors (the MCP SDK logs every session
-// at info level).
 func quiet(l *slog.Logger) *slog.Logger {
 	return slog.New(minLevel{l.Handler(), slog.LevelWarn})
 }
@@ -547,9 +489,6 @@ func (m minLevel) WithAttrs(a []slog.Attr) slog.Handler {
 
 func (m minLevel) WithGroup(n string) slog.Handler { return minLevel{m.Handler.WithGroup(n), m.min} }
 
-// buildSandbox makes the sandbox and what keeps bots to their websites. It
-// comes after the bin folder. Without Full no command of a bot runs, so
-// nothing is tried out for a sandbox.
 func (a *App) buildSandbox(cfg *engine.Config) error {
 	o := a.Opts
 	mode := o.SandboxMode
@@ -568,7 +507,6 @@ func (a *App) buildSandbox(cfg *engine.Config) error {
 	agentHome := cmp.Or(o.AgentHome, home)
 	readOnly := []string{AgentsDir(o.DataDir), BinDir(o.DataDir), SkillsDir(o.DataDir)}
 	if exe, err := filepath.EvalSymlinks(filepath.Join(BinDir(o.DataDir), "acorn")); err == nil {
-		// The program behind the link may lie in a folder that is hidden.
 		readOnly = append(readOnly, exe)
 	}
 	a.Sandbox, err = sandbox.New(sandbox.Config{Mode: mode, DataDir: o.DataDir,
@@ -584,10 +522,8 @@ func (a *App) buildSandbox(cfg *engine.Config) error {
 	return nil
 }
 
-// buildBrains makes the agents and providers that bots think with.
 func (a *App) buildBrains(cfg *engine.Config) error {
 	o := a.Opts
-	// Every command of a bot runs in its limits, then in its sandbox.
 	cfg.Sandbox = func(dir string) runtime.WrapFunc { return a.BotLimits.Wrap(dir, a.Sites.Wrap(dir)) }
 
 	claudeAI, _ := strconv.ParseBool(os.Getenv("ENABLE_CLAUDEAI_MCP_SERVERS"))
@@ -619,9 +555,6 @@ func (a *App) buildBrains(cfg *engine.Config) error {
 	return nil
 }
 
-// serverHome is the home folder of the user that runs the server. A service
-// manager can start it without HOME: then the list of users knows the folder.
-// Without it the sandbox could not hide it, so the server does not start.
 func serverHome() (string, error) {
 	home, err := os.UserHomeDir()
 	if err == nil {
@@ -633,8 +566,6 @@ func serverHome() (string, error) {
 	return "", fmt.Errorf("the home folder of the server's user is not known, so it cannot be hidden from the bots: %w", err)
 }
 
-// Start starts the engine and the background work (without HTTP). It goes on
-// until ctx ends or the app is closed.
 func (a *App) Start(ctx context.Context) error {
 	started := time.Now()
 	ctx, a.stop = context.WithCancel(ctx)
@@ -657,7 +588,7 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	if a.Opts.Full {
 		loops = append(loops, a.AgentSvc.CheckInstalled, a.AgentSvc.RunUpdates, a.API.Updates.Run, a.BotLimits.Run, a.Sandbox.RunSignIns,
-			a.Backups.Run) // without Full, a full disk of the test machine would make notes
+			a.Backups.Run)
 		if a.Opts.RegistryURL != "-" {
 			loops = append(loops, a.Prices.Run)
 		}
@@ -671,7 +602,6 @@ func (a *App) Start(ctx context.Context) error {
 	return nil
 }
 
-// serveKeychain lets the bots of a Mac use the Claude sign-in in the keychain.
 func (a *App) serveKeychain(ctx context.Context) {
 	exe, err := filepath.EvalSymlinks(filepath.Join(BinDir(a.Opts.DataDir), "acorn"))
 	if err == nil {
@@ -682,7 +612,6 @@ func (a *App) serveKeychain(ctx context.Context) {
 	}
 }
 
-// Run starts everything and serves HTTP until ctx ends.
 func (a *App) Run(ctx context.Context) error {
 	ln, err := net.Listen("tcp", a.Opts.Addr)
 	if err != nil {
@@ -691,7 +620,6 @@ func (a *App) Run(ctx context.Context) error {
 	return a.Serve(ctx, ln)
 }
 
-// Serve is Run with a listener.
 func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -723,22 +651,15 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		why = ErrRestart
 	case why = <-errc:
 	}
-	stop() // the loops start no more work
-	// The agent programs reach Acorn's tools through these servers. So the
-	// turns end first: one that went on without tools would come to a wrong end
-	// and count as done. A message that comes in meanwhile waits in the store.
+	stop()
 	a.Engine.Stop()
 	a.API.EndStreams()
 	closeServers(servers)
 	return why
 }
 
-// lastRequests is how long the stop waits for requests that still run, for
-// example a file on its way to an app.
 const lastRequests = 10 * time.Second
 
-// closeServers takes no more requests, and ends when the running ones have
-// their answers or lastRequests is over.
 func closeServers(servers []*http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), lastRequests)
 	defer cancel()
@@ -753,12 +674,8 @@ func closeServers(servers []*http.Server) {
 	wg.Wait()
 }
 
-// stopWait is a little longer than the voice programs get to end by
-// themselves before they are killed.
-const stopWait = 12 * time.Second
+const stopWait = voice.StopGrace + 2*time.Second
 
-// Close ends the background work, stops connections and login flows, and
-// closes the database when nothing writes to it any more.
 func (a *App) Close() error {
 	if a.stop != nil {
 		a.stop()
@@ -769,7 +686,7 @@ func (a *App) Close() error {
 	if a.AgentSvc != nil {
 		a.AgentSvc.Close()
 	}
-	if a.Mail != nil { // New can fail before it
+	if a.Mail != nil {
 		a.Mail.Close()
 	}
 	if a.Channels != nil {

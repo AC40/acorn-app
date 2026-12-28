@@ -21,7 +21,6 @@ struct ReadingUITests {
         #expect(ids == ["q1", "a1", "q2", ThreadRow.newMessagesId, "a2", "a3"])
         #expect(!ThreadLayout.rows(for: talk, newAfter: 5).contains(.newMessages))
         #expect(!ThreadLayout.rows(for: talk).contains(.newMessages))
-        // Nothing above it: no line.
         #expect(!ThreadLayout.rows(for: Array(talk.dropFirst()), newAfter: 0).contains(.newMessages))
     }
 
@@ -46,7 +45,6 @@ struct ReadingUITests {
         #expect(linked("`a/b.md` and `a/c.md`") == ["a/b.md"])
         #expect(linked("in /srv/c.txt, not /srv/c.txt2") == ["/srv/c.txt"])
         #expect(linked("`@ada`") == [])
-        // One path is the start or the end of another: each opens its own file.
         func at(_ path: String) -> FoundFile { FoundFile(path: path, root: "shared", file: FileEntry(name: path, path: path)) }
         let alike = TextLinks(files: Dictionary(uniqueKeysWithValues: ["/srv/report", "/srv/report.md", "/a/b.md", "~/a/b.md"].map { ($0, at($0)) }))
         let text = alike.apply(to: MarkdownCache.shared.attributed("See /srv/report.md, /srv/report. Then ~/a/b.md and /a/b.md"))
@@ -67,7 +65,6 @@ struct ReadingUITests {
         #expect(rows == [["x|y", "\\*z"]])
     }
 
-    /// A drawing never reaches the network, whatever the bot writes.
     @Test func aResultIsClosedOff() {
         let page = PageSandbox.wrap("<head></head><script>1</script>")
         #expect(page.contains("Content-Security-Policy"))
@@ -88,7 +85,6 @@ struct ReadingUITests {
         await #expect(throws: (any Error).self) { try await drawings.draw(.mermaid("flowchart LR\n A[["), look).get() }
     }
 
-    /// A page that never ends is given up; the next drawing works.
     @Test func aHungPageDoesNotBlockTheNextOne() async {
         let look = Drawings.Look(.light)
         let hung = await Drawings.shared.draw(.html("<script>while(true){}</script>", width: 300), look)
@@ -97,7 +93,6 @@ struct ReadingUITests {
         #expect((try? next.get()) != nil)
     }
 
-    /// A web view that went away says nothing about the text: the next look draws it again.
     @Test func anInterruptedDrawingIsNotKept() async {
         let drawings = Drawings(), look = Drawings.Look(.light)
         drawings.patience = .seconds(120)
@@ -113,7 +108,6 @@ struct ReadingUITests {
         #expect((try? await drawings.draw(job, look).get()) != nil)
     }
 
-    /// A script that throws would throw at each look, and hold up the drawings behind it.
     @Test func onlyAPassingFaultIsTriedAgain() {
         #expect(DrawingError(WKError(.javaScriptExceptionOccurred)) != .interrupted)
         #expect(DrawingError(WKError(.webContentProcessTerminated)) == .interrupted)
@@ -121,7 +115,6 @@ struct ReadingUITests {
     }
 
     #if os(macOS)
-    /// SwiftUI's own reports about the details panel do not change it.
     @Test func onlyAHandClosesThePanel() {
         #expect(!PanelEcho.isByHand(pressed: false, afterMouse: false, sinceChange: 60))
         #expect(!PanelEcho.isByHand(pressed: false, afterMouse: true, sinceChange: 0.1))
@@ -129,8 +122,6 @@ struct ReadingUITests {
         #expect(PanelEcho.isByHand(pressed: false, afterMouse: true, sinceChange: 60))
     }
 
-    /// The sidebar and the page fit side by side in every window, from the
-    /// smallest on: else the split view slides out of the window at both sides.
     @Test func theSidebarFitsBesideThePageInANarrowWindow() {
         for window in stride(from: CGFloat(640), through: 1400, by: 10) {
             let widest = MacMainView.sidebarMaxWidth(window: window)
@@ -141,7 +132,6 @@ struct ReadingUITests {
     }
     #endif
 
-    /// Waiting requests in one card count as read only up to the first of them.
     @Test func aCardOfRequestsDoesNotReadPastItsFirst() {
         #expect(ThreadRow.approvals([item("p1", 4, .approval), item("p2", 9, .approval)]).lastSeq == 4)
     }

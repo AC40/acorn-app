@@ -9,17 +9,11 @@ import (
 	"acorn/internal/store"
 )
 
-// Live is the running side of connections.
 type Live interface {
-	// Invalidate stops a running connection after its settings changed or
-	// it was deleted; the next use starts it with the current settings.
 	Invalidate(connectionID string)
-	// Removing is called just before a connection is deleted: it gives back
-	// keys the server got for it by itself (T3 Code on this machine).
 	Removing(ctx context.Context, connectionID string)
 }
 
-// Records creates, changes and deletes connections. It keeps no state.
 type Records struct {
 	Store *store.Store
 	Bus   events.Publisher
@@ -61,7 +55,6 @@ func authOf(in domain.ConnectionInput) string {
 	return "none"
 }
 
-// Create stores a new connection. Nobody has reached it yet.
 func (r Records) Create(ctx context.Context, in domain.ConnectionInput) (domain.Connection, error) {
 	if err := valid(in); err != nil {
 		return domain.Connection{}, err
@@ -76,8 +69,6 @@ func (r Records) Create(ctx context.Context, in domain.ConnectionInput) (domain.
 	return c, nil
 }
 
-// Update has change work on the current input, so that what it does not touch
-// stays.
 func (r Records) Update(ctx context.Context, id string, change func(*domain.ConnectionInput) error) (domain.Connection, error) {
 	c, err := r.Store.Connection(ctx, id)
 	if err != nil {
@@ -101,7 +92,6 @@ func (r Records) Update(ctx context.Context, id string, change func(*domain.Conn
 	return c, nil
 }
 
-// Delete removes a connection for good.
 func (r Records) Delete(ctx context.Context, id string) error {
 	if _, err := r.Store.Connection(ctx, id); err != nil {
 		return err

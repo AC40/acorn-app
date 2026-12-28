@@ -16,17 +16,14 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Result sizes of the data tools.
 const (
 	dataQueryDefault = 50
 	dataQueryMax     = 200
 	dataResultBytes  = 24 << 10
 )
 
-// blockGuide tells bots how to show data on a page.
 const blockGuide = "Show it on the page with a fenced code block of the language acorn, one `key: value` per line: view: table | board | list | calendar | chart, data: <name>, and as needed title, columns: A, B; filter: Stage is Open (several filter lines must all match); sort: Value desc; group: <choice column> (board); date: <date column> (calendar); chart: bar | line | pie with x: <column> and y: <number column> or count. A block with button: <label> and routine: <routine name>, message: <text to you> or task: <work for you in the background, for anything longer> is a button (style: primary for the main one). On an html page scripts use acorn.data.rows(name), .add(name, {…}), .update(name, id, {…}), .remove(name, id), .onChange(fn), and await acorn.action(\"key\") (gives {state: done | failed | cancelled} when the run ended) for buttons listed in <script type=\"application/json\" id=\"acorn-actions\">{\"key\": {\"label\": \"…\", \"routine\": \"…\"}}</script>."
 
-// pageDataTools let a bot keep typed data on its pages.
 func (p *Provider) pageDataTools() []tools.Tool {
 	pageArg := tools.Str("The page name.")
 	dataArg := tools.Str("Name of the data (may be left out when the page has only one).")
@@ -382,7 +379,6 @@ func (p *Provider) ownData(ctx context.Context, botID, page, data string) (domai
 	return c, dataErr(err)
 }
 
-// dataErr takes the package's error names out of a message for the model.
 func dataErr(err error) error {
 	if err == nil {
 		return nil
@@ -394,7 +390,6 @@ func dataErr(err error) error {
 	return errors.New(msg)
 }
 
-// blockNotes tells the bot what does not work on a page it just changed.
 func (p *Provider) blockNotes(ctx context.Context, botID, page string) string {
 	pg, err := p.Store.PageByName(ctx, botID, strings.TrimSpace(page))
 	if err != nil {
@@ -452,7 +447,6 @@ func rowIDs(rows []domain.CollectionRow) string {
 	return strings.Join(ids, ", ")
 }
 
-// queryText writes rows as one JSON object per line, small enough to read.
 func (p *Provider) queryText(ctx context.Context, res pages.QueryResult, q pages.Query, only []string) (tools.Result, error) {
 	c := res.Collection
 	var b strings.Builder
@@ -509,8 +503,6 @@ func (p *Provider) queryText(ctx context.Context, res pages.QueryResult, q pages
 	return tools.Text(b.String()), nil
 }
 
-// rowLine is {"id":…,"version":…,<column>:<value>…} in the order of the
-// columns; empty cells are left out, long texts cut.
 func rowLine(c domain.Collection, r domain.CollectionRow, want map[string]bool) string {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, `{"id":%q,"version":%d`, r.ID, r.Version)
@@ -534,7 +526,6 @@ func rowLine(c domain.Collection, r domain.CollectionRow, want map[string]bool) 
 	return b.String()
 }
 
-// userEdits counts the user's changes after the bot's last one.
 func (p *Provider) userEdits(ctx context.Context, c domain.Collection) int {
 	chs, err := p.Store.CollectionChanges(ctx, c.ID, store.ChangeFilter{Limit: 50})
 	if err != nil {

@@ -3,7 +3,6 @@ import AcornKit
 import AcornUI
 import AppKit
 
-/// What the store holds, changed as the user would, and printed.
 @MainActor extension Command {
     private enum ChatChange: String, CaseIterable {
         case pin, unpin, up, down, mute, unmute, hide, show, unread, read, rename, delete, window, duplicateSheet, newSection
@@ -38,7 +37,6 @@ import AppKit
         }
     }
 
-    /// A command for the inbox note with that title.
     private static func note(_ name: String, _ help: String, _ act: @escaping @MainActor (AcornNotification) async throws -> Void) -> Command {
         Command(name, help) { f in
             let title = try f.text()

@@ -13,28 +13,14 @@ import (
 	"acorn/internal/usertz"
 )
 
-// This file holds what a routine keeps track of between runs: missed runs,
-// failures in a row, its end, and what it reported.
-
 const (
-	// MissedGrace is how late a scheduled run may start and still count as
-	// on time. Later than that, the server was off when it was due.
-	MissedGrace = 3 * time.Minute
-	// MaxRunFailures is how many failed runs in a row pause a schedule.
+	MissedGrace    = 3 * time.Minute
 	MaxRunFailures = 5
-	// maxMissedCount bounds the counting of missed runs.
 	maxMissedCount = 10000
-	// MaxRunsLimit is the largest number of runs a routine can end after.
-	MaxRunsLimit = 10000
-	// maxReport is how much of a report is remembered.
-	maxReport = 1200
+	MaxRunsLimit   = 10000
+	maxReport      = 1200
 )
 
-// --- options ---
-
-// checkOptions checks what a routine is to have. chosen says that its brain was
-// picked now; an odd one from before may stay, so that the routine can still be
-// paused or renamed.
 func (s *Service) checkOptions(o *domain.RoutineOptions, enabled, chosen bool, now time.Time) error {
 	switch o.Missed {
 	case "", domain.MissedRunOnce, domain.MissedSkip, domain.MissedTell:
@@ -62,7 +48,6 @@ func (s *Service) checkOptions(o *domain.RoutineOptions, enabled, chosen bool, n
 	return nil
 }
 
-// patchOptions applies the options and the on/off switch of a patch.
 func (s *Service) patchOptions(r *domain.Routine, p domain.RoutinePatch) error {
 	wasOn, oldMax := r.Enabled, r.MaxRuns
 	if p.Enabled != nil {
@@ -73,7 +58,7 @@ func (s *Service) patchOptions(r *domain.Routine, p domain.RoutinePatch) error {
 		return err
 	}
 	if r.MaxRuns != oldMax && (oldMax == 0 || r.MaxRuns <= r.RunCount) {
-		r.RunCount = 0 // the new number counts from now
+		r.RunCount = 0
 	}
 	if r.Enabled && !wasOn {
 		r.EndedAt, r.EndedReason, r.MissedRuns = nil, "", nil
@@ -84,9 +69,6 @@ func (s *Service) patchOptions(r *domain.Routine, p domain.RoutinePatch) error {
 	return nil
 }
 
-// --- the end ---
-
-// hideAfterEnd takes away next times that lie after the end date.
 func hideAfterEnd(r domain.Routine, ts []domain.Trigger) {
 	if r.EndsAt == nil {
 		return
@@ -98,8 +80,6 @@ func hideAfterEnd(r domain.Routine, ts []domain.Trigger) {
 	}
 }
 
-// endIfDone switches a routine off after its last run: the number of runs
-// is reached, or its schedules have no run left before the end date.
 func endIfDone(r *domain.Routine, ts []domain.Trigger, now time.Time) {
 	if !r.Enabled {
 		return
@@ -124,9 +104,7 @@ func onlyActiveSchedules(ts []domain.Trigger) bool {
 	return len(ts) > 0
 }
 
-// noteEnd says in the thread that the routine ended, once its last run is over.
 func (s *Service) noteEnd(ctx context.Context, r domain.Routine, run domain.RoutineRun) {
-	// The store keeps a run's start in milliseconds, the end keeps nanoseconds.
 	if r.EndedAt == nil || run.Trigger == domain.TriggerManual || r.EndedAt.UnixMilli() != run.StartedAt.UnixMilli() {
 		return
 	}
@@ -154,7 +132,6 @@ func (s *Service) postNotice(ctx context.Context, r domain.Routine, text string,
 	return &id
 }
 
-// grouped writes a count for people: "1,284". No count here passes maxMissedCount.
 func grouped(n int) string {
 	if n < 1000 {
 		return strconv.Itoa(n)
@@ -162,9 +139,6 @@ func grouped(n int) string {
 	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
 }
 
-// --- missed runs ---
-
-// missedRuns counts the times of a schedule from due up to until.
 func missedRuns(sc domain.Schedule, due, until time.Time) (n int, last time.Time) {
 	last = due
 	for n = 1; n < maxMissedCount; n++ {
@@ -177,8 +151,6 @@ func missedRuns(sc domain.Schedule, due, until time.Time) (n int, last time.Time
 	return n, last
 }
 
-// missedBefore keeps the note about missed runs on the late run that
-// stands for them; any other run clears it.
 func missedBefore(r domain.Routine, run domain.RoutineRun) *domain.MissedRuns {
 	if run.Missed > 0 {
 		return r.MissedRuns
@@ -186,17 +158,13 @@ func missedBefore(r domain.Routine, run domain.RoutineRun) *domain.MissedRuns {
 	return nil
 }
 
-// missed is what the schedules of a routine did not run while the server was off.
 type missed struct {
 	count       int
 	first, last time.Time
-	// late are the schedules with missed runs, already at their next time.
-	late []domain.Trigger
-	// newest is the one whose last missed run is the latest of all.
-	newest domain.Trigger
+	late        []domain.Trigger
+	newest      domain.Trigger
 }
 
-// findMissed looks for runs that were due up to until.
 func findMissed(ts []domain.Trigger, now, until time.Time) (m missed) {
 	for _, t := range ts {
 		due := t.State.NextRunAt
@@ -217,10 +185,7 @@ func findMissed(ts []domain.Trigger, now, until time.Time) (m missed) {
 	return m
 }
 
-// catchUp deals with what was due while the server was off, by the
-// routine's choice (run once, skip, tell), and with an end date that has
-// passed. It returns true when the stored routine changed. Callers hold trigMu.
-func (s *Service) catchUp(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) (bool, error) {
+func (s *Service) catchUpLocked(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) (bool, error) {
 	ended := r.EndsAt != nil && !r.EndsAt.After(now)
 	until := now
 	if ended {
@@ -245,7 +210,6 @@ func (s *Service) catchUp(ctx context.Context, r domain.Routine, ts []domain.Tri
 	return true, err
 }
 
-// runLate starts one run that stands for all the missed ones.
 func (s *Service) runLate(ctx context.Context, r domain.Routine, m missed) error {
 	detail := "Ran late, because the server was off."
 	if m.count > 1 {
@@ -253,12 +217,10 @@ func (s *Service) runLate(ctx context.Context, r domain.Routine, m missed) error
 		r.MissedRuns = &domain.MissedRuns{Count: m.count - 1, First: m.first, Last: m.last}
 	}
 	run := domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: m.last, Missed: m.count - 1, Detail: &detail}
-	_, err := s.fire(ctx, r, run, &m.newest, effects{passed: m.late})
+	_, err := s.fireLocked(ctx, r, run, &m.newest, effects{passed: m.late})
 	return err
 }
 
-// skipMissed writes the missed runs down without a run, and tells the user when
-// the routine wants that.
 func (s *Service) skipMissed(ctx context.Context, r domain.Routine, m missed, now time.Time) (domain.Routine, error) {
 	reason := "Missed: the server was off."
 	if m.count > 1 {
@@ -274,7 +236,7 @@ func (s *Service) skipMissed(ctx context.Context, r domain.Routine, m missed, no
 		}
 	}
 	r.MissedRuns = &sum
-	r, err := s.skip(ctx, r, skipped(r, run, m.newest.ID, reason, now), m.late)
+	r, err := s.skipLocked(ctx, r, skipped(r, run, m.newest.ID, reason, now), m.late)
 	if err != nil || r.Missed != domain.MissedTell {
 		return r, err
 	}
@@ -292,7 +254,6 @@ func (s *Service) skipMissed(ctx context.Context, r domain.Routine, m missed, no
 	return r, nil
 }
 
-// endByDate switches a routine off whose end date has passed.
 func (s *Service) endByDate(ctx context.Context, r domain.Routine, now time.Time) error {
 	r.Enabled, r.NextRunAt, r.EndedAt, r.EndedReason = false, nil, &now, domain.EndedDate
 	if err := s.saveRoutine(ctx, r); err != nil {
@@ -303,15 +264,10 @@ func (s *Service) endByDate(ctx context.Context, r domain.Routine, now time.Time
 	return nil
 }
 
-// clock writes a time the way the user reads it ("Mon 2 Jan at 15:04").
 func (s *Service) clock(ctx context.Context, t time.Time) string {
 	return t.In(usertz.Location(ctx, s.store)).Format("Mon 2 Jan at 15:04")
 }
 
-// --- failures ---
-
-// countFailure counts failed runs of a schedule in a row and pauses the
-// schedule after MaxRunFailures. It returns true when it paused it now.
 func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domain.RoutineRun, ok, cancelled bool) bool {
 	if cancelled {
 		return false
@@ -327,7 +283,6 @@ func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domai
 			continue
 		}
 		if ok {
-			// It works again, also when it was run by hand.
 			if t.State.Failures > 0 && !t.Paused {
 				t.State.Failures, t.State.LastError = 0, nil
 				_ = s.saveState(ctx, *t)
@@ -356,9 +311,6 @@ func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domai
 	return paused
 }
 
-// --- reports ---
-
-// remember keeps what a run told the user, for the next runs.
 func (s *Service) remember(ctx context.Context, r domain.Routine, run domain.RoutineRun, res RunResult, now time.Time) {
 	if !r.Remembers() {
 		return
@@ -379,7 +331,6 @@ func (s *Service) remember(ctx context.Context, r domain.Routine, run domain.Rou
 	}
 }
 
-// Reports lists what a routine reported, newest first.
 func (s *Service) Reports(ctx context.Context, id string) ([]domain.RoutineReport, error) {
 	if _, err := s.store.Routine(ctx, id); err != nil {
 		return nil, err
@@ -387,8 +338,6 @@ func (s *Service) Reports(ctx context.Context, id string) ([]domain.RoutineRepor
 	return s.store.RoutineReports(ctx, id, 0)
 }
 
-// ForgetReports clears what a routine remembers; the next run may report
-// anything again.
 func (s *Service) ForgetReports(ctx context.Context, id string) error {
 	if _, err := s.store.Routine(ctx, id); err != nil {
 		return err
@@ -400,7 +349,6 @@ func (s *Service) ForgetReports(ctx context.Context, id string) error {
 	return nil
 }
 
-// stopRuns stops the runs of a routine that are queued or running.
 func (s *Service) stopRuns(ctx context.Context, id string) {
 	r, err := s.store.Routine(ctx, id)
 	if err != nil {
@@ -417,11 +365,6 @@ func (s *Service) stopRuns(ctx context.Context, id string) {
 	}
 }
 
-// endLostRuns ends the runs a restart of the server cut off: those that began
-// before started. The channels follow the bus by then, so the notification
-// reaches them too. A run beside the chat has no session to go on with, and
-// nothing in the chat would show that it stopped, so the thread and a
-// notification say it.
 func (s *Service) endLostRuns(ctx context.Context, started time.Time) {
 	const reason = "The server stopped before the run ended."
 	lost, err := s.store.RunningRoutineRuns(ctx)
@@ -455,8 +398,6 @@ func (s *Service) endLostRuns(ctx context.Context, started time.Time) {
 	}
 }
 
-// ranBeside tells whether a run had its own session. A run that was still
-// waiting for its turn has no item yet; the option of its routine says it.
 func (s *Service) ranBeside(ctx context.Context, r domain.Routine, run domain.RoutineRun) bool {
 	if run.ItemID == nil {
 		return r.Beside

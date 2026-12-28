@@ -22,20 +22,16 @@ import (
 	"acorn/internal/store"
 )
 
-// Calls that Cal.com Video recorded come over Cal.com's API: a bot cannot
-// join them, but the recordings are there afterwards.
-
 type calAccount struct {
 	URL   string    `json:"url"`
 	Key   string    `json:"key"`
-	Since time.Time `json:"since"` // calls that ended before are not fetched
+	Since time.Time `json:"since"`
 }
 
 const calHost = "https://api.cal.com"
 
-// calAccount returns the account at Cal.com; without a Key there is none.
 func (s *Service) calAccount(ctx context.Context) (calAccount, error) {
-	return load[calAccount](ctx, s.Store.OpenSetting, keyCal)
+	return openSealed[calAccount](ctx, s.Store, keyCal)
 }
 
 type calError struct {
@@ -71,7 +67,6 @@ func (a calAccount) get(ctx context.Context, path, version string, out any) erro
 	return json.Unmarshal(raw, out)
 }
 
-// ConnectCal keeps a Cal.com key after trying it.
 func (s *Service) ConnectCal(ctx context.Context, key, address string) error {
 	a := calAccount{URL: strings.TrimRight(strings.TrimSpace(address), "/"), Key: strings.TrimSpace(key), Since: s.Now().AddDate(0, 0, -14)}
 	if a.URL == "" {
@@ -92,7 +87,7 @@ func (s *Service) ConnectCal(ctx context.Context, key, address string) error {
 		}
 		return httpx.Err(502, "cal_unreachable", "Cal.com does not answer.", "Try again later.")
 	}
-	if err := s.Store.SealSetting(ctx, keyCal, string(domain.MustJSON(a))); err != nil {
+	if err := seal(ctx, s.Store, keyCal, string(domain.MustJSON(a))); err != nil {
 		return err
 	}
 	s.setCalProblem(nil)
@@ -101,9 +96,8 @@ func (s *Service) ConnectCal(ctx context.Context, key, address string) error {
 	return nil
 }
 
-// DisconnectCal forgets the key. What was fetched stays.
 func (s *Service) DisconnectCal(ctx context.Context) error {
-	if err := s.Store.SealSetting(ctx, keyCal, ""); err != nil {
+	if err := seal(ctx, s.Store, keyCal, ""); err != nil {
 		return err
 	}
 	s.setCalProblem(nil)
@@ -159,7 +153,6 @@ func (a calAccount) recordings(ctx context.Context, uid string) ([]calRecording,
 	return out.Data, err
 }
 
-// importCal looks for new recordings at Cal.com.
 func (s *Service) importCal(ctx context.Context) {
 	a, err := s.calAccount(ctx)
 	if err == nil {
@@ -184,21 +177,17 @@ func (s *Service) importCal(ctx context.Context) {
 	s.publishSetup(ctx)
 }
 
-// keyCalSeen holds since when Cal.com is connected, and the last good look.
 const keyCalSeen = "meetings_cal_seen"
 
 func (s *Service) importFrom(ctx context.Context, a calAccount) error {
 	bot, err := s.botFor(ctx, "")
 	if errors.Is(err, errNoBot) {
-		return nil // the calls come when there is one
+		return nil
 	}
 	if err != nil {
 		return err
 	}
 	now := s.Now()
-	// A recording is ready some minutes after the call; after two days
-	// without one there was none. The two days count from the last look that
-	// worked: the server can have been off.
 	after := a.Since
 	seen, err := s.Store.Setting(ctx, keyCalSeen)
 	if err != nil {
@@ -233,7 +222,7 @@ func (s *Service) importFrom(ctx context.Context, a calAccount) error {
 			if err != nil {
 				var ce *calError
 				if errors.As(err, &ce) && ce.Status != 401 && ce.Status != 403 && ce.Status != 429 {
-					continue // this booking has none
+					continue
 				}
 				return err
 			}
@@ -256,7 +245,7 @@ func (s *Service) takeCal(ctx context.Context, bot domain.Bot, b calBooking, rec
 		return nil
 	}
 	if _, err := s.Store.MeetingByClient(ctx, client); err == nil {
-		return nil // there already, or deleted by the user
+		return nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
@@ -279,7 +268,6 @@ func (s *Service) takeCal(ctx context.Context, bot domain.Bot, b calBooking, rec
 	return err
 }
 
-// fetchCal brings a recording from Cal.com into the meeting's folder.
 func (s *Service) fetchCal(ctx context.Context, r store.MeetingRecord) error {
 	a, err := s.calAccount(ctx)
 	if err != nil {
@@ -289,7 +277,7 @@ func (s *Service) fetchCal(ctx context.Context, r store.MeetingRecord) error {
 		return httpx.Err(409, "cal_not_connected", "Cal.com is not connected any more.", "Connect it in Settings › Meetings, then try again.")
 	}
 	uid, rid, _ := strings.Cut(r.Work.CalUID, " ")
-	recs, err := a.recordings(ctx, uid) // links are good for one hour only
+	recs, err := a.recordings(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -308,8 +296,6 @@ func (s *Service) fetchCal(ctx context.Context, r store.MeetingRecord) error {
 	}, func(*store.MeetingRecord) {})
 }
 
-// onlySound takes the picture out of a video, when ffmpeg is there: an hour is
-// then 60 MB and not 600.
 func onlySound(ctx context.Context, path string) bool {
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
@@ -325,8 +311,6 @@ func onlySound(ctx context.Context, path string) bool {
 	return os.Rename(out, path) == nil
 }
 
-// calTranscript takes the transcript that Cal.com wrote, for users without an
-// ElevenLabs key. found is false when Cal.com has none.
 func (s *Service) calTranscript(ctx context.Context, r store.MeetingRecord) (found bool, err error) {
 	a, err := s.calAccount(ctx)
 	if err != nil || a.Key == "" {
@@ -364,8 +348,6 @@ func (s *Service) calTranscript(ctx context.Context, r store.MeetingRecord) (fou
 	return true, err
 }
 
-// readSigned loads a file from a link that needs no key. Errors do not hold
-// the link: whoever has it can load the file.
 func readSigned(ctx context.Context, link string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", link, nil)
 	if err != nil {

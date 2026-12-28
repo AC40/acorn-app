@@ -7,7 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// A question is not an approval; with both open, the approval counts.
 func TestWaitingWords(t *testing.T) {
 	t.Parallel()
 	a := newActor(&Engine{}, domain.ChatSession("b"), context.Background())

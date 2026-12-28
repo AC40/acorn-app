@@ -4,13 +4,11 @@ import Foundation
 import Testing
 @testable import AcornUI
 
-/// What happens to what the user typed into the tables of a page.
 @Suite("Editing a page's table")
 @MainActor
 struct PageEditingTests {
     static let name = PageColumn(id: "cname", name: "Idea", type: .text), votes = PageColumn(id: "cvotes", name: "Votes", type: .number)
 
-    /// One table with two rows. Each change gets an id: ch1, ch2, …
     actor Server: HTTPTransport {
         var undone: [String] = []
         private var rev = 1
@@ -41,8 +39,6 @@ struct PageEditingTests {
         return (context, table)
     }
 
-    // MARK: A new row
-
     @Test func aRowIsChangedOnlyByTheUser() {
         var draft = DataRowDraft(preset: ["cvotes": 1])
         #expect(!draft.isChanged, "an untouched new row closes with a swipe")
@@ -67,13 +63,11 @@ struct PageEditingTests {
         #expect(draft.seen == ["cvotes": 3])
     }
 
-    // MARK: A cell
-
     @Test func textThatDoesNotFitKeepsItsCell() async throws {
         let (_, table) = try await open()
         let model = DataGridModel()
         #expect(model.commit(to: table), "nothing is typed: another cell may open")
-        model.editing = .init(cell: .init(row: "row1", column: "cvotes"), text: "abc", seen: 3)
+        model.editing = .init(cell: .init(row: "row1", column: "cvotes"), text: "abc", valueAtStart: 3)
         #expect(!model.commit(to: table))
         #expect(model.editing?.text == "abc" && model.editing?.problem?.isEmpty == false)
         model.editing?.text = "7"
@@ -89,8 +83,6 @@ struct PageEditingTests {
         #expect(!model.move(.right, rows: rows, columns: columns) && model.selected == .init(row: "a", column: "y"), "Tab goes on to what comes after the table")
         #expect(!DataGridModel().move(.down, rows: [], columns: columns))
     }
-
-    // MARK: Undo
 
     @Test func aRedoAtOnceWaitsForTheUndo() async throws {
         let server = Server(), manager = UndoManager()

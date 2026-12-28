@@ -1,9 +1,6 @@
 import Foundation
 
-/// Fallback display names for ids like "claude-acp" or "gpt-5.2-codex".
 public enum BrainNames {
-    /// See `AcornStore.shortModelName`. The description of a "default" entry
-    /// starts with the model: "Opus 5.5", "Opus 5.5 with 1M context · Best for…".
     static func short(_ name: String, description: String?) -> String {
         if name.lowercased().hasPrefix("default"), let description {
             var model = description
@@ -20,7 +17,6 @@ public enum BrainNames {
         ]
         if let k = known[id] { return k }
         let cleaned = id.replacingOccurrences(of: "-acp", with: "").replacingOccurrences(of: "_", with: " ")
-        // The parts of a version are one number: "opus-5-5" is Opus 5.5. A date stays apart.
         let whole = cleaned.replacing(/-(\d{1,2})-(\d{1,2})(?=-|$)/) { "-\($0.1).\($0.2)" }
         return whole.split(separator: "-").map { part in
             let s = String(part)

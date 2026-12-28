@@ -149,8 +149,6 @@ func TestCredChangedIgnoresOldFile(t *testing.T) {
 	}
 }
 
-// The apps hear of a change, also of one that came right after another, and
-// then nothing while the user is in the browser.
 func TestWaitingLoginIsQuiet(t *testing.T) {
 	var sent atomic.Int32
 	var last atomic.Pointer[domain.LoginFlow]
@@ -163,19 +161,17 @@ func TestWaitingLoginIsQuiet(t *testing.T) {
 	defer p.finish(domain.LoginCancelled, "")
 	waitFor(t, func() bool { f := last.Load(); return f != nil && f.NeedsInput })
 	before := sent.Load()
-	time.Sleep(400 * time.Millisecond) // longer than updates are held back
+	time.Sleep(400 * time.Millisecond)
 	if n := sent.Load() - before; n != 0 {
 		t.Fatalf("%d updates without a change", n)
 	}
 }
 
-// The reason is the last thing a program writes. It counts also when the
-// program has ended before all of its output was read.
 func TestFailedLoginSaysWhy(t *testing.T) {
 	var slow sync.Once
 	done := make(chan domain.LoginFlow, 1)
 	p := newLogin("x", loginSpec{Command: program(t, "echo Hello\nsleep 0.1\necho 'This account has no plan.'\nexit 3\n"), Env: os.Environ()},
-		func(domain.LoginFlow) { slow.Do(func() { time.Sleep(500 * time.Millisecond) }) }, // reading waits for this
+		func(domain.LoginFlow) { slow.Do(func() { time.Sleep(500 * time.Millisecond) }) },
 		func(f domain.LoginFlow) { done <- f })
 	if err := p.start(); err != nil {
 		t.Fatal(err)
@@ -216,7 +212,7 @@ func TestLoginCommand(t *testing.T) {
 	for _, c := range []struct {
 		name, agent, method string
 		methods             []acp.AuthMethod
-		want                string // the arguments, or the code of the error
+		want                string
 	}{
 		{"the first terminal method", "x", "", []acp.AuthMethod{browser, terminal("one", "one"), terminal("two", "two")}, "acp one"},
 		{"the one the profile likes", claudeAgent, "", []acp.AuthMethod{terminal("console", "--console"), terminal("sub", "--claudeai")}, "acp --claudeai"},
@@ -241,6 +237,32 @@ func TestLoginCommand(t *testing.T) {
 	}
 }
 
+func TestOnlyRunnableSignInsAreOffered(t *testing.T) {
+	browser := func(id string) acp.AuthMethod { return acp.AuthMethod{ID: id, Name: id} }
+	terminal := func(id string, args ...string) acp.AuthMethod {
+		return acp.AuthMethod{ID: id, Name: id, Type: "terminal", Args: args}
+	}
+	for _, c := range []struct {
+		name, agent string
+		methods     []acp.AuthMethod
+		want        string
+	}{
+		{"Antigravity runs its Google sign-in in the terminal", "antigravity-acp", []acp.AuthMethod{browser("oauth-personal"),
+			browser("gemini-api-key"), browser("agent-platform"), terminal("terminal-login", "--login")}, "terminal-login"},
+		{"the account comes first", claudeAgent, []acp.AuthMethod{terminal("console", "--console"), terminal("sub", "--claudeai")}, "sub console"},
+		{"one command of the profile is one way", "codex-acp", []acp.AuthMethod{browser("openai-api-key"), browser("chatgpt")}, "chatgpt"},
+		{"nothing that can run", "x", []acp.AuthMethod{browser("browser")}, ""},
+	} {
+		var got []string
+		for _, m := range profiles[c.agent].runnableMethods(c.methods) {
+			got = append(got, m.ID)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestGeminiSignInAndOut(t *testing.T) {
 	r := newUpdateRig(t)
 	r.id = "gemini"
@@ -257,7 +279,7 @@ func TestGeminiSignInAndOut(t *testing.T) {
 		t.Errorf("signed out: file %v, auth %s", err, r.info().Auth)
 	}
 	os.RemoveAll(home)
-	os.WriteFile(home, nil, 0o600) // settings.json cannot be written
+	os.WriteFile(home, nil, 0o600)
 	if _, err := r.StartLogin(context.Background(), r.id, ""); err == nil || !strings.Contains(err.Error(), "Could not start the sign-in") {
 		t.Errorf("a sign-in without its settings: %v", err)
 	}

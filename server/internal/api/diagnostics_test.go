@@ -36,7 +36,6 @@ func TestDiagnosticsOverHTTP(t *testing.T) {
 			t.Errorf("%q is in the text", private)
 		}
 	}
-	// Who reads docs/PRIVACY.md knows every part of it.
 	doc, err := os.ReadFile("../../../docs/PRIVACY.md")
 	if err != nil {
 		t.Fatal(err)

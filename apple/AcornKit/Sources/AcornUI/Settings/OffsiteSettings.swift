@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Backups › Copies in another place: where the copies of
-/// the backups go, and how that works.
 struct OffsiteGroup: View {
     var status: OffsiteStatus
     var overview: BackupOverview
@@ -141,7 +139,6 @@ struct OffsiteGroup: View {
     }
 }
 
-/// Asks where the copies go, tries it, and turns them on.
 struct OffsiteSetupSheet: View {
     var status: OffsiteStatus
     @Environment(AcornStore.self) private var store
@@ -164,13 +161,11 @@ struct OffsiteSetupSheet: View {
     @State private var leaving: Leaving?
     @State private var error: AcornError?
 
-    /// Steps that wait for a yes: they cost the sign-in of the place in use.
     private struct Leaving {
         var warning: String
         var steps: () async throws -> Void
     }
 
-    /// As it is now on the server: the key and the fingerprint come with the steps.
     private var now: OffsiteStatus { store.backups?.offsite ?? status }
     private var asksPassword: Bool { !now.hasPassword || changesPassword }
     private var hasSavedLogin: Bool { now.hasLogin && now.keepsLogin(with: place) }
@@ -309,7 +304,6 @@ struct OffsiteSetupSheet: View {
         accessKey = status.accessKey
     }
 
-    /// What the form says about the place.
     private var place: OffsitePatch {
         var p = OffsitePatch()
         p.kind = kind
@@ -344,7 +338,6 @@ struct OffsiteSetupSheet: View {
         }
     }
 
-    /// Does the steps, after a yes when they cost the saved sign-in.
     private func ask(_ warning: String?, _ steps: @escaping () async throws -> Void) {
         if let warning { leaving = Leaving(warning: warning, steps: steps) } else { work(steps) }
     }
@@ -359,13 +352,11 @@ struct OffsiteSetupSheet: View {
     }
 }
 
-/// The files in the other place, to get one back.
 struct OffsiteCopiesSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var copies: [OffsiteCopy]?
     @State private var error: AcornError?
-    /// The copy that the server is asked for.
     @State private var getting: String?
     @State private var failed: (name: String, error: AcornError)?
 
@@ -429,7 +420,6 @@ struct OffsiteCopiesSheet: View {
 }
 
 private extension View {
-    /// Names, addresses and keys: nothing corrects them.
     func codeEntry() -> some View {
         autocorrectionDisabled()
             #if os(iOS)

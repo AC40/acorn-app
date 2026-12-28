@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Connections: how much mail the server keeps, and the sign-in at
-/// Microsoft. Only once there is an account, or for somebody who needs it.
 struct MailOptionsGroup: View {
     var setUp: () -> Void
     @Environment(AcornStore.self) private var store
@@ -66,14 +64,12 @@ extension MailState {
 }
 
 extension AppModel {
-    /// Opens Settings › Connections with the sheet for a new account.
     func addMailAccount() {
         addsMailAccount = true
         openSettings(.init(.connections))
     }
 }
 
-/// The app ID that Microsoft wants from every program that reads mail.
 struct MailMicrosoftSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss

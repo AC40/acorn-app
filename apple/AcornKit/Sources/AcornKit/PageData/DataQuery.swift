@@ -1,10 +1,6 @@
 import Foundation
 
-// The filter and sort lines of page blocks. The server reads the same lines
-// (internal/pages/query.go): change both together.
-
 extension PageCollection {
-    /// The column with this name, id or earlier name.
     public func column(_ ref: String?) -> PageColumn? { DataQuery.column(columns, ref ?? "") }
 }
 
@@ -21,7 +17,6 @@ public enum DataOperator: String, CaseIterable, Hashable, Sendable {
     public var needsValue: Bool { ![.empty, .notEmpty, .checked, .notChecked].contains(self) }
     var compares: Bool { [.less, .atMost, .more, .atLeast].contains(self) }
 
-    /// In words, for a column of this type.
     public func label(_ type: PageColumnType) -> String {
         switch self {
         case .less: type == .date ? String(localized: "before") : String(localized: "less than")
@@ -53,7 +48,6 @@ public enum DataOperator: String, CaseIterable, Hashable, Sendable {
 public struct DataFilter: Hashable, Sendable {
     public var column: PageColumn
     public var op: DataOperator
-    /// `is` and `is not` take several; one is enough to match.
     public var values: [String]
 
     public init(column: PageColumn, op: DataOperator, values: [String] = []) {
@@ -62,7 +56,6 @@ public struct DataFilter: Hashable, Sendable {
         self.values = values
     }
 
-    /// "Stage is Won or Lost", "Due before 24 Dec".
     public var label: String {
         guard op.needsValue else { return "\(column.name) \(op.label(column.type))" }
         let v = values.map { v in
@@ -78,7 +71,7 @@ public struct DataFilter: Hashable, Sendable {
         func one(_ want: String) -> Bool {
             switch column.type {
             case .number: return value?.doubleValue != nil && value?.doubleValue == Double(want)
-            case .date: return !text.isEmpty && text.hasPrefix(want) // a day matches every time on it
+            case .date: return !text.isEmpty && text.hasPrefix(want)
             case .checkbox:
                 let on = ["true", "yes", "x", "1", "done"].contains(want.lowercased())
                 guard on || ["false", "no", "0"].contains(want.lowercased()) else { return false }
@@ -102,7 +95,6 @@ public struct DataFilter: Hashable, Sendable {
                 guard let n = value.doubleValue, let w = Double(want) else { return false }
                 (below, same) = (n < w, n == w)
             } else {
-                // Against a day, only the day of a date with a time counts.
                 let t = want.count == 10 ? String(text.prefix(10)) : text
                 (below, same) = (t < want, t == want)
             }
@@ -133,7 +125,6 @@ public enum DataQuery {
         return live.first { DataCells.fold($0.name) == want || $0.id == ref } ?? live.first { $0.was.contains { DataCells.fold($0) == want } }
     }
 
-    /// What is wrong with a column name in a block, for the user.
     static func missing(_ columns: [PageColumn], _ ref: String) -> DataProblem {
         let want = DataCells.fold(ref)
         if let gone = columns.first(where: { $0.deleted && (DataCells.fold($0.name) == want || $0.id == ref) }) {
@@ -142,7 +133,6 @@ public enum DataQuery {
         return DataProblem(String(localized: "There is no column “\(ref)”."))
     }
 
-    // Longer words come first, so "is not" is not read as "is".
     private static let words: [(String, DataOperator)] = [
         ("does not contain", .notContains), ("is not checked", .notChecked), ("is not empty", .notEmpty), ("on or before", .atMost),  // stays English
         ("on or after", .atLeast), ("is checked", .checked), ("is empty", .empty), ("contains", .contains), ("is not", .isNot),  // stays English
@@ -189,7 +179,6 @@ public enum DataQuery {
         return DataFilter(column: c, op: op, values: values)
     }
 
-    /// today, today+7, today - 30
     static func relativeDay(_ s: String, _ today: Date) -> String? {
         let t = s.lowercased().filter { $0 != " " }
         guard t.hasPrefix("today") else { return nil }
@@ -202,7 +191,6 @@ public enum DataQuery {
         return DataCells.calendar.date(byAdding: .day, value: days, to: today).map(DataCells.day)
     }
 
-    /// "Value desc, Name"
     public static func sort(_ columns: [PageColumn], _ line: String) throws(DataProblem) -> [DataSort] {
         var out: [DataSort] = []
         for part in line.components(separatedBy: ",") {
@@ -221,8 +209,6 @@ public enum DataQuery {
         return out
     }
 
-    /// The rows that match all filters and the search text, sorted. Rows
-    /// that are the same for the sort keep their own order.
     public static func run(_ rows: [PageDataRow], columns: [PageColumn], filters: [DataFilter], search: String = "", sort: [DataSort]) -> [PageDataRow] {
         let live = columns.filter { !$0.deleted }
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
@@ -236,7 +222,6 @@ public enum DataQuery {
             }
         }
         guard !sort.isEmpty else { return out }
-        // Read each key once: comparing 2,000 rows looks at them 20,000 times.
         let ranks = sort.map { s in Dictionary(uniqueKeysWithValues: s.column.options.enumerated().map { ($1.id, Double($0)) }) }
         let keyed = out.enumerated().map { i, row in
             (i, row, sort.enumerated().map { k, s in key(s.column, row.cells[s.column.id], ranks[k]) })
@@ -245,7 +230,7 @@ public enum DataQuery {
             for (k, s) in sort.enumerated() {
                 switch (a.2[k], b.2[k]) {
                 case (.none, .none): continue
-                case (.none, _): return false // empty cells last, in both directions
+                case (.none, _): return false
                 case (_, .none): return true
                 case (.number(let x), .number(let y)) where x != y: return (x < y) != s.descending
                 case (.text(let x), .text(let y)) where x != y: return (x < y) != s.descending

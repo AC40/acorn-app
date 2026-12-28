@@ -3,6 +3,7 @@ package approvals
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,6 @@ func TestPreviewRule(t *testing.T) {
 		return p
 	}
 	push := domain.RuleMatch{Kind: "execute", Pattern: "git push *"}
-	// The chained command is not covered by an allow rule, but by a deny rule.
 	p := preview(&b.ID, push, domain.ActionAllow)
 	if p.Matched != 2 || len(p.Requests) != 2 || p.Requests[0].Preview != "git push by-preset" || p.Requests[0].Asked || !p.Requests[1].Asked || p.Unclear != 1 || p.Unlisted {
 		t.Fatalf("%+v", p)
@@ -60,16 +60,13 @@ func TestPreviewRule(t *testing.T) {
 	if p := preview(nil, push, domain.ActionAllow); p.Matched != 3 {
 		t.Fatalf("all bots: %+v", p)
 	}
-	// Without a pattern the long command counts, too, and reading is not listed.
 	if p := preview(&b.ID, domain.RuleMatch{}, domain.ActionAllow); p.Matched != 4 || p.Unclear != 0 || !p.Unlisted {
 		t.Fatalf("everything: %+v", p)
 	}
-	// No rule lets a message go out, but one can stop it.
 	msg := domain.RuleMatch{Kind: KindApple, Tool: "message_*"}
 	if a, d := preview(nil, msg, domain.ActionAllow), preview(nil, msg, domain.ActionDeny); a.Matched != 0 || d.Matched != 1 {
 		t.Fatalf("message: %+v %+v", a, d)
 	}
-	// The same for the card of an old version, which kept no class.
 	card(Request{BotID: b.ID, Kind: KindApple, Server: "acorn", Tool: "message_send", Preview: "old", Options: personOptions()}, day)
 	if a, d := preview(nil, msg, domain.ActionAllow), preview(nil, msg, domain.ActionDeny); a.Matched != 0 || d.Matched != 2 {
 		t.Fatalf("message without a class: %+v %+v", a, d)
@@ -86,7 +83,6 @@ func TestPreviewRule(t *testing.T) {
 	}
 }
 
-// Cards and decisions are two lists, and the newest of both together show.
 func TestPreviewShowsTheNewestOfAll(t *testing.T) {
 	svc, st, b := newService(t)
 	ctx := context.Background()
@@ -118,5 +114,34 @@ func TestPreviewLeavesOutWhatNoRuleDecides(t *testing.T) {
 	p, err := svc.PreviewRule(ctx, domain.ApprovalRuleInput{Match: &domain.RuleMatch{}, Action: domain.Ptr(domain.ActionDeny)})
 	if err != nil || p.Matched != 0 {
 		t.Errorf("%+v %v", p, err)
+	}
+}
+
+func TestKeptWholeKnowsWhatRecordCuts(t *testing.T) {
+	t.Parallel()
+	svc, st, b := newService(t)
+	ctx := t.Context()
+	long := strings.Repeat("x", recordedPreview)
+	for _, c := range []struct {
+		name  string
+		req   Request
+		whole bool
+	}{
+		{"a command", Request{Kind: KindExecute, Preview: "ls …"}, true},
+		{"a command as long as the list takes", Request{Kind: KindExecute, Preview: long}, true},
+		{"a longer command", Request{Kind: KindExecute, Preview: long + "x"}, false},
+		{"a secret", Request{Kind: KindSecret, Preview: "x", Input: domain.MustJSON(map[string]any{"names": []string{"A"}})}, true},
+		{"a secret with a long input", Request{Kind: KindSecret, Preview: "x", Input: domain.MustJSON(map[string]any{"names": []string{strings.Repeat("A", 20_000)}})}, false},
+	} {
+		c.req.BotID, c.req.Title = b.ID, c.name
+		svc.record(ctx, c.req, domain.ActionDeny, domain.ByPreset, presetBecause(domain.PresetBalanced, Request{}), nil, nil)
+		ds, err := st.AutoDecisions(ctx, domain.AutoDecisionFilter{Query: c.name})
+		i := slices.IndexFunc(ds, func(d domain.AutoDecision) bool { return d.Title == c.name })
+		if err != nil || i < 0 {
+			t.Fatal(c.name, err)
+		}
+		if got := keptWhole(ds[i]); got != c.whole {
+			t.Errorf("%s: whole %v", c.name, got)
+		}
 	}
 }

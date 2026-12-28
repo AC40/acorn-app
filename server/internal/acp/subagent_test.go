@@ -16,7 +16,6 @@ func (f *fakeAgent) on(session string, update map[string]any) {
 	f.send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": session, "update": update}})
 }
 
-// subagents plays an agent with a subagent that has a subagent of its own.
 func (f *fakeAgent) subagents(id json.RawMessage, text string) {
 	msg := func(on, from, to, s string) {
 		f.on(on, map[string]any{"sessionUpdate": "session_message", "messageId": "m", "senderSessionId": from, "recipientSessionId": to,
@@ -53,7 +52,6 @@ func (f *fakeAgent) subagents(id json.RawMessage, text string) {
 	f.reply(id, map[string]any{"stopReason": "end_turn"})
 }
 
-// shell runs a command itself, as Claude Code does: wrapped and quoted.
 func (f *fakeAgent) shell(id json.RawMessage) {
 	command := `echo "it's on" && sleep 30; echo end`
 	f.notify(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "sh1", "title": command, "kind": "execute", "status": "pending",
@@ -107,10 +105,10 @@ func TestSubagents(t *testing.T) {
 		t.Fatal("the subagent is not shown")
 	}
 	first, last := calls[0], calls[len(calls)-1]
-	if first.Status != "in_progress" || first.Agent.State != runtime.SubagentRunning {
-		t.Fatalf("%+v %+v", first, first.Agent)
+	if first.Status != "in_progress" || first.WholeAgent.State != runtime.SubagentRunning {
+		t.Fatalf("%+v %+v", first, first.WholeAgent)
 	}
-	a := last.Agent
+	a := last.WholeAgent
 	if last.Status != "completed" || last.Title != "Look it up" || last.Output != "Here it is." || a.State != runtime.SubagentDone ||
 		a.Type != "general-purpose" || a.Prompt != "Find the file." || a.StepCount != 1 || a.Steps[0].Title != "ls" || a.Steps[0].Status != "completed" {
 		t.Fatalf("%+v %+v", last, a)
@@ -130,7 +128,7 @@ func TestSubagents(t *testing.T) {
 		t.Fatalf("the safety check does not see the whole call: %+v", step)
 	}
 	kid2 := agentCalls(h, "kid2")
-	if len(kid2) == 0 || kid2[len(kid2)-1].Agent.Parent != "kid1" || kid2[len(kid2)-1].Status != "failed" {
+	if len(kid2) == 0 || kid2[len(kid2)-1].WholeAgent.Parent != "kid1" || kid2[len(kid2)-1].Status != "failed" {
 		t.Fatalf("%+v", kid2)
 	}
 	h.mu.Lock()
@@ -155,7 +153,7 @@ func TestStopSubagent(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !r.CanStop(runtime.ToolCall{Agent: &runtime.Subagent{ID: "kid1"}}) || r.CanStop(runtime.ToolCall{Agent: &runtime.Subagent{ID: "kid2"}}) {
+	if !r.CanStop(runtime.ToolCall{WholeAgent: &runtime.Subagent{ID: "kid1"}}) || r.CanStop(runtime.ToolCall{WholeAgent: &runtime.Subagent{ID: "kid2"}}) {
 		t.Fatal("only what says it can be cancelled can be stopped")
 	}
 	if err := r.StopWork(context.Background(), "kid2"); !errors.Is(err, runtime.ErrNotRunning) {
@@ -168,7 +166,7 @@ func TestStopSubagent(t *testing.T) {
 		t.Fatalf("the turn goes on: %+v", res)
 	}
 	calls := agentCalls(h, "kid1")
-	if s := calls[len(calls)-1].Agent.State; s != runtime.SubagentStopped {
+	if s := calls[len(calls)-1].WholeAgent.State; s != runtime.SubagentStopped {
 		t.Fatal(s)
 	}
 	if err := r.StopWork(context.Background(), "kid1"); !errors.Is(err, runtime.ErrNotRunning) {
@@ -181,7 +179,6 @@ func TestStopCommand(t *testing.T) {
 	done := make(chan runtime.TurnResult, 1)
 	start := time.Now()
 	go func() { res, _ := r.Prompt(context.Background(), say("SHELL")); done <- res }()
-	// Right after the call its shell may not be there yet.
 	var err error
 	for range 100 {
 		if err = r.StopWork(context.Background(), "sh1"); err == nil {
@@ -206,7 +203,7 @@ func TestShellScript(t *testing.T) {
 		"ls -l":        {"/bin/bash", "-lc", "ls -l"},
 		"ls":           {"sh", "-e", "-c", "ls"},
 		"a b":          {"-zsh", "-c", "a", "b"},
-		"":             {"/usr/bin/node", "-c", "ls -l"}, // never the agent itself
+		"":             {"/usr/bin/node", "-c", "ls -l"},
 		"echo \"hi\" ": {"bash", "--norc", "-c", "echo \"hi\" "},
 	} {
 		if got := shellScript(args); got != want {
@@ -218,15 +215,14 @@ func TestShellScript(t *testing.T) {
 	}
 }
 
-// Only what the agent started after the call can be meant.
 func TestFindCommand(t *testing.T) {
 	now := time.Now()
 	list := []process{
 		{pid: 10, ppid: 1, args: []string{"node", "agent", "sleep 5"}, started: now.Add(-time.Hour)},
-		{pid: 11, ppid: 10, args: []string{"bash", "-c", "sleep 5"}, started: now.Add(-time.Minute)}, // an earlier one
+		{pid: 11, ppid: 10, args: []string{"bash", "-c", "sleep 5"}, started: now.Add(-time.Minute)},
 		{pid: 12, ppid: 10, args: []string{"bash", "-c", "eval 'sleep 5' < /dev/null"}, started: now.Add(time.Second)},
 		{pid: 13, ppid: 12, args: []string{"sleep", "5"}, started: now.Add(time.Second)},
-		{pid: 14, ppid: 1, args: []string{"bash", "-c", "sleep 5"}, started: now}, // somebody else's
+		{pid: 14, ppid: 1, args: []string{"bash", "-c", "sleep 5"}, started: now},
 		{pid: 15, ppid: 10, args: []string{"bash", "-c", "sleep 5"}, started: now.Add(20 * time.Second)},
 	}
 	old := processes
@@ -260,8 +256,6 @@ func TestCommandOf(t *testing.T) {
 	}
 }
 
-// After a restart the agent replays old subagents and repeats their end in
-// the next turn. They are not part of that turn.
 func TestReplayedSubagentStaysSilent(t *testing.T) {
 	r, h := openWithKids(t)
 	update := func(state string) {
@@ -280,8 +274,19 @@ func TestReplayedSubagentStaysSilent(t *testing.T) {
 	if got := agentCalls(h, "old"); len(got) != 0 {
 		t.Fatalf("shown again: %+v", got)
 	}
-	update("running") // it gets new work
-	if got := agentCalls(h, "old"); len(got) != 1 || got[0].Agent.State != runtime.SubagentRunning {
+	update("running")
+	if got := agentCalls(h, "old"); len(got) != 1 || got[0].WholeAgent.State != runtime.SubagentRunning {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAReusedPIDIsAnotherProcess(t *testing.T) {
+	now := time.Now()
+	p := process{pid: 12, started: now}
+	if !sameProcess(p, process{pid: 12, started: now.Add(time.Second)}) {
+		t.Error("the start times of two readings differ a little")
+	}
+	if sameProcess(p, process{pid: 12, started: now.Add(time.Minute)}) || sameProcess(p, process{pid: 13, started: now}) {
+		t.Error("a stranger's process counts as the same")
 	}
 }

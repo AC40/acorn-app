@@ -12,21 +12,18 @@ import (
 type serviceKind int
 
 const (
-	noService     serviceKind = iota
-	systemService             // systemd, for the whole machine
-	userService               // systemd, for one user
-	launchAgent               // launchd on a Mac, for one user
+	noService serviceKind = iota
+	systemService
+	userService
+	launchAgent
 )
 
-// service is how the installer made the server start by itself.
 type service struct {
 	kind serviceKind
-	unit string // the name of the service, for a launchAgent its file
+	unit string
 }
 
-// findService looks for the service of a data folder. Ask before
-// becomeOwner: root has the service of the system, its owner none.
-func findService(data string) service {
+func findServiceAsCaller(data string) service {
 	home, _ := os.UserHomeDir()
 	there := func(file string) bool { _, err := os.Stat(file); return err == nil }
 	if runtime.GOOS == "darwin" {
@@ -44,11 +41,10 @@ func findService(data string) service {
 	return service{}
 }
 
-// namedService is the service that the running server says it is.
 func namedService(name string) service {
 	switch {
 	case runtime.GOOS == "darwin":
-		return findService("") // there is only the one of the installer
+		return findServiceAsCaller("")
 	case os.Geteuid() == 0:
 		return service{systemService, name}
 	}
@@ -64,7 +60,7 @@ func (s service) stop() error {
 	case launchAgent:
 		err := run(exec.Command("launchctl", "bootout", launchTarget()))
 		if run(exec.Command("launchctl", "print", launchTarget())) != nil {
-			return nil // it is gone, or was not there
+			return nil
 		}
 		return err
 	}
@@ -78,7 +74,7 @@ func (s service) start() (err error) {
 	case userService:
 		return run(exec.Command("systemctl", "--user", "start", s.unit))
 	case launchAgent:
-		for range 10 { // launchd says no while the old one still ends
+		for range 10 {
 			if err = run(exec.Command("launchctl", "bootstrap", launchDomain(), s.unit)); err == nil {
 				return nil
 			}
@@ -88,7 +84,6 @@ func (s service) start() (err error) {
 	return err
 }
 
-// restartHint is the command for the user.
 func (s service) restartHint() string {
 	switch s.kind {
 	case systemService:

@@ -12,7 +12,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// refusingApp is an app that answers each request with a code and a text.
 type refusingApp struct {
 	broker     *computer.Broker
 	code, text string

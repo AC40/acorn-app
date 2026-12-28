@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// Allow / deny / ask rules, global or for one bot.
 public struct RulesEditor: View {
     var botId: String?
     @Environment(AcornStore.self) private var store
     @State private var editing: RuleEditRequest?
-    /// The groups that show all their rules.
     @State private var unfolded: Set<String> = []
     private static let first = 5
 
@@ -64,8 +62,6 @@ struct RuleRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // As wide as the longest of the words, so that the rows line up in
-            // every language and no word gets smaller letters.
             ZStack {
                 ForEach(RuleAction.allCases, id: \.self) { Text($0.title).hidden() }
                 Text(rule.action.title)
@@ -92,8 +88,6 @@ struct RuleRow: View {
 
     var color: Color { rule.action == .allow ? AcornColor.moss : rule.action == .deny ? AcornColor.rust : AcornColor.amber }
 
-    /// The server names a rule "Always allow: git status". The colored word
-    /// before it says the first half already.
     var name: String {
         if rule.description.isEmpty { return humanMatch }
         for start in ["Always allow: ", "Always deny: ", "Always ask: ", "Allow: ", "Deny: ", "Ask: "] where rule.description.hasPrefix(start) { return String(rule.description.dropFirst(start.count)) }
@@ -109,7 +103,6 @@ struct RuleRow: View {
         return d
     }
 
-    /// A sentence for rules without a description.
     var humanMatch: String {
         let m = rule.match
         if let server = m.server { return "\(server) › \(m.tool ?? String(localized: "any tool"))" }
@@ -124,7 +117,6 @@ struct RuleRow: View {
     var matchText: String {
         var p: [String] = []
         if let k = rule.match.kind { p.append(ToolKind.title(of: k).afterOtherWords) }
-        // Acorn's own tools have the server as their kind: once is enough.
         if let s = rule.match.server, s != rule.match.kind { p.append(s) }
         if let t = rule.match.tool { p.append(t) }
         if let pat = rule.match.pattern { p.append(String(localized: "“\(ToolTitle.shortPath(pat))”")) }
@@ -147,7 +139,6 @@ struct RuleSheet: View {
     @State private var pattern = ""
     @State private var description = ""
     @State private var end: String?
-    /// The fields hold the rule.
     @State private var ready = false
     @State private var endChoices: [RuleEndChoice] = []
     @State private var error: AcornError?
@@ -201,15 +192,18 @@ struct RuleSheet: View {
         }
     }
 
-    /// A rule made on a card is for exactly its text, until the text changes.
-    var isExact: Bool { rule?.match.exact == true && pattern == rule?.match.pattern }
+    var isExact: Bool { Self.staysExact(rule?.match, pattern: pattern) }
+
+    static func staysExact(_ old: RuleMatch?, pattern: String) -> Bool { old?.exact == true && pattern == old?.pattern }
+
+    static func match(from old: RuleMatch?, kind: String, server: String, tool: String, pattern: String) -> RuleMatch {
+        func opt(_ s: String) -> String? { let t = s.trimmingCharacters(in: .whitespaces); return t.isEmpty ? nil : t }
+        return RuleMatch(kind: opt(kind), server: opt(server), tool: opt(tool), pattern: opt(pattern), exact: staysExact(old, pattern: pattern) ? true : nil)
+    }
 
     private var input: ApprovalRuleInput {
-        func opt(_ s: String) -> String? { let t = s.trimmingCharacters(in: .whitespaces); return t.isEmpty ? nil : t }
-        return ApprovalRuleInput(botId: scope, match: RuleMatch(kind: opt(kind), server: opt(server), tool: opt(tool), pattern: opt(pattern),
-                                                                // The same text stays exact; a new one is a pattern.
-                                                                exact: isExact ? true : nil),
-                                 action: action, description: description, end: end)
+        ApprovalRuleInput(botId: scope, match: Self.match(from: rule?.match, kind: kind, server: server, tool: tool, pattern: pattern),
+                          action: action, description: description, end: end)
     }
 
     func save() {

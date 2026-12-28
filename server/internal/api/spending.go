@@ -7,7 +7,6 @@ import (
 	"acorn/internal/usage"
 )
 
-// getSpending: GET /api/usage/spending
 func (s *Server) getSpending(w http.ResponseWriter, r *http.Request) error {
 	x, err := s.Usage.Spending(r.Context())
 	if err != nil {
@@ -17,7 +16,6 @@ func (s *Server) getSpending(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// patchSpending: PATCH /api/usage/spending {botId?, limitUsd?, useFallback?}
 func (s *Server) patchSpending(w http.ResponseWriter, r *http.Request) error {
 	var in usage.SpendingPatch
 	if err := decode(r, &in); err != nil {

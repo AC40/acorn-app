@@ -32,7 +32,6 @@ func TestSealOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A one-byte message can turn up in random ciphertext by chance.
 		if len(msg) >= 8 && bytes.Contains(c, []byte(msg)) {
 			t.Fatal("ciphertext contains plaintext")
 		}
@@ -198,7 +197,6 @@ func TestStreamWriterGivesTheSameAsString(t *testing.T) {
 			t.Fatalf("%q left in %q", v, want)
 		}
 	}
-	// Every split size, including one byte at a time.
 	for chunk := 1; chunk <= len(text); chunk++ {
 		var out bytes.Buffer
 		w := s.Writer(&out)

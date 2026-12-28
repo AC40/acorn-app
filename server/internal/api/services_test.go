@@ -9,9 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// The harness starts no agent, no MCP server and calls no provider. A call
-// that a test does not expect goes to the nil interface and fails loudly.
-
 type fakeAgents struct {
 	api.AgentService
 	list   []domain.AgentInfo
@@ -35,8 +32,6 @@ func (f *fakeConnections) Removing(_ context.Context, id string) {
 	f.calls = append(f.calls, "removing "+id)
 }
 
-// storeProviders keeps keys like the real service, but asks no provider
-// whether the key works.
 type storeProviders struct {
 	api.ProviderService
 	st *store.Store
@@ -56,7 +51,6 @@ func (p storeProviders) List(ctx context.Context) ([]domain.ProviderInfo, error)
 func (p storeProviders) Put(ctx context.Context, id string, in domain.ProviderInput) (domain.ProviderInfo, error) {
 	x, err := p.st.Provider(ctx, id)
 	if err != nil {
-		// The built-in providers have their id as their kind.
 		x = domain.Provider{ID: id, Name: id, Kind: strings.ReplaceAll(id, "-", "_"), Enabled: true}
 	}
 	if in.BaseURL != nil {

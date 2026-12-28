@@ -24,7 +24,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// phones and Macs behind the bridge.
 type bridge struct {
 	online map[string]bool
 	answer func(device, action string, p map[string]any) (any, error)
@@ -49,7 +48,6 @@ type asker struct {
 	reqs   []approvals.Request
 	answer approvals.Decision
 	marks  []outside.Source
-	// before runs while a card waits.
 	before func()
 }
 
@@ -68,10 +66,8 @@ func (a *asker) MarkOutside(ctx context.Context, src outside.Source) {
 	a.marks = append(a.marks, src)
 }
 
-// TurnOf: the calls of these tests name their turn themselves.
 func (a *asker) TurnOf(_ context.Context, call tools.Call) string { return call.TurnID }
 
-// noAccounts: the user has no calendar account.
 type noAccounts struct{ apple.Accounts }
 
 func (noAccounts) ForBot(context.Context, string) ([]apple.Account, error) { return nil, nil }
@@ -165,7 +161,6 @@ func (w *world) want(name string, args any, isErr bool, parts ...string) string 
 	return text
 }
 
-// field cuts the last value of a key out of a result.
 func (w *world) field(text, key string) string {
 	w.t.Helper()
 	found := regexp.MustCompile(`"`+key+`": ?"([^"]*)"`).FindAllStringSubmatch(text, -1)
@@ -175,7 +170,6 @@ func (w *world) field(text, key string) string {
 	return found[len(found)-1][1]
 }
 
-// outside reads the row inside an <outside-data> block.
 func (w *world) outside(text string) m {
 	w.t.Helper()
 	var row m
@@ -242,7 +236,6 @@ func TestToolsFollowTheGrants(t *testing.T) {
 func TestErrorsSayWhatToDo(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin", allKinds...)
 	set := func(dev, rep string) { w.s.HandleStatus(w.ctx, dev, json.RawMessage(rep)) }
-	// The phone went to the background: still connected, cannot answer.
 	set("phone", `{"awake":false,"kinds":{"location":{"on":true,"permission":"granted"}}}`)
 	w.want("location_current", m{}, true, "only while Acorn is open", "unlock iPhone, open Acorn")
 	if len(w.b.calls) != 0 {
@@ -258,7 +251,6 @@ func TestErrorsSayWhatToDo(t *testing.T) {
 	w.b.online["mac"] = false
 	w.want("mail_search", m{}, true, "MacBook cannot be reached", "wake MacBook")
 	w.want("apple_data_status", m{}, false, `"data":"mail","state":"not reachable"`)
-	// The Mac is away; the phone is here and only needs its switch.
 	set("phone", `{"kinds":{"calendar":{"on":false,"permission":"not_asked"}}}`)
 	w.want("calendar_events", m{}, true, "wake MacBook", "Or use another device: Calendar is turned off in Acorn on iPhone")
 	w.want("mail_search", m{"device": "Fridge"}, true, `no device named "Fridge"`, "MacBook, iPhone")
@@ -291,12 +283,10 @@ func TestTimeouts(t *testing.T) {
 		}
 		return m{"items": []m{}}, nil
 	}
-	// Reading goes on to the next device.
 	w.want("calendar_events", m{}, false, `"device": "iPhone"`)
 	if strings.Join(w.b.calls, ",") != "mac apple_calendar_events,phone apple_calendar_events" {
 		t.Fatalf("%v", w.b.calls)
 	}
-	// A change is never sent twice.
 	w.b.calls = nil
 	w.want("calendar_event_create", m{"title": "Dentist", "start": "2026-03-05T14:00"}, true, "not known whether this was done", "Do not send it again")
 	if len(w.b.calls) != 1 {
@@ -332,7 +322,6 @@ func TestEventsInOddTimeZones(t *testing.T) {
 	w.want("calendar_events", m{"from": "2026-01-01", "to": "2027-06-01"}, true, "at most 366 days")
 	w.want("calendar_events", m{"from": "2026-03-05", "to": "2026-03-01"}, true, "range is empty")
 	w.want("calendar_events", m{"from": "tomorrow"}, true, "2026-03-05T14:00")
-	// 29 March 2026, 02:30 does not exist in Berlin.
 	w.want("calendar_event_create", m{"title": "x", "start": "2026-03-29T02:30"}, true, "does not exist in Europe/Berlin")
 }
 
@@ -369,7 +358,6 @@ func TestChangesShowACompleteCard(t *testing.T) {
 		t.Fatalf("%v", w.b.last)
 	}
 	id := w.field(w.want("calendar_event_create", m{"title": "Call", "start": "2026-03-06T10:00"}, false), "id")
-	// Only the start changes: the length (45 minutes) stays.
 	w.want("calendar_event_update", m{"id": id, "start": "2026-03-10T15:00"}, false)
 	c = w.a.reqs[len(w.a.reqs)-1]
 	if !strings.Contains(c.Preview, "Now: Dentist, Thu 5 Mar 2026, 14:00 to 14:45 (Europe/Berlin)\nNew time: Tue 10 Mar 2026, 15:00 to 15:45") || !strings.Contains(c.Preview, "Applies to: this date only") {
@@ -378,7 +366,6 @@ func TestChangesShowACompleteCard(t *testing.T) {
 	if w.b.last["end"] != "2026-03-10T14:45:00Z" || w.b.last["scope"] != "this" {
 		t.Fatalf("%v", w.b.last)
 	}
-	// Refused: nothing reaches the device, and the note does reach the model.
 	w.a.answer = approvals.Decision{Outcome: domain.DecisionDeny, Answer: "ask Anna first"}
 	n := len(w.b.calls)
 	w.want("calendar_event_delete", m{"id": id, "scope": "future"}, true, "nothing was done", "ask Anna first")

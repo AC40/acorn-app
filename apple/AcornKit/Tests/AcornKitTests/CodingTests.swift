@@ -14,7 +14,6 @@ struct CodingTests {
         var f = JSONValue.null
     }
 
-    /// Payloads read straight from the value are the same as after writing it out and reading it again.
     @Test func payloadsWithoutARoundTrip() throws {
         for name in ["thr_pip", "thr_scout", "thr_fern", "thr_mabel"] {
             for item in Fixtures.items(name) {
@@ -27,7 +26,6 @@ struct CodingTests {
         #expect(try JSONValue(encoding: probe).decode(Probe.self) == probe)
     }
 
-    /// The same mistakes are refused, and named the same.
     @Test(arguments: [#"{"a":1.5,"c":{},"e":"","f":0}"#, #"{"a":"1","c":{},"e":"","f":0}"#, #"{"c":{},"e":"","f":0}"#, #"{"a":1,"c":{"x":["no"]},"e":"","f":0}"#,
                       #"{"a":null,"c":{},"e":"","f":0}"#, #"{"a":1,"c":{},"e":"*","f":0}"#, #"{"a":1e30,"c":{},"e":"","f":0}"#, "[1]"])
     func mistakes(_ json: String) throws {
@@ -48,11 +46,9 @@ struct CodingTests {
         #expect(direct != "fine")
     }
 
-    /// Dates are read and written as the system's own formatter does it.
     @Test func datesAreTheSystemsDates() {
         let plain = ISO8601DateFormatter(), exact = ISO8601DateFormatter()
         exact.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        // Every 11 days and a bit, from 1900 to 2100.
         for i in 0..<6_700 {
             let date = Date(timeIntervalSince1970: -2_208_988_800 + Double(i) * 951_787.25)
             let whole = plain.string(from: date)
@@ -69,7 +65,6 @@ struct CodingTests {
                                 "2026-12-18T09:00:00.25-05:30": nine + 19_800.25, "2024-02-29T23:59:59Z": 1_709_251_199] {
             #expect(RFC3339.parse(text)?.timeIntervalSince1970 == seconds, "\(text)")
         }
-        // Nanoseconds, as Go writes them.
         #expect(abs((RFC3339.parse("2026-12-18T09:00:00.123456789Z")?.timeIntervalSince1970 ?? 0) - nine - 0.123456789) < 1e-6)
         for bad in ["", "x", "2026-12-18", "2026-12-18 09:00:00Z", "2026-13-01T00:00:00Z", "2026-12-18T09:00:00", "2026-12-18T09:00"] {
             #expect(RFC3339.parse(bad) == nil, "\(bad)")

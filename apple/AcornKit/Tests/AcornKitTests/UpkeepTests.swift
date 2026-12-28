@@ -16,7 +16,6 @@ private let overview = """
 @Suite("Backups, history, reach and file search")
 @MainActor
 struct UpkeepTests {
-    /// One answer of its own; the rest is the fixtures.
     private func server(_ call: String, _ body: String) -> ScriptedServer {
         let s = ScriptedServer(otherwise: QueuedEchoTransport())
         s.on(call, 200, body)
@@ -25,7 +24,7 @@ struct UpkeepTests {
 
     @Test func anOverviewIsRead() throws {
         let o = try AcornJSON.decoder.decode(BackupOverview.self, from: Data(overview.utf8))
-        #expect(o.backups.map(\.kind) == [.auto, .manual]) // a kind of a newer server
+        #expect(o.backups.map(\.kind) == [.auto, .manual])
         #expect(o.backups[0].manifest?.totals.bots == 2)
         #expect(o.backups[0].manifest?.totals.groups == 0)
         #expect(o.backups[1].locked && o.backups[1].manifest == nil)
@@ -33,7 +32,6 @@ struct UpkeepTests {
         #expect(o.lastRestore?.ok == true && o.last == nil)
     }
 
-    /// A real transfer, from a server in this process that sends in two parts.
     @Test(.timeLimit(.minutes(1))) func aBackupComesAsAFileAndTellsHowFarItIs() async throws {
         let listener = try NWListener(using: .tcp, on: .any)
         let half = Data(repeating: 7, count: 500)
@@ -55,6 +53,7 @@ struct UpkeepTests {
         let (parts, told) = AsyncStream<Double>.makeStream()
         let file = try await api.downloadBackup(backup, password: "p", to: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)) { told.yield($0) }
         #expect(try Data(contentsOf: file) == half + half)
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600, "it holds secrets")
         for await part in parts where part == 1 { break }
     }
 
@@ -66,8 +65,6 @@ struct UpkeepTests {
         #expect(store.disk?.level == .ok)
     }
 
-    /// The first `hello` only says where this app starts; another restore
-    /// means that what the app holds may be newer than the truth.
     @Test func anotherRestoreMakesTheAppReadEverythingAgain() async throws {
         let transport = server("GET /api/backups", overview)
         let store = AcornStore(account: Fixtures.account, transport: transport)
@@ -110,7 +107,6 @@ struct UpkeepTests {
     }
 }
 
-/// VoiceOver: what is said about the chat on screen.
 @Suite("Announcements")
 struct AnnouncementTests {
     func turn(_ p: inout AnnouncementPolicy, _ ctx: NotificationPolicy.Context, active: Bool = true) -> [Announcement] {
@@ -140,7 +136,6 @@ struct AnnouncementTests {
         var p = AnnouncementPolicy()
         let here = p.handle(.approvalRequested(approval("q1")), ctx(focused: "b1", prefs: off), appIsActive: true)
         #expect(here.count == 1 && here[0].isUrgent && here[0].text.hasPrefix("Pip needs your OK"))
-        // Another chat: no notification will say it, so this does, while the app is in front.
         #expect(p.handle(.approvalRequested(approval("q2")), ctx(prefs: off), appIsActive: true).count == 1)
         #expect(p.handle(.approvalRequested(approval("q3")), ctx(prefs: off), appIsActive: false).isEmpty)
     }

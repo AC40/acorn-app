@@ -12,17 +12,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Blocks of a Markdown page are fenced code blocks with the language
-// "acorn" and one "key: value" per line. A view shows a collection, a
-// button does something (docs/PROTOCOL.md, "Pages"):
-//
-//	```acorn                    ```acorn
-//	view: board                 button: Refresh the numbers
-//	data: deals                 routine: Daily refresh
-//	group: Stage                ```
-//	```
-
-// Views are the kinds of view the apps draw.
 var Views = []string{"table", "board", "list", "calendar", "chart"}
 
 var viewKeys = []string{"view", "data", "title", "columns", "filter", "sort", "group", "date", "x", "y", "chart", "limit"}
@@ -30,9 +19,9 @@ var viewKeys = []string{"view", "data", "title", "columns", "filter", "sort", "g
 type blockLine struct{ key, value string }
 
 type block struct {
-	line  int // of the opening fence, from 1
+	line  int
 	lines []blockLine
-	bad   []string // lines that are not "key: value"
+	bad   []string
 }
 
 func (b block) get(key string) string {
@@ -63,14 +52,11 @@ const (
 	fenceCloses
 )
 
-// fence follows the fenced code blocks of a Markdown text line by line.
 type fence struct {
-	mark string // of the open block, "" outside
-	info string // what stood behind the mark
+	mark string
+	info string
 }
 
-// next says what the next line is. A block ends only at its own mark, at
-// least as long as the one that opened it, so a block can show another one.
 func (f *fence) next(line string) lineKind {
 	l := strings.TrimSpace(line)
 	if f.mark != "" {
@@ -82,7 +68,6 @@ func (f *fence) next(line string) lineKind {
 	}
 	for _, mark := range []string{"`", "~"} {
 		info := strings.TrimLeft(l, mark)
-		// ```code``` in one line is code inside a text.
 		if n := len(l) - len(info); n >= 3 && (mark == "~" || !strings.Contains(info, mark)) {
 			f.mark, f.info = l[:n], strings.TrimSpace(info)
 			return fenceOpens
@@ -91,7 +76,6 @@ func (f *fence) next(line string) lineKind {
 	return textLine
 }
 
-// parseBlocks finds the acorn blocks of a Markdown page.
 func parseBlocks(content string) []block {
 	var out []block
 	var code fence
@@ -118,21 +102,16 @@ func parseBlocks(content string) []block {
 	return out
 }
 
-// button is a page button as it is written on the page.
 type button struct {
 	name, label, kind, target string
 	primary                   bool
-	extra                     []string // more than one thing to do
+	extra                     []string
 }
 
-// MaxButtons is how many buttons of a page work.
 const MaxButtons = 30
 
-// reActions finds the button list of an HTML page:
-// <script type="application/json" id="acorn-actions">{"refresh": {"label": "Refresh", "routine": "Daily refresh"}}</script>
 var reActions = regexp.MustCompile(`(?is)<script\b[^>]*\bid\s*=\s*["']?acorn-actions["']?[^>]*>(.*?)</script\s*>`)
 
-// buttons reads the buttons of a page.
 func buttons(format, content string) ([]button, error) {
 	var out []button
 	if format == domain.PageHTML {
@@ -188,9 +167,6 @@ func (b *button) set(kind, target string) {
 	b.kind, b.target = kind, strings.TrimSpace(target)
 }
 
-// CheckBlocks lists what is wrong with the blocks of a page, for the bot
-// that wrote it: unknown words, data or columns that do not exist, buttons
-// that cannot run.
 func (s *Service) CheckBlocks(ctx context.Context, p domain.Page) []string {
 	var out []string
 	say := func(format string, a ...any) {

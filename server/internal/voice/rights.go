@@ -7,9 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// spoken puts a request into words for this call. A device that only chats
-// decides nothing, aloud no more than by a tap. The rights are read each time,
-// because they can change while the call runs.
 func (s *Service) spoken(ctx context.Context, sess *Session, r domain.ApprovalRequest) approvals.Spoken {
 	sp := approvals.Speak(r)
 	need, may := domain.RightsApprove, "This device may only chat"

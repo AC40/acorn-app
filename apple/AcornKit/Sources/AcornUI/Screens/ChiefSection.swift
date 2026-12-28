@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Bot Settings › Chief of Staff: the switch, the list of open work, when it
-/// may speak, and what it has learned from the user.
 struct BotChiefSection: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -46,8 +44,6 @@ struct BotChiefSection: View {
 
     private func save(_ patch: ChiefPatch) async { await run { try await store.setChief(bot.id, patch) } }
 
-    // MARK: Switch
-
     private func switchGroup(_ s: ChiefOfStaff) -> some View {
         let footer = s.hasWorkList
             ? String(localized: "Monitors mail and calendar, tracks open work, sends a morning brief, and only interrupts when urgent. Never sends, deletes, or pays without approval.")
@@ -80,8 +76,6 @@ struct BotChiefSection: View {
             Button("Choose…", action: action).buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Choose for \(title)")
         }
     }
-
-    // MARK: Open work
 
     private func workGroup(_ page: ChiefPage) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -129,8 +123,6 @@ struct BotChiefSection: View {
         .buttonStyle(.acornLink(.acornCallout)).accessibilityValue(open.wrappedValue ? String(localized: "Open (state)", defaultValue: "Open") : String(localized: "Closed"))
     }
 
-    // MARK: Times
-
     private func timesGroup(_ s: ChiefOfStaff) -> some View {
         SettingsGroup(String(localized: "Schedule & alerts"), footer: String(localized: "Everything else waits for the brief. Items due within 3 hours bypass the daily limit; during quiet hours, only urgent items come through.")) {
             SettingsRow(title: String(localized: "Morning brief")) { ClockPicker(String(localized: "Morning brief"), time: s.briefAt) { await save(ChiefPatch(briefAt: $0)) } }
@@ -151,8 +143,6 @@ struct BotChiefSection: View {
             }
         }
     }
-
-    // MARK: What it told
 
     private func toldGroup(_ told: [Told]) -> some View {
         let shown = showsTold ? told : Array(told.prefix(3))
@@ -184,8 +174,6 @@ struct BotChiefSection: View {
         }
     }
 
-    // MARK: Lessons
-
     private func lessonsGroup(_ lessons: [ChiefLesson]) -> some View {
         SettingsGroup(String(localized: "Learned preferences"), footer: String(localized: "Learned from your feedback buttons or chat instructions.")) {
             if lessons.isEmpty {
@@ -202,12 +190,10 @@ struct BotChiefSection: View {
     }
 }
 
-/// A time of day that the server keeps as "07:00".
 private struct ClockPicker: View {
     var title: String
     var time: String
     var save: (String) async -> Void
-    /// What the user picks now; it goes to the server when they stop.
     @State private var picked: Date?
 
     init(_ title: String, time: String, save: @escaping (String) async -> Void) {
@@ -229,14 +215,12 @@ private struct ClockPicker: View {
                 let c = Calendar.current.dateComponents([.hour, .minute], from: picked)
                 Task {
                     await save(ChiefOfStaff.clock(hour: c.hour ?? 0, minute: c.minute ?? 0))
-                    // What the server has now, also when it refused this one.
                     if self.picked == picked { self.picked = nil }
                 }
             }
     }
 }
 
-/// One piece of open work: tick it off, or open it.
 struct WorkRow: View {
     var work: WorkItem
     var onDone: () -> Void
@@ -285,7 +269,6 @@ struct WorkRow: View {
     }
 }
 
-/// New work, or the one that is edited.
 struct WorkDraft: Identifiable, Equatable {
     var id: String?
     var what = "", who = "", note = ""
@@ -359,14 +342,11 @@ struct WorkSheet: View {
     }
 }
 
-/// Under an interruption: three answers that teach the bot.
 struct ToldFeedbackRow: View {
     var botId: String
     var toldId: String
-    /// What was tapped before, for when the store does not know it.
     var chosen: ToldFeedback?
     @Environment(AcornStore.self) private var store
-    /// What the user has just tapped, until the server has answered.
     @State private var tapped: ToldFeedback??
 
     private static let answers: [(ToldFeedback, String)] = [(.notUseful, String(localized: "Not useful")), (.sooner, String(localized: "Sooner")), (.always, String(localized: "Always tell me this"))]
@@ -405,7 +385,6 @@ struct ToldFeedbackRow: View {
     }
 }
 
-/// The open work of a bot in its details: the next five, and the way to all.
 struct InspectorWork: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store

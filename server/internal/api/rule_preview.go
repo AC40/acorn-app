@@ -7,7 +7,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// previewRule tells what a rule would have matched. It stores nothing.
 func (s *Server) previewRule(w http.ResponseWriter, r *http.Request) error {
 	var in domain.ApprovalRuleInput
 	if err := decode(r, &in); err != nil {

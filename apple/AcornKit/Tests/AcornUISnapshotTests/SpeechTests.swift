@@ -5,7 +5,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// Made-up microphones: a test never opens a real one and never makes a sound.
 @MainActor
 private enum MadeUpAudio {
     private static let file: URL = {
@@ -14,16 +13,13 @@ private enum MadeUpAudio {
         return url
     }()
 
-    /// Before anything asks for the devices: the stand-in is read once.
     static func use() throws {
         let raw = #"{"inputs":[{"id":"a","name":"Built-in Microphone"},{"id":"b","name":"Headset"}],"outputs":[{"id":"a","name":"Speakers"}],"systemInput":"a","systemOutput":"a","permission":"granted","words":"tell keys hello there","wordsPerSecond":40}"#
         try Data(raw.utf8).write(to: file, options: .atomic)
-        // Without it the test would open the microphone of this Mac.
         try #require(SpeechStandIn.current?.words != nil)
     }
 }
 
-/// Dictation in the message field.
 @MainActor
 @Suite("Speech", .serialized)
 struct SpeechTests {
@@ -33,8 +29,6 @@ struct SpeechTests {
         return SpeechCenter(devices: AudioDevices(hardware: StandInHardware(), defaults: defaults), defaults: defaults)
     }
 
-    /// A message field: what dictation writes comes back as a change, as in
-    /// the real one.
     @MainActor final class Field {
         var text = ""
         var cursor = 0
@@ -67,8 +61,6 @@ struct SpeechTests {
         #expect(field.cursor == 3)
         #expect(!field.state.showsBar)
     }
-
-    /// The iPhone shows it in the empty field, and VoiceOver reads it.
     @Test func statusSaysWhatDictationDoes() async throws {
         let store = await Stage.app().store!
         let field = Field(try center(), "", cursor: 0)
@@ -101,7 +93,6 @@ struct SpeechTests {
         #expect(field.text == mine)
     }
 
-    /// A server that takes the question and says nothing for a long time.
     nonisolated struct Silent: HTTPTransport {
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             try await Task.sleep(for: .seconds(60))
@@ -116,7 +107,6 @@ struct SpeechTests {
         await field.state.stop(field.center)
     }
 
-    /// The first field still waits for the names and terms.
     @Test(arguments: [true, false]) func anotherFieldTakesOverTheDictation(leaves: Bool) async throws {
         let center = try center(), store = AcornStore(account: Fixtures.account, transport: Silent())
         let first = Field(center, "One", cursor: 3), second = Field(center, "Two", cursor: 3)
@@ -137,8 +127,6 @@ struct SpeechTests {
     }
 
     #if os(macOS)
-    /// A window asks its content for the smallest size. A message that stands
-    /// one letter per line there made the window thousands of points high.
     @Test func aProblemAboveTheFieldStaysLow() {
         let problem = AcornError(SpeechProblem.microphoneDenied)
         #expect(!problem.message.isEmpty)
@@ -176,8 +164,6 @@ struct SpeechPictures {
         }
     }
 
-    /// Settings › Voice › Calls with other providers than ElevenLabs, and a
-    /// call that waits for the address of the user's own server.
     @Test func voiceProviders() async throws {
         try MadeUpAudio.use()
         let app = await Stage.app()
@@ -213,7 +199,6 @@ struct SpeechPictures {
         }
     }
 
-    /// Settings › Voice › Calls › Your voice, and the sheet that teaches it.
     @Test func voicePrint() async throws {
         try MadeUpAudio.use()
         let app = await Stage.app()
@@ -241,13 +226,12 @@ struct SpeechPictures {
         }
     }
 
-    /// What stands before the first call, state by state.
     @Test func callSetup() async throws {
         try MadeUpAudio.use()
         let app = await Stage.app()
         let store = app.store!
         let center = SpeechCenter.shared
-        await center.loadInfo(store) // the test has no server: only marks which one is meant
+        await center.loadInfo(store)
         let settings = try JSONDecoder().decode(VoiceSettings.self, from: Data(#"{"voiceId":"a","model":"m","speed":1,"interruptions":true,"answer":"name","callWords":[]}"#.utf8))
         let states: [(String, VoiceStatus, Bool)] = [
             ("key", .init(state: .needsKey), false),

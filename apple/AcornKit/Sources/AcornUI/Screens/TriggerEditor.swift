@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// One trigger while the routine editor is open. A trigger that exists on
-/// the server keeps its id and state (`original`), so saving keeps its
-/// webhook key, its watch baseline and its next run.
 struct TriggerDraft: Identifiable, Hashable {
     var id = UUID()
     var original: RoutineTrigger?
@@ -70,14 +67,11 @@ struct TriggerDraft: Identifiable, Hashable {
         }
     }
 
-    /// The trigger to send. Throws a readable error for arguments that are
-    /// not a JSON object; the server checks the rest.
     func trigger() throws -> RoutineTrigger {
         var t = original ?? RoutineTrigger(type: type)
         t.type = type
         switch type {
         case .schedule:
-            // The editor shows less than some schedules say, so one that was not touched is sent as it was.
             if let old = original?.schedule, ScheduleDraft(old) == schedule { break }
             t.schedule = schedule.schedule(timezone: original?.schedule?.timezone ?? TimeZone.current.identifier)
         case .webhook, .unknown:
@@ -117,7 +111,6 @@ struct TriggerDraft: Identifiable, Hashable {
                     source.arguments = value
                 }
             }
-            // The same for the time between two checks.
             let old = original?.watch.flatMap { Self.minutes($0) == everyMinutes ? $0.everySeconds : nil }
             t.watch = WatchConfig(source: source, everySeconds: old ?? max(5, everyMinutes) * 60, postNoChanges: postNoChanges)
         }
@@ -169,7 +162,6 @@ extension RoutineTrigger {
     var symbol: String { event?.app?.symbol ?? watch?.source.kind.symbol ?? type.symbol }
 }
 
-/// The "Add trigger" menu of the routine editor.
 struct AddTriggerMenu: View {
     var add: (TriggerDraft) -> Void
 
@@ -197,7 +189,6 @@ struct AddTriggerMenu: View {
     }
 }
 
-/// The fields of one trigger in the routine editor.
 struct TriggerFields: View {
     @Binding var draft: TriggerDraft
     var botId: String
@@ -303,8 +294,6 @@ struct TriggerFields: View {
     }
 }
 
-/// A labelled field whose value is code (an address, a command, JSON): only
-/// the value is in the mono font, the label stays like the other rows.
 struct MonoField: View {
     var label: String
     @Binding var text: String

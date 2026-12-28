@@ -1,12 +1,3 @@
-// Package channels lets people reach Acorn bots from outside the Acorn
-// apps. A channel is one adapter instance (a Telegram bot, an email
-// mailbox) tied to one Acorn bot. Messages that come in become user
-// messages in that bot's thread, marked with their source; what goes back
-// out (answers, approval cards, notifications) is driven by bus events.
-//
-// The service keeps the configuration of a channel in the settings table
-// ("channel:<id>") and runs one goroutine per enabled channel, which reads
-// what comes in.
 package channels
 
 import (
@@ -32,19 +23,17 @@ import (
 	"acorn/internal/store"
 )
 
-// State is how a channel is doing.
 type State string
 
 const (
 	StateConnected   State = "connected"
 	StateConnecting  State = "connecting"
-	StateNeedsLink   State = "needs_link"   // Telegram, Slack: no chat linked yet
-	StateNeedsSignIn State = "needs_signin" // email: the stored sign-in no longer works
+	StateNeedsLink   State = "needs_link"
+	StateNeedsSignIn State = "needs_signin"
 	StateError       State = "error"
 	StateOff         State = "off"
 )
 
-// Status is the live state of a channel.
 type Status struct {
 	State         State      `json:"state"`
 	Message       *string    `json:"message"`
@@ -52,7 +41,6 @@ type Status struct {
 	CheckedAt     *time.Time `json:"checkedAt"`
 }
 
-// Channel is the public view of a channel (GET /api/channels).
 type Channel struct {
 	ID        string             `json:"id"`
 	Kind      domain.ChannelKind `json:"kind"`
@@ -67,59 +55,42 @@ type Channel struct {
 	UpdatedAt time.Time          `json:"updatedAt"`
 }
 
-// Deps are the services the channels use.
 type Deps struct {
-	Store     *store.Store
-	Bus       *events.Bus
-	Engine    *engine.Engine
-	Approvals *approvals.Service
-	Files     *files.Manager
-	Log       *slog.Logger
-	// TelegramURL overrides https://api.telegram.org (tests).
+	Store       *store.Store
+	Bus         *events.Bus
+	Engine      *engine.Engine
+	Approvals   *approvals.Service
+	Files       *files.Manager
+	Log         *slog.Logger
 	TelegramURL string
-	// SlackURL overrides https://slack.com/api (tests).
-	SlackURL string
-	// AppOnline reports whether an Acorn app is connected and in use. Then
-	// only answers to messages of a chat go to that chat, in Telegram silently.
-	AppOnline func(ctx context.Context) bool
-	// Mail are the mail accounts of the user (package mailaccounts).
-	Mail *mailaccounts.Service
+	SlackURL    string
+	AppOnline   func(ctx context.Context) bool
+	Mail        *mailaccounts.Service
 }
 
-// record is what is stored for a channel. It has the part of its kind (part).
 type record struct {
-	ID        string             `json:"id"`
-	Kind      domain.ChannelKind `json:"kind"`
-	Name      string             `json:"name"`
-	BotID     string             `json:"botId"`
-	Enabled   bool               `json:"enabled"`
-	CreatedAt time.Time          `json:"createdAt"`
-	UpdatedAt time.Time          `json:"updatedAt"`
-	// OwnedSecrets are vault secrets this channel created from pasted
-	// values; they are removed with the channel.
-	OwnedSecrets  []string     `json:"ownedSecrets,omitempty"`
-	LastMessageAt *time.Time   `json:"lastMessageAt,omitempty"`
-	Telegram      *tgConfig    `json:"telegram,omitempty"`
-	Email         *emailConfig `json:"email,omitempty"`
-	Slack         *slackConfig `json:"slack,omitempty"`
+	ID            string             `json:"id"`
+	Kind          domain.ChannelKind `json:"kind"`
+	Name          string             `json:"name"`
+	BotID         string             `json:"botId"`
+	Enabled       bool               `json:"enabled"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	UpdatedAt     time.Time          `json:"updatedAt"`
+	OwnedSecrets  []string           `json:"ownedSecrets,omitempty"`
+	LastMessageAt *time.Time         `json:"lastMessageAt,omitempty"`
+	Telegram      *tgConfig          `json:"telegram,omitempty"`
+	Email         *emailConfig       `json:"email,omitempty"`
+	Slack         *slackConfig       `json:"slack,omitempty"`
 }
 
-// part is what a channel has and does because of its kind.
 type part interface {
-	// title is the name of a new channel.
 	title() string
-	// show adds the part to the public view.
 	show(c *Channel)
-	// check tries what in says about the credentials and the chat or mailbox.
-	// It may change the part, which is a copy.
 	check(ctx context.Context, s *Service, id string, in Input) (setup, error)
-	// run takes what comes in until ctx ends.
 	run(ctx context.Context, s *Service, id string, kick <-chan struct{})
-	// test tries the channel for the user, and says how it went.
 	test(ctx context.Context, s *Service, r record) (ok bool, message string)
 }
 
-// part is the part of the record's kind (nil: there is none).
 func (r *record) part() part {
 	switch {
 	case r.Kind == domain.SourceTelegram && r.Telegram != nil:
@@ -134,16 +105,13 @@ func (r *record) part() part {
 
 const settingPrefix = "channel:"
 
-// Service owns the channels.
 type Service struct {
 	Deps
 	http *http.Client
 
-	// ctx ends when the server stops: nothing new begins. work ends a moment
-	// later (Close), so that what has begun can be finished.
-	ctx, work    context.Context
-	cancel, drop context.CancelFunc
-	wg           sync.WaitGroup // every goroutine of the service
+	accepting, finishing context.Context
+	cancel, drop         context.CancelFunc
+	wg                   sync.WaitGroup
 
 	mu      sync.Mutex
 	recs    map[string]*record
@@ -152,24 +120,22 @@ type Service struct {
 	mail    map[string]*mailState
 	started bool
 
-	turns     map[string][]chatTurn  // turn id → channels that follow it
-	refused   map[string]time.Time   // the last answer to a stranger
-	cardLocks map[string]*sync.Mutex // by channel, see cardLock
+	turns     map[string][]chatTurn
+	refused   map[string]time.Time
+	cardLocks map[string]*sync.Mutex
 
 	jobsMu sync.Mutex
-	jobs   map[string][]func(context.Context) // what waits behind a running job, by key
+	jobs   map[string][]func(context.Context)
 
-	cardsMu sync.Mutex // the "chanappr:" settings
+	cards cardStore
 }
 
-// runner is a running adapter goroutine.
 type runner struct {
 	cancel context.CancelFunc
 	done   chan struct{}
-	kick   chan struct{} // a mail channel looks at once
+	kick   chan struct{}
 }
 
-// New returns a service. Call Start to run the channels.
 func New(d Deps) *Service {
 	deps.Check("channels", d)
 	if d.TelegramURL == "" {
@@ -180,14 +146,12 @@ func New(d Deps) *Service {
 	}
 	s := &Service{Deps: d, http: &http.Client{Timeout: 2 * time.Minute}, recs: map[string]*record{}, status: map[string]Status{},
 		runners: map[string]*runner{}, mail: map[string]*mailState{}, jobs: map[string][]func(context.Context){},
-		turns: map[string][]chatTurn{}, refused: map[string]time.Time{}, cardLocks: map[string]*sync.Mutex{}}
-	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.work, s.drop = context.WithCancel(context.Background())
+		turns: map[string][]chatTurn{}, refused: map[string]time.Time{}, cardLocks: map[string]*sync.Mutex{}, cards: cardStore{settings: d.Store}}
+	s.accepting, s.cancel = context.WithCancel(context.Background())
+	s.finishing, s.drop = context.WithCancel(context.Background())
 	return s
 }
 
-// Start loads the channels, starts their runners and follows bus events
-// until ctx ends or Close is called.
 func (s *Service) Start(ctx context.Context) error {
 	if err := s.load(ctx); err != nil {
 		return err
@@ -203,10 +167,8 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// closeWait is how long Close waits for messages that are on their way.
 const closeWait = 5 * time.Second
 
-// Close stops the channels. The store must stay open until it returns.
 func (s *Service) Close() {
 	s.cancel()
 	giveUp := time.AfterFunc(closeWait, s.drop)
@@ -214,9 +176,6 @@ func (s *Service) Close() {
 	s.wg.Wait()
 }
 
-// inOrder runs job in the background, behind the jobs with the same key that
-// are not done yet. Sending can take a while: the event stream must not wait
-// for it, and two messages to a chat must not overtake each other.
 func (s *Service) inOrder(key string, job func(ctx context.Context)) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
@@ -238,7 +197,7 @@ func (s *Service) runJobs(key string) {
 		}
 		s.jobs[key] = jobs[1:]
 		s.jobsMu.Unlock()
-		jobs[0](s.work)
+		jobs[0](s.finishing)
 	}
 }
 
@@ -260,8 +219,6 @@ func (s *Service) load(ctx context.Context) error {
 	return nil
 }
 
-// --- records ---
-
 func (s *Service) get(id string) (record, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -279,7 +236,6 @@ func (r *record) clone() record {
 	return c
 }
 
-// all returns copies of every record, oldest first.
 func (s *Service) all() []record {
 	s.mu.Lock()
 	out := make([]record, 0, len(s.recs))
@@ -291,7 +247,6 @@ func (s *Service) all() []record {
 	return out
 }
 
-// add stores a new channel and publishes it.
 func (s *Service) add(ctx context.Context, r record) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -308,9 +263,6 @@ func (s *Service) add(ctx context.Context, r record) error {
 	return nil
 }
 
-// update changes a stored record in place. fn returns false to skip saving.
-// It does not publish unless pub is set. When the change cannot be saved, the
-// record stays as it was.
 func (s *Service) update(ctx context.Context, id string, pub bool, fn func(r *record) bool) (record, error) {
 	r, changed, err := s.change(ctx, id, fn)
 	if err == nil && changed && pub {
@@ -342,7 +294,6 @@ func (s *Service) change(ctx context.Context, id string, fn func(r *record) bool
 	return r, true, nil
 }
 
-// setStatus records the live state of a channel and publishes the change.
 func (s *Service) setStatus(id string, state State, message string) {
 	now := domain.Now()
 	s.mu.Lock()
@@ -358,12 +309,11 @@ func (s *Service) setStatus(id string, state State, message string) {
 		return
 	}
 	if had && old.State == st.State && domain.Deref(old.Message) == domain.Deref(st.Message) {
-		return // only the check time moved
+		return
 	}
 	s.publish(id)
 }
 
-// touched records the time of the last message through a channel.
 func (s *Service) touched(ctx context.Context, id string) {
 	now := domain.Now()
 	_, _ = s.update(ctx, id, true, func(r *record) bool { r.LastMessageAt = &now; return true })
@@ -375,13 +325,11 @@ func (s *Service) publish(id string) {
 	}
 }
 
-// Event types of channels (WebSocket).
 const (
 	TypeChannelUpdated = "channel.updated"
 	TypeChannelDeleted = "channel.deleted"
 )
 
-// View returns the public view of a channel.
 func (s *Service) View(id string) (Channel, bool) {
 	r, ok := s.get(id)
 	if !ok {
@@ -390,7 +338,6 @@ func (s *Service) View(id string) (Channel, bool) {
 	return s.view(r), true
 }
 
-// List returns every channel.
 func (s *Service) List() []Channel {
 	recs := s.all()
 	out := make([]Channel, 0, len(recs))
@@ -417,12 +364,8 @@ func (s *Service) view(r record) Channel {
 	return c
 }
 
-// --- runners ---
-
 const botGone = "The bot this channel delivered to was deleted. Pick another bot."
 
-// restart stops the runner of a channel and starts a new one when the
-// channel can work.
 func (s *Service) restart(id string) {
 	s.mu.Lock()
 	old := s.runners[id]
@@ -431,7 +374,7 @@ func (s *Service) restart(id string) {
 		delete(s.runners, id)
 	}
 	r, ok := s.recs[id]
-	if !ok || !s.started || s.ctx.Err() != nil {
+	if !ok || !s.started || s.accepting.Err() != nil {
 		s.mu.Unlock()
 		return
 	}
@@ -440,12 +383,12 @@ func (s *Service) restart(id string) {
 		s.setStatus(id, StateOff, "")
 		return
 	}
-	if s.botDeleted(s.ctx, r.BotID) {
+	if s.botDeleted(s.accepting, r.BotID) {
 		s.mu.Unlock()
 		s.setStatus(id, StateError, botGone)
 		return
 	}
-	ctx, cancel := context.WithCancel(s.ctx)
+	ctx, cancel := context.WithCancel(s.accepting)
 	run := &runner{cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1)}
 	s.runners[id] = run
 	s.mu.Unlock()
@@ -453,9 +396,9 @@ func (s *Service) restart(id string) {
 	s.wg.Go(func() {
 		defer close(run.done)
 		if old != nil {
-			<-old.done // two at once would take the same message twice
+			<-old.done
 		}
-		if r, ok := s.get(id); ok { // the old one may have written how far it read
+		if r, ok := s.get(id); ok {
 			r.part().run(ctx, s, id, run.kick)
 		}
 	})
@@ -466,12 +409,10 @@ func (s *Service) botDeleted(ctx context.Context, botID string) bool {
 	return errors.Is(err, store.ErrNotFound)
 }
 
-// featureOn reports whether the user has channels turned on.
 func (s *Service) featureOn() bool {
 	return features.On(context.Background(), s.Store, features.Channels)
 }
 
-// FeatureChanged starts or stops all channels after the feature was switched.
 func (s *Service) FeatureChanged() { s.restartAll() }
 
 func (s *Service) restartAll() {
@@ -483,8 +424,6 @@ func (s *Service) restartAll() {
 	}
 }
 
-// stop ends the runner of a channel and waits a moment for it. It stays in
-// runners, so that restart can wait for one that takes longer.
 func (s *Service) stop(id string) {
 	s.mu.Lock()
 	run := s.runners[id]
@@ -498,7 +437,6 @@ func (s *Service) stop(id string) {
 	}
 }
 
-// kick makes a mail channel look now.
 func (s *Service) kick(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -510,10 +448,8 @@ func (s *Service) kick(id string) {
 	}
 }
 
-// sleep waits d. It reports false when ctx ended.
 func sleep(ctx context.Context, d time.Duration) bool { return sleepOrKick(ctx, d, nil) }
 
-// sleepOrKick waits d or for a kick. It reports false when ctx ended.
 func sleepOrKick(ctx context.Context, d time.Duration, kick <-chan struct{}) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -526,8 +462,6 @@ func sleepOrKick(ctx context.Context, d time.Duration, kick <-chan struct{}) boo
 	return true
 }
 
-// backoff returns the wait after n failures in a row: 5 s doubling up to
-// 15 minutes.
 func backoff(n int) time.Duration {
 	d := 5 * time.Second
 	for i := 1; i < n && d < 15*time.Minute; i++ {

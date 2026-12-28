@@ -2,12 +2,15 @@ import AcornKit
 import SwiftUI
 import WidgetKit
 
-/// The four widgets.
+public enum ControlKind: String, CaseIterable, Sendable {
+    case talk, ask, record
+
+    public var id: String { "app.acorn.control." + rawValue }
+}
+
 public enum WidgetKind: String, CaseIterable, Sendable {
     case approvals, unread, bot, routines
 
-    /// The name the system knows the widget by. It must not change: the
-    /// user's widgets would disappear.
     public var id: String { "app.acorn.widget." + rawValue }
 
     public var title: String {
@@ -49,19 +52,14 @@ public enum WidgetKind: String, CaseIterable, Sendable {
         }
     }
 
-    /// Where a tap goes that hits no row.
     var link: DeepLink { self == .routines ? .routines : .inbox }
 }
 
-/// A widget's content in one size. The same view draws the real widget and
-/// the pictures in the tests.
 public struct AcornWidgetView: View {
     var kind: WidgetKind
     var family: WidgetFamily
     var result: GlanceResult
-    /// The chosen bot of the bot widget.
     var chatId: String?
-    /// What became of the last tap on a button.
     var answer: WidgetAnswer?
     var now: Date
 
@@ -103,8 +101,6 @@ public struct AcornWidgetView: View {
 
     private func chat(_ g: Glance) -> GlanceChat? { chatId.map { g.chat($0) } ?? g.chats.first { !$0.isGroup } ?? g.chats.first }
 
-    // MARK: Home Screen and desktop
-
     @ViewBuilder private var system: some View {
         switch result {
         case .ready(let g, let live):
@@ -122,7 +118,6 @@ public struct AcornWidgetView: View {
         }
     }
 
-    /// Why there is nothing of the bots to show.
     private var noGlance: Line {
         switch result {
         case .signedOut: Line(title: String(localized: "Not connected"), text: String(localized: "Open Acorn to connect it."), symbol: "server.rack")
@@ -179,7 +174,6 @@ public struct AcornWidgetView: View {
 
     private var rows: Int { family == .systemLarge ? 6 : 2 }
 
-    /// Rows of one kind, with a line for what does not fit.
     private func list<T: Identifiable>(_ all: [T], @ViewBuilder row: @escaping (T) -> some View) -> some View {
         let shown = all.prefix(rows)
         return VStack(alignment: .leading, spacing: family == .systemLarge ? 11 : 8) {
@@ -212,8 +206,6 @@ public struct AcornWidgetView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Approvals
-
     @ViewBuilder private func approvals(_ g: Glance, _ live: Bool) -> some View {
         let open = g.openApprovals(at: now)
         if family != .systemSmall, let answer, answer.isFresh(at: now), let line = answer.line(over: open) { WidgetAnswerLine(text: line, outcome: answer.outcome) } else { header(open.count) }
@@ -233,8 +225,6 @@ public struct AcornWidgetView: View {
 
     static func sentence(_ a: GlanceApproval) -> String { a.isQuestion ? String(localized: "\(a.botName) asks: \(a.text)") : String(localized: "\(a.botName) wants to \(a.text)") }
 
-    // MARK: Unread
-
     @ViewBuilder private func unread(_ g: Glance) -> some View {
         header(g.unread.count)
         if g.chats.isEmpty { empty(String(localized: "No bots yet"), String(localized: "Make one in Acorn.")) } else if g.unread.isEmpty { empty(String(localized: "All read"), String(localized: "No new messages.")) } else if family == .systemSmall {
@@ -249,8 +239,6 @@ public struct AcornWidgetView: View {
             Spacer(minLength: 0)
         }
     }
-
-    // MARK: One bot
 
     @ViewBuilder private func bot(_ g: Glance) -> some View {
         if let c = chat(g) {
@@ -303,8 +291,6 @@ public struct AcornWidgetView: View {
         }
     }
 
-    // MARK: Routines
-
     @ViewBuilder private func routines(_ g: Glance) -> some View {
         let next = g.upcoming(at: now)
         header(nil)
@@ -322,8 +308,6 @@ public struct AcornWidgetView: View {
             Spacer(minLength: 0)
         }
     }
-
-    // MARK: Lock Screen
 
     @ViewBuilder private var accessory: some View {
         #if os(iOS)
@@ -384,9 +368,6 @@ public struct AcornWidgetView: View {
         }
     }
 
-    // MARK: Words
-
-    /// "18:00", "Tomorrow 9:00", "Fri 9:00", "12 Jan".
     static func when(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
@@ -405,8 +386,6 @@ public struct AcornWidgetView: View {
     }
 }
 
-/// A bot's face that stands still. In the tinted and the Lock Screen style
-/// the system keeps only light and dark, so there it is a picture.
 struct WidgetBlob: View {
     var avatar: Avatar?
     var size: CGFloat

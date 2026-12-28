@@ -3,7 +3,6 @@ import Testing
 @testable import AcornRecorder
 
 struct TrackTests {
-    /// Feeds a device whose clock runs at `real` samples a second.
     private func run(_ track: Track, _ samples: [Float], rate: Double, real: Double? = nil, from: Double = 0, piece: Int = 480, skip: ClosedRange<Double>? = nil) {
         var i = 0
         while i < samples.count {
@@ -30,7 +29,6 @@ struct TrackTests {
     }
 
     @Test(arguments: [150.0, -150]) func aFastOrSlowClockStaysInStep(_ millionths: Double) {
-        // Ten minutes: without correction 90 ms apart.
         let t = Track(), piece = [Float](repeating: 0.1, count: 4800), real = 48000 * (1 + millionths / 1e6)
         var jumps = 0, last = 0
         for i in 0..<6000 {
@@ -55,7 +53,6 @@ struct TrackTests {
     }
 
     @Test func anotherMicrophoneInTheMiddle() {
-        // 48 kHz, half a second of nothing, then a headset with 24 kHz.
         let t = Track()
         run(t, sine(440, seconds: 2), rate: 48000)
         run(t, sine(440, seconds: 2, rate: 24000), rate: 24000, from: 2.5, piece: 240)
@@ -89,7 +86,6 @@ struct TrackTests {
     }
 
     @Test func aWrongRateIsFoundOut() {
-        // The device says 48 kHz and delivers 24.
         let t = Track(), s = sine(440, seconds: 10, rate: 24000)
         for i in 0..<1000 { t.add(Sound(samples: Array(s[i * 240..<(i + 1) * 240]), rate: 48000, host: nil), at: Double(i) * 480) }
         #expect(abs(t.end - 480_000) < 600)
@@ -126,7 +122,6 @@ struct FileTests {
         let found = ADTS.packets(d)
         #expect(found.map { d[$0] } == p)
         #expect(ADTS.packets(d.dropLast(3)).count == p.count - 1)
-        // After a power cut the end of a file can be zeros.
         #expect(ADTS.packets(d + Data(count: 500)).count == p.count)
         #expect(ADTS.packets(Data()).isEmpty)
     }
@@ -141,7 +136,6 @@ struct FileTests {
         #expect(file.range(of: Data("moov".utf8))!.lowerBound < file.range(of: Data("mdat".utf8))!.lowerBound)
         let back = try read(url)
         #expect(back.count == sound.count)
-        // The sound begins where it did, within a millisecond or two.
         let begins = try #require(back.firstIndex { abs($0) > 0.05 })
         #expect(abs(begins - 24000) < 100)
         #expect(abs(pitch(back[30000..<150_000]) - 440) < 1)
@@ -155,7 +149,6 @@ struct SilenceTests {
         for _ in 0..<49 { #expect(j.judge(.init(playing: true, heard: false), permission: .unknown, seconds: 0.5) == .fine) }
         #expect(j.judge(.init(playing: true, heard: false), permission: .unknown, seconds: 0.5) == .suspicious)
         #expect(j.judge(.init(playing: true, heard: true), permission: .denied, seconds: 0.5) == .fine)
-        // Nothing plays: silence is right.
         for _ in 0..<500 { #expect(j.judge(.init(playing: false, heard: false), permission: .unknown, seconds: 0.5) == .fine) }
     }
 }

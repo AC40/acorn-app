@@ -56,7 +56,6 @@ if [ $SYSTEM = 1 ]; then
   BIN=/usr/local/bin/acorn; LIB=/opt/acorn; HOME_DIR=/var/lib/acorn
   DATA=$HOME_DIR/data; ENV_FILE=/etc/acorn.env; UNITS=/etc/systemd/system
   SC() { systemctl "$@"; }
-  # HOME of the bots' user, and a folder it may be in.
   as_acorn() { (cd / && runuser -u acorn -- env HOME=$HOME_DIR "$@"); }
 else
   BIN=$HOME/.local/bin/acorn; LIB=$HOME/.local/share/acorn; HOME_DIR=$HOME
@@ -69,7 +68,6 @@ else
   fi
 fi
 PLIST=$HOME/Library/LaunchAgents/app.acorn.server.plist
-# What an earlier run was told still holds, unless this one says something else.
 saved() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | tail -1 || true; }
 saved_data() {
   if [ "$OS" = darwin ]; then
@@ -85,7 +83,6 @@ RELEASES=${RELEASES:-$OFFICIAL}
 RELEASES=${RELEASES%/}
 [ -n "${ACORN_RELEASE_KEY+x}" ] || ACORN_RELEASE_KEY=$(saved ACORN_RELEASE_KEY)
 SUDO() { if [ $SYSTEM = 1 ]; then "$@"; else sudo "$@"; fi; }
-# sudo can ask for a password when there is a terminal, also under "curl | bash".
 on_tailnet() {
   local t; t=$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
   [ -x "$t" ] && "$t" ip -4 >/dev/null 2>&1
@@ -117,7 +114,6 @@ fi
 [ $# = 0 ] || fail "Unknown option: $1"
 [ -z "${ACORN_DOMAIN:-}" ] || [ "$ACORN_DOMAIN" = off ] || [ $SYSTEM = 1 ] || fail "A server with a domain needs root." "Run the command as root, or put \"sudo\" before \"bash\"."
 
-# The old server has to stop before the new program takes its place.
 if [ "$OS" = linux ] && [ -f "$UNITS/acorn.service" ] && [ "${ACORN_NO_SERVICE:-}" != 1 ] && ! SC show-environment >/dev/null 2>&1; then
   fail "The service of Acorn cannot be reached from this shell, so nothing was changed." \
     "Log in to this machine as $(id -un) (not with \"su\"), then run this again."
@@ -130,7 +126,6 @@ finish() { # when an update breaks off, the old program runs again
   if [ $rc != 0 ] && [ $STOPPED = 1 ]; then
     if [ "$OS" = darwin ]; then launchctl bootout "gui/$(id -u)/app.acorn.server" 2>/dev/null || true; else SC stop acorn.service || true; fi
     [ ! -f "$BIN.previous" ] || mv -f "$BIN.previous" "$BIN"
-    # The new version may have changed the database, and the old one cannot read it then.
     "$TMP/acorn" database back --data "$DATA" || warn "The database from before could not go back. Go back to the backup: acorn restore"
     if [ "$OS" = darwin ]; then launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || true; else SC restart acorn.service || true; fi
     warn "The version from before is running again."
@@ -150,7 +145,6 @@ verifier() {
   case "$(openssl pkeyutl -help 2>&1 </dev/null)" in *rawin*) echo openssl; return ;; esac
   case "$(ssh-keygen '-?' 2>&1 </dev/null)" in *"-Y verify"*) echo ssh ;; *) return 1 ;; esac
 }
-# signed <file> <keys>: one of the keys made <file>.sig and <file>.sshsig
 signed() {
   local key with; with=$(verifier) || return 1
   for key in $2; do
@@ -164,7 +158,6 @@ signed() {
   done
   return 1
 }
-# release <address> <folder> <installed version>: puts the checked files "sums" and "version" into the folder
 release() {
   local keys=${ACORN_RELEASE_KEY:-$KEYS} f rc
   [ "$1" != "$OFFICIAL" ] || keys=$KEYS
@@ -211,7 +204,6 @@ if [ "$OS" = linux ]; then
 fi
 command -v git >/dev/null && ok "git" || warn "git is missing. Bots work better with it."
 
-# Node.js runs the agents (Claude, Codex, …) and many connections.
 if node -e 'process.exit(process.versions.node.split(".")[0] >= 22 ? 0 : 1)' 2>/dev/null && command -v npx >/dev/null; then
   NODE_BIN=$(dirname "$(command -v node)")
   if [ $SYSTEM = 1 ]; then case "$(readlink -f "$NODE_BIN/node")" in /root/*|/home/*) NODE_BIN="" ;; esac; fi
@@ -232,7 +224,6 @@ if [ -z "${NODE_BIN:-}" ]; then
 fi
 ok "Node.js $("$NODE_BIN/node" -v)"
 
-# uv runs connections that are written in Python.
 if ! command -v uvx >/dev/null && [ ! -x "$LIB/bin/uvx" ]; then
   [ "$OS" = darwin ] && name=uv-$UV_ARCH-apple-darwin.tar.gz || name=uv-$UV_ARCH-unknown-linux-gnu.tar.gz
   uv=https://github.com/astral-sh/uv/releases/latest/download
@@ -248,11 +239,9 @@ if [ $SYSTEM = 1 ] && ! id acorn >/dev/null 2>&1; then
   ok "The user \"acorn\", for the server and the bots"
 fi
 
-# The sandbox keeps bots out of the system, the secrets and each other's files.
 if [ "$OS" = linux ] && [ "${ACORN_SANDBOX:-}" != off ]; then
   works() { as_acorn bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc --tmpfs /tmp true >/dev/null 2>&1; }
   if ! works && [ -d /etc/apparmor.d ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && can_sudo; then
-    # Ubuntu 24.04 and newer stop bubblewrap unless a profile allows it.
     cat > "$TMP/bwrap" <<'EOF'
 # Added by Acorn: lets bubblewrap make user namespaces, like the profiles
 # that Ubuntu ships for flatpak and Chrome.
@@ -287,9 +276,6 @@ else
   verifier >/dev/null || [ "$OS" = darwin ] || { can_sudo && packages openssl; } || true
   now=$("$BIN" version 2>/dev/null || true)
   release "$RELEASES" "$TMP" "${now#acorn }"
-  # The compressed program is a third of the size; a release before 0.4.0 has only the plain one.
-  # What comes is checked only when it is here, so it may not fill the disk
-  # before. "head" ends early when there is more, and then gzip fails.
   program() {
     local most=$((512 << 20))
     if grep -q " \*\{0,1\}acorn-$OS-$ARCH\.gz\$" "$TMP/sums"; then get "$RELEASES/acorn-$OS-$ARCH.gz" "$TMP/acorn.gz" && gzip -dc "$TMP/acorn.gz" | head -c $most > "$TMP/acorn"

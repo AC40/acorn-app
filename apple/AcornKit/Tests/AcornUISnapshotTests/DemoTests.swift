@@ -4,7 +4,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// Every request that reaches it would have left the device.
 private final class Outside: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var list: [String] = []
@@ -18,7 +17,7 @@ private final class Outside: HTTPTransport, @unchecked Sendable {
 
 @MainActor
 @Suite("Demo", .serialized)
-struct DemoTests {
+struct SerializedDemoTests {
     private let outside = Outside()
 
     private func started() async throws -> (AppModel, AcornStore) {
@@ -51,7 +50,6 @@ struct DemoTests {
         let week = try await store.api.routineWeek()
         #expect(!week.runs.isEmpty && week.bands.allSatisfy { $0.routineId == "rtn_health" } && week.bands.count >= 7)
         for range in UsageRange.allCases { _ = try await store.api.usage(range: range) }
-        // What the pages read when they open.
         await store.refreshAgents()
         await store.loadAgentSettings()
         await store.loadTurnSettings()
@@ -96,10 +94,8 @@ struct DemoTests {
         let (app, store) = try await started()
         defer { app.leaveDemo() }
         await #expect(throws: Demo.refusal) { try await store.api.deleteBot("bot_pip") }
-        // These go around the transport.
         #expect(throws: Demo.refusal) { try store.api.meetingAudioRequest("mtg_slack") }
         #expect(throws: Demo.refusal) { try store.api.needsServer() }
-        // And if one were forgotten: no session knows the address.
         await #expect(throws: URLError.self) { try await URLSession.shared.data(from: Demo.account.serverURL) }
         #expect(!app.canPerform(.openWindow))
         #expect(outside.requests.isEmpty)
@@ -115,7 +111,6 @@ struct DemoTests {
         #expect(app.store == nil && !app.isDemo && !Demo.isOn && app.isOnboarding && app.onboarding.step == .connect)
         #expect(app.selection == .inbox && app.phonePath.isEmpty && app.chatPrefs == prefs)
         #expect(!FileManager.default.fileExists(atPath: store.outbox.directory.path))
-        // Its account stands in no setting, neither as a name nor as a value.
         let left = UserDefaults.standard.dictionaryRepresentation().map { "\($0.key): \($0.value)" }.filter { $0.contains(Demo.account.id) }
         #expect(left.isEmpty, "\(left)")
         #expect(app.canLookAround && outside.requests.isEmpty)
@@ -135,14 +130,13 @@ struct DemoTests {
         #expect(try Data(contentsOf: url).count < 200_000)
     }
 
-    /// In here, because `Demo.isOn` is one for the whole program: never beside the tests above.
     @Suite("Pictures of the demo", .pictures)
     struct DemoPictures {
         @Test func pictures() async throws {
             let p = Snapshot.platform
             let fresh = AppModel(credentials: InMemoryCredentialStore(), transport: Outside())
             await Snapshot.record("\(p)-demo-welcome", size: Stage.main) { OnboardingView().environment(fresh) }
-            let (app, _) = try await DemoTests().started()
+            let (app, _) = try await SerializedDemoTests().started()
             defer { app.leaveDemo() }
             app.open(bot: "bot_pip")
             await Snapshot.record("\(p)-demo", size: Stage.main, settle: 1.2) { FlatRoot().environment(app) }

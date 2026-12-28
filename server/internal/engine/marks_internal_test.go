@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"acorn/internal/approvals"
 	"acorn/internal/approvals/approvalstest"
 	"acorn/internal/domain"
 )
 
-// breakTable takes a table away, so that reading it fails.
 func (e *safetyEnv) breakTable(name string) {
 	e.T.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(e.Files.SharedDir()), "a.db"))
@@ -24,12 +24,10 @@ func (e *safetyEnv) breakTable(name string) {
 	}
 }
 
-// When Acorn cannot find out what a session reads, the session counts as one
-// that has read text of others: the check then looks at what it does.
 func TestMarksTakeTheSafeSideWhenALookupFails(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		gone string // the table that cannot be read
+		gone string
 		read func(*safetyEnv, *actor)
 	}{
 		"the group": {"groups", func(e *safetyEnv, a *actor) {
@@ -50,9 +48,16 @@ func TestMarksTakeTheSafeSideWhenALookupFails(t *testing.T) {
 			}
 			e.breakTable(c.gone)
 			c.read(e, a)
-			if marks, err := e.Store.OutsideMarks(t.Context(), a.Session, time.Time{}); err != nil || !slices.ContainsFunc(marks, func(m domain.OutsideMark) bool { return m.Label != "" }) {
+			if marks, err := e.Store.OutsideMarks(t.Context(), a.Session, time.Time{}); err != nil || !slices.ContainsFunc(marks, func(m domain.OutsideMark) bool { return m.UntrustedLabel != "" }) {
 				t.Fatalf("no mark (%v)", err)
 			}
 		})
+	}
+}
+
+func TestOldWorkIsJudgedAgainBeforeItsMarksArePruned(t *testing.T) {
+	t.Parallel()
+	if markLife >= approvals.AutoDecisionTime {
+		t.Fatalf("marks are pruned after %v, but only work older than %v is judged again", approvals.AutoDecisionTime, markLife)
 	}
 }

@@ -1,6 +1,3 @@
-// Package figures lets a brain draw shapes for avatars: seven tiles that form
-// a dragon or a mushroom. The apps draw them (AcornTangram); this package asks
-// for them and leaves out what would not look right.
 package figures
 
 import (
@@ -14,7 +11,6 @@ import (
 
 type point struct{ x, y float64 }
 
-// corners of each tile in its own coordinates, as in AcornTangram.Tile.
 var corners = func() map[string][]point {
 	r := math.Sqrt2
 	triangle := func(leg float64) []point { return []point{{0, 0}, {leg, 0}, {0, leg}} }
@@ -22,7 +18,6 @@ var corners = func() map[string][]point {
 		"square": {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, "slant": {{0, 0}, {r, 0}, {r * 1.5, r / 2}, {r / 2, r / 2}}}
 }()
 
-// placed are the corners of the tiles in the coordinates of the figure.
 func placed(f domain.AvatarFigure) map[string][]point {
 	out := map[string][]point{}
 	for i, name := range domain.AvatarTiles {
@@ -38,7 +33,6 @@ func placed(f domain.AvatarFigure) map[string][]point {
 	return out
 }
 
-// inside: p is in the polygon.
 func inside(poly []point, p point) bool {
 	in := false
 	for i, a := range poly {
@@ -50,7 +44,6 @@ func inside(poly []point, p point) bool {
 	return in
 }
 
-// nearest is the point of the edges that is nearest to p.
 func nearest(poly []point, p point) (out point) {
 	best := math.Inf(1)
 	for i, a := range poly {
@@ -65,7 +58,6 @@ func nearest(poly []point, p point) (out point) {
 	return out
 }
 
-// toEdge is the distance of p to the nearest edge.
 func toEdge(poly []point, p point) float64 {
 	q := nearest(poly, p)
 	return math.Hypot(p.x-q.x, p.y-q.y)
@@ -73,7 +65,6 @@ func toEdge(poly []point, p point) float64 {
 
 func side(a, b, c point) float64 { return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x) }
 
-// gap between two tiles; 0 when they touch.
 func gap(p, q []point) float64 {
 	best := math.Inf(1)
 	for _, pair := range [][2][]point{{p, q}, {q, p}} {
@@ -96,11 +87,16 @@ func gap(p, q []point) float64 {
 }
 
 const (
-	loose     = 0.4   // a gap that still reads as one figure; our own shapes have some
-	widest    = 6.2   // a wider figure has small tiles; the brain is asked for 5.2
-	eyeRadius = 0.092 // of half the frame, as TangramDrawing draws it
-	eyeRoom   = 0.95  // so much of its radius must be free around the middle of an eye
-	thick     = 0.13  // a tile has a lower side, and it covers what is right below
+	loose     = 0.4
+	widest    = 6.2
+	eyeRadius = 0.092
+	eyeRoom   = 0.95
+
+	frameLeast = 2.1
+	frameSides = 0.27
+	frameEnds  = 0.33
+
+	thick = 0.13
 )
 
 func size(at map[string][]point) (w, h float64) {
@@ -113,14 +109,11 @@ func size(at map[string][]point) (w, h float64) {
 	return high.x - low.x, high.y - low.y
 }
 
-// frame is half the side of the picture, as AcornTangram.Figure has it.
 func frame(at map[string][]point) float64 {
 	w, h := size(at)
-	return max(2.1, w/2+0.27, h/2+0.33)
+	return max(frameLeast, w/2+frameSides, h/2+frameEnds)
 }
 
-// room is how far a point of a tile is from its edges and from the tiles in
-// front; negative when it is not to be seen.
 func room(f domain.AvatarFigure, at map[string][]point, tile string, p point) float64 {
 	if !inside(at[tile], p) {
 		return -1
@@ -132,8 +125,6 @@ func room(f domain.AvatarFigure, at map[string][]point, tile string, p point) fl
 	return best
 }
 
-// distance is how far a point is from a tile in front of it, the lower side of that
-// tile included; negative when the point is covered.
 func distance(front []point, p point) float64 {
 	best := math.Inf(1)
 	for _, up := range []float64{0, thick / 3, thick * 2 / 3, thick} {
@@ -146,9 +137,6 @@ func distance(front []point, p point) float64 {
 	return best
 }
 
-// mend repairs the slips that brains make most: a tile that floats a little way
-// off, an eye that is cut or names the wrong tile, two eyes in one place. What
-// is further off stays, and is a fault.
 func mend(f *domain.AvatarFigure) {
 	pullTiles(f)
 	at := placed(*f)
@@ -156,7 +144,7 @@ func mend(f *domain.AvatarFigure) {
 		if inside(at[e.Tile], point{e.X, e.Y}) {
 			continue
 		}
-		for _, u := range f.Order { // the last one is in front
+		for _, u := range f.Order {
 			if inside(at[u], point{e.X, e.Y}) {
 				f.Eyes[i].Tile = u
 			}
@@ -168,7 +156,6 @@ func mend(f *domain.AvatarFigure) {
 	}
 }
 
-// pullTiles moves tiles that float to the nearest part of the figure.
 func pullTiles(f *domain.AvatarFigure) {
 	const far = 1.2
 	at := placed(*f)
@@ -199,7 +186,6 @@ func pullTiles(f *domain.AvatarFigure) {
 	}
 }
 
-// toward is the shortest move that brings p to q; none when they touch.
 func toward(p, q []point) point {
 	d := gap(p, q)
 	if d == 0 {
@@ -218,8 +204,6 @@ func toward(p, q []point) point {
 	return point{}
 }
 
-// moveEyes moves an eye that is cut to the nearest place of its tile where it
-// is whole.
 func moveEyes(f *domain.AvatarFigure, at map[string][]point) {
 	const far, step = 0.6, 0.02
 	need := eyeRadius*f.EyeSize*frame(at)*eyeRoom + 0.001
@@ -239,13 +223,10 @@ func moveEyes(f *domain.AvatarFigure, at map[string][]point) {
 	}
 }
 
-// touching: the two eyes run into each other.
 func touching(f domain.AvatarFigure, at map[string][]point) bool {
 	return len(f.Eyes) == 2 && math.Hypot(f.Eyes[0].X-f.Eyes[1].X, f.Eyes[0].Y-f.Eyes[1].Y) < eyeRadius*f.EyeSize*frame(at)*2.2
 }
 
-// Faults are what a stranger would see at once: a tile that floats alone, an
-// eye that is cut. The words go back to the brain. The figure passed Check.
 func Faults(f domain.AvatarFigure) []string {
 	var out []string
 	at := placed(f)

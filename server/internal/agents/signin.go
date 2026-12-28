@@ -14,10 +14,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Whether an agent is signed in, and the ways in and out.
-
-// refused records that the agent wants another sign-in, and returns the error
-// for people.
 func (s *Service) refused(ctx context.Context, id string, ae *acp.AuthRequiredError) *runtime.Problem {
 	why := reasonOf(ae)
 	s.mu.Lock()
@@ -36,9 +32,6 @@ func (s *Service) refused(ctx context.Context, id string, ae *acp.AuthRequiredEr
 		Hint:    "Open Settings › Brains and sign in, or switch this bot to another brain."}
 }
 
-// reasonOf is the agent's own explanation why it does not take the sign-in
-// (for example that it no longer serves this kind of account), or "" for a
-// bare "authentication required".
 func reasonOf(ae *acp.AuthRequiredError) string {
 	if errors.Is(ae, acp.ErrSignedOut) || len(ae.Err.Error()) <= 60 {
 		return ""
@@ -46,7 +39,6 @@ func reasonOf(ae *acp.AuthRequiredError) string {
 	return ae.Err.Error()
 }
 
-// credNewerThan reports whether a credential file of the agent changed after t.
 func (s *Service) credNewerThan(id string, t time.Time) bool {
 	for _, f := range profiles[id].CredFiles {
 		if st, err := os.Stat(filepath.Join(s.cfg.AgentHome, f)); err == nil && st.ModTime().After(t) {
@@ -56,9 +48,6 @@ func (s *Service) credNewerThan(id string, t time.Time) bool {
 	return false
 }
 
-// setAuth records what the agent itself just showed about its sign-in, and
-// what the apps show as its last error. The time belongs to it: only a
-// credential file that is written later can say something else (see info).
 func (s *Service) setAuth(id, auth, lastError string) (changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,8 +57,6 @@ func (s *Service) setAuth(id, auth, lastError string) (changed bool) {
 	return changed
 }
 
-// looksSignedIn checks credential files and env keys, without starting the
-// agent. A "no" means nothing: not every agent has files that Acorn knows.
 func (s *Service) looksSignedIn(id string) bool {
 	p := profiles[id]
 	return p.hasCredentials(s.cfg.AgentHome) || slices.ContainsFunc(p.EnvKeys, func(k string) bool {
@@ -77,8 +64,6 @@ func (s *Service) looksSignedIn(id string) bool {
 	})
 }
 
-// StartLogin starts a sign-in flow for the agent in a PTY on the server.
-// methodID picks an ACP auth method; "" picks the best one.
 func (s *Service) StartLogin(ctx context.Context, agentID, methodID string) (domain.LoginFlow, error) {
 	if _, ok := s.find(ctx, agentID); !ok {
 		return domain.LoginFlow{}, notFound(agentID)
@@ -113,8 +98,6 @@ func loginFailed(err error) error {
 	return &runtime.Problem{Code: "login_failed", Message: "Could not start the sign-in.", Hint: err.Error()}
 }
 
-// authMethods returns the agent's sign-in methods, and starts it once to learn
-// them when no probe has.
 func (s *Service) authMethods(ctx context.Context, in *install) []acp.AuthMethod {
 	s.mu.Lock()
 	methods := s.st(in.ID).methods
@@ -126,7 +109,7 @@ func (s *Service) authMethods(ctx context.Context, in *install) []acp.AuthMethod
 	defer cancel()
 	a, err := s.startAgent(ctx, in, s.cfg.AgentHome, s.agentDir(in.ID), nil)
 	if err != nil {
-		return nil // the sign-in may work without them
+		return nil
 	}
 	defer a.Close()
 	s.mu.Lock()
@@ -135,8 +118,6 @@ func (s *Service) authMethods(ctx context.Context, in *install) []acp.AuthMethod
 	return a.Init.AuthMethods
 }
 
-// loginSpec picks the command that signs in: the method that was asked for,
-// else what the profile knows, else the agent's best terminal method.
 func (s *Service) loginSpec(in *install, methodID string, methods []acp.AuthMethod) (*loginSpec, error) {
 	prof, home := profiles[in.ID], s.cfg.AgentHome
 	var method *acp.AuthMethod
@@ -189,7 +170,6 @@ func (s *Service) afterLogin(agentID string, f domain.LoginFlow) {
 	})
 }
 
-// Login returns a login flow.
 func (s *Service) Login(id string) (domain.LoginFlow, error) {
 	p, err := s.logins.get(id)
 	if err != nil {
@@ -198,7 +178,6 @@ func (s *Service) Login(id string) (domain.LoginFlow, error) {
 	return p.snapshot(), nil
 }
 
-// LoginInput writes a line (e.g. a pasted code) to the flow's terminal.
 func (s *Service) LoginInput(id, text string) error {
 	p, err := s.logins.get(id)
 	if err != nil {
@@ -207,7 +186,6 @@ func (s *Service) LoginInput(id, text string) error {
 	return p.input(text)
 }
 
-// CancelLogin stops a flow.
 func (s *Service) CancelLogin(id string) error {
 	p, err := s.logins.get(id)
 	if err != nil {
@@ -218,7 +196,6 @@ func (s *Service) CancelLogin(id string) error {
 	return nil
 }
 
-// Logout signs the agent out (in the agent home, so every bot).
 func (s *Service) Logout(ctx context.Context, agentID string) error {
 	if _, ok := s.find(ctx, agentID); !ok {
 		return notFound(agentID)

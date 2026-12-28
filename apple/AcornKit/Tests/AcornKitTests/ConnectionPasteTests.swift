@@ -49,7 +49,6 @@ struct ConnectionPasteTests {
         #expect(vscode?.transport == .http)
         #expect(vscode?.name == "Notion")
         #expect(vscode?.headers == [NameValue(name: "Authorization", value: "Bearer x")])
-        // A fragment as docs show it, with a trailing comma.
         let fragment = ConnectionPaste.parse(#""kernel": { "url": "https://mcp.onkernel.com/mcp" },"#)
         #expect(fragment?.name == "Kernel")
         #expect(fragment?.url == "https://mcp.onkernel.com/mcp")

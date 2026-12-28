@@ -15,14 +15,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Who turns speech into text and text into speech. ElevenLabs is the
-// default. The others are OpenAI, with the key the user may already have for
-// a brain, and a server of the user that speaks OpenAI's audio API
-// (Speaches, Kokoro-FastAPI and others). Hearing and speaking are chosen
-// apart. Meetings stay with ElevenLabs: they need to know who spoke.
-
-// SpeechProvider is who hears or speaks. It is the id of a provider in the
-// store, too.
 type SpeechProvider string
 
 const (
@@ -31,21 +23,13 @@ const (
 	ByServer     SpeechProvider = native.VoiceServerID
 )
 
-// traits is what a speech provider is and can do.
 type traits struct {
-	title string // for the apps
-	words string // in messages
-	// exact: it speaks the text word for word. One that may change words
-	// cannot read out a request that is answered by voice.
-	exact bool
-	// own: a server of the user. It has an address, may have no key, and
-	// costs nothing.
+	title   string
+	words   string
+	exact   bool
 	own     bool
-	missing string // what the user hears when it is not set up
-	// http reaches it. A redirect is not followed: it would carry the user's
-	// words to a place nobody chose. There is no limit of time on the client,
-	// because a long recording needs longer than a sentence (endpoint.do).
-	http *http.Client
+	missing string
+	http    *http.Client
 }
 
 var providers = map[SpeechProvider]traits{
@@ -56,8 +40,6 @@ var providers = map[SpeechProvider]traits{
 		http: ownserver.Client(0)},
 }
 
-// speechProvider reads the id of a provider. A voice without one is from
-// ElevenLabs: that was the first, and older apps and bots name no other.
 func speechProvider(id string) (SpeechProvider, error) {
 	p := cmp.Or(SpeechProvider(id), ByElevenLabs)
 	if _, ok := providers[p]; !ok {
@@ -70,21 +52,18 @@ func speechProvider(id string) (SpeechProvider, error) {
 // realtime models speak after that (developers.openai.com/api/docs/deprecations,
 // read on 2026-12-25).
 const (
-	openAIHears  = "gpt-live-transcribe" // in a call
-	openAIWrites = "gpt-transcribe"      // a recording
+	openAIHears  = "gpt-live-transcribe"
+	openAIWrites = "gpt-transcribe"
 	openAISpeaks = "gpt-realtime-2.1-mini"
 )
 
-// Provider is a speech provider for the apps.
 type Provider struct {
-	ID   SpeechProvider `json:"id"`
-	Name string         `json:"name"`
-	// Ready: it has its key or its address, and is turned on.
-	Ready bool `json:"ready"`
-	Exact bool `json:"exact"`
+	ID    SpeechProvider `json:"id"`
+	Name  string         `json:"name"`
+	Ready bool           `json:"ready"`
+	Exact bool           `json:"exact"`
 }
 
-// Providers lists the speech providers.
 func (s *Service) Providers(ctx context.Context) []Provider {
 	var out []Provider
 	for _, id := range []SpeechProvider{ByElevenLabs, ByOpenAI, ByServer} {
@@ -96,8 +75,6 @@ func (s *Service) Providers(ctx context.Context) []Provider {
 
 const codeNeedsKey = "voice_needs_key"
 
-// reach returns how to reach a provider, or an httpx.Error that says what is
-// missing. For ElevenLabs only the key counts.
 func reach(ctx context.Context, st *store.Store, id SpeechProvider) (endpoint, error) {
 	p, err := st.Provider(ctx, string(id))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -116,7 +93,6 @@ func reach(ctx context.Context, st *store.Store, id SpeechProvider) (endpoint, e
 	return endpointOf(id, p.BaseURL, key), nil
 }
 
-// missing says why the chosen providers cannot be used (nil = they can).
 func missing(ctx context.Context, st *store.Store, set Settings) error {
 	for _, id := range []SpeechProvider{set.ListenWith, set.SpeakWith} {
 		if _, err := reach(ctx, st, id); err != nil {
@@ -126,11 +102,8 @@ func missing(ctx context.Context, st *store.Store, set Settings) error {
 	return nil
 }
 
-// openAIVoices are the voices of the realtime model; OpenAI recommends the
-// first two.
 var openAIVoices = []string{"marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"}
 
-// VoicesOf lists the voices of a provider.
 func (s *Service) VoicesOf(ctx context.Context, provider string) ([]Voice, error) {
 	id, err := speechProvider(provider)
 	if err != nil {
@@ -156,7 +129,6 @@ func validVoice(id string) error {
 	return nil
 }
 
-// Voice is the chosen voice of the provider that speaks.
 func (s Settings) voice() (id, name string) {
 	switch s.SpeakWith {
 	case ByOpenAI:
@@ -179,9 +151,6 @@ func (s Settings) withVoice(id, name string) Settings {
 	return s
 }
 
-// withServerDefaults fills in what was not chosen for the user's server: the
-// first model and the first voice it has. A server without lists gets the
-// model names that OpenAI's own API would take.
 func (s *Service) withServerDefaults(ctx context.Context, set Settings) (Settings, error) {
 	hear, speak := set.ListenWith == ByServer && set.ServerListenModel == "", set.SpeakWith == ByServer && set.ServerSpeakModel == ""
 	voice := set.SpeakWith == ByServer && set.ServerVoice == ""
@@ -225,17 +194,14 @@ func first(list []string, or string) string {
 
 var needsVoice = httpx.Err(409, "speech_voice", "Your speech server needs a voice.", "Pick one in Settings › Voice.")
 
-// SpeechService is how the worker reaches a provider with OpenAI's API.
 type SpeechService struct {
 	Provider SpeechProvider `json:"provider"`
-	// BaseURL is empty when this server does the speaking (see OpenAISpeech).
-	BaseURL string `json:"baseUrl"`
-	APIKey  string `json:"apiKey"`
-	Model   string `json:"model"`
-	Voice   string `json:"voice,omitempty"`
+	BaseURL  string         `json:"baseUrl"`
+	APIKey   string         `json:"apiKey"`
+	Model    string         `json:"model"`
+	Voice    string         `json:"voice,omitempty"`
 }
 
-// services are the worker's ways to hear and to speak; nil = ElevenLabs.
 func (s *Service) services(ctx context.Context, set Settings) (hear, speak *SpeechService, err error) {
 	if set.ListenWith != ByElevenLabs {
 		e, err := reach(ctx, s.d.Store, set.ListenWith)
@@ -263,8 +229,6 @@ func (s *Service) services(ctx context.Context, set Settings) (hear, speak *Spee
 	return hear, speak, nil
 }
 
-// answering checks before a call that the user's own server is there: it may
-// be a computer that sleeps.
 func (s *Service) answering(ctx context.Context, set Settings) error {
 	if set.ListenWith != ByServer && set.SpeakWith != ByServer {
 		return nil
@@ -283,7 +247,7 @@ func (s *Service) answering(ctx context.Context, set Settings) error {
 	}
 	var why *httpx.Error
 	if errors.As(err, &why) {
-		return httpx.Err(409, why.Code, why.Message, why.Hint) // the call cannot start
+		return httpx.Err(409, why.Code, why.Message, why.Hint)
 	}
 	return err
 }

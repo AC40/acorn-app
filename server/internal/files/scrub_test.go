@@ -68,7 +68,9 @@ func TestScrubSessionsKeepsJSONAndSettings(t *testing.T) {
 	session, settings := filepath.Join(dir, "projects", "s.jsonl"), filepath.Join(dir, "settings.json")
 	put(t, session, `{"code":5093,"t":"a"}`+"\n"+`{"t":"Zo\u00eb is here"}`+"\n"+`{"t":"door 5093"}`+"\n"+`{"t":"\u00fc", "n":1}`+"\n")
 	put(t, settings, `{"port":"5093"}`)
-	m.ScrubSessions("ada", func(s string) (string, bool) {
+	safetyCheck := filepath.Join(m.dataDir, "review", "agent-private", ".claude", "projects", "r.jsonl")
+	put(t, safetyCheck, `{"t":"door 5093"}`+"\n")
+	m.ScrubEndedSessions("ada", func(s string) (string, bool) {
 		a, x := scrubber("5093")(s)
 		b, y := scrubber("Zoë")(a)
 		return b, x || y
@@ -85,6 +87,9 @@ func TestScrubSessionsKeepsJSONAndSettings(t *testing.T) {
 	if got(t, settings) != `{"port":"5093"}` {
 		t.Fatal("settings were changed")
 	}
+	if strings.Contains(got(t, safetyCheck), "5093") {
+		t.Fatal("the session of the safety check still holds it")
+	}
 }
 
 func TestScrubHomeSaysWhatItCouldNotCheck(t *testing.T) {
@@ -94,14 +99,13 @@ func TestScrubHomeSaysWhatItCouldNotCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(home, "long.log"), strings.Repeat("line\n", scrubNote/5)+"5093")
-	put(t, filepath.Join(home, "film.mp4"), strings.Repeat("\x00", scrubNote+1)) // not text
+	put(t, filepath.Join(home, "film.mp4"), strings.Repeat("\x00", scrubNote+1))
 	put(t, filepath.Join(m.SharedDir(), "table.csv"), "5093")
 	if res := m.ScrubHome("ada", true, scrubber("5093")); res.NotChecked != 1 || fmt.Sprint(res.Left) != "[shared/table.csv]" {
 		t.Fatalf("%+v", res)
 	}
 }
 
-// Many files in the home must not hide what is in the shared folder.
 func TestScrubHomeLimitIsForEachFolder(t *testing.T) {
 	m := New(t.TempDir())
 	home, err := m.EnsureHome("ada")

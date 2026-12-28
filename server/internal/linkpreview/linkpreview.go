@@ -1,8 +1,3 @@
-// Package linkpreview reads the title and the icon of a web page a message
-// links to, so that the apps can show them. The server fetches them, not the
-// apps: a page then sees one visit from the server and nothing of the user's
-// devices. guard.go keeps the server away from everything that is not on the
-// public internet.
 package linkpreview
 
 import (
@@ -31,31 +26,26 @@ import (
 )
 
 const (
-	maxPage = 768 << 10
-	maxIcon = 200 << 10
-	// How long an answer is kept: a page seldom changes its title.
-	keepGood = 14 * 24 * time.Hour
-	keepBad  = 6 * time.Hour
-	maxFiles = 2000
-	maxURL   = 2048
-	// SettingKey holds "off" when the user turned previews off.
+	maxPage    = 768 << 10
+	maxIcon    = 200 << 10
+	keepGood   = 14 * 24 * time.Hour
+	keepBad    = 6 * time.Hour
+	maxFiles   = 2000
+	maxURL     = 2048
 	SettingKey = "link_previews"
 )
 
-// Errors of Get.
 var (
 	ErrOff  = errors.New("linkpreview: turned off")
 	ErrNone = errors.New("linkpreview: this link has no preview")
 )
 
-// Preview is what a link shows.
 type Preview struct {
 	URL         string `json:"url"`
 	Title       string `json:"title"`
 	Site        string `json:"site"`
 	Description string `json:"description,omitempty"`
-	// Icon is the server path of the site's icon.
-	Icon string `json:"icon,omitempty"`
+	Icon        string `json:"icon,omitempty"`
 }
 
 type entry struct {
@@ -73,21 +63,16 @@ func (e *entry) fresh(now time.Time) bool {
 	return now.Sub(e.At) < keep
 }
 
-// Settings is the part of the store the service needs.
 type Settings interface {
 	Setting(ctx context.Context, key string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
 }
 
-// Service fetches and keeps previews.
 type Service struct {
 	Settings Settings
-	// Dir keeps the answers ("" = memory only).
-	Dir string
-	Log *slog.Logger
-	// Public reports whether a link may be opened without the user: one that a
-	// fooled bot made can carry words out.
-	Public func(ctx context.Context, link string) bool
+	Dir      string
+	Log      *slog.Logger
+	Public   func(ctx context.Context, link string) bool
 
 	g      *guard
 	client *http.Client
@@ -100,7 +85,6 @@ type Service struct {
 	written int
 }
 
-// New makes the service.
 func New(settings Settings, dir string, public func(ctx context.Context, link string) bool, log *slog.Logger) *Service {
 	return newService(settings, dir, public, log, &guard{allow: allowAddr, ports: map[string]bool{"80": true, "443": true}})
 }
@@ -113,14 +97,11 @@ func newService(settings Settings, dir string, public func(ctx context.Context, 
 		slots: make(chan struct{}, 4), mem: map[string]*entry{}, flights: map[string]chan struct{}{}}
 }
 
-// Enabled reports whether previews are on. They are unless turned off, or
-// when that cannot be read: a link must not be opened against the user's word.
 func (s *Service) Enabled(ctx context.Context) bool {
 	v, err := s.Settings.Setting(ctx, SettingKey)
 	return err == nil && v != "off"
 }
 
-// SetEnabled turns previews on or off. Off also forgets what was fetched.
 func (s *Service) SetEnabled(ctx context.Context, on bool) error {
 	v := "off"
 	if on {
@@ -147,7 +128,6 @@ func key(u string) string {
 
 var keyShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// normalize checks a link and drops the part that only the browser reads.
 func (s *Service) normalize(raw string) (*url.URL, error) {
 	if len(raw) > maxURL {
 		return nil, ErrNone
@@ -163,7 +143,6 @@ func (s *Service) normalize(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// Get returns the preview of a link: ErrOff, ErrNone, or the context's error.
 func (s *Service) Get(ctx context.Context, raw string) (Preview, error) {
 	if !s.Enabled(ctx) {
 		return Preview{}, ErrOff
@@ -179,8 +158,6 @@ func (s *Service) Get(ctx context.Context, raw string) (Preview, error) {
 	if !s.Public(ctx, u.String()) {
 		return Preview{}, ErrNone
 	}
-	// Several apps ask for the same link at once: one fetch. It goes on when
-	// this request ends, as others may wait for it.
 	s.mu.Lock()
 	done := s.flights[k]
 	if done == nil {
@@ -200,7 +177,6 @@ func (s *Service) Get(ctx context.Context, raw string) (Preview, error) {
 	return Preview{}, ErrNone
 }
 
-// load fetches a link, keeps the answer and closes done.
 func (s *Service) load(u *url.URL, k string, done chan struct{}) {
 	defer func() {
 		s.mu.Lock()
@@ -211,15 +187,13 @@ func (s *Service) load(u *url.URL, k string, done chan struct{}) {
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
 	ctx := context.Background()
-	if !s.Enabled(ctx) { // turned off while it waited for its turn
+	if !s.Enabled(ctx) {
 		return
 	}
-	// The limit is for the fetch alone: what a slow site gave in that time is
-	// kept, else each request would open it again.
 	fctx, cancel := context.WithTimeout(ctx, 2*fetchTimeout)
 	defer cancel()
 	e := s.fetch(fctx, u, k)
-	if s.Enabled(ctx) { // turned off while it ran
+	if s.Enabled(ctx) {
 		s.save(k, e)
 	}
 }
@@ -231,7 +205,6 @@ func (e *entry) answer() (Preview, error) {
 	return e.Preview, nil
 }
 
-// Icon returns the icon of a fetched preview.
 func (s *Service) Icon(k string) ([]byte, string, bool) {
 	if !keyShape.MatchString(k) {
 		return nil, "", false
@@ -268,7 +241,7 @@ func (s *Service) remember(k string, e *entry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.mem) >= 300 {
-		for old := range s.mem { // any of them: the files hold them all
+		for old := range s.mem {
 			delete(s.mem, old)
 			if len(s.mem) < 200 {
 				break
@@ -306,8 +279,6 @@ func (s *Service) save(k string, e *entry) {
 	}
 }
 
-// clean deletes answers that are out of date, and the oldest ones when there
-// are too many.
 func (s *Service) clean() {
 	files, _ := filepath.Glob(filepath.Join(s.Dir, "*.json"))
 	type old struct {
@@ -335,7 +306,6 @@ func (s *Service) clean() {
 	}
 }
 
-// fetch never fails: a page that cannot be read gives an entry without a title.
 func (s *Service) fetch(ctx context.Context, u *url.URL, k string) *entry {
 	e := &entry{At: s.now(), Preview: Preview{URL: u.String()}}
 	body, ctype, final, _, err := s.read(ctx, u, "text/html,application/xhtml+xml", maxPage)
@@ -357,7 +327,7 @@ func (s *Service) fetch(ctx context.Context, u *url.URL, k string) *entry {
 			continue
 		}
 		data, _, _, cut, err := s.read(ctx, ref, "image/png,image/*;q=0.8", maxIcon)
-		if err != nil || cut { // a cut picture is no picture
+		if err != nil || cut {
 			continue
 		}
 		if t := iconType(data); t != "" {
@@ -368,13 +338,11 @@ func (s *Service) fetch(ctx context.Context, u *url.URL, k string) *entry {
 	return e
 }
 
-// read gets at most limit bytes; cut says that there was more.
 func (s *Service) read(ctx context.Context, u *url.URL, accept string, limit int64) (body []byte, ctype string, final *url.URL, cut bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, "", nil, false, err
 	}
-	// Says that it is a program, and nothing about whose.
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; LinkPreview/1.0)")
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Accept-Language", "en,*;q=0.5")
@@ -386,7 +354,6 @@ func (s *Service) read(ctx context.Context, u *url.URL, accept string, limit int
 	if resp.StatusCode != 200 {
 		return nil, "", nil, false, ErrNone
 	}
-	// The limit counts what comes out of the decompression.
 	body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, "", nil, false, err
@@ -397,8 +364,6 @@ func (s *Service) read(ctx context.Context, u *url.URL, accept string, limit int
 	return body, strings.ToLower(resp.Header.Get("Content-Type")), resp.Request.URL, cut, nil
 }
 
-// iconType looks at the bytes, not at what the site says. SVG is left out:
-// it is a document that can hold scripts and links.
 func iconType(b []byte) string {
 	if len(b) < 16 {
 		return ""
@@ -470,7 +435,7 @@ func parse(page []byte) meta {
 					continue
 				}
 				switch {
-				case strings.Contains(rel, " apple-touch-icon"): // drawn for a coloured tile, sharp
+				case strings.Contains(rel, " apple-touch-icon"):
 					icons = append(icons, icon{href, 0})
 				case strings.Contains(rel, " icon "):
 					icons = append(icons, icon{href, 1})
@@ -499,8 +464,6 @@ done:
 
 var charsetName = regexp.MustCompile(`(?i)charset\s*=\s*["']?\s*([a-z0-9_-]+)`)
 
-// toUTF8 reads the two old Western encodings; other text that is not UTF-8
-// loses its odd bytes in clean.
 func toUTF8(b []byte, ctype string) []byte {
 	name := ""
 	if m := charsetName.FindStringSubmatch(ctype); m != nil {
@@ -528,8 +491,6 @@ func toUTF8(b []byte, ctype string) []byte {
 
 var cp1252 = map[byte]rune{0x80: '€', 0x84: '„', 0x85: '…', 0x91: '‘', 0x92: '’', 0x93: '“', 0x94: '”', 0x95: '•', 0x96: '–', 0x97: '—', 0x99: '™'}
 
-// clean makes one line of text without anything that could change how the
-// text around it reads (controls, direction marks).
 func clean(s string, max int) string {
 	s = strings.ToValidUTF8(s, "")
 	s = strings.Map(func(r rune) rune {

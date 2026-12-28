@@ -2,9 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-
-    // MARK: Snapshot (offline cache, previews, tests)
-
     public struct Snapshot: Codable, Sendable {
         public var serverInfo: ServerInfo?
         public var bots: [Bot]
@@ -28,9 +25,8 @@ extension AcornStore {
         }
     }
 
-    /// Writes the newest page of every loaded thread to the thread cache.
     public func saveThreadCaches() {
-        for t in threads.values { t.saveCache() }
+        for t in threads.values { t.saveCacheNow() }
         meetings.saveNow()
     }
 
@@ -39,7 +35,6 @@ extension AcornStore {
                  chatList: chatList)
     }
 
-    /// Shows cached state at once while the live data loads.
     public func restore(_ s: Snapshot) {
         serverInfo = s.serverInfo
         take(bots: s.bots)

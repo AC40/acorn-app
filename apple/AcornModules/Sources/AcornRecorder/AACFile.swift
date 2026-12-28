@@ -1,7 +1,6 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// One channel of sound to AAC, 64 kbit/s, in packets of 1024 samples.
 package final class AACEncoder {
     static let packetSamples = 1024
     package static let bitRate = 64_000
@@ -19,13 +18,11 @@ package final class AACEncoder {
         (input, output, converter) = (i, o, c)
     }
 
-    /// Samples the format puts before the first real one.
     package var priming: Int {
         let n = Int(converter.primeInfo.leadingFrames)
         return n > 0 ? n : 2112
     }
 
-    /// Packs sound; nil closes and gives what is left.
     package func encode(_ samples: [Float]?) throws -> [Data] {
         nonisolated(unsafe) var next = try samples.map { s in
             guard let b = PCM.buffer(s, input) else { throw RecorderProblem.diskFailed(String(localized: "No memory.")) }
@@ -51,7 +48,6 @@ package final class AACEncoder {
         }
     }
 
-    /// A packet of silence, for a file that is shorter than the others.
     static func silence() throws -> Data {
         let e = try AACEncoder()
         let p = try e.encode([Float](repeating: 0, count: 32 * packetSamples))
@@ -60,20 +56,16 @@ package final class AACEncoder {
     }
 }
 
-/// AAC packets one after another, each with its own small header (ADTS). Such a
-/// file is good up to the last whole packet, whatever happens to the app.
 enum ADTS {
     static let header = 7
 
     static func wrap(_ packet: Data) -> Data {
         let n = packet.count + header
-        // MPEG-4, no checksum; LC; 48 kHz (3); one channel.
         var d = Data([0xFF, 0xF1, 0x40 | 3 << 2, 0x40 | UInt8(n >> 11 & 3), UInt8(n >> 3 & 0xFF), UInt8(n & 7) << 5 | 0x1F, 0xFC])
         d.append(packet)
         return d
     }
 
-    /// The packets (without headers) in a file, up to the first broken one.
     static func packets(_ d: Data) -> [Range<Int>] {
         var out: [Range<Int>] = []
         d.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
@@ -91,7 +83,6 @@ enum ADTS {
     }
 }
 
-/// Writes one part while it is recorded.
 final class PartWriter {
     let url: URL
     private let encoder: AACEncoder
@@ -114,7 +105,6 @@ final class PartWriter {
 
     func add(_ samples: [Float]) throws {
         for p in try encoder.encode(samples) { waiting.append(ADTS.wrap(p)) }
-        // About a second.
         if waiting.count >= 8000 { try flush() }
     }
 
@@ -126,7 +116,6 @@ final class PartWriter {
             if n < 0 {
                 let code = errno
                 if code == EINTR { continue }
-                // No half packet: what was good stays good, and this can be tried again.
                 ftruncate(file, written)
                 lseek(file, written, SEEK_SET)
                 throw RecorderProblem.disk(NSError(domain: NSPOSIXErrorDomain, code: Int(code)))
@@ -137,7 +126,6 @@ final class PartWriter {
         waiting.removeAll(keepingCapacity: true)
     }
 
-    /// So that a power cut loses seconds, not minutes.
     func sync() { fsync(file) }
 
     func close() throws {
@@ -149,15 +137,12 @@ final class PartWriter {
 }
 
 enum FileCare {
-    /// On the iPhone: files can be written while it is locked (after the first
-    /// unlock since it started).
     static func protect(_ url: URL) {
         #if os(iOS)
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
         #endif
     }
 
-    /// Free bytes for something the user wants now.
     static func free(at url: URL) -> Int64 {
         let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
         let plain = Int64(v?.volumeAvailableCapacity ?? 0)

@@ -16,7 +16,6 @@ type generation int64
 
 func (g *generation) BotTokenGen(context.Context, string) (int64, error) { return int64(*g), nil }
 
-// A token names one session of one bot, and stops with its generation.
 func TestBotTokens(t *testing.T) {
 	ctx := t.Context()
 	gen := generation(1)
@@ -43,7 +42,6 @@ func TestBotTokens(t *testing.T) {
 	}
 }
 
-// A deleted bot has no valid token, and one that comes back needs a new one.
 func TestTokenOfADeletedBot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

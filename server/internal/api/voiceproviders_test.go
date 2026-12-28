@@ -20,16 +20,14 @@ import (
 	"acorn/internal/voice"
 )
 
-// audioServer is a stand-in for OpenAI's audio API and for a speech server
-// of the user: files over REST, speech over REST and over the realtime API.
 type audioServer struct {
 	*httptest.Server
 	mu    sync.Mutex
-	key   string // it wants this key
+	key   string
 	seen  []map[string]any
 	dials int
 	quota bool
-	drop  bool // close the next connection before it answers
+	drop  bool
 }
 
 func newAudioServer(t *testing.T, key string) *audioServer {
@@ -178,8 +176,6 @@ func TestVoiceWithTheUsersOwnServer(t *testing.T) {
 		t.Fatalf("voices %+v", voices)
 	}
 
-	// Nothing chosen: the first of each. A bot's voice counts only while its
-	// provider speaks.
 	h.do("PATCH", "/api/bots/"+b.ID, map[string]any{"voice": map[string]any{"id": "v123", "name": "Lily"}}, 200, nil)
 	c := &call{harness: h, bot: b}
 	c.start()
@@ -213,13 +209,11 @@ func TestVoiceWithTheUsersOwnServer(t *testing.T) {
 		t.Fatalf("%+v", trial)
 	}
 
-	// A request is read out by a voice that says it word for word.
 	r, _ := c.ask(issue("Fix the roof"))
 	if x := c.say(r.ID, "Yes."); !x.Commit {
 		t.Fatalf("%+v", x)
 	}
 
-	// The server is away: a call says so before it starts, and the test, too.
 	a.Close()
 	if raw := h.do("POST", "/api/threads/"+b.ThreadID+"/voice", map[string]any{}, 409, nil); !strings.Contains(string(raw), "Your speech server could not be reached.") {
 		t.Fatalf("%s", raw)
@@ -258,8 +252,6 @@ func TestVoiceWithOpenAI(t *testing.T) {
 		t.Fatalf("%q from %v", memo.Text, in)
 	}
 
-	// For the worker the server speaks like OpenAI's own /audio/speech, over
-	// one connection, and again when that one was closed meanwhile.
 	speech := func(want int) string {
 		t.Helper()
 		return string(c.worker("POST", "/openai/audio/speech", map[string]any{"input": "Hello.", "stream_format": "sse"}, want, nil))
@@ -287,7 +279,6 @@ func TestVoiceWithOpenAI(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 
-	// This voice may change words, so no spoken yes decides anything.
 	r, done := c.ask(issue("Fix the roof"))
 	var next struct{ Ask *voice.Ask }
 	c.worker("GET", "/asks/next", nil, 200, &next)
@@ -309,7 +300,6 @@ func TestVoiceWithOpenAI(t *testing.T) {
 		t.Fatal("the screen does not decide it")
 	}
 
-	// A wrong key is said in words.
 	c.do("PUT", "/api/providers/openai", map[string]any{"apiKey": "another-made-up-key"}, 200, nil)
 	if raw := c.do("POST", "/api/voice/speech", map[string]any{"text": "Hi"}, 502, nil); !strings.Contains(string(raw), "speech_key") {
 		t.Fatalf("%s", raw)

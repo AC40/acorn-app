@@ -8,14 +8,8 @@ import (
 	"acorn/internal/runtime"
 )
 
-// maxParallel is how many calls of one answer run at the same time.
 const maxParallel = 8
 
-// runTools runs the calls of one answer. Calls next to each other that only
-// read run at the same time. Everything else runs alone and in order, so a
-// read after a write in the same answer sees what was written. The results
-// are in the order of the calls. anyFailed says whether one of them ran and
-// failed.
 func (r *Runtime) runTools(ctx context.Context, uses []Part, truncated bool) (results []Part, anyFailed bool) {
 	results = make([]Part, len(uses))
 	bad := make([]bool, len(uses))
@@ -42,7 +36,7 @@ func (r *Runtime) runTools(ctx context.Context, uses []Part, truncated bool) (re
 		slots := make(chan struct{}, maxParallel)
 		var wg sync.WaitGroup
 		for k := i; k < end; k++ {
-			ev := r.announce(uses[k]) // here, so that the thread shows them in order
+			ev := r.announce(uses[k])
 			wg.Go(func() {
 				slots <- struct{}{}
 				defer func() { <-slots }()
@@ -61,5 +55,5 @@ func resultOf(u Part, res toolResult) Part {
 
 func (r *Runtime) onlyReads(u Part) bool {
 	t := r.byName[u.ToolName]
-	return t != nil && t.reads && !t.ask
+	return t != nil && t.reads && !t.askInLoop
 }

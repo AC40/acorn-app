@@ -14,10 +14,8 @@ import (
 	"acorn/internal/usertz"
 )
 
-// served is what the web holds in these tests, by address.
 var served sync.Map
 
-// web answers from served, and with 404 for all else.
 var web = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 	body, ok := served.Load(r.URL.String())
 	out := &http.Response{StatusCode: 200, Header: http.Header{}, Request: r, Body: io.NopCloser(strings.NewReader(""))}
@@ -33,7 +31,6 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// A Hermes agent becomes a bot that has what the user turned on, and no more.
 func TestAHermesAgentBecomesABot(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -90,7 +87,6 @@ func TestAHermesAgentBecomesABot(t *testing.T) {
 	}
 }
 
-// What the bot knew stays out unless the user says yes.
 func TestMemoriesComeOnlyWithAYes(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -137,7 +133,6 @@ func TestABotIsReadFromAnAddress(t *testing.T) {
 	if in.Source != (botfile.Source{Kind: botfile.SourceGrok, URL: "https://grok.com/marketplace/bots/desk-owl", Author: "Mira Stone"}) || in.Name != "Desk Owl" || len(in.Memories) != 3 {
 		t.Errorf("%+v", in)
 	}
-	// "Local" on the page is the clock of the user; the server knows no zone here.
 	if len(in.Routines) != 2 || !strings.Contains(in.Routines[0].When, "07:30") || in.Routines[1].Problem != "" {
 		t.Errorf("routines: %+v", in.Routines)
 	}
@@ -145,7 +140,6 @@ func TestABotIsReadFromAnAddress(t *testing.T) {
 		t.Errorf("apps: %+v", in.Connections)
 	}
 
-	// A shared bot has two addresses, and both lead to one page.
 	served.Store("https://grok.com/product/bot/Ab3_xY-9kQ", botfile.GrokSharePage)
 	for _, link := range []string{"x.ai/bot/Ab3_xY-9kQ", "https://grok.com/product/bot/Ab3_xY-9kQ?ref=x"} {
 		in, err = f.OfferLink(t.Context(), link)
@@ -181,7 +175,6 @@ func TestABotIsReadFromAnAddress(t *testing.T) {
 	}
 }
 
-// A file of Acorn says so, and has an empty list where it knows nothing.
 func TestABotFileNamesItsSource(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -192,7 +185,6 @@ func TestABotFileNamesItsSource(t *testing.T) {
 	if _, err := f.Offer(t.Context(), []byte("only words")); !errors.Is(err, botfile.ErrInvalid) || !strings.Contains(err.Error(), "not a bot file") {
 		t.Errorf("words: %v", err)
 	}
-	// What a bot said about itself can come as a file, too.
 	if in, err := f.Offer(t.Context(), []byte(`{"name": "Pip", "role": "Helps"}`)); err != nil || in.Source.Kind != botfile.SourceAnswer {
 		t.Errorf("an answer in a file: %+v %v", in.Source, err)
 	}

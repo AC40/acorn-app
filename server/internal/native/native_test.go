@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +24,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// fakeAPI replays SSE files in order and records request bodies.
 type fakeAPI struct {
 	t       *testing.T
 	mu      sync.Mutex
@@ -101,7 +101,7 @@ type host struct {
 	perms  []runtime.PermissionRequest
 	answer string
 	note   string
-	acorn  bool // the note is Acorn's
+	acorn  bool
 }
 
 func (h *host) Emit(e runtime.Event) {
@@ -155,7 +155,6 @@ func TestAnthropicReplayAndLoop(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(work, "a.txt")); strings.TrimSpace(string(b)) != "acorn-42" {
 		t.Errorf("a.txt = %q", b)
 	}
-	// Request 1: headers, thinking, effort, tools, handoff.
 	b0 := f.bodies[0]
 	if f.headers[0].Get("x-api-key") != "sk-ant-test" || f.headers[0].Get("anthropic-version") == "" {
 		t.Error("headers")
@@ -171,7 +170,6 @@ func TestAnthropicReplayAndLoop(t *testing.T) {
 	if !strings.Contains(mustJSON(b0["messages"]), "acorn_handoff") {
 		t.Error("handoff missing")
 	}
-	// Request 2: thinking block with signature replayed, tool_result with output.
 	msgs := mustJSON(f.bodies[1]["messages"])
 	for _, want := range []string{`"signature":"EqQBCkYIBxgCKkB"`, `"type":"tool_result"`, `"tool_use_id":"toolu_01A"`, `acorn-42`, `"thinking":"The user wants a file."`} {
 		if !strings.Contains(msgs, want) {
@@ -197,7 +195,7 @@ func TestAnthropicReplayAndLoop(t *testing.T) {
 	if strings.Join(statuses, ",") != "pending,in_progress,completed" {
 		t.Errorf("statuses %v", statuses)
 	}
-	if usage.InputTokens != 912+950 || usage.OutputTokens != 83 || usage.ContextWindow != 1000000 {
+	if usage.InputTokensWithCache != 912+950 || usage.OutputTokens != 83 || usage.ContextWindow != 1000000 {
 		t.Errorf("usage %+v", usage)
 	}
 }
@@ -227,7 +225,6 @@ func TestDeniedToolAndAlwaysAllow(t *testing.T) {
 	if !strings.Contains(mustJSON(f.bodies[1]["messages"]), "The user denied this action.") {
 		t.Error("denial not reported to model")
 	}
-	// What the user wrote with the denial is in the tool result.
 	h3 := &host{answer: "reject_once", note: "Move it to archive instead."}
 	f.replies = append(f.replies, f.sse("anthropic_tool_use.sse"), f.sse("anthropic_text.sse"))
 	r3 := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{BaseURL: srv.URL, Client: srv.Client()}})
@@ -236,7 +233,6 @@ func TestDeniedToolAndAlwaysAllow(t *testing.T) {
 	if got := mustJSON(f.bodies[len(f.bodies)-1]["messages"]); !strings.Contains(got, "Move it to archive instead.") || !strings.Contains(got, "do not run the denied action") {
 		t.Errorf("the note did not reach the model: %s", got)
 	}
-	// Words of Acorn are not told as the user's.
 	h4 := &host{answer: "reject_once", note: "This is turned off.", acorn: true}
 	f.replies = append(f.replies, f.sse("anthropic_tool_use.sse"), f.sse("anthropic_text.sse"))
 	r4 := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{BaseURL: srv.URL, Client: srv.Client()}})
@@ -248,7 +244,6 @@ func TestDeniedToolAndAlwaysAllow(t *testing.T) {
 	if _, ok := any(r3).(runtime.DenialNoter); !ok {
 		t.Error("the native runtime must say that it delivers denial notes")
 	}
-	// allow_always: the second call of the same tool does not ask again.
 	h2 := &host{answer: "allow_always"}
 	f.replies = append(f.replies, f.sse("anthropic_tool_use.sse"), f.sse("anthropic_tool_use.sse"), f.sse("anthropic_text.sse"))
 	r2 := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{BaseURL: srv.URL, Client: srv.Client()}})
@@ -317,7 +312,6 @@ func TestStreamErrorAndRetry(t *testing.T) {
 	if calls != 1 || !ok || ae.Type != "overloaded_error" {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}
-	// Non-retryable error comes back at once with the API message.
 	f.replies = append(f.replies, func(w http.ResponseWriter, _ map[string]any) {
 		w.WriteHeader(401)
 		w.Write([]byte(`{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`))
@@ -431,7 +425,6 @@ data: {"type":"message_stop"}
 	}
 }
 
-// OpenAI refuses a whole request for one name over 64 characters.
 func TestToolNamesStayShortAndApart(t *testing.T) {
 	used := map[string]bool{}
 	conn := &mcpConn{name: strings.Repeat("s", 40)}
@@ -482,7 +475,6 @@ func TestProviderService(t *testing.T) {
 	if info, err := s.Put(ctx, "my-llm", domain.ProviderInput{BaseURL: &b}); err != nil || info.Kind != domain.ProviderOpenAICompatible {
 		t.Fatalf("%+v %v", info, err)
 	}
-	// The speech server of the user works without a key, too.
 	if info, err := s.Put(ctx, VoiceServerID, domain.ProviderInput{BaseURL: &base}); err != nil || !info.Configured || info.LastError != nil {
 		t.Fatalf("%+v %v", info, err)
 	}
@@ -569,7 +561,6 @@ func TestKeyHintShortKeys(t *testing.T) {
 	}
 }
 
-// web_fetch goes through the client that keeps to the websites of the bot.
 func TestWebFetchUsesTheClientOfTheBot(t *testing.T) {
 	r := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{}})
 	pages := t.TempDir()
@@ -595,7 +586,6 @@ func TestWebFetchUsesTheClientOfTheBot(t *testing.T) {
 
 func windowOf(tokens int) func(string) int { return func(string) int { return tokens } }
 
-// memoryKeys is a KeyStore without a database.
 type memoryKeys map[string]ProviderRecord
 
 func (m memoryKeys) ListProviders(context.Context) ([]ProviderRecord, error) {
@@ -615,4 +605,15 @@ func (m memoryKeys) PutProvider(_ context.Context, rec ProviderRecord) error {
 func (m memoryKeys) DeleteProvider(_ context.Context, id string) error {
 	delete(m, id)
 	return nil
+}
+
+func TestAnAPIKeyIsNotPrinted(t *testing.T) {
+	rec := ProviderRecord{ID: "openai", APIKey: "sk-very-secret-key"}
+	var log strings.Builder
+	slog.New(slog.NewTextHandler(&log, nil)).Info("x", "rec", rec)
+	slog.New(slog.NewJSONHandler(&log, nil)).Info("x", "rec", rec)
+	out := fmt.Sprintf("%v %+v %s %v", rec, &rec, mustJSON(rec), []ProviderRecord{rec}) + log.String()
+	if strings.Contains(out, "very-secret") || !strings.Contains(out, "openai") {
+		t.Fatal(out)
+	}
 }

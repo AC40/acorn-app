@@ -3,13 +3,13 @@ package chief
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"acorn/internal/domain"
 )
 
-// folders are the sent folders that the routine for sent mail looks at.
 func (f *fixture) folders() string {
 	f.t.Helper()
 	out := ""
@@ -19,8 +19,6 @@ func (f *fixture) folders() string {
 	return out
 }
 
-// A mail server that does not answer is no reason to forget the routine, what
-// it has seen, and that the user has paused it.
 func TestTheRoutineForSentMailOutlivesAMailServerThatIsAway(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -65,7 +63,6 @@ func TestTheRoutineForSentMailOutlivesAMailServerThatIsAway(t *testing.T) {
 	}
 }
 
-// Nobody waits for a slow mail server to put work on the list.
 func TestWorkIsSavedWhileAMailServerIsSlow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -96,5 +93,38 @@ func TestWorkIsSavedWhileAMailServerIsSlow(t *testing.T) {
 	<-saved
 	if due := f.routines()[NameDue]; !due.Enabled || !due.Triggers[0].Schedule.At.Equal(date("2030-03-13 15:00")) {
 		t.Errorf("due work: %+v", due.Triggers)
+	}
+}
+
+func TestAnOlderAnswerOfTheMailServerDoesNotWin(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.on()
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	f.mail.sentFolder = func(context.Context, string) (string, error) {
+		if calls.Add(1) > 1 {
+			return "New", nil
+		}
+		close(asked)
+		<-answer
+		return "Old", nil
+	}
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- f.Sync(t.Context(), f.bot.ID) }()
+	<-asked
+	go func() { second <- f.Sync(t.Context(), f.bot.ID) }()
+	select {
+	case err := <-second:
+		t.Errorf("the second pass did not wait for the first: %v", err)
+		second <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(answer)
+	if err := errors.Join(<-first, <-second); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.folders(); got != "m1:New " {
+		t.Errorf("the folder is %q", got)
 	}
 }

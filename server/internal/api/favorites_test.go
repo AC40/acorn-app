@@ -33,7 +33,7 @@ func TestFavoriteModels(t *testing.T) {
 	}
 	put("acp", "claude-acp", "opus", true, 200)
 	put("api", "openrouter", "opus", true, 200)
-	put("acp", "claude-acp", "opus", true, 200) // twice is once
+	put("acp", "claude-acp", "opus", true, 200)
 	if len(out.Favorites) != 2 {
 		t.Fatalf("%+v", out)
 	}

@@ -7,13 +7,8 @@ import (
 	"acorn/internal/domain"
 )
 
-// maxCells bounds the table of the comparison, which takes 4 bytes a cell.
-// Beyond it the whole middle counts as replaced.
 const maxCells = 4_000_000
 
-// Diff is a short line diff of two texts: "- " for lines that are gone,
-// "+ " for new ones, "@@ line N" before each block. It is cut at max bytes;
-// added and removed count all of them.
 func Diff(oldText, newText string, max int) (diff string, added, removed int) {
 	a := splitLines(oldText)
 	b := splitLines(newText)
@@ -27,13 +22,12 @@ func Diff(oldText, newText string, max int) (diff string, added, removed int) {
 	}
 	am, bm := a[pre:len(a)-suf], b[pre:len(b)-suf]
 	type op struct {
-		kind byte // ' ', '-', '+'
+		kind byte
 		text string
-		line int // line in the new text
+		line int
 	}
 	var ops []op
 	if len(am)*len(bm) <= maxCells {
-		// Longest common subsequence.
 		n, m := len(am), len(bm)
 		dp := make([][]int32, n+1)
 		for i := range dp {

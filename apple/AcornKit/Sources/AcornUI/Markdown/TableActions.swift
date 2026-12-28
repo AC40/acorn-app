@@ -1,8 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// A Markdown table in a message: scrolls sideways when it is wide, can be
-/// copied as Markdown, CSV or for a spreadsheet, and opened large.
 struct TableBox: View {
     var header: [String]
     var alignments: [TableText.Alignment]
@@ -32,7 +30,6 @@ struct TableBox: View {
             #endif
         }
         #if os(macOS)
-        // Under the table, not over its header, where the message's own bar is.
         .overlay(alignment: .bottomTrailing) {
             if hovering {
                 ActionBar {
@@ -82,13 +79,11 @@ struct TableCopyMenu<L: View>: View {
         .accessibilityLabel("Copy the table")
     }
 
-    /// The words of a cell, without Markdown marks.
     private func plain(_ cells: [String]) -> [String] {
         cells.map { MarkdownCache.shared.attributed($0.replacing(/<br\s*\/?>/, with: "\n")).plainWithFormulas }
     }
 }
 
-/// A table on its own, with room.
 struct TableSheet: View {
     var header: [String]
     var alignments: [TableText.Alignment]
@@ -107,7 +102,6 @@ struct TableSheet: View {
         ScrollView([.horizontal, .vertical]) {
             MarkdownTableView(header: header, alignments: alignments, rows: rows, size: .body, cellWidth: 460)
                 .padding(20)
-                // A small table stands at the top left, not in the middle.
                 .frame(minWidth: room.width, minHeight: room.height, alignment: .topLeading)
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }

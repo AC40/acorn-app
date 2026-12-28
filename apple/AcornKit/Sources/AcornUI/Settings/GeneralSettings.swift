@@ -3,7 +3,6 @@ import SwiftUI
 import ServiceManagement
 #endif
 
-/// Settings › General: how Acorn starts, how it is reached, and how a message is sent.
 struct GeneralSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -54,7 +53,6 @@ struct MessageFieldSettings: View {
 }
 
 #if os(macOS)
-/// The item in the menu bar.
 public enum MenuBarItem {
     public static let key = "menuBar.shown"
 
@@ -93,7 +91,6 @@ private struct StartSettings: View {
                     .accessibilityIdentifier("settings.menuBar")
             }
         }
-        // It can be changed in System Settings too.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login = SMAppService.mainApp.status }
     }
 

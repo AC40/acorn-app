@@ -74,7 +74,6 @@ func (p *Provider) skillTools() []tools.Tool {
 	}
 }
 
-// skillPreview shows the name of the skill on the approval card.
 func skillPreview(raw json.RawMessage) string {
 	var a struct {
 		Content string `json:"content"`

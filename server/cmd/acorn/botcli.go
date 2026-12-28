@@ -1,8 +1,5 @@
 package main
 
-// Commands that run inside a bot's shell or agent process: they talk to the
-// server with the bot token from ACORN_URL / ACORN_BOT_TOKEN.
-
 import (
 	"context"
 	"encoding/json"
@@ -26,8 +23,6 @@ type multiFlag []string
 func (m *multiFlag) String() string     { return strings.Join(*m, ", ") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
-// cmdMCPBridge: acorn mcp-bridge --url URL [--header "K: V"]...
-// Bridges a stdio MCP client (an agent without HTTP MCP) to an HTTP endpoint.
 func cmdMCPBridge(args []string) error {
 	fs := flag.NewFlagSet("mcp-bridge", flag.ExitOnError)
 	url := fs.String("url", "", "MCP endpoint (Streamable HTTP)")
@@ -69,7 +64,6 @@ func botEnv() (url, token string, err error) {
 	return url, token, nil
 }
 
-// cmdSecret: acorn secret run --env VAR=NAME -- cmd... | acorn secret list
 func cmdSecret(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: acorn secret run --env VAR=NAME -- <command> [args]  |  acorn secret list")
@@ -123,10 +117,6 @@ func cmdSecret(args []string) error {
 	return fmt.Errorf("unknown secret command %q: use run or list", args[0])
 }
 
-// cmdHook: acorn hook codex
-// Codex runs it before each of its own tools (see agents.codexHooks). It asks
-// the server and waits for the answer. Exit code 2 stops the tool, with the
-// reason on stderr; everything that goes wrong stops it too.
 func cmdHook(args []string, stdin io.Reader, stderr io.Writer) int {
 	stop := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, format+"\n", a...)

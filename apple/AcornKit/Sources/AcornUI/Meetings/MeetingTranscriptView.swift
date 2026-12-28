@@ -1,14 +1,10 @@
 import AcornKit
 import SwiftUI
 
-/// The words of a meeting, line by line. In a finished one it follows the
-/// sound; in a live one it stays at the end. Both until the user scrolls away.
 struct MeetingTranscriptView: View {
     var meeting: Meeting
     var lines: MeetingLines
-    /// A moment to show (a search hit, a chapter).
     @Binding var target: MeetingTarget?
-    /// Room for the player over the end of the list.
     var bottom: CGFloat = 0
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -19,14 +15,12 @@ struct MeetingTranscriptView: View {
     @State private var query = ""
     @State private var matches: [String] = []
     @State private var match = 0
-    /// The line a hit asked for; it stays marked until the user goes on.
     @State private var marked: String?
     @State private var sheet: LineSheet?
     @FocusState private var searchFocused: Bool
 
     struct Row: Identifiable, Equatable {
         var segment: MeetingSegment
-        /// The speaker changed here, or there was a long silence.
         var opens: Bool
         var id: String { segment.id }
     }
@@ -45,7 +39,6 @@ struct MeetingTranscriptView: View {
             if rows.isEmpty { empty } else { list }
         }
         .task(id: meeting.id) { await lines.load() }
-        // The words are still coming, also while no event is heard.
         .onChange(of: meeting.transcript.state) { _, s in if s == .final { Task { await lines.load() } } }
         .onChange(of: lines.version, initial: true) { rows = Self.rows(lines.segments); find() }
         .onChange(of: query) { find(); showMatch() }
@@ -68,8 +61,6 @@ struct MeetingTranscriptView: View {
             return Row(segment: s, opens: last.map { $0.speakerId != s.speakerId || s.startMs - $0.endMs > 45_000 } ?? true)
         }
     }
-
-    // MARK: The list
 
     private var list: some View {
         ScrollViewReader { proxy in
@@ -134,8 +125,6 @@ struct MeetingTranscriptView: View {
     private var canPlay: Bool { meeting.audio != nil && !isLive }
     private var showsReturn: Bool { !follows && (isLive ? !atEnd : player.isOpen(meeting.id) && player.isPlaying) }
 
-    /// A step to the next line glides; a jump over many is at once, or the
-    /// list would run through all lines between.
     private func go(to id: String, from old: String?, _ proxy: ScrollViewProxy) {
         let near = old.flatMap { o in rows.firstIndex { $0.id == o } }.flatMap { a in rows.firstIndex { $0.id == id }.map { abs($0 - a) < 8 } } ?? false
         if near { withAnimation(Motion.page) { proxy.scrollTo(id, anchor: .center) } } else { proxy.scrollTo(id, anchor: .center) }
@@ -158,13 +147,10 @@ struct MeetingTranscriptView: View {
         target = nil
         Speak.now(lines.segments[i].text)
         Task {
-            // Once more when the lines around it have their real height.
             try? await Task.sleep(for: .milliseconds(80))
             proxy.scrollTo(id, anchor: .center)
         }
     }
-
-    // MARK: What a line can do
 
     private func act(_ what: TranscriptLine.Act, _ s: MeetingSegment) {
         switch what {
@@ -178,8 +164,6 @@ struct MeetingTranscriptView: View {
         case .copyLink: Clipboard.copy("acorn://meeting/\(meeting.id)?at=\(s.startMs)")
         }
     }
-
-    // MARK: Search
 
     private var searchBar: some View {
         HStack(spacing: 8) {
@@ -201,7 +185,6 @@ struct MeetingTranscriptView: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         let found = q.count < 2 ? [] : rows.filter { !MeetingMarks.ranges(of: q, in: $0.segment.text).isEmpty }.map(\.id)
         guard found != matches else { return }
-        // New words in a live call keep the place in the matches.
         let current = matches.indices.contains(match) ? matches[match] : nil
         matches = found
         match = current.flatMap(found.firstIndex(of:)) ?? 0
@@ -218,9 +201,6 @@ struct MeetingTranscriptView: View {
         proxy?.scrollTo(matches[match], anchor: .center)
     }
 
-    // MARK: Nothing yet
-
-    /// This device records, and says why no lines come while it does.
     private var noLines: String? { app.recordings.current?.meetingId == meeting.id ? app.recordings.recorder?.warning : nil }
 
     @ViewBuilder private var empty: some View {
@@ -251,8 +231,6 @@ struct MeetingTranscriptView: View {
     }
 }
 
-/// Watches the spoken line for the list. In a view of its own, so that a new
-/// line does not make the list compare its thousands of rows.
 private struct LineFollower: View {
     var player: MeetingPlayer
     var meetingId: String
@@ -263,7 +241,6 @@ private struct LineFollower: View {
     }
 }
 
-/// One line: its time, who speaks when that changed, the words.
 struct TranscriptLine: View {
     enum Act { case play, correct, speaker, copyLink }
 
@@ -319,7 +296,6 @@ struct TranscriptLine: View {
         .padding(.vertical, 5).padding(.trailing, PlatformTouch.isTouch ? 10 : 28)
         .background { if spoken || isMarked { RoundedRectangle(cornerRadius: Radius.s, style: .continuous).fill(AcornColor.accentSoft) } }
         .padding(.top, row.opens ? 8 : 0)
-        // The way to a correction that a pointer finds; the menu has it too.
         .overlay(alignment: .topTrailing) {
             if hovers {
                 Button { act(.correct, s) } label: { Image(systemName: "pencil") }.buttonStyle(.acornIcon(size: 22))
@@ -338,20 +314,15 @@ struct TranscriptLine: View {
         }
     }
 
-    /// With very large text the time stands above the words, or it breaks in two.
     private var wraps: Bool { typeSize.isAccessibilitySize }
 
     private var words: Text {
         let s = row.segment
         let text = query.count < 2 ? Text(s.text) : Text(MeetingMarks.text(s.text, find: query.trimmingCharacters(in: .whitespaces), strong: isMatch))
-        // Words that can still change are lighter.
         return text.font(.acornBody).foregroundStyle(s.final ? AcornColor.ink : AcornColor.inkSecondary)
     }
 }
 
-// MARK: - Corrections
-
-/// The words of one line, and who said them.
 struct CorrectLineSheet: View {
     var meeting: Meeting
     var line: MeetingSegment
@@ -389,7 +360,6 @@ struct CorrectLineSheet: View {
     }
 }
 
-/// Who a speaker is: a name, "this is me", or the same person as another one.
 struct SpeakerSheet: View {
     var meetingId: String
     var speakerId: String

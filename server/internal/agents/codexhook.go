@@ -29,14 +29,10 @@ const (
 	codexHookSeconds = 30 * 24 * 3600
 )
 
-// codexHookCommand is what Codex runs. When the program is missing or
-// crashes, the tool does not run either.
 func codexHookCommand(acorn string) string {
 	return "'" + strings.ReplaceAll(acorn, "'", `'\''`) + "' hook codex || exit 2"
 }
 
-// withCodexHook adds the hook to a CODEX_CONFIG, before hooks of the
-// operator. state says which hooks are trusted (nil = none).
 func withCodexHook(config, command string, state map[string]any) string {
 	cfg := map[string]any{}
 	if json.Unmarshal([]byte(config), &cfg) != nil || cfg == nil {
@@ -67,8 +63,6 @@ func withCodexHook(config, command string, state map[string]any) string {
 	return string(b)
 }
 
-// codexHookState asks the installed Codex for the hash of the hook, in an
-// empty Codex home. The answer is kept until another version is installed.
 func (s *Service) codexHookState(ctx context.Context, in *install, config, command string) map[string]any {
 	key := in.Version + "\n" + in.Command + "\n" + config + "\n" + command
 	s.hookMu.Lock()
@@ -79,7 +73,7 @@ func (s *Service) codexHookState(ctx context.Context, in *install, config, comma
 	state, err := s.readCodexHook(ctx, in, config, command)
 	if err != nil {
 		slog.Warn("agents: connect the approvals to Codex", "err", err)
-		return nil // tried again for the next session
+		return nil
 	}
 	s.hookKey, s.hookState = key, state
 	return state

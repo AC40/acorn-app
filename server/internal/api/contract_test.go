@@ -34,6 +34,7 @@ import (
 	"acorn/internal/computer"
 	"acorn/internal/doctor"
 	"acorn/internal/domain"
+	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/events"
 	"acorn/internal/files"
@@ -54,18 +55,10 @@ import (
 	"acorn/internal/voice"
 )
 
-// The contract between the server and the apps. These tests write what the
-// real API answers into apple/AcornKit/Tests/Contract; ContractTests.swift
-// reads the same files with the types of the apps. After a change to an
-// answer on purpose:
-//
-//	go test ./internal/api -run TestContract -update
-
 var update = flag.Bool("update", false, "write the contract files anew")
 
 const contractDir = "../../../apple/AcornKit/Tests/Contract"
 
-// noSample are GET routes without a sample, and why.
 var noSample = map[string]string{
 	"GET /api/ws":                                   "the WebSocket: see events.json",
 	"GET /api/files/content":                        "the bytes of a file",
@@ -81,8 +74,6 @@ var noSample = map[string]string{
 	"GET /api/internal/voice/sessions/{}/openai/{}": "for the voice worker",
 }
 
-// choices are values for fields that take one of a few words. fill puts
-// "Some text" into every other string.
 var choices = map[string]any{
 	"AgentInfo.Auth":       "ok",
 	"ApprovalBecause.Kind": domain.BecausePreset, "ApprovalBecause.Preset": domain.PresetCareful,
@@ -130,12 +121,11 @@ var choices = map[string]any{
 	"SharePage.Format": domain.PageMarkdown, "ImportPage.Format": domain.PageMarkdown, "ImportItem.Kind": domain.MemoryCore, "Trigger.Type": domain.TriggerSchedule, "Voice.Category": "premade", "WatchSource.Kind": domain.WatchURL, "Window.Kind": "session",
 	"Bot.ApprovalPreset": domain.PresetBalanced, "Filter.Op": "contains", "Routine.LastStatus": domain.RunOK,
 	"calendars.Status.State": calendars.StateSignIn, "channels.Status.State": channels.StateConnected, "mailaccounts.Status.State": mailaccounts.StateOK,
-	"meetings.Settings.AutoJoinOnly": "with_others", "JoinerInfo.State": "ready", "CalendarSource.Kind": "feed", ".State": "ready", // of the transcriber
+	"meetings.Settings.AutoJoinOnly": "with_others", "JoinerInfo.State": "ready", "CalendarSource.Kind": "feed", ".State": "ready",
 	"MeetingHit.Field": "transcript", "Learned.Change": "changed",
 	"WorkItem.Owner": domain.WorkOfUser, "WorkItem.State": domain.WorkOpen, "WorkItem.ClaimState": domain.ClaimedDone, "WorkSource.By": domain.WorkByChat,
 }
 
-// A choice for a field that was renamed would be left out in silence.
 func TestEachChoiceIsForAField(t *testing.T) {
 	fields := map[string]bool{}
 	for path, src := range goSources(t) {
@@ -167,8 +157,6 @@ func TestEachChoiceIsForAField(t *testing.T) {
 
 var someTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-// filled returns v with every empty field set, so that a sample shows all
-// that an answer can hold, also fields that come later.
 func filled[T any](v T) T {
 	fill(reflect.ValueOf(&v).Elem(), "", "")
 	return v
@@ -197,7 +185,7 @@ func fill(v reflect.Value, field, tag string) {
 				continue
 			}
 			owner := v.Type().Name()
-			if long := v.Type().String(); choices[long+"."+f.Name] != nil { // two packages have a type of that name
+			if long := v.Type().String(); choices[long+"."+f.Name] != nil {
 				owner = long
 			}
 			fill(v.Field(i), owner+"."+f.Name, tag)
@@ -253,8 +241,6 @@ func fill(v reflect.Value, field, tag string) {
 	}
 }
 
-// --- form of the files ---
-
 var (
 	ulid      = regexp.MustCompile(`[0-9A-HJKMNP-TV-Z]{26}`)
 	timestamp = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
@@ -263,12 +249,10 @@ var (
 	tempDir   = regexp.MustCompile(`^/\S*/TestContract\w*/\d+`)
 	color     = regexp.MustCompile(`^#[0-9A-F]{6}$`)
 	localURL  = regexp.MustCompile(`127\.0\.0\.1:\d+`)
-	// Numbers and words of this machine and this moment.
 	ofThisRun = map[string]any{"shape": "pine", "seed": 7, "token": "acd_token", "uptimeSeconds": 60, "hostname": "server", "os": "linux", "arch": "amd64", "dataDir": "/data", "version": "1.0.0",
 		"durationMs": 1200, "eventSeq": 7, "ms": 12, "timezone": "Europe/Berlin"}
 )
 
-// sameKind tells the version of a program from the number of a page's version.
 func sameKind(fixed, v any) bool {
 	_, text := v.(string)
 	_, number := v.(json.Number)
@@ -276,9 +260,6 @@ func sameKind(fixed, v any) bool {
 	return text && want || number && !want
 }
 
-// plain gives an answer the same form in every run: ids are counted, times
-// are one time, and sentences are "Some text", because the contract is about
-// the form and not about the words.
 func plain(v any, key string, ids map[string]string) any {
 	switch x := v.(type) {
 	case map[string]any:
@@ -291,7 +272,7 @@ func plain(v any, key string, ids map[string]string) any {
 			}
 			out[name] = plain(x[k], k, ids)
 		}
-		if out["warnBelow"] != nil { // how full the disk of this machine is
+		if out["warnBelow"] != nil {
 			out["level"] = "ok"
 		}
 		return out
@@ -302,11 +283,11 @@ func plain(v any, key string, ids map[string]string) any {
 		}
 		return out
 	case json.Number:
-		if f, _ := x.Float64(); f > 1000 { // sizes of this machine's disk
+		if f, _ := x.Float64(); f > 1000 {
 			return 1000
 		}
 	case string:
-		if key == "picture" && x != "" { // the rules for ids below would break it
+		if key == "picture" && x != "" {
 			return "/9j/2wAA"
 		}
 		if timestamp.MatchString(x) {
@@ -325,7 +306,7 @@ func plain(v any, key string, ids map[string]string) any {
 			}
 			return ids[id]
 		})
-		if color.MatchString(x) { // a new bot gets any
+		if color.MatchString(x) {
 			return "#AABBCC"
 		}
 		x = localURL.ReplaceAllString(hash.ReplaceAllString(x, "HASH"), "127.0.0.1:7777")
@@ -348,7 +329,6 @@ func (c *contract) plain(raw []byte) any {
 	return plain(v, "", maps.Clone(c.names))
 }
 
-// compare holds v against the stored file, or writes it.
 func compare(t *testing.T, name string, v any) {
 	t.Helper()
 	var b bytes.Buffer
@@ -384,19 +364,15 @@ func compare(t *testing.T, name string, v any) {
 	t.Errorf("the server answers in another form than %s says (line %d).\nstored:\n%s\nnow:\n%s\n\nIf that is on purpose, run\n\tgo test ./internal/api -run TestContract -update\nand let ContractTests.swift read the new files.", name, i+1, part(was), part(now))
 }
 
-// --- the answers ---
-
 type contract struct {
 	*harness
 	t       *testing.T
 	ctx     context.Context
 	answers map[string]any
-	names   map[string]string // of short random ids, which nothing else tells from words
+	names   map[string]string
 	sub     *events.Sub
 }
 
-// newContract starts the real API and engine, but none of the loops that
-// watch the time or the network.
 func newContract(t *testing.T, script fakeruntime.Script) *contract {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -428,7 +404,6 @@ func newContract(t *testing.T, script fakeruntime.Script) *contract {
 	return c
 }
 
-// sampleAgents stands for the installed agents.
 type sampleAgents struct{ api.AgentService }
 
 func (sampleAgents) List(context.Context) []domain.AgentInfo {
@@ -441,7 +416,6 @@ func (sampleAgents) Login(string) (domain.LoginFlow, error) {
 	return filled(domain.LoginFlow{}), nil
 }
 
-// sampleProviders lists one that is set up and one that is not.
 type sampleProviders struct{ storeProviders }
 
 func (sampleProviders) List(context.Context) ([]domain.ProviderInfo, error) {
@@ -462,7 +436,6 @@ func (c *contract) must(err error) {
 	}
 }
 
-// get asks the real API and keeps the answer under route.
 func (c *contract) get(route, path string) {
 	c.t.Helper()
 	v := c.plain(c.do("GET", path, nil, 200, nil))
@@ -472,15 +445,10 @@ func (c *contract) get(route, path string) {
 	c.answers["GET "+route] = v
 }
 
-// sample keeps an answer that needs somebody else's server or Docker. v has the type
-// that the handler writes.
 func (c *contract) sample(route string, v any) {
 	c.answers["GET "+route] = c.plain(domain.MustJSON(v))
 }
 
-// like keeps sample as the answer to route: it shows every field, and a real
-// answer here has only some of them. raw is the real answer, so that a field
-// with a new name shows.
 func (c *contract) like(route string, raw []byte, sample any) {
 	c.t.Helper()
 	form := domain.MustJSON(sample)
@@ -489,8 +457,6 @@ func (c *contract) like(route string, raw []byte, sample any) {
 	if l, ok := real.([]any); ok && len(l) == 0 {
 		c.t.Errorf("%s answers an empty list: seed something for it", route)
 	}
-	// Fields that are always sent: all of an answer that a handler puts
-	// together, and what an empty value of a type still has.
 	always, isMap := want.(map[string]any)
 	if v := reflect.ValueOf(sample); v.Kind() == reflect.Struct {
 		always, isMap = c.plain(domain.MustJSON(reflect.Zero(v.Type()).Interface())).(map[string]any)
@@ -510,7 +476,6 @@ func (c *contract) getLike(route, path string, sample any) {
 	c.like("GET "+route, c.do("GET", path, nil, 200, nil), sample)
 }
 
-// sameForm says where real has a field or a kind of value that want lacks.
 func (c *contract) sameForm(at string, real, want any) {
 	c.t.Helper()
 	switch r := real.(type) {
@@ -523,7 +488,7 @@ func (c *contract) sameForm(at string, real, want any) {
 		}
 		for k, v := range r {
 			field, known := w[k]
-			if each, isMap := w["key"]; isMap && len(w) == 1 { // as fill writes a map
+			if each, isMap := w["key"]; isMap && len(w) == 1 {
 				field, known = each, true
 			}
 			if !known {
@@ -548,7 +513,6 @@ func (c *contract) sameForm(at string, real, want any) {
 	}
 }
 
-// plainNumber: plain makes an int of some numbers.
 func plainNumber(v any) any {
 	if n, ok := v.(int); ok {
 		return json.Number(fmt.Sprint(n))
@@ -556,7 +520,6 @@ func plainNumber(v any) any {
 	return v
 }
 
-// likeTheServer asks for what the server here can answer in part.
 func (c *contract) likeTheServer(bot domain.Bot) {
 	own := "/api/bots/" + bot.ID
 
@@ -591,7 +554,6 @@ func (c *contract) likeTheServer(bot domain.Bot) {
 	c.getLike("/api/ntfy", "/api/ntfy", filled(ntfy.View{}))
 }
 
-// allowed makes requests of a bot that the user has said yes to.
 func (c *contract) allowed(bot domain.Bot, command string, n int) {
 	for range n {
 		c.must(c.app.Store.CreateApprovalRequest(c.ctx, domain.ApprovalRequest{ID: domain.NewID(), BotID: bot.ID, ThreadID: bot.ThreadID, Title: "Run", Kind: "execute", Preview: &command,
@@ -603,7 +565,7 @@ func TestContractAnswers(t *testing.T) {
 	c := newContract(t, nil)
 	st, ctx := c.app.Store, c.ctx
 	bot := c.createBot("Ada", nil)
-	c.until("the next millisecond", func() bool { return domain.Now().After(bot.CreatedAt) }) // the list goes by time
+	c.until("the next millisecond", func() bool { return domain.Now().After(bot.CreatedAt) })
 	other := c.createBot("Bob", nil)
 	var group domain.Group
 	c.do("POST", "/api/groups", map[string]any{"name": "Team", "memberIds": []string{bot.ID, other.ID}}, 201, &group)
@@ -622,7 +584,6 @@ func TestContractAnswers(t *testing.T) {
 	c.get("/api/bots/{}/instructions/history", "/api/bots/"+bot.ID+"/instructions/history")
 	c.get("/api/bots/{}/commands", "/api/bots/"+bot.ID+"/commands")
 
-	// Items of every kind, in a thread of their own order.
 	samples := itemSamples()
 	for _, kind := range slices.Sorted(maps.Keys(samples)) {
 		it := domain.Item{ID: domain.NewID(), ThreadID: other.ThreadID, TurnID: domain.Ptr(domain.NewID()), Kind: kind, Status: domain.ItemDone, CreatedAt: someTime, UpdatedAt: someTime,
@@ -743,7 +704,27 @@ func TestContractAnswers(t *testing.T) {
 	compare(t, "words.json", domainWords(t))
 }
 
-// full keeps answers with the parts that the real ones here do not have.
+func TestContractSharedRules(t *testing.T) {
+	kinds := func(sql string) []string {
+		var out []string
+		for _, m := range regexp.MustCompile(`'(\w+)'`).FindAllStringSubmatch(sql, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	compare(t, "shared-rules.json", map[string]any{
+		"approvalKindWithALastingYes": approvals.KindSite,
+		"toolsWithALastingYes":        approvals.ToolsWithALastingYes,
+		"unreadKinds":                 kinds(store.UnreadKinds),
+		"kindsThatCanBeQuiet":         kinds(store.KindsThatCanBeQuiet),
+		"maxAudioPiece":               meetings.MaxChunk,
+		"maxQuote":                    engine.ReplyPartRunes,
+		"maxQuotes":                   engine.MaxQuotes,
+		"teachVoiceSeconds":           voice.TeachLimit.Seconds(),
+		"waitingForAnswer":            engine.WaitingForAnswer,
+	})
+}
+
 func (c *contract) full(bot domain.Bot) {
 	c.sample("/api/tasks/{} full", struct {
 		domain.Task
@@ -756,7 +737,6 @@ func (c *contract) full(bot domain.Bot) {
 	c.sample("/api/decisions/{} full", filled(domain.AutoDecision{}))
 }
 
-// first returns the id of the first thing in a list.
 func (c *contract) first(method, path string) string {
 	c.t.Helper()
 	var l []struct {
@@ -840,7 +820,7 @@ func (c *contract) seedRoutines(bot domain.Bot) {
 
 func (c *contract) seedApprovals(bot domain.Bot) {
 	st, ctx := c.app.Store, c.ctx
-	rule := filled(domain.ApprovalRule{BotID: &bot.ID, EndedAt: domain.Ptr(time.Now())}) // one that ended long ago is gone
+	rule := filled(domain.ApprovalRule{BotID: &bot.ID, EndedAt: domain.Ptr(time.Now())})
 	c.must(st.CreateRule(ctx, rule))
 	ar := filled(domain.ApprovalRequest{BotID: bot.ID, ThreadID: bot.ThreadID, State: domain.ApprovalPending, RuleID: &rule.ID, ExpiresAt: domain.Ptr(time.Now().Add(time.Hour))})
 	c.must(st.CreateApprovalRequest(ctx, ar))
@@ -900,7 +880,6 @@ func (c *contract) seedMeetings(bot domain.Bot) {
 	c.answers["GET /api/meetings?q="] = c.plain(c.do("GET", "/api/meetings?q=squirrels", nil, 200, nil))
 	c.get("/api/meetings/{}", "/api/meetings/"+m.ID)
 	c.get("/api/meetings/{}/transcript", "/api/meetings/"+m.ID+"/transcript")
-	// The rest depends on Docker and calendars.
 	c.sample("/api/meetings/setup", filled(meetings.Setup{Joiner: joiner}))
 	c.sample("/api/meetings/upcoming", map[string]any{"events": []meetings.Upcoming{filled(meetings.Upcoming{})}, "sources": []meetings.CalendarSource{filled(meetings.CalendarSource{})}})
 	c.sample("/api/meetings/{}/audio/{}", map[string]any{"received": 3})
@@ -924,8 +903,6 @@ func (c *contract) seedChief(bot domain.Bot) {
 	c.must(c.app.Apple.SetGrants(ctx, bot.ID, []string{apple.Calendar}))
 	c.get("/api/apple", "/api/apple")
 }
-
-// --- the events ---
 
 func TestContractEvents(t *testing.T) {
 	script := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -968,7 +945,6 @@ func TestContractEvents(t *testing.T) {
 	c.do("DELETE", "/api/groups/"+group.ID, nil, 204, nil)
 	c.do("DELETE", "/api/bots/"+bot.ID, nil, 204, nil)
 
-	// What the real server sent: the first of each type.
 	out := map[string]any{}
 	put := func(typ string, data any) {
 		out[typ] = c.plain(domain.MustJSON(map[string]any{"type": typ, "seq": 7, "data": data}))
@@ -987,7 +963,6 @@ func TestContractEvents(t *testing.T) {
 		}
 	}
 
-	// Things that the server sends as they are, with every field set.
 	for typ, v := range map[string]any{
 		"bot.updated": filled(domain.Bot{}), "group.updated": filled(domain.Group{}), "item.created": filled(domain.Item{Kind: domain.KindUserMessage, Data: domain.MustJSON(filled(domain.UserMessageData{}))}),
 		"item.updated": filled(domain.Item{Kind: domain.KindToolCall, Data: domain.MustJSON(filled(domain.ToolCallData{}))}), "approval.requested": filled(domain.ApprovalRequest{State: domain.ApprovalPending}), "approval.resolved": filled(domain.ApprovalRequest{}),
@@ -1002,8 +977,6 @@ func TestContractEvents(t *testing.T) {
 	} {
 		put(typ, v)
 	}
-	// How busy a bot is in the first of these is a matter of luck; the server
-	// must have sent the same fields.
 	for typ, v := range map[string]map[string]any{
 		"bot.status": {"botId": domain.NewID(), "status": filled(domain.BotStatus{})}, "group.status": {"groupId": domain.NewID(), "status": filled(domain.GroupStatus{})},
 		"side.updated": {"botId": domain.NewID(), "side": filled(domain.SideChat{})},

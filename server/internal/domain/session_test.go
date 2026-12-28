@@ -2,7 +2,6 @@ package domain
 
 import "testing"
 
-// The texts are in the databases and the bot tokens of released servers.
 func TestSessionText(t *testing.T) {
 	for text, s := range map[string]Session{
 		"01BOT":              ChatSession("01BOT"),

@@ -1,17 +1,12 @@
 import Foundation
 
-/// How cells read, and how typed text becomes a cell. The rules are those of
-/// the server (internal/pages/cells.go), which checks every value again.
 public enum DataCells {
-    /// Lower case, single spaces: how names are compared.
     static func fold(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
 
-    /// A number as the server writes it, without grouping: 1250.5
     static func plain(_ n: Double) -> String {
         n.rounded() == n && abs(n) < 1e15 ? String(Int64(n)) : "\(n)"
     }
 
-    /// The value as filters and exports read it.
     public static func text(_ column: PageColumn, _ value: JSONValue?) -> String {
         guard let value, !value.isNull else { return "" }
         switch (column.type, value) {
@@ -24,7 +19,6 @@ public enum DataCells {
         }
     }
 
-    /// The value as people read it: "€1,250.50", "22 Dec 2026, 15:30", "acme.com".
     public static func display(_ column: PageColumn, _ value: JSONValue?, now: Date = .now) -> String {
         guard let value, !value.isNull else { return "" }
         switch (column.type, value) {
@@ -39,7 +33,6 @@ public enum DataCells {
     public static func number(_ n: Double, unit: String?) -> String {
         let s = n.formatted(.number.precision(.fractionLength(0...4)))
         guard let unit, !unit.isEmpty else { return s }
-        // Money as the user's region writes it: €1,450 or 1.450 €.
         if let code = ["$": "USD", "£": "GBP", "€": "EUR", "¥": "JPY", "EUR": "EUR", "USD": "USD"][unit] {
             return n.formatted(.currency(code: code).presentation(.narrow).precision(.fractionLength(n.rounded() == n ? 0 : 2)))
         }
@@ -53,9 +46,6 @@ public enum DataCells {
         return t
     }
 
-    // MARK: Dates: "2026-12-22" or "2026-12-22T15:30", on the user's clock
-
-    /// A calendar for day arithmetic. Days are the user's; no zone is stored.
     public static var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = .current
@@ -80,11 +70,8 @@ public enum DataCells {
         return (date, parts.count == 2)
     }
 
-    /// A date as cells store it, so that the two compare: "2026-12-22 9:30"
-    /// is "2026-12-22T09:30". nil when it is none.
     static func storedDate(_ typed: String) -> String? {
         let s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        // With a zone, it is a moment; cells have the user's clock.
         if let moment = RFC3339.parse(s) { return dayTime(moment) }
         guard let m = s.wholeMatch(of: /(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}:\d{2})(?::[0-5]\d)?)?/) else { return nil }
         var stored = String(m.1)
@@ -111,11 +98,8 @@ public enum DataCells {
         return hasTime ? day + ", " + d.formatted(date: .omitted, time: .shortened) : day
     }
 
-    // MARK: Typed text
-
     public struct Invalid: Error, Equatable { public var message: String }
 
-    /// The text to start editing a value with.
     public static func editText(_ column: PageColumn, _ value: JSONValue?, locale: Locale = .current) -> String {
         guard let value, !value.isNull else { return "" }
         if column.type == .number, let n = value.doubleValue {
@@ -125,7 +109,6 @@ public enum DataCells {
         return text(column, value)
     }
 
-    /// Typed text as a cell; nil empties it.
     public static func parse(_ column: PageColumn, _ typed: String, locale: Locale = .current) throws(Invalid) -> JSONValue? {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return nil }
@@ -164,7 +147,6 @@ public enum DataCells {
         t = t.filter { !$0.isWhitespace && !"€$£¥%'’".contains($0) }
         guard !t.isEmpty, t.allSatisfy({ $0.isNumber || ".,+-eE".contains($0) }) else { return nil }
         let dec = locale.decimalSeparator ?? ".", other = dec == "," ? "." : ","
-        // "1.250,50": the other mark only groups, when it stands before groups of three.
         let parts = t.components(separatedBy: dec)
         if parts.count <= 2 {
             let groups = parts[0].components(separatedBy: other)
@@ -178,7 +160,6 @@ public enum DataCells {
         return n
     }
 
-    /// Only http, https and mailto addresses are links.
     public static func cleanLink(_ s: String) -> String? {
         if s.range(of: #"^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$"#, options: .regularExpression) != nil { return "mailto:" + s }
         var t = s
@@ -191,13 +172,11 @@ public enum DataCells {
         }
     }
 
-    /// The web or mail address of a link cell, safe to open.
     public static func url(_ value: JSONValue?) -> URL? {
         guard let s = value?.stringValue, let clean = cleanLink(s) else { return nil }
         return URL(string: clean)
     }
 
-    /// Names a row: its first text cell, else its first cell with a value.
     public static func title(_ row: PageDataRow, _ columns: [PageColumn]) -> String {
         for textOnly in [true, false] {
             for c in columns where !c.deleted && (!textOnly || c.type == .text || c.type == .person) {
@@ -208,7 +187,6 @@ public enum DataCells {
         return String(localized: "Empty row")
     }
 
-    /// The column whose cell names a row.
     public static func titleColumn(_ columns: [PageColumn]) -> PageColumn? {
         let live = columns.filter { !$0.deleted }
         return live.first { $0.type == .text } ?? live.first { $0.type == .person } ?? live.first

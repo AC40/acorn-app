@@ -15,11 +15,10 @@ import (
 	"acorn/internal/domain"
 )
 
-// client is the paired device of the tests: a failed call ends the test.
 type client struct {
 	*acornclient.Client
 	*acornclient.Recorder
-	streamed sync.Map // the ids of the items whose text arrived in pieces
+	streamed sync.Map
 }
 
 func (c *client) onEvent(ev acornclient.Event) {
@@ -31,7 +30,6 @@ func (c *client) onEvent(ev acornclient.Event) {
 	c.Add(ev)
 }
 
-// Must is Do that fails the test.
 func (c *client) Must(t *testing.T, method, path string, body, out any) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -50,7 +48,6 @@ func (c *client) Items(t *testing.T, threadID string) []domain.Item {
 	return items
 }
 
-// Post sends a user message without waiting.
 func (c *client) Post(t *testing.T, bot domain.Bot, text string) domain.Item {
 	t.Helper()
 	var it domain.Item
@@ -58,14 +55,12 @@ func (c *client) Post(t *testing.T, bot domain.Bot, text string) domain.Item {
 	return it
 }
 
-// Send posts a user message and waits for the turn it starts to finish.
 func (c *client) Send(t *testing.T, bot domain.Bot, text string) acornclient.Turn {
 	t.Helper()
 	mark := c.Mark()
 	return c.WaitTurnOfItem(t, bot, c.Post(t, bot, text).ID, mark)
 }
 
-// WaitTurnOfItem waits for the turn that an input item starts, and for its end.
 func (c *client) WaitTurnOfItem(t *testing.T, bot domain.Bot, itemID string, mark int) acornclient.Turn {
 	t.Helper()
 	deadline := time.Now().Add(turnWait)
@@ -76,7 +71,6 @@ func (c *client) WaitTurnOfItem(t *testing.T, bot domain.Bot, itemID string, mar
 	return c.WaitTurn(t, bot, turnID, mark, time.Until(deadline))
 }
 
-// WaitTurn waits for the end of a turn and collects its items.
 func (c *client) WaitTurn(t *testing.T, bot domain.Bot, turnID string, mark int, timeout time.Duration) acornclient.Turn {
 	t.Helper()
 	status, ok := c.WaitTurnEnd(t.Context(), turnID, mark, timeout)

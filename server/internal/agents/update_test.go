@@ -34,7 +34,6 @@ func TestNewerVersion(t *testing.T) {
 	}
 }
 
-// goodAgent answers initialize and session/new; it goes on until its input ends.
 const goodAgent = `#!/bin/sh
 while read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -48,15 +47,13 @@ done
 
 const brokenAgent = "#!/bin/sh\necho 'no such module' >&2\nexit 1\n"
 
-// updateRig is a service with one agent, "x" unless id says otherwise, whose
-// newest version can change.
 type updateRig struct {
 	*Service
 	t    *testing.T
 	id   string
 	mu   sync.Mutex
 	auto bool
-	news []string // ids of OnUpdated
+	news []string
 	srv  *httptest.Server
 	body map[string][]byte
 }
@@ -80,7 +77,6 @@ func newUpdateRig(t *testing.T) *updateRig {
 	return r
 }
 
-// installNow installs the newest version and waits for it.
 func (r *updateRig) installNow() {
 	r.t.Helper()
 	a, _ := r.find(context.Background(), r.id)
@@ -89,7 +85,6 @@ func (r *updateRig) installNow() {
 	}
 }
 
-// release makes version the newest one.
 func (r *updateRig) release(version, script string) {
 	r.mu.Lock()
 	r.body[version] = tarGz(r.t, map[string]string{"agent": script})
@@ -159,7 +154,7 @@ func TestUpdateKeepsTheVersionInUse(t *testing.T) {
 		t.Fatalf("the version of the running bot is gone: %v", v)
 	}
 	bot.Close()
-	bot.Close() // once more does no harm
+	bot.Close()
 	waitFor(t, func() bool { v := r.versions(); return len(v) == 1 && v[0] == "v-1.1.0" })
 }
 
@@ -185,7 +180,6 @@ func TestFailedUpdateChangesNothing(t *testing.T) {
 	}
 }
 
-// Agents that an earlier Acorn installed straight into the folder.
 func TestUpdateOfAFlatInstall(t *testing.T) {
 	r, ctx := newUpdateRig(t), context.Background()
 	dir := r.agentDir("x")
@@ -233,12 +227,12 @@ func TestAutoUpdateWaitsADay(t *testing.T) {
 	r.mu.Lock()
 	r.auto = true
 	r.mu.Unlock()
-	r.release("1.2.0", brokenAgent) // the day starts again
+	r.release("1.2.0", brokenAgent)
 	r.updateDue(ctx, now.Add(26*time.Hour))
 	if v := r.info(); v.UpdateError != nil {
 		t.Fatal("tried on the first day")
 	}
-	for i := range 4 { // tried twice, a day apart
+	for i := range 4 {
 		r.updateDue(ctx, now.Add(time.Duration(51+25*i)*time.Hour))
 	}
 	if v := r.info(); v.InstalledVersion != "1.0.0" || v.UpdateError == nil {
@@ -308,8 +302,6 @@ func TestStoppedToolLeavesNoPrograms(t *testing.T) {
 	}
 }
 
-// A manifest whose program lies elsewhere (a copied data folder) does not say
-// which version is in use.
 func TestPruneKeepsWhatItCannotJudge(t *testing.T) {
 	r := newUpdateRig(t)
 	os.MkdirAll(filepath.Join(r.agentDir("x"), "v-1.0.0"), 0o755)

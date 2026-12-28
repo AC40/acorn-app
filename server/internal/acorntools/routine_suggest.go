@@ -11,9 +11,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// suggestTool offers a routine as a card. Nothing is made until the user
-// presses Add, so a watched command needs no approval of its own here: the
-// card shows the command.
 func (p *Provider) suggestTool(scheduleSchema, triggersSchema, notifyEnum map[string]any) tools.Tool {
 	type args struct {
 		Name     string       `json:"name"`
@@ -71,7 +68,6 @@ func (p *Provider) suggestTool(scheduleSchema, triggersSchema, notifyEnum map[st
 	}
 }
 
-// suggestedBefore says why a routine must not be suggested (again).
 func (p *Provider) suggestedBefore(ctx context.Context, bot domain.Bot, name string) string {
 	if rs, err := p.Store.Routines(ctx, bot.ID); err == nil {
 		for _, r := range rs {

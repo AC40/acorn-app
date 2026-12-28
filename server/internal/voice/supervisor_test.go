@@ -42,7 +42,6 @@ func script(t *testing.T, path, text string) {
 	}
 }
 
-// clearEnv takes the variables of the machine away.
 func clearEnv(t *testing.T) {
 	for _, k := range []string{"ACORN_VOICE_PORT", "ACORN_LIVEKIT_URL", "ACORN_LIVEKIT_CLIENT_URL", "ACORN_LIVEKIT_KEY", "ACORN_LIVEKIT_SECRET", "ACORN_LIVEKIT_BIN"} {
 		t.Setenv(k, "")
@@ -50,7 +49,6 @@ func clearEnv(t *testing.T) {
 	t.Setenv("ACORN_VOICE_NODE_IP", "192.0.2.7")
 }
 
-// wanting is the store of a server whose user wants calls: it has a key.
 func wanting(t *testing.T) *store.Store {
 	t.Helper()
 	st := emptyStore(t)
@@ -74,8 +72,6 @@ func pids(t *testing.T, file string) []int {
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
-// The worker crashes while Acorn runs: the apps see why, it starts again by
-// itself, and nothing of it is left when the server stops.
 func TestWorkerIsStartedAgainAfterACrash(t *testing.T) {
 	clearEnv(t)
 	data := t.TempDir()
@@ -87,7 +83,6 @@ func TestWorkerIsStartedAgainAfterACrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The packages are there already, so nothing is installed.
 	stamp, err := s.writeAgent()
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +138,6 @@ wait`)
 	})
 }
 
-// A program that cannot start is tried again, less and less often.
 func TestProcessThatCannotStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -170,7 +164,6 @@ func TestProcessThatCannotStart(t *testing.T) {
 func TestSetupThatFails(t *testing.T) {
 	clearEnv(t)
 	data := t.TempDir()
-	// LiveKit elsewhere: only the worker is set up here.
 	t.Setenv("ACORN_LIVEKIT_URL", "wss://calls.example.com")
 	if _, _, _, err := NewSupervisor(SupervisorOptions{Store: wanting(t), DataDir: data}); err == nil {
 		t.Error("took a LiveKit server without its key")
@@ -181,14 +174,13 @@ func TestSetupThatFails(t *testing.T) {
 	if err != nil || conf.ClientURL != "wss://calls.example.com" || s.ownLK {
 		t.Fatalf("%+v %v", conf, err)
 	}
-	// A Python without its packages, and an installer that fails.
 	script(t, s.venvPython(), `exit 0`)
 	bin := t.TempDir()
 	script(t, filepath.Join(bin, "uv"), `echo "Downloading" >&2; echo "no space left on device" >&2; exit 1`)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
-	go func() { s.Run(ctx); close(ended) }() // it tries again until the server stops
+	go func() { s.Run(ctx); close(ended) }()
 	defer func() { cancel(); <-ended }()
 	until(t, "an error", func() bool { return s.Status().State == "error" })
 	if st := s.Status(); st.State != "error" || st.Hint == nil || !strings.Contains(*st.Hint, "no space left on device") {
@@ -199,7 +191,6 @@ func TestSetupThatFails(t *testing.T) {
 	}
 }
 
-// Without anybody who wants calls, nothing is downloaded or started.
 func TestWaitsUntilCallsAreWanted(t *testing.T) {
 	clearEnv(t)
 	s, _, _, err := NewSupervisor(SupervisorOptions{Store: emptyStore(t), DataDir: t.TempDir(), Log: silent})
@@ -229,7 +220,6 @@ func TestKeysAndAddresses(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("the file with the keys: %v %v", fi, err)
 	}
-	// The next start keeps the keys of LiveKit, and has a new secret for the worker.
 	_, again, secret2, _ := NewSupervisor(SupervisorOptions{Store: wanting(t), DataDir: data, Domain: "acorn.example.com", Log: silent})
 	if again.APIKey != conf.APIKey || again.APISecret != conf.APISecret || secret == secret2 || len(secret) < 32 {
 		t.Error("keys after a restart")
@@ -237,7 +227,6 @@ func TestKeysAndAddresses(t *testing.T) {
 	if again.ClientURL != "wss://acorn.example.com" {
 		t.Errorf("with a domain, apps join at %s", again.ClientURL)
 	}
-	// A file that was cut off is replaced.
 	if err := os.WriteFile(path, []byte(`{"key":"x"`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +239,6 @@ func TestKeysAndAddresses(t *testing.T) {
 	}
 }
 
-// Behind a domain, LiveKit's own port must not be open to the world.
 func TestLiveKitListensAtHomeWithADomain(t *testing.T) {
 	s := &Supervisor{lkPorts: lkPorts{7880, 7881, 7882}, nodeIP: "192.0.2.7", lk: LiveKit{APIKey: "k", APISecret: "s"}}
 	if c := s.livekitConfig(); strings.Contains(c, "bind_addresses") || !strings.Contains(c, "node_ip: 192.0.2.7\n") || !strings.Contains(c, "  k: s\n") {
@@ -284,10 +272,8 @@ func TestLogs(t *testing.T) {
 	}
 }
 
-// A setup that fails once (no internet) is tried again without a restart.
 func TestSetupTriesAgain(t *testing.T) {
 	bin, data := t.TempDir(), t.TempDir()
-	// The first run fails. Later ones make a "Python" that just waits.
 	script(t, filepath.Join(bin, "uv"), `
 if [ ! -e "$0.tried" ]; then : > "$0.tried"; exit 1; fi
 [ "$1" != venv ] || { mkdir -p "$4/bin"; printf '#!/bin/sh\ncase "$*" in *download-files*) exit 0;; esac\nexec sleep 60\n' > "$4/bin/python"; chmod 700 "$4/bin/python"; }
@@ -312,8 +298,6 @@ if [ ! -e "$0.tried" ]; then : > "$0.tried"; exit 1; fi
 	})
 }
 
-// The hint in the settings is the cause, which a program tells last, and not
-// one of the progress lines before it.
 func TestSetupTellsTheCause(t *testing.T) {
 	s := &Supervisor{dir: t.TempDir(), log: silent}
 	if err := os.Mkdir(filepath.Join(s.dir, "agent"), 0o700); err != nil {

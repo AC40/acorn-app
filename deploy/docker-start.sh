@@ -1,6 +1,4 @@
 #!/bin/sh
-# Starts Acorn in the container. Without a working sandbox a bot could read all
-# data of the server, so it does not start then.
 set -eu
 mkdir -p "$HOME"
 if [ "${ACORN_SANDBOX:-bwrap}" != off ] && ! bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc --tmpfs /tmp true 2>/tmp/bwrap.log; then

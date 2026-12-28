@@ -55,7 +55,6 @@ func TestPermissionsOver(t *testing.T) {
 	}
 }
 
-// A bot cannot make another one that reaches more than itself.
 func TestPermissionsWithin(t *testing.T) {
 	list := func(s ...string) BotPermissions {
 		return BotPermissions{Network: true, Internet: InternetSites, Sites: s}

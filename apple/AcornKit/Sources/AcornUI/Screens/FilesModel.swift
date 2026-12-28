@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// What a Files page shows and does: the open folder, a search in it, and
-/// files on their way to the server. `FilesView` draws it.
 @MainActor @Observable
 final class FilesModel {
     struct Folder: Hashable {
@@ -10,10 +8,8 @@ final class FilesModel {
         var path: String
     }
 
-    /// What is known of a folder. The files stay when a refresh fails.
     private struct Contents {
         var folder: Folder
-        /// Nil until the first answer.
         var files: [FileEntry]?
         var error: AcornError?
     }
@@ -21,11 +17,9 @@ final class FilesModel {
     struct Search: Hashable {
         var folder: Folder
         var words: String
-        /// Also in the text of the files, not only in their names.
         var readsText: Bool
     }
 
-    /// The last answer, with the search it belongs to.
     struct Found {
         var search: Search
         var answer: Result<FileSearchPage, AcornError>
@@ -33,7 +27,6 @@ final class FilesModel {
 
     enum Transfer {
         case running(FileUpload)
-        /// It would replace files, so it waits for the user.
         case asks(FileUpload)
     }
 
@@ -50,10 +43,6 @@ final class FilesModel {
         contents = Contents(folder: folder)
     }
 
-    // MARK: The folder
-
-    /// Nil while the open folder loads: the files of another one must not
-    /// stand under its name.
     var files: [FileEntry]? { contents.folder == folder ? contents.files : nil }
     var error: AcornError? { contents.folder == folder ? contents.error : nil }
     var isEmpty: Bool { files?.isEmpty ?? true }
@@ -62,10 +51,7 @@ final class FilesModel {
         let wanted = folder
         if contents.folder != wanted || contents.files == nil { contents = Contents(folder: wanted) }
         do {
-            // Like Finder: names that start with a dot (an agent's settings
-            // and caches in a bot's folder) are not shown.
             let list = try await api.files(root: wanted.root, path: wanted.path).filter { !$0.name.hasPrefix(".") }
-            // An answer for the folder before.
             guard wanted == folder else { return }
             contents = Contents(folder: wanted, files: list)
         } catch {
@@ -75,17 +61,12 @@ final class FilesModel {
         }
     }
 
-    /// The files of the folder in their order.
     func shown(_ listing: FileListing, _ kind: FileKind?) -> [FileEntry] {
         sortedFiles.answer(Order(list: files ?? [], listing: listing, kind: kind)) { o in
             o.listing.sorted(o.list.filter { $0.isDir || o.kind?.contains($0) ?? true })
         }
     }
 
-    // MARK: Search
-
-    /// With other words the last answer stays until the new one is there. In
-    /// another folder it would be wrong.
     func found(for search: Search) -> Found? { found?.search.folder == search.folder ? found : nil }
 
     func find(_ search: Search, _ api: APIClient) async {
@@ -95,12 +76,10 @@ final class FilesModel {
         do {
             answer = .success(try await api.searchFiles(root: search.folder.root, search.words, contents: search.readsText, path: search.folder.path))
         } catch { answer = .failure(AcornError.from(error)) }
-        // Another search came after this one.
         guard wanted == search, !Task.isCancelled else { return }
         found = Found(search: search, answer: answer)
     }
 
-    /// Found files in the chosen order, those with the words in their name first.
     func shown(_ hits: [FileHit], _ listing: FileListing, _ kind: FileKind?) -> [FileHit] {
         sortedHits.answer(Order(list: hits, listing: listing, kind: kind)) { o in
             let by = Dictionary(o.list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -109,13 +88,9 @@ final class FilesModel {
         }
     }
 
-    // MARK: Uploads
-
     var uploading: FileUpload? { if case .running(let u) = transfer { u } else { nil } }
     var asking: FileUpload? { if case .asks(let u) = transfer { u } else { nil } }
 
-    /// Uploads to a folder of this place, or to the one that is open now, also
-    /// when the user goes on to another one meanwhile. Asks before it replaces something.
     func add(_ urls: [URL], to path: String? = nil, _ store: AcornStore) async {
         guard !urls.isEmpty else { return }
         guard uploading == nil else {
@@ -158,15 +133,12 @@ final class FilesModel {
     }
 }
 
-/// What the order of a list depends on.
 private struct Order<Element: Equatable>: Equatable {
     var list: [Element]
     var listing: FileListing
     var kind: FileKind?
 }
 
-/// The last answer to a question. To sort a long folder takes a while, and the
-/// page asks for the same order each time it is drawn, also for a click.
 private struct Remembered<Question: Equatable, Answer> {
     private var last: (question: Question, answer: Answer)?
 
@@ -178,12 +150,10 @@ private struct Remembered<Question: Equatable, Answer> {
     }
 }
 
-/// Files on their way to one folder.
 struct FileUpload: Hashable {
     var urls: [URL]
     var root: FileRoot
     var path: String
-    /// Names the folder has already.
     var taken: [String] = []
     var done = 0
 
@@ -200,7 +170,6 @@ struct FileUpload: Hashable {
         taken.count == 1 ? String(localized: "Replace “\(taken[0])”?") : String(localized: "Replace \(taken.count) files?")
     }
 
-    /// Reads the file beside the main thread: it can be large.
     @concurrent static func read(_ url: URL) async throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }

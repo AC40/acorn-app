@@ -19,18 +19,16 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// request is what a server of the test got.
 type request struct {
 	host, auth, text string
 	at               time.Time
 }
 
-// servers is every ntfy server there is. They work until answer says else.
 type servers struct {
 	mu     sync.Mutex
 	got    []request
-	status map[string]int // by host
-	slow   time.Duration  // until each answer
+	status map[string]int
+	slow   time.Duration
 }
 
 func (f *servers) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -38,7 +36,7 @@ func (f *servers) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
 		return nil, err
 	}
-	time.Sleep(f.slow) // on the clock of the test
+	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, request{r.URL.Host, r.Header.Get("Authorization"), m.Message, time.Now()})
@@ -71,7 +69,6 @@ func openStore(t *testing.T) *store.Store {
 	return st
 }
 
-// newService is on, with server a.example and its token.
 func newService(t *testing.T) (*Service, *servers) {
 	t.Helper()
 	s := New(Deps{Store: openStore(t), Bus: events.NewBus(10), Log: slog.New(slog.DiscardHandler),
@@ -110,7 +107,6 @@ func event(typ string, data any) events.Event {
 	return events.Event{Type: typ, Data: domain.MustJSON(data)}
 }
 
-// running runs the service in a bubble of time until the test ends.
 func running(t *testing.T, f func(t *testing.T, s *Service, web *servers)) {
 	synctest.Test(t, func(t *testing.T) {
 		s, web := newService(t)
@@ -151,7 +147,6 @@ func TestGivesUpAndSaysWhy(t *testing.T) {
 		if len(web.requests()) != 3 || !strings.Contains(problem(t, s), "error 503") {
 			t.Errorf("%+v, problem %q", web.requests(), problem(t, s))
 		}
-		// A refusal is an answer: asking again does not help.
 		web.answer("a.example", 403)
 		s.Bus.Publish(events.TypeNotification, domain.Notification{ID: "2", CreatedAt: time.Now()})
 		time.Sleep(time.Hour)
@@ -162,7 +157,6 @@ func TestGivesUpAndSaysWhy(t *testing.T) {
 	})
 }
 
-// A message that waits for its next try belongs to the settings before.
 func TestANewTokenNeverGoesToTheOldServer(t *testing.T) {
 	running(t, func(t *testing.T, s *Service, web *servers) {
 		web.answer("a.example", 503)
@@ -187,7 +181,6 @@ func TestANewTokenNeverGoesToTheOldServer(t *testing.T) {
 	})
 }
 
-// The phone does not ring for each hour that the server was away.
 func TestOldMessagesAreNotSent(t *testing.T) {
 	running(t, func(t *testing.T, s *Service, web *servers) {
 		web.answer("a.example", 503)
@@ -196,14 +189,12 @@ func TestOldMessagesAreNotSent(t *testing.T) {
 		}
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		// The third was next after 130 seconds.
 		if n := len(web.requests()); n != 6 {
 			t.Errorf("%d requests for four messages", n)
 		}
 	})
 }
 
-// What a slow answer of the server before says is no problem of the new one.
 func TestAProblemOfTheServerBeforeIsNotShown(t *testing.T) {
 	running(t, func(t *testing.T, s *Service, web *servers) {
 		web.answer("a.example", 403)
@@ -237,7 +228,6 @@ func TestARefusedChangeChangesNothing(t *testing.T) {
 	}
 }
 
-// A write that fails halfway leaves no token beside a server it is not for.
 func TestAChangeThatCannotBeSavedKeepsTokensApart(t *testing.T) {
 	s, web := newService(t)
 	if _, err := s.Store.DB().Exec(`CREATE TRIGGER full BEFORE UPDATE ON settings WHEN NEW.key = 'ntfy' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
@@ -275,13 +265,12 @@ func TestSettingsThatCannotBeReadAreNotReplaced(t *testing.T) {
 	}
 }
 
-// Which news go out, by what the user chose.
 func TestOnlyWhatTheUserWants(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		in   Input
 		ev   events.Event
-		used bool // an app is in use
+		used bool
 		want int
 	}{
 		{"a note", Input{}, noteEvent("loud"), false, 1},
@@ -300,7 +289,6 @@ func TestOnlyWhatTheUserWants(t *testing.T) {
 			if len(s.queue) != c.want {
 				t.Errorf("%d messages", len(s.queue))
 			}
-			// The user sees the test in each case.
 			if _, err := s.Test(t.Context()); err != nil || len(web.requests()) != 1 {
 				t.Errorf("the test: %v %v", web.requests(), err)
 			}
@@ -321,10 +309,25 @@ func TestAFullQueueDoesNotStopTheEvents(t *testing.T) {
 func TestATokenThatCannotBeOpenedIsNotLeftOut(t *testing.T) {
 	s, web := newService(t)
 	sealed := string(domain.MustJSON([]byte("sealed by another key")))
-	if err := s.Store.SetSetting(t.Context(), tokenKey, sealed); err != nil {
+	if _, err := s.Store.DB().Exec(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, tokenKey, sealed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Test(t.Context()); err == nil || !strings.Contains(err.Error(), "Enter it again") || len(web.requests()) != 0 {
 		t.Errorf("%v %v", err, web.requests())
+	}
+}
+
+func TestATurnThatRunsWhenNtfyIsTurnedOnIsTold(t *testing.T) {
+	s, _ := newService(t)
+	st := chats(t)
+	s.Store = st
+	say(t, st, "home", "turn", spoken("i1", "Done", nil))
+	turn := turnEvent{ThreadID: "home", BotID: "clover", TurnID: "turn", Trigger: domain.TurnByUser}
+	set(t, s, Input{Enabled: domain.Ptr(false)})
+	s.handle(t.Context(), event(events.TypeTurnStarted, turn))
+	set(t, s, Input{Enabled: domain.Ptr(true)})
+	s.handle(t.Context(), event(events.TypeTurnCompleted, turn))
+	if len(s.queue) != 1 {
+		t.Fatalf("%d messages", len(s.queue))
 	}
 }

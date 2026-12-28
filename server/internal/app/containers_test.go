@@ -28,7 +28,7 @@ func TestContainersReachOnlyTheMeetingsRoute(t *testing.T) {
 			t.Errorf("%s: %d, want %d", path, w.Code, want)
 		}
 	}
-	if ip := bridgeIP("lo"); ip != "127.0.0.1" && ip != "" { // "lo0" on a Mac
+	if ip := bridgeIP("lo"); ip != "127.0.0.1" && ip != "" {
 		t.Error(ip)
 	}
 	if bridgeIP("there-is-no-such-card") != "" {
@@ -36,7 +36,6 @@ func TestContainersReachOnlyTheMeetingsRoute(t *testing.T) {
 	}
 }
 
-// The door opens again after a fault, and a fault that stays is told once.
 func TestTheDoorForContainersOpensAgain(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -74,7 +73,7 @@ func TestTheDoorForContainersOpensAgain(t *testing.T) {
 		}
 	}
 	cancel()
-	go func() { // the one that opens while the test ends
+	go func() {
 		for range opened {
 		}
 	}()

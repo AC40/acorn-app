@@ -4,10 +4,8 @@ import Foundation
 import Testing
 @testable import AcornUI
 
-/// Which bot a control finds when the app knows only the list of last time.
 @Suite("The bot of a control")
 struct ControlBotTests {
-    /// The app after a start: the saved list is there and lacks the bot "pip".
     private func app(_ answer: ScriptedTransport.Answer) -> AppModel {
         let store = AcornStore(account: Fixtures.account, transport: ScriptedTransport(answers: ["GET /api/bots/bot_pip": answer]))
         store.restore(.init(bots: Fixtures.bots.filter { $0.id != "bot_pip" }))
@@ -34,7 +32,6 @@ struct ControlBotTests {
 
     @Test func withoutAChoiceItIsTheBotThatWasActiveLast() async throws {
         let app = AppModel(store: Fixtures.store())
-        // Nothing is loaded yet.
         await app.take(.talk(bot: ""))
         let store = try #require(app.store), last = try #require(store.bots.first)
         #expect(app.composerStart == ComposerStart(chat: last.id, kind: .call))

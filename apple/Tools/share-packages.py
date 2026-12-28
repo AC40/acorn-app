@@ -41,7 +41,6 @@ def libraries(folder: Path) -> dict:
             raise ValueError(f"{path} is not complete")
     if not found:
         raise ValueError(f"{folder} has no libraries")
-    # Swift makes the rest again from its own cache: it is small, and full of absolute paths.
     return {**state, "object": {**state["object"], "artifacts": found, "dependencies": [], "prebuilts": []}}
 
 
@@ -85,15 +84,14 @@ def give(folder: Path) -> bool:
         if checksums(libraries(shared)) == mine:
             return True
     except (OSError, ValueError, KeyError):
-        pass  # There is none yet, or it is broken.
+        pass
     shared.parent.mkdir(parents=True, exist_ok=True)
-    for left in shared.parent.glob(f".{shared.name}-*"):  # of a run that was ended
+    for left in shared.parent.glob(f".{shared.name}-*"):
         if time.time() - left.stat().st_mtime > 3600:
             shutil.rmtree(left, ignore_errors=True)
     work = Path(tempfile.mkdtemp(prefix=f".{shared.name}-", dir=shared.parent))
     try:
         clone(folder, work / "new")
-        # The paths in the state are those of the final place.
         state = (work / "new" / STATE).read_text()
         (work / "new" / STATE).write_text(state.replace(str((work / "new").resolve()), str(shared.parent.resolve() / shared.name)))
         if shared.exists():

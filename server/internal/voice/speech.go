@@ -11,21 +11,15 @@ import (
 	"acorn/internal/httpx"
 )
 
-// maxSpeech is how much text one request may turn into sound. The apps read
-// a long answer piece by piece.
 const maxSpeech = 3000
 
-// Speech is a piece of text as sound.
 type Speech struct {
 	Audio     []byte
-	Type      string // of Audio: "audio/mpeg" or "audio/wav"
+	Type      string
 	VoiceID   string
 	VoiceName string
 }
 
-// voiceFor is the voice of a bot: its own, or the one from Settings. Its own
-// model, speed and language stay those from Settings, and so does the
-// provider: a voice of another one is left aside.
 func voiceFor(set Settings, bot *domain.Bot) Settings {
 	if bot == nil || bot.Voice == nil || bot.Voice.ID == "" {
 		return set
@@ -36,8 +30,6 @@ func voiceFor(set Settings, bot *domain.Bot) Settings {
 	return set.withVoice(bot.Voice.ID, bot.Voice.Name)
 }
 
-// Speak reads text aloud, in the voice of a bot (nil = the voice from
-// Settings) or in voiceID of provider, when that is given.
 func (s *Service) Speak(ctx context.Context, text string, bot *domain.Bot, provider, voiceID string) (Speech, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -67,13 +59,12 @@ func (s *Service) Speak(ctx context.Context, text string, bot *domain.Bot, provi
 	return s.speak(ctx, set, Pronounce(text, terms))
 }
 
-// speak makes the sound with the provider in set.
 func (s *Service) speak(ctx context.Context, set Settings, text string) (Speech, error) {
 	if set.SpeakWith != ByElevenLabs {
 		return s.speakElsewhere(ctx, set, text)
 	}
 	in := map[string]any{"text": text, "model_id": set.Model}
-	if l := set.only(); l != "" && set.Model != "eleven_multilingual_v2" { // that model takes no language
+	if l := set.only(); l != "" && set.Model != "eleven_multilingual_v2" {
 		in["language_code"] = l
 	}
 	raw, _ := json.Marshal(in)

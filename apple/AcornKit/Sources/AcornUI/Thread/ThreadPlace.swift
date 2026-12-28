@@ -1,22 +1,16 @@
 import AcornKit
 import SwiftUI
 
-/// Which rows are on screen. Not observed: it changes on every scroll.
 @MainActor
 final class ThreadPlace {
     fileprivate(set) var visible: Set<String> = []
-    /// The question the last jump went to; it counts while it is on screen.
     var question: String?
 
-    /// The user's question before or after what is on screen, as an index
-    /// into the rows. nil: there is none.
     func next(_ by: Int, in rows: [ThreadRow]) -> Int? {
         let shown = rows.indices.filter { visible.contains(rows[$0].id) }
         let here = question.flatMap { q in visible.contains(q) ? rows.firstIndex { $0.id == q } : nil }
         if by < 0 {
-            // From the end the last question is the one on screen, if its start is out of sight.
             guard let from = here ?? shown.first else { return rows.lastIndex(where: \.isQuestion) }
-            // In the middle of an answer: its own question. At a question: the one before.
             return rows[..<from].lastIndex(where: \.isQuestion)
         }
         guard let from = here ?? shown.first else { return nil }
@@ -25,7 +19,6 @@ final class ThreadPlace {
 }
 
 extension ThreadRow {
-    /// A message the user wrote (not a mail that came in).
     var isQuestion: Bool {
         guard case .item(let item, _) = self, case .userMessage(let d) = item.payload else { return false }
         return d.source?.kind != .email
@@ -44,9 +37,6 @@ struct TrackPlace: ViewModifier {
     }
 }
 
-// MARK: - Width
-
-/// How wide the text of a chat may become (Mac).
 public enum ThreadWidth: String, CaseIterable, Identifiable, Sendable {
     case narrow, normal, wide, full
 
@@ -75,9 +65,7 @@ public enum ThreadWidth: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The width of the thread, the message field and the bars over it.
 struct ThreadWidthFrame: ViewModifier {
-    /// The bars reach a little further than the text.
     var beyond: CGFloat = 0
     @AppStorage(ThreadWidth.key) private var width: ThreadWidth = .normal
 
@@ -88,10 +76,6 @@ extension View {
     func threadWidth(beyond: CGFloat = 0) -> some View { modifier(ThreadWidthFrame(beyond: beyond)) }
 }
 
-// MARK: - Starters
-
-/// A few first messages for a bot nobody has written to yet. A tap puts the
-/// words into the message field; sending stays with the user.
 struct StarterPrompts: View {
     var bot: Bot
     @Environment(AppModel.self) private var app: AppModel?

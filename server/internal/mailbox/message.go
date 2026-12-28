@@ -32,59 +32,46 @@ import (
 
 const (
 	maxHeader  = 200_000
-	maxPlain   = 300_000 // bytes fetched of a plain text part
-	maxRich    = 800_000 // bytes fetched of an HTML part
-	maxMessage = 100_000 // characters kept of a mail
+	maxPlain   = 300_000
+	maxRich    = 800_000
+	maxMessage = 100_000
 )
 
-// File is a file in a mail.
 type File struct {
-	// Path is the place in the mail ("2.1").
 	Path     string `json:"path"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Encoding string `json:"encoding,omitempty"`
-	Size     int    `json:"size"` // as it is in the mail, so about a third more
-	// Inline files are pictures inside the text.
-	Inline bool `json:"inline,omitempty"`
+	Size     int    `json:"size"`
+	Inline   bool   `json:"inline,omitempty"`
 }
 
-// Message is a mail as Acorn keeps it.
 type Message struct {
-	UID   uint32
-	Flags []string
-	At    time.Time // when the server got it
-	// Key is the hash of the whole header block; the same mail has the same
-	// key in every folder.
+	UID       uint32
+	Flags     []string
+	At        time.Time
 	Key       string
 	MessageID string
 	InReplyTo string
 	Refs      []string
 	From, To  []string
 	Cc        []string
-	Bcc       []string // only a draft, or the user's own copy, has them
+	Bcc       []string
 	ReplyTo   []string
 	Subject   string
-	Date      time.Time // as written in the mail
-	Text      string    // everything, with quoted history
-	Cut       bool      // the text is longer than what is kept
+	Date      time.Time
+	Text      string
+	Cut       bool
 	Files     []File
-	// Forged: the server that got the mail says that it does not come from
-	// where its sender address says.
-	Forged bool
-	// Delivered are more addresses the mail came in for: an alias or a blind
-	// copy stands only in the headers the servers add.
+	Forged    bool
 	Delivered []string
-	// AutoReply: a program answered, not a person ("I am on vacation").
 	AutoReply bool
 }
 
-// Has reports a flag.
 func (m Message) Has(flag string) bool {
 	return slices.ContainsFunc(m.Flags, func(f string) bool { return strings.EqualFold(f, flag) })
 }
 
-// Event is the mail as triggers see it: the new text without history.
 func (m Message) Event(folder string) appevents.Mail {
 	e := appevents.Mail{ID: m.MessageID, From: strings.Join(m.From, ", "), To: m.To, Cc: m.Cc, Subject: m.Subject, Folder: folder, At: m.At, Forged: m.Forged,
 		Text: clip(mailtext.TrimQuoted(m.Text))}
@@ -99,18 +86,16 @@ func (m Message) Event(folder string) appevents.Mail {
 	return e
 }
 
-// part is a piece of a mail, from the server's description or from the mail
-// itself.
 type part struct {
 	path       string
-	kind       string // "text/plain"
+	kind       string
 	params     map[string]string
 	disp       string
 	dispParams map[string]string
 	enc        string
 	size       int
 	kids       []*part
-	body       []byte // nil until it was read
+	body       []byte
 }
 
 func (p *part) leaf() bool { return !strings.HasPrefix(p.kind, "multipart/") }
@@ -126,8 +111,6 @@ func (p *part) name() string {
 	return ""
 }
 
-// param reads a parameter, also in the long form for other alphabets
-// (filename*0*=utf-8”…).
 func param(m map[string]string, key string) string {
 	if v := m[key]; v != "" {
 		return cleanLine(DecodeWords(v))
@@ -161,13 +144,10 @@ func (p *part) attached() bool {
 	return p.name() != "" && !strings.HasPrefix(p.kind, "text/")
 }
 
-// choice is one stretch of the text, in one or both forms.
 type choice struct{ plain, rich *part }
 
-// maxStretches is how many stretches of text are read of a mail.
 const maxStretches = 8
 
-// sort finds the text and the files of a mail.
 func (p *part) sort() (text []choice, files []File) {
 	text, files = p.sortAll()
 	return text[:min(len(text), maxStretches)], files
@@ -268,8 +248,6 @@ func lower(m map[string]string) map[string]string {
 	return out
 }
 
-// Messages reads mails of the open folder without marking them as read. A
-// mail the server cannot hand over is named in failed; the others come.
 func (c *Conn) Messages(uids []uint32) (out []Message, failed []uint32, err error) {
 	if len(uids) == 0 {
 		return nil, nil, nil
@@ -283,7 +261,7 @@ func (c *Conn) Messages(uids []uint32) (out []Message, failed []uint32, err erro
 	}
 	for _, h := range mails {
 		text, cut, missing := join(h.text)
-		if missing { // the server does not hand out single parts
+		if missing {
 			m, err := c.whole(h.m.UID)
 			if lineBroke(err) {
 				return nil, nil, err
@@ -312,20 +290,16 @@ func (c *Conn) Messages(uids []uint32) (out []Message, failed []uint32, err erro
 	return out, failed, nil
 }
 
-// lineBroke tells the end of a connection from trouble with one mail.
 func lineBroke(err error) bool { return errors.Is(err, ErrUnreachable) || errors.Is(err, ErrBusy) }
 
-// head is a mail without its text, and where the text is.
 type head struct {
 	m    Message
 	text []choice
 }
 
-// heads reads what the server tells about mails. odd are those it cannot
-// describe; a mail that is gone is in neither.
 func (c *Conn) heads(uids []uint32) (out []*head, odd []uint32, err error) {
 	sec := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier}, Peek: true}
-	got := map[uint32]*head{} // nil: the server named the mail, but not what is in it
+	got := map[uint32]*head{}
 	err = c.fetch(uidSet(uids), []imap.FetchItem{imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchBodyStructure, sec.FetchItem()}, func(m *imap.Message) {
 		b := section(m, sec)
 		if b == nil || m.BodyStructure == nil {
@@ -362,7 +336,6 @@ func (c *Conn) heads(uids []uint32) (out []*head, odd []uint32, err error) {
 	return out, odd, nil
 }
 
-// whole reads a mail in one piece and takes it apart here.
 func (c *Conn) whole(uid uint32) (Message, error) {
 	sec := &imap.BodySectionName{Peek: true, Partial: []int{0, maxRich}}
 	var out Message
@@ -378,7 +351,6 @@ func (c *Conn) whole(uid uint32) (Message, error) {
 	return out, err
 }
 
-// loadTexts reads the text parts of mails.
 func (c *Conn) loadTexts(mails []*head) error {
 	if err := c.loadParts(mails, func(ch choice) *part {
 		use, _ := ch.pick()
@@ -386,7 +358,6 @@ func (c *Conn) loadTexts(mails []*head) error {
 	}); err != nil {
 		return err
 	}
-	// Where the first form is empty the other one has the text.
 	return c.loadParts(mails, func(ch choice) *part {
 		if use, other := ch.pick(); use != nil && use.body != nil && use.text() == "" {
 			return other
@@ -395,8 +366,6 @@ func (c *Conn) loadTexts(mails []*head) error {
 	})
 }
 
-// loadParts reads one part of every stretch, all mails with the same place in
-// one go.
 func (c *Conn) loadParts(mails []*head, which func(choice) *part) error {
 	want := map[string]map[uint32]*part{}
 	for _, h := range mails {
@@ -427,8 +396,6 @@ func (c *Conn) loadParts(mails []*head, which func(choice) *part) error {
 	return nil
 }
 
-// join puts the text of a mail together. cut: a part is longer than what was
-// read of it. missing: a part was not read.
 func join(text []choice) (s string, cut, missing bool) {
 	var all []string
 	for _, ch := range text {
@@ -471,7 +438,6 @@ func section(m *imap.Message, sec *imap.BodySectionName) []byte {
 	return b
 }
 
-// parts reads one part of several mails, as it is in the mail.
 func (c *Conn) parts(uids []uint32, path string, limit int) (map[uint32][]byte, error) {
 	sec := &imap.BodySectionName{Peek: true, Partial: []int{0, limit}}
 	for _, n := range strings.Split(path, ".") {
@@ -486,15 +452,13 @@ func (c *Conn) parts(uids []uint32, path string, limit int) (map[uint32][]byte, 
 		}
 	})
 	if !lineBroke(err) {
-		err = nil // the caller reads what is missing in another way
+		err = nil
 	}
 	return out, err
 }
 
-// ErrGone: the mail is no longer at this place.
 var ErrGone = errors.New("the mail is not there any more")
 
-// raw reads a mail of the open folder as it is.
 func (c *Conn) raw(uid uint32) ([]byte, error) {
 	sec := &imap.BodySectionName{Peek: true}
 	var out []byte
@@ -505,10 +469,8 @@ func (c *Conn) raw(uid uint32) ([]byte, error) {
 	return out, err
 }
 
-// ErrTooBig: a file is over the limit.
 var ErrTooBig = errors.New("the file is too big")
 
-// File reads a file of a mail of the open folder.
 func (c *Conn) File(uid uint32, f File, limit int) ([]byte, error) {
 	if f.Size > limit/3*4+limit/10 {
 		return nil, ErrTooBig
@@ -546,8 +508,6 @@ func findPart(p *part, path string) ([]byte, bool) {
 	return nil, false
 }
 
-// ParseMessage reads a whole mail. A mail that is cut off or broken gives
-// what can be read of it.
 func ParseMessage(raw []byte) Message {
 	head, _ := splitHeader(raw)
 	m := parseHeader(head)
@@ -570,7 +530,6 @@ func splitHeader(raw []byte) (head, body []byte) {
 	return raw, nil
 }
 
-// readParts takes a mail apart without the help of the server.
 func readParts(raw []byte, path string) *part {
 	head, body := splitHeader(raw)
 	return partOf(HeaderMap(head), body, path, 0)
@@ -613,7 +572,6 @@ func partOf(h textproto.MIMEHeader, body []byte, path string, depth int) *part {
 	return p
 }
 
-// HeaderMap reads header lines and skips what is no header.
 func HeaderMap(raw []byte) textproto.MIMEHeader {
 	h := textproto.MIMEHeader{}
 	key := ""
@@ -675,26 +633,18 @@ func parseHeader(raw []byte) Message {
 	return m
 }
 
-// addressType begins the value of Original-Recipient (RFC 3798).
 var addressType = regexp.MustCompile(`(?i)^\s*rfc822\s*;`)
 
-// DeliveredHeaders are the headers that may name the address a mail was
-// delivered to, besides To and Cc. They are in the canonical form.
 var DeliveredHeaders = []string{"Bcc", "Delivered-To", "X-Original-To", "Envelope-To", "X-Envelope-To", "X-Delivered-To", "X-Rcpt-To", "X-Forwarded-To",
 	"Original-Recipient", "Resent-To", "Resent-Cc", "X-Apparently-To"}
 
-// autoReply reads the marks of vacation notes and the like (RFC 3834, and what
-// older programs write).
 func autoReply(h textproto.MIMEHeader) bool {
 	return strings.HasPrefix(strings.ToLower(h.Get("Auto-Submitted")), "auto-replied") || strings.EqualFold(h.Get("Precedence"), "auto_reply") ||
 		h.Get("X-Autoreply") != "" || h.Get("X-Autorespond") != ""
 }
 
-// dmarcFail is how a mail server notes that a mail failed the rules that the
-// owner of the sender's domain has made.
 var dmarcFail = regexp.MustCompile(`(?i)\bdmarc\s*=\s*fail\b`)
 
-// comment is a note in brackets in such a header.
 var comment = regexp.MustCompile(`\([^()]*\)`)
 
 // Forged reads what the user's mail server found out about the sender. Only a
@@ -710,8 +660,6 @@ var words = &mime.WordDecoder{CharsetReader: func(cs string, in io.Reader) (io.R
 	return strings.NewReader(decodeCharset(b, cs)), err
 }}
 
-// DecodeWords makes readable text of a header value ("=?utf-8?Q?…?="), in
-// every character set that mails use.
 func DecodeWords(s string) string {
 	if !utf8.ValidString(s) {
 		s = decodeCharset([]byte(s), "")
@@ -749,7 +697,6 @@ func addresses(lines []string) (out []string) {
 	return out
 }
 
-// AddressOf takes the bare address out of "Anna <anna@example.com>".
 func AddressOf(s string) string {
 	if a, err := mail.ParseAddress(s); err == nil {
 		return a.Address
@@ -760,8 +707,6 @@ func AddressOf(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// decodeTransfer undoes base64 and quoted-printable. Broken input gives what
-// can be read.
 func decodeTransfer(b []byte, enc string) []byte {
 	switch strings.ToLower(strings.TrimSpace(enc)) {
 	case "base64":
@@ -805,7 +750,7 @@ func unquote(b []byte) []byte {
 		if bytes.HasSuffix(line, []byte("\r")) && more {
 			end = "\r\n"
 		}
-		line = bytes.TrimRight(line, " \t\r") // spaces at the end were added on the way
+		line = bytes.TrimRight(line, " \t\r")
 		if bytes.HasSuffix(line, []byte("=")) {
 			line, end = line[:len(line)-1], ""
 		}
@@ -826,9 +771,6 @@ func unquote(b []byte) []byte {
 	return out
 }
 
-// decodeCharset makes UTF-8 of any character set. A set that is missing,
-// unknown or wrong is read as UTF-8 when it is valid, else as Windows-1252,
-// which gives every byte a letter.
 func decodeCharset(b []byte, name string) string {
 	name = strings.ToLower(strings.Trim(strings.TrimSpace(name), `"'`))
 	switch name {
@@ -843,7 +785,6 @@ func decodeCharset(b []byte, name string) string {
 	if utf8.Valid(b) {
 		return string(b)
 	}
-	// A text that was cut in the middle of a letter is still UTF-8.
 	for i := 1; i <= 3 && i < len(b); i++ {
 		if utf8.Valid(b[:len(b)-i]) {
 			return string(b[:len(b)-i])

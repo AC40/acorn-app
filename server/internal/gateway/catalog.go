@@ -2,10 +2,8 @@ package gateway
 
 import "acorn/internal/domain"
 
-// Catalog returns the built-in connection templates.
 func Catalog() []domain.ConnectionTemplate {
 	list := []domain.ConnectionTemplate{
-		// Checked on 2026-12-17: OAuth 2.1 with dynamic client registration and PKCE S256 (auth.onkernel.com).
 		{
 			ID: "kernel", Name: "Kernel",
 			Description: "Cloud browsers for your bots: start remote Chrome sessions, run Playwright code in them and manage browser apps.",
@@ -15,7 +13,6 @@ func Catalog() []domain.ConnectionTemplate {
 				Description: "Press Sign in and log in to Kernel. Acorn registers itself and keeps the token encrypted."}},
 			DocsURL: domain.Ptr("https://www.kernel.sh/docs"),
 		},
-		// Checked on 2026-12-18: endpoint answers 401 with RFC 9728 metadata; dynamic client registration and PKCE S256 (executor.sh/api/auth); it accepts only https or loopback return addresses. The sign-in itself was not run.
 		{
 			ID: "executor", Name: "Executor",
 			Description: "The tools you connected in Executor (apps, skills, automations) for your bots, through one MCP server.",
@@ -25,7 +22,6 @@ func Catalog() []domain.ConnectionTemplate {
 				Description: "Press Sign in and log in to Executor. Acorn registers itself and keeps the token encrypted."}},
 			DocsURL: domain.Ptr("https://executor.sh/docs"),
 		},
-		// Checked on 2026-12-17: npm @playwright/mcp 0.0.87.
 		{
 			ID: "playwright", Name: "Playwright browser",
 			Description: "A headless Chromium on the server that bots can drive: open pages, click, type, fill forms, take snapshots and screenshots. The server needs Node.js and once: npx -y playwright@latest install --with-deps chromium",
@@ -37,7 +33,6 @@ func Catalog() []domain.ConnectionTemplate {
 			Needs:   []domain.TemplateNeed{},
 			DocsURL: domain.Ptr("https://github.com/microsoft/playwright-mcp"),
 		},
-		// Checked on 2026-12-17: endpoint answers 401 with RFC 9728 metadata; its OAuth server (github.com) has no dynamic registration, so a token is used.
 		{
 			ID: "github", Name: "GitHub",
 			Description: "Repositories, issues, pull requests, code search and Actions through GitHub's hosted MCP server.",
@@ -49,7 +44,6 @@ func Catalog() []domain.ConnectionTemplate {
 				URL:         domain.Ptr("https://github.com/settings/personal-access-tokens/new")}},
 			DocsURL: domain.Ptr("https://github.com/github/github-mcp-server"),
 		},
-		// Checked on 2026-12-17: OAuth with dynamic client registration and PKCE S256.
 		{
 			ID: "notion", Name: "Notion",
 			Description: "Search, read, create and update pages and databases in your Notion workspace.",
@@ -59,7 +53,6 @@ func Catalog() []domain.ConnectionTemplate {
 				Description: "Press Sign in and choose the workspace and pages the bot may use."}},
 			DocsURL: domain.Ptr("https://developers.notion.com/docs/mcp"),
 		},
-		// Checked on 2026-12-17: OAuth with dynamic client registration and PKCE S256.
 		{
 			ID: "linear", Name: "Linear",
 			Description: "Find, create and update Linear issues, projects and comments.",
@@ -69,7 +62,6 @@ func Catalog() []domain.ConnectionTemplate {
 				Description: "Press Sign in and allow access to your Linear workspace."}},
 			DocsURL: domain.Ptr("https://linear.app/docs/mcp"),
 		},
-		// Checked on 2026-12-17: endpoint answers 401 without a key; npm resend-mcp 2.38.0.
 		{
 			ID: "resend", Name: "Email (Resend)",
 			Description: "Send email from your own domain, manage contacts and broadcasts through Resend's hosted MCP server.",
@@ -81,7 +73,6 @@ func Catalog() []domain.ConnectionTemplate {
 				URL:         domain.Ptr("https://resend.com/api-keys")}},
 			DocsURL: domain.Ptr("https://github.com/resend/resend-mcp"),
 		},
-		// Checked on 2026-12-17: npm imap-mcp 5.0.2 (stdio; search, move, archive, drafts).
 		{
 			ID: "imap", Name: "Email (any IMAP mailbox)",
 			Description: "For most people Settings › Connections is better: the address is entered once and several bots can use it. This connection runs a program of its own to search, read, move, archive and draft email in one IMAP mailbox (Gmail, iCloud, Outlook, Fastmail, your own server) with an app password. It moves mail only into folders that already exist; create folders such as Later in your mail app. The server needs Node.js 22.20 or newer.",
@@ -103,7 +94,6 @@ func Catalog() []domain.ConnectionTemplate {
 			},
 			DocsURL: domain.Ptr("https://github.com/langmail/imap-mcp"),
 		},
-		// Checked on 2026-12-17: npm @modelcontextprotocol/server-filesystem 2.4.3.
 		{
 			ID: "filesystem", Name: "Files on the server",
 			Description: "Read, write, move and search files inside one folder on the server that you choose.",
@@ -113,7 +103,6 @@ func Catalog() []domain.ConnectionTemplate {
 				Description: "The full path of the folder the bot may use, for example /srv/acorn/shared. Nothing outside it is reachable."}},
 			DocsURL: domain.Ptr("https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem"),
 		},
-		// Checked on 2026-12-17: PyPI mcp-server-fetch 2026.12.11.
 		{
 			ID: "fetch", Name: "Fetch web pages",
 			Description: "Download a web page and turn it into clean Markdown the bot can read.",
@@ -122,7 +111,6 @@ func Catalog() []domain.ConnectionTemplate {
 			Needs:       []domain.TemplateNeed{},
 			DocsURL:     domain.Ptr("https://github.com/modelcontextprotocol/servers/tree/main/src/fetch"),
 		},
-		// Checked on 2026-12-17: npm @brave/brave-search-mcp-server 2.2.0 (stdio by default).
 		{
 			ID: "brave-search", Name: "Brave Search",
 			Description: "Web, news, image, video and local search with the Brave Search API.",
@@ -146,8 +134,6 @@ func Catalog() []domain.ConnectionTemplate {
 	return list
 }
 
-// Templates returns the catalog, with T3 Code first when it runs on this
-// machine.
 func (s *Service) Templates() []domain.ConnectionTemplate {
 	if t := s.t3Template(); t != nil {
 		return append([]domain.ConnectionTemplate{*t}, Catalog()...)

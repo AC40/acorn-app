@@ -27,7 +27,6 @@ func (s *Server) listRules(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if r.URL.Query().Get("ended") != "1" {
-		// An app that does not know ends would show an ended rule as one that counts.
 		rs = slices.DeleteFunc(rs, func(x domain.ApprovalRule) bool { return x.EndedAt != nil })
 	}
 	httpx.Write(w, 200, rs)
@@ -68,7 +67,6 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// ruleFromDecision makes a rule: from now on allow it, ask me, or block it.
 func (s *Server) ruleFromDecision(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Action domain.RuleAction `json:"action"`

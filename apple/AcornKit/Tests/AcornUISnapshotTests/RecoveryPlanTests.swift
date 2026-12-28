@@ -28,9 +28,7 @@ struct RecoveryPlanTests {
     ]) func whatHelpsComesFirst(cause: String, source: String, steps: [RecoveryPlan.Step]) throws {
         #expect(try plan(cause, source: source).steps == steps)
         #expect(try plan(cause, source: source, canRetry: false).steps == steps.filter { $0 != .goOn })
-        // A device that may not set things up can only let the bot go on.
         #expect(try plan(cause, source: source) { $0.maySetUp = false }.steps == steps.filter { $0 == .goOn })
-        // With another brain the cause no longer matters.
         #expect(try plan(cause, source: source) { $0.newBrain = "Claude Opus" }.steps == [.goOn, .brain])
     }
 
@@ -57,7 +55,6 @@ struct RecoveryPlanTests {
         let badKey = try plan("key", source: "provider") { $0.provider = try? provider(configured: true) }
         #expect(badKey.title(.key) == "Change Key…" && badKey.advice == "Check the key, then Pip can go on with this.")
         #expect(try plan("down") { $0.newBrain = "Claude Opus" }.advice == "Pip now runs on Claude Opus.")
-        // The bot is gone.
         #expect(try plan("signed_out") { $0.botName = nil }.advice == "Sign in, then the bot can go on with this.")
     }
 
@@ -86,7 +83,6 @@ struct RecoveryPlanTests {
         #expect(try plan("key").headline == "It failed.")
         #expect(try plan("key", message: #"{"error":401}"#).headline == "Goose did not accept the key.")
         #expect(try plan("down", message: #"{"error":500}"#) { $0.recovery.source.name = "" }.headline == "The brain answered with an error.")
-        // The note stands on the card by itself.
         #expect(try plan("down") { $0.recovery.note = "No fallback is set."; $0.hint = "No fallback is set. Try later." }.advice == "Try later.")
         #expect(try plan("down") { $0.recovery.note = "No fallback is set."; $0.hint = "No fallback is set." }.advice == nil)
     }
@@ -100,8 +96,6 @@ struct RecoveryPlanTests {
         }
     }
 
-    /// The settings of the turns could not be read, and the server refuses:
-    /// the user hears the server's words, not that the server is too old.
     @Test func anActionOnTheSessionSaysTheRealError() async throws {
         struct Refuses: HTTPTransport {
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {

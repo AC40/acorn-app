@@ -15,7 +15,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// eventArg is an event trigger as a bot writes it.
 type eventArg struct {
 	Source  string   `json:"source"`
 	Account string   `json:"account"`
@@ -45,8 +44,8 @@ var eventSchema = map[string]any{"type": "object", "description": "What happens 
 
 type eventSourceView struct {
 	Source   string             `json:"source"`
-	Events   map[string]string  `json:"events"` // name → what it means
-	Fields   map[string]string  `json:"fields"` // name → what it means
+	Events   map[string]string  `json:"events"`
+	Fields   map[string]string  `json:"fields"`
 	Accounts []eventAccountView `json:"accounts"`
 	Note     string             `json:"note,omitempty"`
 }
@@ -56,7 +55,6 @@ type eventAccountView struct {
 	Name string `json:"name"`
 }
 
-// eventSourcesTool lists what can start a routine.
 func (p *Provider) eventSourcesTool() tools.Tool {
 	return tools.Tool{
 		Name: "event_sources", Class: reads, Answer: tools.Clean,
@@ -130,7 +128,7 @@ func (p *Provider) resolveEvent(ctx context.Context, bot domain.Bot, a *eventArg
 	}
 	i := slices.IndexFunc(appevents.Catalog(), func(d appevents.SourceDef) bool { return d.ID == a.Source })
 	switch {
-	case i < 0 || c.AccountID != "": // Normalize finds the first mistake
+	case i < 0 || c.AccountID != "":
 	case ref != "":
 		return c, fmt.Errorf("there is no account %q; there is: %s", ref, strings.Join(names, ", "))
 	case a.Source == appevents.Calendar:
@@ -147,8 +145,6 @@ func (p *Provider) resolveEvent(ctx context.Context, bot domain.Bot, a *eventArg
 	return c, p.Apps.Normalize(ctx, &c)
 }
 
-// askForTriggers asks the user before a routine gets a trigger that runs a
-// new command or reads with one of the user's sign-ins.
 func (p *Provider) askForTriggers(ctx context.Context, call tools.Call, routineName string, old, ts []domain.Trigger) error {
 	for _, t := range ts {
 		if t.Event == nil || t.Event.AccountID == "" {

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The titles and icons of web pages, asked for once a session. The server
-/// reads the pages; a page never hears from this device.
 @Observable
 final class LinkPreviews {
     static let shared = LinkPreviews()
@@ -14,7 +12,6 @@ final class LinkPreviews {
 
     private var found: [String: Shown] = [:]
     @ObservationIgnored private var asked: Set<String> = []
-    /// The server says they are off: nothing more is asked until that changes.
     @ObservationIgnored private var off = false
 
     private func key(_ url: URL, _ api: APIClient) -> String { api.baseURL.absoluteString + " " + url.absoluteString }
@@ -32,19 +29,18 @@ final class LinkPreviews {
             if let path = p.icon, path.hasPrefix("/"), let data = try? await api.download(serverPath: path) { icon = Pictures.decode(data, maxPixel: 64)?.image }
             if found.count > 600 {
                 found = [:]
-                asked = [] // or they would never be asked for again
+                asked = []
             }
             found[key] = Shown(title: title, site: p.site, icon: icon)
         } catch {
             switch AcornError.from(error).code {
             case "previews_off": off = true; asked.remove(key)
             case "no_preview": break
-            default: asked.remove(key) // offline: again when it next comes on screen
+            default: asked.remove(key)
             }
         }
     }
 
-    /// The switch in Settings changed.
     func changed(on: Bool) {
         off = !on
         asked = []
@@ -53,12 +49,15 @@ final class LinkPreviews {
 }
 
 extension EnvironmentValues {
-    /// Links here may show their page's title: in a finished message, and
-    /// not for a bot that must stay off the network.
     @Entry var linkPreviews = false
 }
 
-/// "Link titles" in Settings › Appearance. One switch for the server.
+extension View {
+    func linkPreviews(for bot: Bot, finished: Bool) -> some View {
+        environment(\.linkPreviews, finished && bot.permissions.network)
+    }
+}
+
 struct LinkPreviewSwitch: View {
     @Environment(AcornStore.self) private var store
     @State private var on: Bool?

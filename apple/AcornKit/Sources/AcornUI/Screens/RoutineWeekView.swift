@@ -1,27 +1,21 @@
 import SwiftUI
 
-/// The week on the screen, and the one that was asked for.
 @MainActor @Observable
 final class RoutineWeekModel {
-    /// Weeks from this one.
     struct Shown {
         var week: RoutineWeek
         var offset: Int
     }
 
     private(set) var shown: Shown?
-    /// Only while there is no week to show.
     private(set) var error: AcornError?
     private(set) var asked = 0
     var isTurning: Bool { shown.map { $0.offset != asked } ?? false }
 
-    /// A page turn that fails goes back to the week that stands there: its
-    /// days are the ones that show.
     func load(_ offset: Int, bot: String?, _ store: AcornStore) async {
         asked = offset
         do {
             let week = try await store.api.routineWeek(bot: bot, start: offset == 0 ? nil : Self.start(offset, zone: shown?.week.zone ?? .current))
-            // Another week was asked for meanwhile.
             guard asked == offset, !Task.isCancelled else { return }
             shown = Shown(week: week, offset: offset)
             error = nil
@@ -34,7 +28,6 @@ final class RoutineWeekModel {
         }
     }
 
-    /// The first day of a week, "2026-12-24".
     static func start(_ offset: Int, zone: TimeZone, now: Date = Date()) -> String {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = zone
@@ -43,8 +36,6 @@ final class RoutineWeekModel {
     }
 }
 
-/// Seven days of routines: a grid of hours where there is room, else a list
-/// of days. What was shows how it went, what comes shows when.
 struct RoutineWeekView: View {
     var botId: String?
     var open: (String) -> Void
@@ -52,7 +43,6 @@ struct RoutineWeekView: View {
     @State private var model = RoutineWeekModel()
     @State private var width: CGFloat = 0
 
-    /// Changes when a routine changed or ran.
     private func state(_ r: Routine) -> String {
         "\(r.id) \(r.enabled) \(r.running) \(r.nextRunAt?.timeIntervalSince1970 ?? 0) \(r.lastRunAt?.timeIntervalSince1970 ?? 0)"
     }
@@ -119,15 +109,12 @@ struct RoutineWeekView: View {
 }
 
 extension AcornStore {
-    /// The color of a routine is that of its bot.
     fileprivate func tint(routine id: String) -> Color {
         routines.first { $0.id == id }.flatMap { bot($0.botId)?.avatar.colors.first }.map { Color(hex: $0) } ?? AcornColor.sky
     }
 
     fileprivate func name(routine id: String) -> String { routines.first { $0.id == id }?.name ?? String(localized: "Routine") }
 }
-
-// MARK: - Grid
 
 private struct RoutineWeekGrid: View {
     var plan: RoutineWeekPlan
@@ -164,7 +151,6 @@ private struct RoutineWeekGrid: View {
         .acornSurface()
     }
 
-    /// A routine that runs often: a bar over its days.
     private func often(_ id: String) -> some View {
         let tint = store.tint(routine: id)
         let bands = plan.days.map { d in d.bands.filter { $0.routineId == id } }
@@ -254,11 +240,8 @@ private struct RoutineWeekGrid: View {
         }
     }
 
-    /// The room of "+2", which lists the runs that have no place.
     private static let rest: CGFloat = 26
 
-    /// How many of the runs that meet stand side by side: only with room for
-    /// a name in each.
     private func places(for lanes: Int) -> Int {
         let name: CGFloat = 60
         if lanes == 1 || CGFloat(lanes) * name <= column - 3 { return lanes }
@@ -267,12 +250,10 @@ private struct RoutineWeekGrid: View {
 
     private struct Crowd: Identifiable {
         var marks: [RoutineWeekPlan.Mark]
-        /// The minute of the run they stand next to.
         var beside: Int
         var id: String { marks[0].id }
     }
 
-    /// The runs without a place of their own, together where they meet.
     private func crowds(_ d: RoutineWeekPlan.Day) -> [Crowd] {
         var out: [Crowd] = []
         for m in d.marks where m.lane >= places(for: m.lanes) {
@@ -302,8 +283,6 @@ private struct RoutineWeekGrid: View {
         .accessibilityLabel("\(name), \(plan.text(m.entry.at, .dateTime.weekday(.wide).hour().minute()))\(status.map { ", " + $0.label } ?? "")")
     }
 }
-
-// MARK: - Days
 
 private struct RoutineWeekDays: View {
     var plan: RoutineWeekPlan

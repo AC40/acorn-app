@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// LiveKit refuses a token with a wrong signature or a time that is over.
 func TestToken(t *testing.T) {
 	before := time.Now()
 	tok, err := Token("key", "secret", Grant{Identity: "user-1", Room: "r", TTL: 10 * time.Minute, AgentName: AgentName, AgentMetadata: `{"sessionId":"x"}`})

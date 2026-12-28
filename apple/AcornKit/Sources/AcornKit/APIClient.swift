@@ -1,6 +1,5 @@
 import Foundation
 
-/// Sends HTTP requests. URLSession in the apps; a fixture transport in tests.
 public protocol HTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
@@ -16,14 +15,19 @@ public struct URLSessionTransport: HTTPTransport {
     }
 }
 
+enum ServerLimit {
+    static let connectionTest: TimeInterval = 180
+    static let mailServer: TimeInterval = 90
+    static let messengerSignIn: TimeInterval = 120
+    static let offsitePlace: TimeInterval = 60
+}
+
 public enum HTTPMethod: String, Sendable { case get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE" }
 
-/// REST client for one Acorn server. All calls throw `AcornError`.
 public struct APIClient: Sendable {
     public let baseURL: URL
     public var token: String?
     public let transport: any HTTPTransport
-    /// Finds the address that answers. Nil: only `baseURL`.
     public var route: ServerRoute?
 
     public init(baseURL: URL, token: String? = nil, transport: any HTTPTransport = URLSessionTransport()) {
@@ -34,10 +38,8 @@ public struct APIClient: Sendable {
 
     struct Empty: Codable, Sendable {}
 
-    // MARK: Core
-
     public func makeRequest(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, contentType: String = "application/json",
-                            timeout: TimeInterval = 30) throws -> URLRequest {
+                            timeout: TimeInterval = 30) throws -> UnroutedRequest {
         guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw AcornError(code: "network_bad_url", message: String(localized: "That isn't a valid server address."))
         }
@@ -54,10 +56,10 @@ public struct APIClient: Sendable {
             req.httpBody = body
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
-        return req
+        return UnroutedRequest(req)
     }
 
-    public func raw(_ request: URLRequest) async throws -> Data {
+    public func raw(_ request: UnroutedRequest) async throws -> Data {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -77,12 +79,10 @@ public struct APIClient: Sendable {
         return try await Self.read(raw(makeRequest(method, path, query: query, body: bodyData, timeout: timeout)))
     }
 
-    /// The same with a body that is no JSON: a sound, a zip.
     func request<T: Decodable>(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], data: Data, contentType: String, timeout: TimeInterval) async throws -> T {
         try await Self.read(raw(makeRequest(method, path, query: query, body: data, contentType: contentType, timeout: timeout)))
     }
 
-    /// Reads the body of an answer.
     static func read<T: Decodable>(_ data: Data) throws -> T {
         do {
             return try AcornJSON.decoder.decode(T.self, from: data.isEmpty ? Data("{}".utf8) : data)
@@ -109,10 +109,8 @@ public struct APIClient: Sendable {
 }
 
 extension AcornError {
-    /// The server's own words, or a general sentence for the status.
     static func answer(status: Int, body: Data) -> AcornError {
         guard let env = try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: body) else { return httpStatus(status) }
-        // The sentence is the only difference to a thing that is gone, which is a 404 `not_found` too.
         if status == 404, env.error.message == "There is no such API endpoint." { return .olderServer }
         return AcornError(code: env.error.code, message: env.error.message, hint: env.error.hint, status: status)
     }
@@ -128,10 +126,7 @@ extension AcornError {
     }
 }
 
-// MARK: - Endpoints
-
 extension APIClient {
-    // Server and pairing
     public func info() async throws -> ServerInfo { try await request(.get, "/api/info") }
     public func pair(_ body: PairRequest) async throws -> PairResponse { try await request(.post, "/api/pair", body: body) }
     public func devices() async throws -> [Device] { try await request(.get, "/api/devices") }
@@ -139,7 +134,6 @@ extension APIClient {
     @discardableResult
     public func updateThisDevice(_ patch: DevicePatch) async throws -> Device { try await request(.patch, "/api/devices/me", body: patch) }
 
-    // Bots
     public func bots() async throws -> [Bot] { try await request(.get, "/api/bots") }
     public func bot(_ id: String) async throws -> Bot { try await request(.get, "/api/bots/\(Self.esc(id))") }
     public func createBot(_ input: BotInput) async throws -> Bot { try await request(.post, "/api/bots", body: input) }
@@ -158,7 +152,6 @@ extension APIClient {
     }
     public func botTemplates() async throws -> [BotTemplate] { try await request(.get, "/api/bot-templates") }
 
-    // Threads
     public func items(thread: String, before: Int? = nil, after: Int? = nil, limit: Int = 50) async throws -> ItemPage {
         var q = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { q.append(URLQueryItem(name: "before", value: String(before))) }
@@ -176,23 +169,18 @@ extension APIClient {
     public func removeQueued(thread: String, itemId: String) async throws {
         try await send(.delete, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))")
     }
-    /// `PATCH …/queue/{itemId}`: changes a waiting message (text,
-    /// attachments, mentions and reply). 409 `not_queued` once its turn started.
     public func editQueued(thread: String, itemId: String, _ body: SendMessageRequest) async throws -> Item {
         try await request(.patch, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))", body: body)
     }
-    /// `POST …/queue/{itemId}/send-now`: stops the running turn and runs the message next.
     @discardableResult
     public func sendQueuedNow(thread: String, itemId: String) async throws -> Bool {
         struct Answer: Decodable { var stopped: Bool }
         let a: Answer = try await request(.post, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))/send-now", body: Empty())
         return a.stopped
     }
-    /// `POST …/queue/{itemId}/steer`: gives the message to the running turn.
     public func steerQueued(thread: String, itemId: String) async throws -> SteerAnswer {
         try await request(.post, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))/steer", body: Empty())
     }
-    /// `PUT …/queue`: the new order of the waiting messages → the queue.
     @discardableResult
     public func reorderQueue(thread: String, itemIds: [String]) async throws -> [String] {
         struct Body: Encodable { var itemIds: [String] }
@@ -201,25 +189,19 @@ extension APIClient {
         return a.queue
     }
 
-    /// `POST /api/items/{id}/reactions`: adds the user's reaction.
     public func addReaction(item: String, emoji: String) async throws -> Item {
         struct Body: Encodable { var emoji: String }
         return try await request(.post, "/api/items/\(Self.esc(item))/reactions", body: Body(emoji: emoji))
     }
-    /// `DELETE /api/items/{id}/reactions?emoji=`: removes the user's reaction.
     public func removeReaction(item: String, emoji: String) async throws -> Item {
         try await request(.delete, "/api/items/\(Self.esc(item))/reactions", query: [URLQueryItem(name: "emoji", value: emoji)])
     }
 
-    /// `POST /api/items/{id}/stop`: ends one running command or subagent of
-    /// a turn; the turn goes on. 409 `not_running` when it has ended.
     @discardableResult
     public func stopWork(item: String) async throws -> Item {
         try await request(.post, "/api/items/\(Self.esc(item))/stop", body: Empty())
     }
 
-    /// `GET /api/link-previews?url=`: the title and icon of a web page. 404
-    /// `no_preview` or `previews_off`.
     public func linkPreview(_ url: URL) async throws -> LinkPreview {
         try await request(.get, "/api/link-previews", query: [URLQueryItem(name: "url", value: url.absoluteString)])
     }
@@ -231,7 +213,6 @@ extension APIClient {
         try await send(.put, "/api/link-previews/settings", body: LinkPreview.Settings(enabled: on))
     }
 
-    /// `GET /api/search`. `newest` sorts by time instead of relevance.
     public func search(_ text: String, botId: String? = nil, groupId: String? = nil, kinds: [ItemKind] = [], before: Int? = nil, limit: Int = 20,
                        newest: Bool = false) async throws -> SearchPage {
         var q = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "limit", value: String(limit))]
@@ -243,17 +224,14 @@ extension APIClient {
         return try await request(.get, "/api/search", query: q)
     }
 
-    /// `POST /api/uploads` (multipart, field `file`).
     public func upload(fileName: String, mimeType: String, data: Data) async throws -> AttachmentRef {
         let boundary = "acorn-\(UUID().uuidString)"
         let body = MultipartFile.head(name: fileName, mimeType: mimeType, boundary: boundary) + data + MultipartFile.end(boundary: boundary)
         return try await request(.post, "/api/uploads", data: body, contentType: "multipart/form-data; boundary=\(boundary)", timeout: 300)
     }
 
-    // Agents and providers
     public func agents() async throws -> [AgentInfo] { try await request(.get, "/api/agents") }
     public func updateAgent(_ id: String) async throws { try await send(.post, "/api/agents/\(Self.esc(id))/update", body: Empty()) }
-    /// Asks the registry now; the answer is the new list.
     public func checkAgentUpdates() async throws -> [AgentInfo] { try await request(.post, "/api/agents/check-updates", body: Empty()) }
     public func agentSettings() async throws -> AgentSettings { try await request(.get, "/api/agent-settings") }
     public func saveAgentSettings(_ s: AgentSettings) async throws -> AgentSettings { try await request(.put, "/api/agent-settings", body: s) }
@@ -282,7 +260,6 @@ extension APIClient {
     public func deleteProvider(_ id: String) async throws { try await send(.delete, "/api/providers/\(Self.esc(id))") }
     public func brains() async throws -> BrainCatalog { try await request(.get, "/api/brains") }
 
-    // Memory
     public func memories(bot: String, query: String? = nil) async throws -> [Memory] {
         let q = query.flatMap { $0.isEmpty ? nil : [URLQueryItem(name: "q", value: $0)] } ?? []
         return try await request(.get, "/api/bots/\(Self.esc(bot))/memories", query: q)
@@ -291,7 +268,6 @@ extension APIClient {
     public func updateMemory(_ id: String, _ patch: MemoryPatch) async throws -> Memory { try await request(.patch, "/api/memories/\(Self.esc(id))", body: patch) }
     public func deleteMemory(_ id: String) async throws { try await send(.delete, "/api/memories/\(Self.esc(id))") }
 
-    // Background tasks
     public func tasks(bot: String? = nil, batch: String? = nil, limit: Int = 100) async throws -> [BotTask] {
         var q = [URLQueryItem(name: "limit", value: String(limit))]
         if let bot { q.append(URLQueryItem(name: "botId", value: bot)) }
@@ -307,7 +283,6 @@ extension APIClient {
     }
     public func deleteTask(_ id: String) async throws { try await send(.delete, "/api/tasks/\(Self.esc(id))") }
 
-    // Routines
     public func routines(bot: String? = nil) async throws -> [Routine] {
         try await request(.get, "/api/routines", query: bot.map { [URLQueryItem(name: "botId", value: $0)] } ?? [])
     }
@@ -321,14 +296,12 @@ extension APIClient {
     }
     public func routineReports(_ id: String) async throws -> [RoutineReport] { try await request(.get, "/api/routines/\(Self.esc(id))/reports") }
     public func forgetRoutineReports(_ id: String) async throws { try await send(.delete, "/api/routines/\(Self.esc(id))/reports") }
-    /// Answers a suggested routine. `routine` is the form the user changed.
     public func addSuggestion(item: String, routine: RoutineInput? = nil) async throws -> SuggestionResult {
         try await request(.post, "/api/items/\(Self.esc(item))/routine-suggestion", body: SuggestionAnswer(action: "add", routine: routine))
     }
     public func dismissSuggestion(item: String) async throws -> SuggestionResult {
         try await request(.post, "/api/items/\(Self.esc(item))/routine-suggestion", body: SuggestionAnswer(action: "dismiss"))
     }
-    /// "Not now" on a sign-in card.
     public func dismissSignIn(item: String) async throws -> Item {
         try await request(.post, "/api/items/\(Self.esc(item))/sign-in/dismiss", body: Empty())
     }
@@ -345,7 +318,6 @@ extension APIClient {
         try await send(.post, "/api/routines/\(Self.esc(routine))/triggers/\(Self.esc(trigger))/check", body: Empty())
     }
 
-    /// A signing secret for calls of a service: the service's own, or a new one.
     public func setSigningSecret(routine: String, trigger: String, secret: String?) async throws -> String {
         struct Body: Encodable { var secret: String?; var generate: Bool }
         struct Answer: Decodable { var signingSecret: String }
@@ -357,7 +329,6 @@ extension APIClient {
         try await send(.delete, "/api/routines/\(Self.esc(routine))/triggers/\(Self.esc(trigger))/signing-secret")
     }
 
-    // Apps whose events start routines
     public func eventCatalog() async throws -> EventCatalog { try await request(.get, "/api/event-sources") }
     public func connectEventAccount(_ input: EventAccountInput) async throws -> EventAccount {
         try await request(.post, "/api/event-accounts", body: input)
@@ -371,7 +342,6 @@ extension APIClient {
         return try await request(.post, "/api/event-sources/sample", body: Body(botId: botId, event: event))
     }
 
-    // Approvals
     public func approvals(state: String? = "pending") async throws -> [ApprovalRequest] {
         try await request(.get, "/api/approvals", query: state.map { [URLQueryItem(name: "state", value: $0)] } ?? [])
     }
@@ -387,12 +357,10 @@ extension APIClient {
     public func updateApprovalSettings(_ s: ApprovalSettings) async throws -> ApprovalSettings { try await request(.patch, "/api/approval-settings", body: s) }
     public func safetySettings() async throws -> SafetySettings { try await request(.get, "/api/safety") }
     public func updateSafetySettings(_ s: SafetySettings) async throws -> SafetySettings { try await request(.patch, "/api/safety", body: s) }
-    /// "Allow anyway": what the safety check blocked.
     public func overrule(approval id: String) async throws -> ApprovalRequest { try await request(.post, "/api/approvals/\(Self.esc(id))/overrule") }
     public func autoDecisions(_ filter: AutoDecisionFilter, before: String? = nil) async throws -> AutoDecisionPage {
         try await request(.get, "/api/decisions", query: filter.items(before: before))
     }
-    /// One decision, with the rules it can become.
     public func autoDecision(_ id: String) async throws -> AutoDecision { try await request(.get, "/api/decisions/\(Self.esc(id))") }
     public func makeRule(decision id: String, action: RuleAction, scope: RuleScope?) async throws -> ApprovalRule {
         struct Body: Encodable { var action: RuleAction; var choice: String?; var allBots: Bool; var end: String? }
@@ -406,32 +374,21 @@ extension APIClient {
     public func updateRule(_ id: String, _ input: ApprovalRuleInput) async throws -> ApprovalRule { try await request(.patch, "/api/approval-rules/\(Self.esc(id))", body: input) }
     public func deleteRule(_ id: String) async throws { try await send(.delete, "/api/approval-rules/\(Self.esc(id))") }
 
-    // Secrets
     public func secrets() async throws -> [Secret] { try await request(.get, "/api/secrets") }
     public func createSecret(_ input: SecretInput) async throws -> Secret { try await request(.post, "/api/secrets", body: input) }
     public func updateSecret(_ id: String, _ input: SecretInput) async throws -> Secret { try await request(.patch, "/api/secrets/\(Self.esc(id))", body: input) }
     public func deleteSecret(_ id: String) async throws { try await send(.delete, "/api/secrets/\(Self.esc(id))") }
 
-    // Connections
     public func connections() async throws -> [Connection] { try await request(.get, "/api/connections") }
     public func createConnection(_ input: ConnectionInput) async throws -> Connection { try await request(.post, "/api/connections", body: input) }
     public func updateConnection(_ id: String, _ input: ConnectionInput) async throws -> Connection { try await request(.patch, "/api/connections/\(Self.esc(id))", body: input) }
     public func deleteConnection(_ id: String) async throws { try await send(.delete, "/api/connections/\(Self.esc(id))") }
-    /// The server starts the program of the connection, which may be downloaded
-    /// first, and gives it three minutes.
-    public func testConnection(_ id: String) async throws -> Connection { try await request(.post, "/api/connections/\(Self.esc(id))/test", body: Empty(), timeout: 200) }
-    /// Starts a browser sign-in. `redirect` asks the server to send the browser to
-    /// `acorn://oauth-done?connection=<id>` after a sign-in on the server's own page, so the
-    /// sign-in sheet closes by itself. `loopback` is this app's own return address
-    /// (`LoopbackReceiver.redirectURL`); the server uses it when it is not reached over https,
-    /// and the answer then says `callback == "loopback"`.
+    public func testConnection(_ id: String) async throws -> Connection { try await request(.post, "/api/connections/\(Self.esc(id))/test", body: Empty(), timeout: ServerLimit.connectionTest + 20) }
     public func startOAuth(connection id: String, loopback: String? = nil) async throws -> OAuthStart {
         struct Body: Encodable { var redirect: String; var loopback: String? }
         return try await request(.post, "/api/connections/\(Self.esc(id))/oauth/start",
                                  body: Body(redirect: DeepLink.oauthDone(connectionId: id).url.absoluteString, loopback: loopback))
     }
-    /// Hands the server the sign-in answer this app received on its loopback address
-    /// (`state`, `code`, `iss`, or `error` and `error_description`).
     public func finishOAuth(_ answer: [String: String]) async throws {
         struct Body: Encodable { var state, code, iss, error, errorDescription: String? }
         try await send(.post, "/api/connections/oauth/finish",
@@ -439,27 +396,19 @@ extension APIClient {
     }
     public func connectionCatalog() async throws -> [ConnectionTemplate] { try await request(.get, "/api/connection-catalog") }
 
-    // Channels (Telegram, Slack, email)
-
-    /// The server tries a new sign-in with the messenger or the mail server
-    /// before it answers, and gives them up to two minutes.
-    private static let channelTimeout: TimeInterval = 130
+    private static let channelTimeout = ServerLimit.messengerSignIn + 10
 
     public func channels() async throws -> [Channel] { try await request(.get, "/api/channels") }
     public func createChannel(_ input: ChannelInput) async throws -> Channel { try await request(.post, "/api/channels", body: input, timeout: Self.channelTimeout) }
     public func updateChannel(_ id: String, _ input: ChannelInput) async throws -> Channel { try await request(.patch, "/api/channels/\(Self.esc(id))", body: input, timeout: Self.channelTimeout) }
     public func deleteChannel(_ id: String) async throws { try await send(.delete, "/api/channels/\(Self.esc(id))") }
-    /// Telegram, Slack: a new one-time link code.
     public func newChannelLink(_ id: String) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/link", body: Empty()) }
     public func unlinkChannelChat(_ id: String, chatId: String) async throws -> Channel {
         try await request(.delete, "/api/channels/\(Self.esc(id))/chats/\(Self.esc(chatId))")
     }
-    /// "Send test" (Telegram, Slack) or "Check now" (email).
     public func testChannel(_ id: String) async throws -> ChannelTestResult { try await request(.post, "/api/channels/\(Self.esc(id))/test", body: Empty(), timeout: Self.channelTimeout) }
-    /// Email: sign in again with a new Zoho grant code.
     public func channelSignIn(_ id: String, _ input: EmailInput) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/signin", body: input, timeout: Self.channelTimeout) }
 
-    // Skills and agent commands
     public func skills() async throws -> [Skill] {
         try await request(.get, "/api/skills", as: [Skill].self)
     }
@@ -473,7 +422,6 @@ extension APIClient {
         try await request(.get, "/api/bots/\(Self.esc(id))/commands", as: [AgentCommand].self)
     }
 
-    // Usage
     public func usage(range: UsageRange, botId: String? = nil) async throws -> UsageReport {
         var q = [URLQueryItem(name: "range", value: range.rawValue)]
         if let botId { q.append(URLQueryItem(name: "botId", value: botId)) }
@@ -484,7 +432,6 @@ extension APIClient {
         return try await request(.get, "/api/usage/limits", query: q, as: UsageLimitsPayload.self).providers
     }
 
-    // Pages
     public func pages(botId: String? = nil, query: String? = nil) async throws -> [Page] {
         var q: [URLQueryItem] = []
         if let botId { q.append(URLQueryItem(name: "botId", value: botId)) }
@@ -504,7 +451,6 @@ extension APIClient {
         return try await request(.post, "/api/pages/\(Self.esc(id))/restore", body: Body(version: version))
     }
 
-    // Files
     public func files(root: FileRoot, path: String = "/") async throws -> [FileEntry] {
         try await request(.get, "/api/files", query: [URLQueryItem(name: "root", value: root.queryValue), URLQueryItem(name: "path", value: path)])
     }
@@ -524,27 +470,22 @@ extension APIClient {
         try await send(.delete, "/api/files", query: [URLQueryItem(name: "root", value: root.queryValue), URLQueryItem(name: "path", value: path)])
     }
 
-    /// A suggested next message after the last answer of a thread.
     public func suggestion(thread: String) async throws -> MessageSuggestion {
         try await request(.post, "/api/threads/\(Self.esc(thread))/suggestion")
     }
 
-    /// Downloads an attachment or other server path that needs auth. Only from
-    /// this server: the request carries the token of the device.
     public func download(serverPath: String) async throws -> Data {
-        // A picture of a message that is not sent yet is still on this device.
         if let url = URL(string: serverPath), url.isFileURL { return try await localFile(url) }
         guard let url = URL(string: ServerAddress.full(serverPath, server: baseURL)),
               url.scheme == baseURL.scheme, url.host() == baseURL.host(), url.port == baseURL.port else {
             throw AcornError(code: "bad_file_url", message: String(localized: "This file isn't on your server."))
         }
-        var req = URLRequest(url: url)
+        var req = UnroutedRequest(URLRequest(url: url))
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         req.timeoutInterval = 300
         return try await raw(req)
     }
 
-    // The list of bots (see `ChatList`). Every change answers the whole list.
     public func chatList() async throws -> ChatList { try await request(.get, "/api/chat-list") }
     public func updateChat(_ id: String, _ patch: ChatPlacePatch) async throws -> ChatList {
         try await request(.patch, "/api/chat-list/chats/\(Self.esc(id))", body: patch)
@@ -563,7 +504,6 @@ extension APIClient {
     }
     public func deleteSection(_ id: String) async throws -> ChatList { try await request(.delete, "/api/chat-list/sections/\(Self.esc(id))") }
 
-    /// Where a message is: its thread and its place there.
     public func item(_ id: String) async throws -> Item { try await request(.get, "/api/items/\(Self.esc(id))") }
     public func markUnread(thread: String) async throws { try await send(.post, "/api/threads/\(Self.esc(thread))/unread", body: Empty()) }
     public func duplicateBot(_ id: String, name: String?, memory: Bool) async throws -> Bot {
@@ -571,19 +511,16 @@ extension APIClient {
         return try await request(.post, "/api/bots/\(Self.esc(id))/duplicate", body: Body(name: name, memory: memory))
     }
 
-    // Deleted things
     public func deletedThings() async throws -> [DeletedThing] { try await request(.get, "/api/deleted", as: [DeletedThing].self) }
     public func restoreDeleted(_ kind: DeletedKind, id: String) async throws -> RestoreResult {
         try await request(.post, "/api/deleted/\(kind.rawValue)/\(Self.esc(id))/restore", body: Empty())
     }
     public func purgeDeleted(_ kind: DeletedKind, id: String) async throws { try await send(.delete, "/api/deleted/\(kind.rawValue)/\(Self.esc(id))") }
 
-    // Notifications
     public func markNotificationsUnread(ids: [String]) async throws {
         struct Body: Encodable { var ids: [String] }
         try await send(.post, "/api/notifications/unread", body: Body(ids: ids))
     }
-    /// nil ends the snooze now.
     public func snoozeNotification(_ id: String, until: Date?) async throws -> AcornNotification {
         try await request(.post, "/api/notifications/\(Self.esc(id))/snooze", body: SnoozeBody(until: until))
     }
@@ -598,16 +535,13 @@ extension APIClient {
         try await send(.post, "/api/notifications/read", body: Body())
     }
 
-    // Voice
     public func voiceInfo() async throws -> VoiceInfo { try await request(.get, "/api/voice") }
     public func saveVoiceSettings(_ patch: VoiceSettingsPatch) async throws -> VoiceSettings {
         try await request(.patch, "/api/voice/settings", body: patch)
     }
-    /// Opens a voice session with the bot of a thread.
     public func startVoice(thread: String) async throws -> VoiceJoin {
         try await request(.post, "/api/threads/\(Self.esc(thread))/voice", body: Empty())
     }
-    /// Turns a recording into text on the server.
     public func transcribe(fileName: String, data: Data) async throws -> String {
         struct Out: Decodable { var text: String }
         let out: Out = try await request(.post, "/api/voice/transcribe", query: [URLQueryItem(name: "name", value: fileName)], data: data,
@@ -615,8 +549,6 @@ extension APIClient {
         return out.text
     }
 
-    /// Makes sound (mp3 or wav) of a piece of text with the bot's voice, or
-    /// with `voiceId` of `provider` (nil = ElevenLabs).
     public func speech(text: String, botId: String? = nil, voiceId: String? = nil, provider: String? = nil) async throws -> Data {
         struct Body: Encodable { var text: String; var botId: String?; var voiceId: String?; var provider: String? }
         var req = try makeRequest(.post, "/api/voice/speech", body: AcornJSON.encoder.encode(Body(text: text, botId: botId, voiceId: voiceId, provider: provider)))
@@ -625,17 +557,13 @@ extension APIClient {
         return try await raw(req)
     }
 
-    // Names and terms that speech should know
     public func voiceTerms() async throws -> [VoiceTerm] { try await request(.get, "/api/voice/terms", as: [VoiceTerm].self) }
-    /// Adds a term (`id` nil) or changes one.
     public func saveVoiceTerm(_ id: String?, _ input: VoiceTermInput) async throws -> VoiceTerm {
         if let id { return try await request(.patch, "/api/voice/terms/\(Self.esc(id))", body: input) }
         return try await request(.post, "/api/voice/terms", body: input)
     }
     public func deleteVoiceTerm(_ id: String) async throws { try await send(.delete, "/api/voice/terms/\(Self.esc(id))") }
 
-    /// The WebSocket URL for `/api/ws`, resuming after `since` when given. The
-    /// token goes in the header only: a proxy writes addresses into its log.
     public func webSocketURL(since: Int?, at base: URL? = nil) -> URL? {
         guard var comps = URLComponents(url: base ?? baseURL, resolvingAgainstBaseURL: false) else { return nil }
         comps.scheme = comps.scheme == "https" ? "wss" : "ws"

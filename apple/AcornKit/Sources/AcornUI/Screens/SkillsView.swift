@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The skills library: instructions every bot can follow, used with `$name`.
 public struct SkillsView: View {
     @Environment(AcornStore.self) private var store
     @State private var showing: Skill?
@@ -19,7 +18,6 @@ public struct SkillsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
                 PageHeader(String(localized: "Skills"), Self.about) {
-                    // While there are none, the button stands below, with the explanation.
                     if !store.skills.isEmpty {
                         Button { adding = true } label: { Label("Add Skill", systemImage: "plus") }
                             .buttonStyle(.acornPrimary(small: true))
@@ -121,7 +119,6 @@ struct SkillRow: View {
     }
 }
 
-/// One skill: its instructions as rendered markdown, where it lives, delete.
 struct SkillDetail: View {
     var name: String
     @Environment(AcornStore.self) private var store
@@ -176,13 +173,10 @@ struct SkillDetail: View {
     }
 }
 
-/// Add a skill: from an address, from a zip or a folder, or paste the
-/// SKILL.md. Of the first two the user sees all files before they install.
 struct SkillEditor: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     enum Mode: String, CaseIterable, Identifiable { case url, file, paste; var id: String { rawValue } }
-    /// Dropped on the page: it is opened at once.
     var pick: SkillPick?
     @State private var mode: Mode = .url
     @State private var content = ""
@@ -290,7 +284,6 @@ struct SkillEditor: View {
         run {
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-            // The file dialog goes by the type, which another ending can have, too.
             guard SkillPick(file) != nil else {
                 throw AcornError(code: "not_a_skill", message: String(localized: "“\(file.lastPathComponent)” is not a skill."), hint: String(localized: "Choose a zip, a folder, or a SKILL.md."))
             }
@@ -320,7 +313,6 @@ struct SkillEditor: View {
 enum SkillText {
     static let template = "---\nname: trip-planner\ndescription: Plan a trip with trains, stays and a day-by-day outline.\n---\n\n# Trip planner\n\n1. Ask where and when.\n2. …"
 
-    /// The instructions without the frontmatter, which the page shows above.
     static func body(of content: String) -> String {
         let lines = content.components(separatedBy: "\n")
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",

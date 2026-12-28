@@ -32,7 +32,6 @@ struct ProviderVoicesTests {
         let device = BotVoice(system: "anna", systemName: "Anna")
         let typed = device.choosing("af_heart", named: nil, of: VoiceProvider.ownServer)
         #expect(typed == BotVoice(id: "af_heart", name: "af_heart", provider: VoiceProvider.ownServer, system: "anna", systemName: "Anna"))
-        // Older apps know a voice without a provider as one of ElevenLabs.
         #expect(device.choosing("x", named: "Lily", of: VoiceProvider.elevenLabs).provider == nil)
         #expect(typed.choosing("", named: nil, of: VoiceProvider.ownServer) == device)
     }

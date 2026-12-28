@@ -68,8 +68,6 @@ func (s *Server) patchBot(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// botID is the id of the bot that a request names by its id or handle. "",
-// which mostly stands for all bots, stays "".
 func (s *Server) botID(ctx context.Context, ref string) (string, error) {
 	if ref == "" {
 		return "", nil

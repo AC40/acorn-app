@@ -28,7 +28,6 @@ func TestMeetingLines(t *testing.T) {
 	if err != nil || len(c.Segments) != 2 || c.Rev != 1 || c.Count != 2 {
 		t.Fatalf("%+v %v", c, err)
 	}
-	// The same again changes nothing; the open line grows and closes.
 	c, _ = s.PutSegments(ctx, "m1", []domain.MeetingSegment{seg("1", "Hello there", 0, true)}, false)
 	if len(c.Segments) != 0 || c.Rev != 1 {
 		t.Fatalf("a repeat changed something: %+v", c)
@@ -47,8 +46,6 @@ func TestMeetingLines(t *testing.T) {
 	if hits, _, _ := s.SearchMeetings(ctx, "budget", "other", 10); len(hits) != 0 {
 		t.Fatalf("%+v", hits)
 	}
-	// The user puts a line right: a later transcript leaves it alone, and
-	// takes the others away.
 	text := "We need the Zurich numbers."
 	segs, _, _, _ := s.Segments(ctx, "m1", 0)
 	if _, _, err := s.EditSegment(ctx, "m1", segs[1].ID, &text, nil); err != nil {
@@ -66,7 +63,6 @@ func TestMeetingLines(t *testing.T) {
 	if len(all) != 2 || all[0].Text != text || !all[0].Edited {
 		t.Fatalf("%+v", all)
 	}
-	// Notes are found too, and only as they are now.
 	r.Notes.Markdown = "Decision: hire a plumber"
 	if err := s.SaveMeeting(ctx, r); err != nil {
 		t.Fatal(err)
@@ -81,7 +77,6 @@ func TestMeetingLines(t *testing.T) {
 	}
 }
 
-// A client that was away hears that a line went, and that it is there again.
 func TestRemovedLineComesBack(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	newMeeting(t, s, "m1", "Budget round", domain.Now())
@@ -104,7 +99,7 @@ func TestRemovedLineComesBack(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	found(0)
-	put(2, "") // Gone already: no new revision.
+	put(2, "")
 	if segs, removed, _, err := s.Segments(ctx, "m1", 1); err != nil || len(segs) != 0 || len(removed) != 1 {
 		t.Fatalf("%+v %v %v", segs, removed, err)
 	}
@@ -122,7 +117,7 @@ func TestMeetingListAndTrash(t *testing.T) {
 	now := domain.Now()
 	newMeeting(t, s, "old", "Old", now.Add(-time.Hour))
 	r := newMeeting(t, s, "new", "New", now)
-	r.State, r.ClientID = domain.MeetingDone, ""
+	r.State, r.ClientID, r.Notes.Summary = domain.MeetingDone, "", "All in short"
 	_ = s.SaveMeeting(ctx, r)
 	if l, _ := s.Meetings(ctx, MeetingFilter{}); len(l) != 2 || l[0].ID != "new" {
 		t.Fatalf("%+v", l)
@@ -134,7 +129,7 @@ func TestMeetingListAndTrash(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 	_, _ = s.PutSegments(ctx, "new", []domain.MeetingSegment{{Key: "1", SpeakerID: "a", Text: "secret plan", Final: true}}, false)
-	if err := s.PurgeMeeting(ctx, "new"); err != ErrNotFound {
+	if err := s.PurgeMeetingRows(ctx, "new"); err != ErrNotFound {
 		t.Fatalf("a live meeting was purged: %v", err)
 	}
 	if err := s.DeleteMeeting(ctx, "new", now); err != nil {
@@ -153,11 +148,12 @@ func TestMeetingListAndTrash(t *testing.T) {
 		t.Fatal("a restored meeting is not found")
 	}
 	_ = s.DeleteMeeting(ctx, "new", now)
-	if err := s.PurgeMeeting(ctx, "new"); err != nil {
+	if err := s.PurgeMeetingRows(ctx, "new"); err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	_ = s.db.QueryRow(`SELECT (SELECT count(*) FROM meeting_segments) + (SELECT count(*) FROM meetings WHERE id = 'new')`).Scan(&n)
+	_ = s.db.QueryRow(`SELECT (SELECT count(*) FROM meeting_segments) + (SELECT count(*) FROM meetings WHERE id = 'new')
+		+ (SELECT count(*) FROM meetings_fts WHERE meetings_fts MATCH 'secret OR new OR short')`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d rows are left", n)
 	}

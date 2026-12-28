@@ -4,11 +4,9 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The folder, the search and the uploads of the Files page.
 @MainActor
 @Suite("Files page", .timeLimit(.minutes(1)))
 struct FilesModelTests {
-    /// Holds each answer until the test gives it, so that answers can come in any order.
     @MainActor final class HeldServer: HTTPTransport {
         private var waiting: [(call: String, answer: CheckedContinuation<String, Never>)] = []
 
@@ -50,7 +48,6 @@ struct FilesModelTests {
         server.answer("/a", Self.json(["/a/old.txt"]))
         await first.value
         #expect(files.files?.map(\.path) == ["/b/new.txt"])
-        // Before the next folder has answered, the files of this one are not its files.
         files.folder.path = "/c"
         #expect(files.files == nil && files.isEmpty)
     }
@@ -98,7 +95,6 @@ struct FilesModelTests {
         #expect(try found.answer.get().hits.map(\.id) == ["/trip.md"])
     }
 
-    /// Choosing the place that is open already starts no search, so the results have to stay.
     @Test func resultsStayInTheirPlaceAndNotInAnother() async {
         let server = ScriptedServer()
         server.on("GET /api/files/search", 200, Self.hits(["/plan.md"]))
@@ -148,8 +144,6 @@ struct FilesModelTests {
         #expect(server.calls.filter { $0.hasPrefix("PUT") }.count == 2, "The one after the failure goes, too")
     }
 
-    // MARK: Putting in order
-
     private func entry(_ path: String, dir: Bool = false) throws -> FileEntry {
         try #require(AcornJSON.decoder.decode([FileEntry].self, from: Data(Self.json([path], dirs: dir ? [path] : []).utf8)).first)
     }
@@ -182,7 +176,6 @@ struct FilesModelTests {
         tidy.askDelete([a], at: a, place)
         #expect(tidy.asksDelete(at: a).wrappedValue && !tidy.asksDelete(at: b).wrappedValue && !tidy.asksDelete(at: nil).wrappedValue)
         tidy.askName(b, place)
-        // The dialog of before closes late: the new question stays.
         tidy.asksDelete(at: a).wrappedValue = false
         #expect(tidy.naming?.what == .rename(b) && tidy.deleting == nil && tidy.name == "b")
         tidy.asks { $0.naming }.wrappedValue = false
@@ -196,7 +189,6 @@ struct FilesModelTests {
         tidy.name = "a/b"
         await tidy.saveName(try #require(tidy.naming))
         #expect(store.lastError?.message == "This name does not work." && server.calls.isEmpty)
-        // The old name again is no change.
         tidy.askName(try entry("/docs/a"), place)
         await tidy.saveName(try #require(tidy.naming))
         #expect(server.calls.isEmpty)
@@ -207,7 +199,6 @@ struct FilesModelTests {
         #expect(String(decoding: server.bodies.last ?? Data(), as: UTF8.self).replacing("\\/", with: "/") == #"{"path":"/docs/new"}"#)
     }
 
-    /// The answer goes to the place the move was asked in, and Undo brings the files back there.
     @Test func aMoveToAnotherPlaceCanBeUndone() async throws {
         let server = ScriptedServer(), store = store(server), app = AppModel(store: store), tidy = FileTidy()
         server.on("POST /api/files/move", 409, #"{"error":{"code":"file_exists","message":"“a” is already there."}}"#)

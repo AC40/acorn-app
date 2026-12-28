@@ -21,23 +21,19 @@ import (
 	"acorn/internal/ownserver"
 )
 
-// endpoint is how to reach a provider with OpenAI's audio API.
 type endpoint struct {
 	by   SpeechProvider
-	base string // ends before /audio/speech
+	base string
 	key  string
 	http *http.Client
 }
 
-// endpointOf is the endpoint of a provider with the address and the key of its
-// record.
 func endpointOf(id SpeechProvider, base, key string) endpoint {
 	base = strings.TrimRight(base, "/")
 	switch id {
 	case ByOpenAI:
 		base = cmp.Or(base, native.DefaultOpenAIURL)
 	case ByServer:
-		// An address without a path gets the usual one.
 		if u, err := url.Parse(base); err == nil && u.Path == "" {
 			base += "/v1"
 		}
@@ -48,14 +44,10 @@ func endpointOf(id SpeechProvider, base, key string) endpoint {
 func (e endpoint) name() string { return providers[e.by].words }
 
 const (
-	// shortCall is the limit of a request that does not send a recording.
 	shortCall = 2 * time.Minute
-	// longCall is the limit of one that does: a long memo takes a server
-	// without a graphics card many minutes.
-	longCall = 45 * time.Minute
+	longCall  = 45 * time.Minute
 )
 
-// do sends one request and returns the answer, whatever its status.
 func (e endpoint) do(ctx context.Context, limit time.Duration, method, path string, body io.Reader, contentType string) (status int, raw []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -80,7 +72,6 @@ func (e endpoint) do(ctx context.Context, limit time.Duration, method, path stri
 	return res.StatusCode, raw, nil
 }
 
-// ask sends one request and turns a refusal into words.
 func (e endpoint) ask(ctx context.Context, limit time.Duration, method, path string, body io.Reader, contentType string) ([]byte, error) {
 	status, raw, err := e.do(ctx, limit, method, path, body, contentType)
 	if err == nil && status != 200 {
@@ -89,8 +80,6 @@ func (e endpoint) ask(ctx context.Context, limit time.Duration, method, path str
 	return raw, err
 }
 
-// list reads a list of the user's server into out. ok is false when the server
-// is there and works but has no such list.
 func (e endpoint) list(ctx context.Context, path string, out any) (ok bool, err error) {
 	status, raw, err := e.do(ctx, shortCall, "GET", path, nil, "")
 	switch {
@@ -105,8 +94,6 @@ func (e endpoint) list(ctx context.Context, path string, out any) (ok bool, err 
 	return false, nil
 }
 
-// check asks the user's server for its models. One that has no such list
-// answers all the same, and that is all to know here.
 func (e endpoint) check(ctx context.Context) error {
 	_, err := e.list(ctx, "/models", &struct{}{})
 	return err
@@ -123,8 +110,6 @@ func (e endpoint) unreachable(err error) *httpx.Error {
 	return httpx.Err(502, "speech_unreachable", e.name()+" could not be reached.", why)
 }
 
-// refused reads an error answer: OpenAI's {"error":{"message"}}, or the
-// {"detail"} of servers made with FastAPI.
 func (e endpoint) refused(status int, raw []byte) *httpx.Error {
 	var in struct {
 		Error struct {
@@ -157,15 +142,11 @@ func (e endpoint) failed(status int, code, msg string) *httpx.Error {
 	return httpx.Err(502, "speech_error", e.name()+": "+domain.Truncate(msg, 300), "")
 }
 
-// ServerModels are the models of the user's speech server.
 type ServerModels struct {
 	Listening []string `json:"listening"`
 	Speaking  []string `json:"speaking"`
 }
 
-// ServerModels asks the user's speech server what it can do. Speaches says
-// what each model is for; for others the name tells, and a name that does
-// not is offered for both.
 func (s *Service) ServerModels(ctx context.Context) (ServerModels, error) {
 	e, err := reach(ctx, s.d.Store, ByServer)
 	if err != nil {
@@ -178,7 +159,6 @@ func (s *Service) ServerModels(ctx context.Context) (ServerModels, error) {
 	return out, err
 }
 
-// models is what the server can do; ok is false when it has no such list.
 func (e endpoint) models(ctx context.Context) (out ServerModels, ok bool, err error) {
 	out = ServerModels{Listening: []string{}, Speaking: []string{}}
 	var in struct {
@@ -215,7 +195,7 @@ func modelTask(id, task string) (hears, speaks bool) {
 		return false, true
 	case "":
 	default:
-		return false, false // it finds voices or speakers
+		return false, false
 	}
 	id = strings.ToLower(id)
 	for _, w := range []string{"whisper", "transcri", "parakeet", "canary", "stt", "asr"} {
@@ -242,9 +222,6 @@ func (s *Service) serverVoices(ctx context.Context) ([]Voice, error) {
 	return out, err
 }
 
-// voices reads /audio/voices. It is not part of OpenAI's API, but Speaches and
-// Kokoro-FastAPI both have it, with names or with objects. ok is false when
-// the server has no such list.
 func (e endpoint) voices(ctx context.Context) (out []Voice, ok bool, err error) {
 	var in struct {
 		Voices []json.RawMessage `json:"voices"`
@@ -286,8 +263,6 @@ func (e endpoint) voices(ctx context.Context) (out []Voice, ok bool, err error) 
 	return out, ok, nil
 }
 
-// serverSpeaks makes speech with the user's server. format is one of
-// OpenAI's response formats.
 func (e endpoint) serverSpeaks(ctx context.Context, set Settings, text, format string) ([]byte, error) {
 	if set.ServerVoice == "" {
 		return nil, needsVoice
@@ -296,7 +271,6 @@ func (e endpoint) serverSpeaks(ctx context.Context, set Settings, text, format s
 	return e.ask(ctx, shortCall, "POST", "/audio/speech", bytes.NewReader(in), "application/json")
 }
 
-// writeDown turns a recording into text with OpenAI's API.
 func (e endpoint) writeDown(ctx context.Context, set Settings, terms []Term, name string, audio io.Reader) (string, error) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -321,7 +295,7 @@ func (e endpoint) writeDown(ctx context.Context, set Settings, terms []Term, nam
 		if l := set.only(); l != "" {
 			_ = mw.WriteField("language", l)
 		}
-		if len(names) > 0 { // Whisper writes names as its prompt does
+		if len(names) > 0 {
 			_ = mw.WriteField("prompt", strings.Join(names, ", "))
 		}
 	}
@@ -347,7 +321,6 @@ func (e endpoint) writeDown(ctx context.Context, set Settings, terms []Term, nam
 	return strings.TrimSpace(res.Text), nil
 }
 
-// wsURL is where the realtime API of an endpoint is.
 func (e endpoint) wsURL(model string) string {
 	return e.base + "/realtime?model=" + url.QueryEscape(model)
 }

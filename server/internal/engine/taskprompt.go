@@ -11,17 +11,14 @@ import (
 	"acorn/internal/store"
 )
 
-// taskDir is the folder a task may fill with scratch files, inside the
-// worker's home.
 func (e *Engine) taskDir(bot domain.Bot, taskID string) string {
 	return filepath.Join(e.Files.HomeDir(bot.Handle), "tasks", taskID)
 }
 
-// taskSession turns the session of the bot into the session of a task.
 func (e *Engine) taskSession(ctx context.Context, cfg *runtime.SessionConfig, bot domain.Bot, taskID string) error {
 	t, err := e.Store.Task(ctx, taskID)
 	if err != nil {
-		return err // without its section the session would take itself for the chat
+		return err
 	}
 	cfg.SystemPrompt += e.taskSection(ctx, bot, t)
 	return nil
@@ -51,8 +48,6 @@ func (e *Engine) taskSection(ctx context.Context, bot domain.Bot, t domain.Task)
 `, t.Title, who, e.taskDir(bot, t.ID), strings.ToUpper(back[:1])+back[1:])
 }
 
-// taskHeader frames a turn of a task. When the session does not hold the
-// earlier turns, the task itself comes along again.
 func taskHeader(clock string, in *input) string {
 	var b strings.Builder
 	switch {
@@ -80,7 +75,6 @@ func taskFrom(in *input) string {
 	return "The user"
 }
 
-// taskChat is the recent chat for the task of a thread, when it asked for it.
 func (e *Engine) taskChat(ctx context.Context, threadID string) string {
 	t, err := e.Store.TaskByThread(ctx, threadID)
 	if err != nil || !t.WithChat {
@@ -95,8 +89,6 @@ func (e *Engine) taskChat(ctx context.Context, threadID string) string {
 			owner.ThreadID = gr.ThreadID
 		}
 	}
-	// Again, and not only when the task was made: it may have waited, and
-	// the chat may have read something since.
 	session := domain.TaskSession(t.WorkerID, t.ID)
 	e.Approvals.PassMarks(ctx, domain.GroupSession(t.OwnerID, domain.Deref(t.GroupID)), session, t.WorkerID)
 	for _, b := range e.besideActors(t.OwnerID) {
@@ -120,7 +112,6 @@ func (e *Engine) taskChat(ctx context.Context, threadID string) string {
 	return b.String() + strings.Join(lines, "") + "\nYour task:\n"
 }
 
-// taskResultsText is what the owner reads when its tasks have ended.
 func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.Bot, in *input, ts []domain.Task) string {
 	var b strings.Builder
 	b.WriteString("[" + clock + ". Your background tasks have ended. ")
@@ -155,15 +146,13 @@ func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.B
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// userDirections is what the user wrote in a task after it was started. The
-// owner did not see it, and would take the changed result for a wrong one.
 func (e *Engine) userDirections(ctx context.Context, t domain.Task) []string {
 	items, err := e.itemsSeen(ctx, t.OwnerID, t.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, 50)
 	if err != nil {
 		return nil
 	}
 	if t.StartedBy == "user" && len(items) > 0 {
-		items = items[1:] // the task itself
+		items = items[1:]
 	}
 	var out []string
 	for _, it := range items {
@@ -174,9 +163,6 @@ func (e *Engine) userDirections(ctx context.Context, t domain.Task) []string {
 	return out[max(0, len(out)-6):]
 }
 
-// directionsNote tells the owner what the user wrote in its tasks. It stands
-// in Acorn's own note, not in the reports: there a bot rightly takes "the
-// user said" for text of the task and does not believe it.
 func (e *Engine) directionsNote(ctx context.Context, ts []domain.Task) string {
 	var b strings.Builder
 	for _, t := range ts {
@@ -192,7 +178,6 @@ func (e *Engine) directionsNote(ctx context.Context, ts []domain.Task) string {
 	return b.String()
 }
 
-// taskReports are the results of tasks for the bot, each up to most characters.
 func taskReports(ts []domain.Task, most int) string {
 	var b strings.Builder
 	for _, t := range ts {
@@ -221,8 +206,6 @@ func taskReports(ts []domain.Task, most int) string {
 	return b.String()
 }
 
-// resultStart is a result up to n characters, with a note when that is not
-// all of it.
 func resultStart(s string, n int) string {
 	if cut := domain.Truncate(s, n); cut != s {
 		return cut + "\n(cut; task_read gives the whole result)"
@@ -230,7 +213,6 @@ func resultStart(s string, n int) string {
 	return s
 }
 
-// tail returns the last n bytes of s, cut at a character.
 func tail(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -238,7 +220,6 @@ func tail(s string, n int) string {
 	return strings.ToValidUTF8(s[len(s)-n:], "")
 }
 
-// openTaskLines lists the open tasks of a chat, one line each.
 func (e *Engine) openTaskLines(ctx context.Context, bot domain.Bot, groupID string) string {
 	ts, err := e.Tasks(ctx, store.TaskFilter{OwnerID: bot.ID, States: openTaskStates, OldestFirst: true})
 	if err != nil {
@@ -258,9 +239,6 @@ func (e *Engine) openTaskLines(ctx context.Context, bot domain.Bot, groupID stri
 	return b.String()
 }
 
-// taskNotes is what a normal turn is told about the tasks of its chat: what
-// runs, and what ended without waking the bot (the user stopped it, or the
-// user had started it). They count as told once the turn has ended well.
 func (e *Engine) taskNotes(ctx context.Context, bot domain.Bot, in *input) string {
 	switch in.kind {
 	case domain.TurnByTask, domain.TurnByTaskResults:
@@ -270,7 +248,6 @@ func (e *Engine) taskNotes(ctx context.Context, bot domain.Bot, in *input) strin
 		return ""
 	}
 	if in.front {
-		// What ended is news for the chat's own session.
 		if open := e.openTaskLines(ctx, bot, in.groupID); open != "" {
 			return "[Your background tasks that run now; their results wake you by themselves:\n" + open + "]\n\n"
 		}

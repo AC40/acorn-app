@@ -3,8 +3,6 @@
 import Foundation
 import UIKit
 
-/// The microphone of the iPhone. It goes on while the phone is locked (the app
-/// has the background mode `audio`).
 @MainActor
 final class PhoneMicrophone: SoundSource {
     private var engine: AVAudioEngine?
@@ -41,14 +39,10 @@ final class PhoneMicrophone: SoundSource {
         guard let sound else { return }
         let session = AVAudioSession.sharedInstance()
         do {
-            // Mixing: the sound of another app does not end the recording, and
-            // iOS lets it go on from the background after a phone call.
             try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP, .defaultToSpeaker])
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
         } catch { throw RecorderProblem.microphoneFailed(error.localizedDescription) }
-        // People in a room are heard best by the phone itself, not by the
-        // headset in somebody's ear.
         try? session.setPreferredInput(session.availableInputs?.first { $0.portType == .builtInMic })
 
         let engine = AVAudioEngine()
@@ -70,7 +64,6 @@ final class PhoneMicrophone: SoundSource {
         nonisolated(unsafe) var used: Set<Int> = []
         node.installTap(onBus: 0, bufferSize: 4800, format: format) { b, time in
             guard let p = b.floatChannelData, b.frameLength > 0 else { return }
-            // Not interleaved: the first channel is the microphone.
             let s = PCM.mono(p[0], frames: Int(b.frameLength), channels: 1, used: &used)
             sound(Sound(samples: s, rate: b.format.sampleRate, host: time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) - latency : nil))
         }

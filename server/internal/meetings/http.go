@@ -21,11 +21,8 @@ import (
 	"acorn/internal/voice"
 )
 
-// endpoint answers a request: a status and what goes out as JSON (nil:
-// nothing). Status 0 means that it wrote the answer itself.
 type endpoint func(w http.ResponseWriter, r *http.Request) (int, any, error)
 
-// body is an endpoint that takes JSON.
 func body[In any](status int, fn func(r *http.Request, in In) (any, error)) endpoint {
 	return func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in In
@@ -37,7 +34,6 @@ func body[In any](status int, fn func(r *http.Request, in In) (any, error)) endp
 	}
 }
 
-// act does something with the meeting of the path and answers with it.
 func act(status int, fn func(ctx context.Context, id string) (domain.Meeting, error)) endpoint {
 	return func(_ http.ResponseWriter, r *http.Request) (int, any, error) {
 		m, err := fn(r.Context(), r.PathValue("id"))
@@ -45,12 +41,10 @@ func act(status int, fn func(ctx context.Context, id string) (domain.Meeting, er
 	}
 }
 
-// edit is act with a body.
 func edit[In any](status int, fn func(ctx context.Context, id string, in In) (domain.Meeting, error)) endpoint {
 	return body(status, func(r *http.Request, in In) (any, error) { return fn(r.Context(), r.PathValue("id"), in) })
 }
 
-// setupAfter answers with the setup as it is after fn.
 func setupAfter[In any](s *Service, status int, fn func(r *http.Request, in In) error) endpoint {
 	return body(status, func(r *http.Request, in In) (any, error) {
 		if err := fn(r, in); err != nil {
@@ -60,10 +54,8 @@ func setupAfter[In any](s *Service, status int, fn func(r *http.Request, in In) 
 	})
 }
 
-// none is the body of a request that has none.
 type none struct{}
 
-// Handler serves /api/meetings for paired apps (docs/PROTOCOL.md, Meetings).
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for pattern, h := range map[string]endpoint{
@@ -165,7 +157,6 @@ func (s *Service) Handler() http.Handler {
 	return mux
 }
 
-// service is where another program is, and its key.
 type service struct {
 	URL    string `json:"url"`
 	APIKey string `json:"apiKey"`
@@ -247,7 +238,6 @@ func (s *Service) httpUpcoming(_ http.ResponseWriter, r *http.Request) (int, any
 		defer cancel()
 		s.Refresh(rctx)
 	case age > time.Minute:
-		// An iPhone answers only while Acorn is open on it: now it is.
 		s.spawn(s.Refresh)
 	}
 	calls, err := s.Upcoming(ctx)
@@ -336,11 +326,6 @@ func (s *Service) httpAudio(w http.ResponseWriter, r *http.Request) (int, any, e
 	return 0, nil, nil
 }
 
-// CallbackPath is where the own joiner sends speech to be written down.
-const CallbackPath = "/api/internal/meetings/transcribe"
-
-// Callback writes pieces of speech down for the joiner. It is not behind the
-// key of an app: the containers show their own.
 func (s *Service) Callback() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		j := s.joiner()
@@ -385,7 +370,7 @@ func (s *Service) Callback() http.Handler {
 			s.refused(r.Context(), m, err)
 			var refusal *httpx.Error
 			if errors.As(err, &refusal) && refusal.Status == 429 {
-				http.Error(w, "too many requests", http.StatusTooManyRequests) // it comes again
+				http.Error(w, "too many requests", http.StatusTooManyRequests)
 				return
 			}
 			httpx.Write(w, 200, map[string]any{"status": "error", "error_code": "speech_recognition_failed"})
@@ -415,8 +400,6 @@ func (s *Service) Callback() http.Handler {
 	})
 }
 
-// refused counts a piece that could not be written down. The whole recording
-// is written down after the call then.
 func (s *Service) refused(ctx context.Context, m store.MeetingRecord, err error) {
 	s.Log.Warn("meetings: write speech down", "meeting", m.ID, "err", err)
 	_, _ = s.change(ctx, m.ID, func(r *store.MeetingRecord) error {

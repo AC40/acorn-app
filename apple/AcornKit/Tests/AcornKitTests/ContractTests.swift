@@ -2,30 +2,20 @@ import Foundation
 import Testing
 @testable import AcornKit
 
-/// What the server answers, read with the types of the app. The files in
-/// Tests/Contract come from the real API: `go test ./internal/api -run
-/// TestContract` in server/ checks that they are up to date, and `-update`
-/// writes them anew. When a test here fails, the server and the app do not
-/// agree: change the type, or put the field on a list below with a reason.
 @Suite("Contract with the server")
 struct ContractTests {
-    /// Fields the server sends and the app does not use.
     static let unused: Set<String> = [
-        // Times that nothing shows.
         "CalendarAccount.createdAt", "ChiefLesson.createdAt", "Connection.createdAt", "MailAccount.createdAt", "MailAccount.updatedAt", "PageCollection.createdAt",
         "PageCollection.updatedAt", "PageDataRow.createdAt", "Routine.createdAt", "Routine.updatedAt", "RoutineTrigger.createdAt",
         "WorkItem.createdAt", "WorkItem.updatedAt", "ApprovalRequest.decidedAt", "HelloEvent.serverTime", "TriggerState.groupUntil",
         "TriggerState.lastFiredAt", "WorkItem.closedAt",
-        // Whose it is: the app asked for this bot, page or task, and knows.
         "AutoDecision.turnId", "BotMessageData.peerItemId", "ChiefLesson.botId", "PageDataChange.collectionId", "PageDataEvent.botId",
         "PageDeletedEvent.name", "Subagent.parent", "Told.botId", "Told.workId", "TurnEvent.inputItemId", "WorkItem.botId",
         "BotMessageData.replyToItemId", "MessageSource.channelId", "MessageSource.messageId", "TasksCardData.startedBy", "ToolCallData.toolCallId",
-        // For the server and its bots, or needed only when a backup is put back.
         "ApprovalReview.ms", "BackupManifest.bytes", "BackupManifest.dataDir", "BackupManifest.format", "BackupManifest.keyId", "BackupManifest.kind",
         "BackupManifest.schemaVersion", "EventAccount.port", "EventAccount.user", "APIClient.KnownAddress.kind", "MailAccount.hint", "MeetingSpeaker.kind", "MeetingSpeaker.label",
         "Recovery.turns", "RuleEnds.from", "RuleSuggestion.choice", "RuleSuggestion.match", "SkillOrigin.hash", "TaskResultsData.source", "UserMessageData.prepared",
         "BackupOutcome.backupId", "BackupOutcome.safetyId", "EmailInfo.refreshTokenSecret", "MailOverview.channels", "ServerInfo.can", "ServerInfo.dataDir", "ServerInfo.setupComplete",
-        // The app does not show these today. When it should, take them from this list.
         "ApprovalRequest.answers", "ApprovalRequest.edited", "AutoDecision.input", "BotMessageData.behind", "BotTask.report", "BotTask.resumes",
         "BotTask.timeoutMinutes", "BotTask.withChat", "Learned.over", "Memory.over", "MeetingCardData.joinAt", "MeetingCardData.notes", "MeetingSpeaker.named",
         "RoutineNoticeData.count", "RoutineRun.missed", "Told.actBy", "Told.reminder", "UserMessageData.call", "UserMessageData.others",
@@ -34,35 +24,31 @@ struct ContractTests {
         "SlackInfo.appTokenSecret", "SlackInfo.botTokenSecret",
     ]
 
-    /// Events the server sends and the app does not use.
     static let unusedEvents: Set<String> = [
-        "pong", // the answer to a "ping" message; the app uses the pings of the WebSocket itself
+        "pong",
     ]
 
-    /// Fields the app reads and no sample has.
     static let notInSamples: Set<String> = [
-        "PageDataEvent.kept", // only in the answer to an undo
-        "RoutineInput.schedule", // only in the bot templates of a server up to 0.3.0
-        "UserMessageData.local", // the app's own, for a message that waits to be sent
-        "UserMessageData.side", // only in a side question that was moved into the chat
+        "PageDataEvent.kept",
+        "RoutineInput.schedule",
+        "UserMessageData.local",
+        "UserMessageData.side",
     ]
 
-    /// Groups of words the app has no type for.
     static let unusedWords: Set<String> = [
-        // What the server and its tools say to each other.
         "Always", "Controls", "Deletes", "Hides", "Moves", "Person", "Reads", "Remembers", "RunsShell", "Sends", "Steers", "Works",
         "MailSendingNow", "ReportAll",
-        // The app sends them, and never reads them.
         "OpAdd",
-        // Fields on the list `unused`.
         "ClaimAsked", "ClaimedDone", "SpeakerPerson",
-        // Read as plain text: the app shows it, or looks for some of the words and takes all others alike.
-        "ChangeCreate", "ChangedByChat", "DecidedByReviewer", "EndHour", "PurposeBrain", "TurnByUser", "TurnRunning", "WorkByChat",
+        "ChangeCreate", "ChangedByChat", "DecidedByReviewer", "EndHour", "PurposeBrain", "SessionMark", "TurnByUser", "TurnRunning", "WorkByChat",
     ]
 
-    static func file(_ name: String) throws -> [String: JSONValue] {
-        let url = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Contract/\(name).json")
-        return try JSONDecoder().decode([String: JSONValue].self, from: Data(contentsOf: url))
+    static func data(_ name: String) throws -> Data {
+        try Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Contract/\(name).json"))
+    }
+
+    static func file<T: Decodable>(_ name: String, as type: T.Type = [String: JSONValue].self) throws -> T {
+        try JSONDecoder().decode(type, from: data(name))
     }
 
     @Test func answersAndEvents() throws {
@@ -217,8 +203,15 @@ struct ContractTests {
         say("On the list `notInSamples` for nothing", Self.notInSamples.subtracting(unasked))
     }
 
-    /// Every word the server has for a kind or a state is one the app knows.
-    /// (An unknown one turns into a default, so nothing else would show it.)
+    @Test func brokenDataOfAnItemIsReported() throws {
+        var item = try #require(try Self.file("answers")["GET /api/items/{}"]?.objectValue)
+        #expect(item["kind"] == "user_message")
+        item["data"] = ["clientId": 5]
+        let report = StrictReport()
+        _ = report.read(Item.self, .object(item), from: "a broken item")
+        #expect(report.problems.contains { $0.contains("UserMessageData.clientId") })
+    }
+
     @Test func words() throws {
         let words = try Self.file("words")
         var left = Set(words.keys)
@@ -243,13 +236,13 @@ struct ContractTests {
         check("DoingReading", BotDoing.self)
         check("EndedDate", RoutineEnd.self)
         check("FallbackDefault", FallbackMode.self)
-        check("FeedbackNotUseful", ToldFeedback.self, except: ["note"]) // the kind of a lesson
+        check("FeedbackNotUseful", ToldFeedback.self, except: ["note"])
         check("HandoffNative", HandoffMode.self)
         check("ItemQueued", ItemStatus.self)
         check("KindUserMessage", ItemKind.self)
         check("LoginStarting", LoginState.self)
         check("MailAuthPassword", MailAuth.self)
-        check("MailTLS", MailSecurity.self, except: ["none"]) // only for a mail server on the same machine, and never set by the app
+        check("MailTLS", MailSecurity.self, except: ["none"])
         check("MeetingBot", MeetingSource.self)
         check("MeetingScheduled", MeetingState.self)
         check("MemoryCore", MemoryKind.self)
@@ -274,7 +267,7 @@ struct ContractTests {
         check("TaskAgent", TaskKind.self)
         check("ToldSent", ToldState.self)
         check("TranscriptScribe", MeetingTranscript.Source.self)
-        check("TriggerSchedule", TriggerType.self, except: ["manual"]) // of a run, not of a trigger
+        check("TriggerSchedule", TriggerType.self, except: ["manual"])
         check("TriggerSchedule", RunTrigger.self)
         check("WarnIrreversible", ApprovalWarning.Kind.self)
         check("WatchURL", WatchKind.self)
@@ -287,9 +280,31 @@ struct ContractTests {
         check("SourceTelegram", ChannelKind.self)
         check("OpIs", EventFilterOp.self)
         check("CreatedByUser", CreatedBy.self)
-        // One group of the server for the states of two things.
         check("PartNone", MeetingTranscript.State.self, except: ["writing", "ready"])
         check("PartNone", MeetingNotes.State.self, except: ["live", "working", "final"])
         #expect(left == Self.unusedWords, "Compare a new group above, or put it on the list `unusedWords` with a reason")
+    }
+
+    @Test func sharedRules() throws {
+        let rules = try Self.file("shared-rules")
+        func list(_ name: String) throws -> Set<String> { Set(try #require(rules[name]?.arrayValue).compactMap(\.stringValue)) }
+
+        #expect(try ApprovalRequest.toolsWithALastingYes == list("toolsWithALastingYes"))
+        for tool in try list("toolsWithALastingYes") { #expect(approval("a", kind: "mcp", ["server": "acorn", "tool": tool]).lasts, "\(tool)") }
+        let kind = try #require(rules["approvalKindWithALastingYes"]?.stringValue)
+        #expect(approval("a", kind: kind).lasts)
+        #expect(!approval("a", kind: "mcp", ["server": "acorn", "tool": "other"]).lasts)
+
+        let unread = try list("unreadKinds"), canBeQuiet = try list("kindsThatCanBeQuiet")
+        for word in try #require(Self.file("words")["KindUserMessage"]?.arrayValue).compactMap(\.stringValue) {
+            let kind = try #require(ItemKind(rawValue: word))
+            #expect(item("i", kind, turn: nil, text: nil).countsAsUnread == unread.contains(word), "\(word)")
+            #expect(item("i", kind, turn: nil, text: nil, data: ["quiet": true]).countsAsUnread == (unread.contains(word) && !canBeQuiet.contains(word)), "quiet \(word)")
+        }
+
+        let maxAudioPiece = try #require(rules["maxAudioPiece"]?.intValue)
+        #expect(APIClient.audioPiece <= maxAudioPiece)
+        #expect(ReplyRef.maxQuote == rules["maxQuote"]?.intValue && MessageQuote.max == rules["maxQuotes"]?.intValue)
+        #expect(BotStatus.asksDetail == rules["waitingForAnswer"]?.stringValue)
     }
 }

@@ -19,7 +19,7 @@ func TestCalendarMemory(t *testing.T) {
 	now := t0
 	check := func(device, want string, list ...Appointment) {
 		t.Helper()
-		raw, _ := json.Marshal(m) // as after a restart
+		raw, _ := json.Marshal(m)
 		m = CalendarMemory{}
 		if err := json.Unmarshal(raw, &m); err != nil {
 			t.Fatal(err)
@@ -36,7 +36,6 @@ func TestCalendarMemory(t *testing.T) {
 	check("mac", "starts_soon Stand-up", old, soon)
 	check("mac", "", old, soon)
 
-	// A new event, and a new weekly one that counts once.
 	fresh := date("b", "Lunch", t0.Add(24*time.Hour))
 	var weekly []Appointment
 	for i := range 8 {
@@ -47,18 +46,15 @@ func TestCalendarMemory(t *testing.T) {
 	check("mac", "created Lunch, created Yoga", all...)
 	check("mac", "", all...)
 
-	// The whole series moves to another place: one change.
 	for i := range weekly {
 		all[3+i].Place = "Gym"
 	}
 	all[2].Start = all[2].Start.Add(time.Hour)
 	check("mac", "changed Lunch, changed Yoga", all...)
 
-	// The calendar was still loading, then it is all back.
 	check("mac", "")
 	check("mac", "", all...)
 
-	// The phone answers instead. It has other ids and tells nothing twice.
 	phone := []Appointment{date("p1", "Old", old.Start)}
 	check("phone", "", phone...)
 	both := date("p2", "Dentist", t0.Add(72*time.Hour))
@@ -66,7 +62,6 @@ func TestCalendarMemory(t *testing.T) {
 	both.ID = "c"
 	check("mac", "", append(all, both)...)
 
-	// Days later the window reaches further: nothing there is new.
 	now = t0.Add(5 * 24 * time.Hour)
 	far := date("f", "Conference", now.Add(CalendarWindow-24*time.Hour))
 	more := date(fmt.Sprintf("w@%d", now.Add(CalendarWindow-time.Hour).Unix()), "Yoga", now.Add(CalendarWindow-time.Hour))
@@ -86,8 +81,6 @@ func TestCalendarEventText(t *testing.T) {
 	}
 }
 
-// Two places have the same date and word it differently: one of them tells it.
-// The other remembers it, so that it is not new when only that one answers.
 func TestADateOfTwoPlacesIsToldOnce(t *testing.T) {
 	now := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
 	until := now.Add(CalendarWindow)
@@ -108,7 +101,6 @@ func TestADateOfTwoPlacesIsToldOnce(t *testing.T) {
 	}
 }
 
-// The ids of an account do not say which dates belong together, so it says so.
 func TestAnotherDateOfAKnownSeriesIsNotNew(t *testing.T) {
 	now := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
 	until := now.Add(CalendarWindow)
@@ -134,5 +126,21 @@ func TestAPlaceThatIsGoneIsForgotten(t *testing.T) {
 	now = now.Add(2 * time.Hour)
 	if m.Take("mac", nil, now, now.Add(CalendarWindow), 0); m.Devices["account"] != nil || m.Devices["mac"] == nil {
 		t.Fatal(m.Devices)
+	}
+}
+
+func TestAnAnswerToAnInvitationIsNotAChangeOfTheEvent(t *testing.T) {
+	now := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
+	until := now.Add(CalendarWindow)
+	a := Appointment{ID: "a", Title: "Review", Start: now.Add(24 * time.Hour), End: now.Add(25 * time.Hour), People: []string{"Anna"}}
+	var m CalendarMemory
+	m.Take("mac", []Appointment{a}, now, until, 0)
+	a.MyAnswer, a.People = "accepted", []string{"Anna", "Ben"}
+	if l := m.Take("mac", []Appointment{a}, now, until, 0); len(l) != 0 {
+		t.Fatal(l)
+	}
+	a.Place = "Room 4"
+	if l := m.Take("mac", []Appointment{a}, now, until, 0); len(l) != 1 || l[0].Name != "event.changed" {
+		t.Fatal(l)
 	}
 }

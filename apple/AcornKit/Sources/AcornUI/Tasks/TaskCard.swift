@@ -1,8 +1,6 @@
 import SwiftUI
 import AcornKit
 
-/// The card of a batch in the chat where it was started: one live row for
-/// each task.
 struct TaskCardView: View {
     var item: Item
     var data: TasksCardData
@@ -38,7 +36,6 @@ struct TaskCardView: View {
                 } else {
                     ForEach(Array(tasks.enumerated()), id: \.element.id) { i, task in
                         if i > 0 { RowDivider(inset: 44) }
-                        // The only task has room for more of its result.
                         TaskRow(task: task, lines: tasks.count == 1 ? 3 : 1)
                     }
                 }
@@ -49,14 +46,12 @@ struct TaskCardView: View {
             .animation(Motion.standard, value: tasks.map(\.state))
         }
         .task(id: data.batchId) {
-            if tasks.count < data.taskIds.count && !deleted { try? await store.loadBatch(data.batchId) } // without an answer the card names them
+            if tasks.count < data.taskIds.count && !deleted { try? await store.loadBatch(data.batchId) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Background tasks")
     }
 
-    /// Before the tasks are loaded (or after they were deleted) the card
-    /// still names them.
     private func placeholder(deleted: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array((item.text ?? "").split(separator: "\n").enumerated()), id: \.offset) { _, title in
@@ -69,11 +64,9 @@ struct TaskCardView: View {
     }
 }
 
-/// Why the tasks of a marker are not here.
 enum MissingTasks: Equatable {
     case loading, failed(AcornError), deleted
 
-    /// Asks the server for them. It keeps no trace of a deleted task, so what it does not send is gone.
     static func look(for data: TaskResultsData, in store: AcornStore) async -> Self {
         if store.deletedTasks.isSuperset(of: data.taskIds) { return .deleted }
         do { try await store.loadBatch(data.batchId) } catch { return .failed(AcornError.from(error)) }
@@ -81,14 +74,11 @@ enum MissingTasks: Equatable {
     }
 }
 
-/// The line in the chat where the bot reads results: it says why the bot
-/// speaks now. Opens to the list of the tasks.
 struct TaskResultsList: View {
     var data: TaskResultsData
     @Environment(AcornStore.self) private var store
     @State private var missing = MissingTasks.loading
 
-    /// The line above the list.
     static func title(_ data: TaskResultsData) -> String {
         let count = data.done + data.failed + data.stopped
         if count == 1 { return data.failed == 1 ? String(localized: "A background task failed") : data.stopped == 1 ? String(localized: "A background task was stopped") : String(localized: "A background task is done") }
@@ -110,7 +100,6 @@ struct TaskResultsList: View {
         }
         .frame(maxWidth: 520)
         .acornSurface(radius: Radius.l)
-        // Again when the last of them goes: the open list then says why it is empty.
         .task(id: tasks.isEmpty) { if tasks.isEmpty { await load() } }
     }
 
@@ -128,8 +117,6 @@ struct TaskResultsList: View {
     }
 }
 
-/// Above the message field while tasks of this chat run: how many, with a
-/// way to each and to stop them, wherever the reader is in the thread.
 struct TaskStrip: View {
     var chatId: String
     @Environment(AcornStore.self) private var store
@@ -168,8 +155,6 @@ struct TaskStrip: View {
                 } label: {
                     HStack(spacing: 8) {
                         TaskStateIcon(state: state, size: 20)
-                        // Beside a long title the step had room for two letters: then
-                        // the title stands alone.
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
                                 title(only, open).fixedSize()
@@ -215,10 +200,8 @@ extension TaskStrip {
     }
 }
 
-/// The small sign on a bot's row: how many of its tasks are open.
 struct TaskCountBadge: View {
     var chatId: String
-    /// On the selected row of the Mac sidebar the system's label style reads best.
     var style = AnyShapeStyle(AcornColor.accent)
     @Environment(AcornStore.self) private var store
 

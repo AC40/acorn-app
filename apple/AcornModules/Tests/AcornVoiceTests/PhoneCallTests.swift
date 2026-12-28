@@ -1,4 +1,4 @@
-import AcornSpeech
+@testable import AcornSpeech
 import Foundation
 import Testing
 @testable import AcornVoice
@@ -8,7 +8,6 @@ private final class FakeSystem: PhoneCallSystem {
     var onEvent: ((PhoneCallEvent) -> Void)?
     var log: [String] = []
     var refuses = false
-    /// Runs while the system is being asked.
     var meanwhile: (() -> Void)?
 
     func start(_ id: UUID, name: String) async throws {
@@ -19,9 +18,14 @@ private final class FakeSystem: PhoneCallSystem {
     func connected(_ id: UUID) { log.append("connected") }
     func end(_ id: UUID) { log.append("end") }
     func failed(_ id: UUID) { log.append("failed") }
-    /// Like CallKit: what the app asks for comes back as an event.
     func mute(_ id: UUID, _ on: Bool) { log.append("mute \(on)"); onEvent?(.muted(on)) }
     func hold(_ id: UUID, _ on: Bool) { log.append("hold \(on)"); onEvent?(.held(on)) }
+}
+
+@MainActor
+private final class AskedHardware: StandInHardware {
+    var meanwhile: (() -> Void)?
+    override func askForMicrophone() throws { meanwhile?() }
 }
 
 @MainActor
@@ -40,7 +44,7 @@ struct PhoneCallTests {
     private let system = FakeSystem()
     private let sound = FakeSound()
 
-    private final class Heard { var log: [String] = [] }
+    @MainActor private final class Heard { var log: [String] = [] }
     private let heard = Heard()
 
     private func call(patience: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(60)) }) -> PhoneCall { PhoneCall(system: system, sound: sound, patience: patience) }
@@ -72,7 +76,6 @@ struct PhoneCallTests {
         #expect(system.log == ["start Nova", "connected", "end"])
         #expect(sound.log == ["system", "on", "off"])
         #expect(heard.log == ["sound"])
-        // The system answers late: no sound for a call that is over.
         system.onEvent?(.soundOn)
         system.onEvent?(.ended)
         #expect(sound.log == ["system", "on", "off"] && heard.log == ["sound"])
@@ -83,7 +86,6 @@ struct PhoneCallTests {
         let c = call()
         #expect(await start(c) == false)
         #expect(!c.isActive && sound.log == ["system", "own"])
-        // The next one can be a phone call again.
         system.refuses = false
         #expect(await start(c))
     }
@@ -93,7 +95,6 @@ struct PhoneCallTests {
         #expect(await start(c))
         #expect(await start(c) == false)
         c.skip()
-        // The second one takes neither the call nor the sound of the first.
         #expect(c.isActive && sound.log == ["system"])
     }
 
@@ -112,7 +113,6 @@ struct PhoneCallTests {
         c.setMuted(true)
         #expect(system.log.count == 2)
         system.onEvent?(.muted(false))
-        // The app takes it over and says it back.
         c.setMuted(false)
         #expect(system.log.count == 2)
         #expect(heard.log == ["muted true", "muted false"])
@@ -179,6 +179,37 @@ struct PhoneCallTests {
         system.onEvent?(.soundOn)
         await c.waiting?.value
         #expect(c.phase == .talking && heard.log == ["sound"])
+    }
+
+    private func session(_ hardware: StandInHardware, join: @escaping @Sendable () async throws -> VoiceConnection.Join = { throw CancellationError() }) -> VoiceSession {
+        let s = VoiceSession(connection: VoiceConnection(join: join, transcribe: { _ in "" }),
+                             devices: AudioDevices(hardware: hardware, defaults: UserDefaults(suiteName: "acorn-voice-\(UUID())")!), name: "Nova")
+        s.phone = call()
+        return s
+    }
+
+    @Test func aCallClosedDuringTheMicrophoneQuestionStartsNoPhoneCall() async {
+        let hardware = AskedHardware(SpeechStandIn()), s = session(hardware)
+        hardware.meanwhile = { s.stop() }
+        await s.start()
+        #expect(system.log.isEmpty && s.state == .idle && s.error == nil)
+    }
+
+    @Test func aCallClosedWhileTheSystemIsAskedEndsThePhoneCall() async {
+        let s = session(StandInHardware(SpeechStandIn()))
+        system.meanwhile = { s.stop() }
+        await s.start()
+        #expect(system.log.first == "start Nova" && system.log.last == "end")
+        #expect(s.phone?.isActive == false && s.state == .idle)
+    }
+
+    @Test func theSystemHasTheSoundBeforeTheRoomIsJoined() async {
+        let s = session(StandInHardware(SpeechStandIn())) { [sound, heard] in
+            await MainActor.run { heard.log = sound.log }
+            throw CancellationError()
+        }
+        await s.start()
+        #expect(heard.log == ["system"])
     }
 
     @Test func theSessionFollowsThePhone() {

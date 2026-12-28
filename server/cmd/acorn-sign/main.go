@@ -1,12 +1,3 @@
-// Command acorn-sign signs a release. tools/release.sh runs it; it is not part
-// of the release.
-//
-//	acorn-sign key             prints the public key; makes the key pair when there is none
-//	acorn-sign sign <folder>   signs SHA256SUMS in the folder
-//	acorn-sign check <folder>  checks the signatures against the keys in the program
-//
-// The private key is in ~/.config/acorn-release/signing.key, or in the file
-// that ACORN_SIGNING_KEY names. It is never printed.
 package main
 
 import (
@@ -106,7 +97,6 @@ func makeKey(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	// O_EXCL: a key that is there is never replaced.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

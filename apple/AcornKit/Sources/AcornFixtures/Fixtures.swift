@@ -1,8 +1,6 @@
 import Foundation
 import AcornKit
 
-/// Fixture data for previews, snapshot tests and decoding tests. It is never linked
-/// into the shipped apps. apple/Tools/stub-server.py serves the same JSON.
 public nonisolated enum Fixtures {
     public static let serverURL = URL(string: "http://home-server:7777")!
 
@@ -28,13 +26,11 @@ public nonisolated enum Fixtures {
 
     public static let account = ServerAccount(serverURL: serverURL, token: "fixture", deviceId: "dev_mac", serverName: "home-server")
 
-    /// A store backed by fixtures. Call `load` to fill it.
     @MainActor
     public static func store(fresh: Bool = false) -> AcornStore {
         AcornStore(account: account, transport: FixtureTransport(fresh: fresh))
     }
 
-    /// Fills every list the screens use, plus the threads of the given bots.
     @MainActor
     public static func load(_ store: AcornStore, threadsFor handles: [String] = ["pip", "scout", "fern"]) async {
         await store.refreshAll()
@@ -51,12 +47,10 @@ public nonisolated enum Fixtures {
     }
 }
 
-/// Answers API requests from the fixture JSON, without a network.
 public nonisolated struct FixtureTransport: HTTPTransport {
     public var fresh: Bool
     public init(fresh: Bool = false) { self.fresh = fresh }
 
-    /// What a server says about the parts nobody used or set up yet.
     private static let unused = [
         "/api/addresses": #"{"addresses":[]}"#,
         "/api/apple": #"{"devices":[],"bots":{}}"#,
@@ -214,7 +208,6 @@ public nonisolated struct FixtureTransport: HTTPTransport {
             """#.utf8))
         }
         if parts.count == 6, parts[1] == "routines", parts[3] == "triggers", parts[5] == "key" {
-            // A made-up key: fixtures hold no secret.
             return respond(Data(#"{"key":"acw_fixture_key_not_a_secret_Q2xa"}"#.utf8))
         }
         if method == "GET", path == "/api/files/content" {
@@ -224,13 +217,10 @@ public nonisolated struct FixtureTransport: HTTPTransport {
         if method == "DELETE" { return respond(Data(), 204) }
         if method == "GET" {
             if let json = Self.unused[path] { return respond(Data(json.utf8)) }
-            // A wrong path must not look like an empty answer.
             return respond(Data(#"{"error":{"code":"not_found","message":"No fixture for GET \#(path)"}}"#.utf8), 404)
         }
-        // Writes echo the body back so optimistic UI settles.
         return respond(request.httpBody ?? Data("{}".utf8))
     }
-    /// A skill that came from a repository, with its files.
     static let skillFolder = #"{"origin":{"url":"https://github.com/example/skills","commit":"1a2b3c4d5e6f"},"files":[{"path":"SKILL.md","size":2100,"text":true},{"path":"references/rail.md","size":8200,"text":true},{"path":"scripts/prices.py","size":3400,"text":true,"program":true}]}"#
     static let skillImport = #"""
     {"id":"imp1","origin":{"url":"https://github.com/example/skills","commit":"9f8e7d6c5b4a"},"skills":[
@@ -241,7 +231,6 @@ public nonisolated struct FixtureTransport: HTTPTransport {
       {"name":"weekly-review","description":"Look back at the week.","folder":"skills/weekly-review","installed":true,"same":true,"files":[{"path":"SKILL.md","size":900,"text":true}]}],
      "problems":[{"folder":"skills/draft","reason":"the SKILL.md has no description"}]}
     """#
-    /// A bot as a file: what a file of one's own would hold, and one from somebody else.
     static let botShare = #"""
     {"name":"Pip","fileName":"Pip.acornbot","routines":[{"id":"rtn_1","name":"Morning brief","when":"Every weekday at 7:30"},{"id":"rtn_2","name":"Watch the parcel page","when":"Every hour"}],
      "skills":[{"name":"trip-planner","description":"Plan a trip.","files":3,"programs":1,"used":true},{"name":"weekly-review","description":"Look back at the week.","files":1,"programs":0,"used":false}],
@@ -264,7 +253,6 @@ public nonisolated struct FixtureTransport: HTTPTransport {
        "files":[{"path":"SKILL.md","size":2300,"text":true},{"path":"scripts/prices.py","size":3400,"text":true,"program":true}]}],"problems":[]},
      "notes":["3 characters that do not show were taken out of its texts."],"source":{"kind":"acorn"},"memories":[]}
     """#
-    /// A bot of a marketplace: only what its public page shows.
     static let botImportElsewhere = #"""
     {"id":"bi2","name":"Desk Owl","role":"Keeps the team desk tidy.","instructions":"Keeps the team desk tidy. Sorts what comes in, and asks before it sends anything. Short answers, no small talk.\n\n## Playbooks it had at Grok\n\nOnly what they are for came along, not their steps.\n\n- Sort the inbox: Use when new mail came in.\n- Weekly review: Use on Fridays, to say what is still open.",
      "avatar":{"colors":["#8E6FD8","#F2C879","#5B8DEF"],"seed":9,"shape":"owl"},"brain":null,"brainReady":false,
@@ -276,7 +264,6 @@ public nonisolated struct FixtureTransport: HTTPTransport {
      "source":{"kind":"grok","url":"https://grok.com/marketplace/bots/desk-owl","author":"Mira Stone"},
      "memories":["The desk opens at nine.","Invoices go to Mira.","Say “we”, not “I”.","A request without a date is due on Friday.","The team writes in English and German.","Nobody is asked twice on the same day.","Old threads are closed after two weeks.","The owner of a task is the one who wrote it down."]}
     """#
-    /// What another assistant knew, taken apart.
     static let memoryImport = #"""
     {"items":[{"text":"Answers should be short, without an introduction.","kind":"core"},{"text":"Lives in Leipzig with Mira and two children.","kind":"core"},
       {"text":"Bakes sourdough on Saturdays; the starter is called Bruno.","kind":"fact"},{"text":"Is vegetarian.","kind":"fact","known":"You eat no meat."},

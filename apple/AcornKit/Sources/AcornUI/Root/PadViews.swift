@@ -1,16 +1,11 @@
 #if os(iOS)
 import SwiftUI
 
-// MARK: - iPad
-
-/// Sidebar · chat · details, as on the Mac. In a narrow window the iPhone's
-/// tabs take over (see PadNavigation.swift).
 struct PadMainView: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var columns = NavigationSplitViewVisibility.all
 
-    /// Sidebar, details, and still a readable chat between them.
     static let panelFitsFrom: CGFloat = 1080
     static let panelWidth: CGFloat = 340
 
@@ -21,7 +16,6 @@ struct PadMainView: View {
             NavigationSplitView(columnVisibility: $columns) {
                 PhoneBotList().navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
             } detail: {
-                // One stack for each page: what was pushed on one is not on the next.
                 NavigationStack(path: pushed) {
                     detail.navigationDestination(for: TaskRoute.self) { PhoneTask(taskId: $0.id) }
                 }
@@ -48,7 +42,6 @@ struct PadMainView: View {
         return app.showsInspector ? app.currentChat.map { PadPanel.Content.details($0.id) } : nil
     }
 
-    /// A task that has no place beside the chat is a page over it.
     private var pushed: Binding<[TaskRoute]> {
         Binding { !app.hasPanel ? app.openTask.map { [TaskRoute(id: $0)] } ?? [] : [] } set: { path in
             if path.isEmpty, !app.hasPanel, app.openTask != nil { app.panel = nil }
@@ -66,11 +59,9 @@ struct PadMainView: View {
     }
 }
 
-/// The column beside the chat: its details, a background task or a side question.
 struct PadPanel: View {
     enum Content: Hashable {
         case details(String), work(PanelContent)
-        /// A thread needs more room than the details.
         var isWide: Bool { if case .work = self { true } else { false } }
     }
 
@@ -106,9 +97,6 @@ struct PadPanel: View {
     }
 }
 
-// MARK: - Rows of the sidebar
-
-/// The mark of the open page in the iPad's sidebar.
 struct PadRowBackground: ViewModifier {
     var isOpen: Bool
 
@@ -124,13 +112,11 @@ struct PadRowBackground: ViewModifier {
 }
 
 private struct PadPageRow: View {
-    /// The page beside the sidebar. nil: Settings, a sheet over both.
     var item: SidebarItem?
     var title: LocalizedStringResource
     var symbol: String
     var tint: Color
     var badge = 0
-    /// The count holds something that waits for an answer.
     var waiting = false
     @Environment(AppModel.self) private var app
 
@@ -181,7 +167,6 @@ struct PadLibraryRows: View {
     }
 }
 
-/// The banner and the errors, unless the page beside this one has them.
 struct PadOptional<Content: View>: View {
     var plain: Bool
     @ViewBuilder var content: Content
@@ -191,9 +176,6 @@ struct PadOptional<Content: View>: View {
     }
 }
 
-// MARK: - The window
-
-/// Follows the width of the window, and holds what the keyboard opens.
 struct PadAdaptive: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -225,7 +207,6 @@ struct PadAdaptive: ViewModifier {
     }
 }
 
-/// The menu bar of the iPad; an iPhone has none and works nothing out for it.
 private struct PadMenuState: ViewModifier {
     var app: AppModel
     func body(content: Content) -> some View {

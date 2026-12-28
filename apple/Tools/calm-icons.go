@@ -1,14 +1,3 @@
-// Makes the app icons small without a change anyone can see.
-//
-//	go run apple/Tools/calm-icons.go <icon.png>…
-//
-// SwiftUI hides the steps of a gradient with random noise of one or two
-// levels (of 255). Random noise cannot be compressed: an icon of 1024 pixels
-// has about 1 MB of it, and iOS keeps every icon twice. This finds the smooth
-// color behind the noise and hides the steps with a regular pattern instead.
-// No pixel moves by more than maxMove levels; edges stay as they are.
-//
-// Run it on new icons from the appIcons snapshot test before you commit them.
 package main
 
 import (
@@ -22,13 +11,11 @@ import (
 )
 
 const (
-	reach   = 7   // pixels to each side that count for the smooth color
-	unit    = 256 // the smooth color is kept in parts of a level
+	reach   = 7
+	unit    = 256
 	maxMove = 2
 )
 
-// A 2×2 pattern for ordered dithering, in sixteenths: a small one repeats more
-// often, so it compresses better than the usual 4×4.
 var pattern = [2][2]int{{2, 10}, {14, 6}}
 
 func main() {
@@ -71,8 +58,6 @@ func calm(path string) error {
 			color[i*3+c] = int32(in.Pix[i*4+c]) * unit
 		}
 	}
-	// A neighbor that differs by more than this belongs to another shape. The
-	// second round has less noise in front of it.
 	for _, noise := range []int32{3 * unit, unit} {
 		color = smooth(color, w, h, noise)
 	}
@@ -82,7 +67,7 @@ func calm(path string) error {
 			out.Pix[at*4+3] = 255
 			for c := range 3 {
 				me := int(in.Pix[at*4+c])
-				steps := (int(color[at*3+c])*16 + unit/2) / unit // sixteenths of a level
+				steps := (int(color[at*3+c])*16 + unit/2) / unit
 				out.Pix[at*4+c] = uint8(min(me+maxMove, max(me-maxMove, (steps+pattern[y%2][x%2])/16)))
 			}
 		}
@@ -115,7 +100,6 @@ func calm(path string) error {
 	return nil
 }
 
-// smooth gives every pixel the average of the neighbors that are about the same.
 func smooth(in []int32, w, h int, noise int32) []int32 {
 	out := make([]int32, len(in))
 	var wg sync.WaitGroup

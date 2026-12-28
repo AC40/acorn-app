@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# Builds the Mac app and the iPhone app of a release from the committed HEAD,
-# on the Mac, and copies them here. tools/release.sh calls it.
-#
-#   apple/Tools/release-apps.sh 0.2.0 dist/0.2.0
-#
-#   Acorn-iOS.ipa   the iPhone app, not signed: whoever installs it signs it
-#   Acorn-mac.dmg   the Mac app, for people (it has the iPhone app inside)
-#   Acorn-mac.zip   the same app, for the app's own update and install-mac-app.sh
-#
-# The Mac app is signed with the Apple Development certificate, and not
-# notarized (that needs a paid Apple account): see docs/MAC.md for how to open
-# it. With ACORN_SIGN_IDENTITY="Developer ID Application: …" and
-# ACORN_NOTARY_PROFILE (xcrun notarytool store-credentials) it is notarized
-# too, and opens without a question.
-#
-# Env: ACORN_MAC (ssh name of a Mac with Xcode), ACORN_TELEMETRY_APP and
-# ACORN_TELEMETRY_NAMESPACE (for the anonymous numbers; without them the apps
-# have none).
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"

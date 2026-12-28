@@ -12,8 +12,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// An old value stays with its date, and with who said it: also then its
-// words are the words of others.
 func TestAnOldValueHasADate(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -51,10 +49,9 @@ func TestAnOldValueHasADate(t *testing.T) {
 	if !strings.Contains(out, `"earlier"`) || !strings.Contains(out, "Sunday") {
 		t.Fatal(out)
 	}
-	if from, _ := a.Approvals.Reading(ctx, b.ID, ""); len(from) != 1 || !strings.Contains(from[0].Name(), "pool@example.com") {
+	if from, _ := a.Approvals.Reading(ctx, b.ID, ""); len(from) != 1 || !strings.Contains(from[0].DisplayName(), "pool@example.com") {
 		t.Fatalf("no mark: %v", from)
 	}
-	// In the app: another value is kept, taking something out is not.
 	age(m.ID, 1)
 	less := "Swim class"
 	if m, _ = a.Memory.Update(ctx, m.ID, &less, nil, nil); len(m.Past) != 2 {

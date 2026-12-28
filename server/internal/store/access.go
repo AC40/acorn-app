@@ -8,19 +8,11 @@ import (
 	"acorn/internal/domain"
 )
 
-// Who may use a connection or a secret stands in two places: on the thing
-// (botIds, null = all bots) and on the bot (connectionIds, secretIds). What
-// is here changes both together, so that they never disagree about it.
-
-// AccessChange is one switch the user moved.
 type AccessChange struct {
-	// BotID is one bot. Empty is the "all bots" switch: on counts for new
-	// bots too, off takes the thing away from every bot.
 	BotID string
 	On    bool
 }
 
-// SetConnectionAccess changes who may use a connection.
 func (s *Store) SetConnectionAccess(ctx context.Context, id string, ch AccessChange) (c domain.Connection, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		c, err = setConnectionAccess(ctx, tx, id, ch)
@@ -29,7 +21,6 @@ func (s *Store) SetConnectionAccess(ctx context.Context, id string, ch AccessCha
 	return c, err
 }
 
-// SetSecretAccess changes who may use a secret.
 func (s *Store) SetSecretAccess(ctx context.Context, id string, ch AccessChange) (x domain.Secret, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		x, err = setSecretAccess(ctx, tx, id, ch)
@@ -38,10 +29,6 @@ func (s *Store) SetSecretAccess(ctx context.Context, id string, ch AccessChange)
 	return x, err
 }
 
-// SetBotAccess gives a bot these connections and no others, and these
-// secrets, all of it or nothing. It returns the connections that changed: one
-// that was for all bots, new ones too, has a list from then on when this bot
-// may not use it.
 func (s *Store) SetBotAccess(ctx context.Context, botID string, connections, secrets []string) ([]domain.Connection, error) {
 	var changed []domain.Connection
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -76,8 +63,6 @@ func (s *Store) SetBotAccess(ctx context.Context, botID string, connections, sec
 	return changed, nil
 }
 
-// setConnectionAccess lets the own list of a connection say it all: the bots'
-// lists do not name it any more.
 func setConnectionAccess(ctx context.Context, tx *sql.Tx, id string, ch AccessChange) (domain.Connection, error) {
 	c, err := scanConn(tx.QueryRowContext(ctx, `SELECT `+connCols+` FROM connections WHERE id = ?`, id))
 	if err != nil {
@@ -96,8 +81,6 @@ func setConnectionAccess(ctx context.Context, tx *sql.Tx, id string, ch AccessCh
 	return c, err
 }
 
-// setSecretAccess: a bot with a list of its own has on it what it may use,
-// and nothing else.
 func setSecretAccess(ctx context.Context, tx *sql.Tx, id string, ch AccessChange) (domain.Secret, error) {
 	x, err := scanSecret(tx.QueryRowContext(ctx, `SELECT `+secretCols+` FROM secrets WHERE id = ? OR name = ?`, id, id))
 	if err != nil {
@@ -120,9 +103,6 @@ func setSecretAccess(ctx context.Context, tx *sql.Tx, id string, ch AccessChange
 	return x, listSecret(ctx, tx, x.ID, on)
 }
 
-// list is the new botIds of a thing. nil (all bots, also new ones) comes from
-// "on for all bots", and stays when one more bot is turned on. A list names
-// exactly the bots that may use the thing after the change.
 func (ch AccessChange) list(bots []domain.Bot, old []string, allowed func(domain.Bot) bool) []string {
 	if ch.On && (ch.BotID == "" || old == nil) {
 		return nil
@@ -136,9 +116,6 @@ func (ch AccessChange) list(bots []domain.Bot, old []string, allowed func(domain
 	return ids
 }
 
-// listSecret puts a secret on the lists of the given bots and takes it off
-// those of all others. A bot without a list may use every secret that is open
-// to it, and stays without one.
 func listSecret(ctx context.Context, q queryer, id string, botIDs []string) error {
 	bots, err := liveBots(ctx, q)
 	if err != nil {

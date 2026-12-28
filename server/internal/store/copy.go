@@ -8,8 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// CopyBotAccess gives bot to the approval rules of bot from, and access to
-// the secrets and connections that only listed bots may use.
 func (s *Store) CopyBotAccess(ctx context.Context, from, to string, now time.Time) error {
 	rules, err := s.Rules(ctx)
 	if err != nil {
@@ -35,10 +33,6 @@ func (s *Store) CopyBotAccess(ctx context.Context, from, to string, now time.Tim
 	})
 }
 
-// copies reports whether a rule of a bot holds for its copy too. What was
-// allowed for a while was allowed to the other bot, and the work that a rule
-// was made for is not the work of the copy. What is forbidden for a while
-// stays forbidden: the copy must not do it at once.
 func copies(r domain.ApprovalRule) bool {
 	switch {
 	case r.EndedAt != nil:
@@ -49,7 +43,6 @@ func copies(r domain.ApprovalRule) bool {
 	return r.Action != domain.ActionAllow && r.Ends.TaskID == "" && r.Ends.TurnID == ""
 }
 
-// CopyMemories copies the memories of one bot to another.
 func (s *Store) CopyMemories(ctx context.Context, from, to string) error {
 	list, err := s.Memories(ctx, MemoryFilter{BotID: from, Limit: 100000})
 	if err != nil {

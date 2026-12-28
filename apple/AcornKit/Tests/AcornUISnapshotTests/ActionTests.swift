@@ -5,7 +5,6 @@ import Testing
 @testable import AcornUI
 
 extension Stage {
-    /// Made-up data, a group of two bots (it is open), and answers that fail for the paths that `refuse` names.
     static func appWithGroup(refuse: Set<String> = []) async -> AppModel {
         let store = AcornStore(account: Fixtures.account, transport: RefusingTransport(paths: refuse))
         await Fixtures.load(store)
@@ -16,7 +15,6 @@ extension Stage {
     }
 }
 
-/// The fixtures, but requests whose path ends with one of the words fail.
 nonisolated struct RefusingTransport: HTTPTransport {
     var paths: Set<String>
 
@@ -28,19 +26,26 @@ nonisolated struct RefusingTransport: HTTPTransport {
     }
 }
 
-/// What the menus, the keys and the palette offer, and what happens then.
 @MainActor
 @Suite("Actions")
 struct ActionTests {
-    /// These change the clipboard, the settings or the screen of who runs the tests.
-    static let reachesOutside: Set<AppAction> = [.copyAnswer, .quickMessage, .readAloud, .toolCalls, .theme, .textLarger, .textSmaller, .textNormal, .feedback, .reconnect]
+    private static func changesTheTestersOwnMac(_ action: AppAction) -> Bool {
+        switch action {
+        case .copyAnswer, .quickMessage, .readAloud, .toolCalls, .theme, .textLarger, .textSmaller, .textNormal, .feedback, .reconnect: true
+        case .palette, .searchMessages, .inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage, .connections, .secrets, .settings,
+             .addMail, .joinCall, .recordCall, .nextBot, .previousBot, .nextUnread, .back, .forward, .pinChat, .markUnread, .muteChat, .hideChat,
+             .renameChat, .duplicateBot, .shareBot, .exportChat, .openWindow, .newBot, .newGroup, .importBot, .focusMessage, .attach, .captureWindow,
+             .captureArea, .voice, .dictate, .brain, .moreEffort, .lessEffort, .botSettings, .memory, .openWork, .stop, .sideQuestion, .compact,
+             .freshSession, .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .editQueued, .steerQueued, .sendQueuedNow,
+             .approve, .allowAlways, .deny, .denyWithNote, .sidebar, .unreadOnly, .details, .lock, .whatsNew, .shortcuts: false
+        }
+    }
 
-    /// An item that is not gray does something, wherever the reader is.
     @Test func whatIsOfferedRuns() async {
         let app = await Stage.appWithGroup()
         app.openSettingsWindow = {}
         for place in [SidebarItem.inbox, .bot("bot_pip"), .group("g1")] {
-            for action in AppAction.allCases where !Self.reachesOutside.contains(action) {
+            for action in AppAction.allCases where !Self.changesTheTestersOwnMac(action) {
                 app.selection = place
                 guard app.canPerform(action) else { continue }
                 #expect(app.perform(action), "\(action.rawValue) at \(place)")
@@ -48,7 +53,6 @@ struct ActionTests {
         }
     }
 
-    /// A group has no memory, brain or side question of its own.
     @Test func whatOneBotHasIsNotOfferedInAGroup() async {
         let app = await Stage.appWithGroup()
         for action in [AppAction.memory, .openWork, .brain, .moreEffort, .lessEffort, .voice, .sideQuestion, .compact, .freshSession, .duplicateBot, .editQueued, .steerQueued, .sendQueuedNow] {
@@ -68,7 +72,6 @@ struct ActionTests {
         #expect(store.lastError?.message == "The server is tired.")
     }
 
-    /// What waits for work asks first; the rest goes at once and can be undone.
     @Test func onlyABusyChatAsksBeforeItsDelete() async throws {
         let app = await Stage.appWithGroup()
         let store = try #require(app.store), group = try #require(app.currentChat)
@@ -78,7 +81,6 @@ struct ActionTests {
         #expect(app.confirmingDelete?.id == "g1" && store.group("g1") != nil)
     }
 
-    /// A chat or a task that is gone is no page of the Bots tab.
     @Test func whatIsGoneLeavesThePathOfThePhone() async throws {
         let app = await Stage.appWithGroup()
         let store = try #require(app.store)
@@ -90,19 +92,16 @@ struct ActionTests {
         #expect(app.phonePath.isEmpty && app.selection == .inbox)
     }
 
-    /// Before the first pairing there are no settings; feedback works always.
     @Test func settingsWaitForTheFirstSetup() async {
         let app = await Stage.app()
         app.isOnboarding = true
         #expect(!app.allowsInMenu(.settings, nil) && app.allowsInMenu(.feedback, nil))
         app.isOnboarding = false
         #expect(app.allowsInMenu(.settings, nil) && app.allowsInMenu(.feedback, nil))
-        // No window is in front: only what needs none.
         #expect(!app.allowsInMenu(.newBot, nil) && app.allowsInMenu(.newBot, MenuState(app: app)))
     }
 
     #if os(macOS)
-    /// In a narrow window nothing can stand beside the chat: its settings open.
     @Test func detailsWithoutRoomOpenTheSettings() async {
         let app = await Stage.app()
         app.selection = .bot("bot_pip")
@@ -113,7 +112,6 @@ struct ActionTests {
         #expect(app.botSettings?.botId == "bot_pip" && app.showsSidePanel)
     }
 
-    /// The own window of a bot shows that bot's work, whatever the main window has open.
     @Test func aChatWindowOpensTheWorkOfItsBot() async {
         let app = await Stage.app()
         app.selection = .bot("bot_pip")

@@ -1,11 +1,3 @@
-// Package botfile writes a bot into a file that can be given away, and reads
-// such a file. The file holds what the bot is: its texts, its look, its
-// routines, the skills and pages the user chose, and the names of what it
-// needs. It never holds chats, memories, sign-ins or the values of secrets.
-//
-// A file from somebody else is treated as from a stranger: the user sees
-// everything in it first, it cannot loosen the approvals, and it gets no
-// ability, connection or secret that the user did not turn on.
 package botfile
 
 import (
@@ -26,8 +18,6 @@ import (
 	"acorn/internal/skills"
 )
 
-// Ending is the ending of a bot file: a zip with bot.json, the folders of
-// skills in skills/, and pages in pages/.
 const Ending = ".acornbot"
 
 const (
@@ -40,57 +30,51 @@ const (
 	maxManifest = 2 << 20
 	maxRoutines = 50
 	maxNames    = 100
-	maxPages    = 20 << 20 // all pages together
+	maxPages    = 20 << 20
 )
 
-// ErrInvalid wraps problems with a file or a choice; the text is for people.
 var ErrInvalid = errors.New("invalid bot file")
 
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
-// manifest is bot.json. Its types are its own, so that a change of the API
-// does not change files that are out there.
 type manifest struct {
 	Format      string       `json:"format"`
 	Version     int          `json:"version"`
 	Bot         botPart      `json:"bot"`
 	Routines    []routine    `json:"routines,omitempty"`
-	Connections []string     `json:"connections,omitempty"` // names
-	Secrets     []string     `json:"secrets,omitempty"`     // names
+	Connections []string     `json:"connections,omitempty"`
+	Secrets     []string     `json:"secrets,omitempty"`
 	Pages       []pageHeader `json:"pages,omitempty"`
 }
 
 type botPart struct {
-	Name         string `json:"name"`
-	Role         string `json:"role,omitempty"`
-	Instructions string `json:"instructions,omitempty"`
-	Avatar       avatar `json:"avatar"`
-	// Brain is a wish: whoever imports the bot chooses with their own sign-ins.
-	Brain       *domain.Brain `json:"brain,omitempty"`
-	Approvals   domain.Preset `json:"approvals"`
-	Permissions permissions   `json:"permissions"`
+	Name         string        `json:"name"`
+	Role         string        `json:"role,omitempty"`
+	Instructions string        `json:"instructions,omitempty"`
+	Avatar       avatar        `json:"avatar"`
+	Brain        *domain.Brain `json:"brain,omitempty"`
+	Approvals    domain.Preset `json:"approvals"`
+	Permissions  permissions   `json:"permissions"`
 }
 
 type avatar struct {
-	Emoji  string   `json:"emoji,omitempty"`
-	Colors []string `json:"colors,omitempty"`
-	Seed   int64    `json:"seed,omitempty"`
-	Shape  string   `json:"shape,omitempty"`
-	// The user's own shape, and a picture.
+	Emoji   string               `json:"emoji,omitempty"`
+	Colors  []string             `json:"colors,omitempty"`
+	Seed    int64                `json:"seed,omitempty"`
+	Shape   string               `json:"shape,omitempty"`
 	Figure  *domain.AvatarFigure `json:"figure,omitempty"`
 	Picture string               `json:"picture,omitempty"`
 }
 
 type permissions struct {
-	ManageBots  bool `json:"manageBots,omitempty"`
-	UseComputer bool `json:"useComputer,omitempty"`
-	Shell       bool `json:"shell,omitempty"`
-	Network     bool `json:"network,omitempty"`
-	MessageBots bool `json:"messageBots,omitempty"`
-	// Sites are the only websites the bot opens; missing = it has no list.
-	Sites []string `json:"sites,omitzero"`
+	ManageBots  bool     `json:"manageBots,omitempty"`
+	UseComputer bool     `json:"useComputer,omitempty"`
+	Shell       bool     `json:"shell,omitempty"`
+	Network     bool     `json:"network,omitempty"`
+	MessageBots bool     `json:"messageBots,omitempty"`
+	Sites       []string `json:"sites,omitzero"`
 }
 
 type routine struct {
@@ -104,8 +88,6 @@ type routine struct {
 	Remember *bool     `json:"remember,omitempty"`
 }
 
-// trigger holds only what means something on another server: no accounts,
-// no connections, no keys.
 type trigger struct {
 	Type     domain.TriggerType `json:"type"`
 	Schedule *domain.Schedule   `json:"schedule,omitempty"`
@@ -113,7 +95,7 @@ type trigger struct {
 }
 
 type watch struct {
-	Kind         string `json:"kind"` // url | command | file
+	Kind         string `json:"kind"`
 	URL          string `json:"url,omitempty"`
 	Selector     string `json:"selector,omitempty"`
 	Contains     string `json:"contains,omitempty"`
@@ -135,20 +117,17 @@ func (p pageHeader) file() string {
 	return pagesFolder + p.Name + ".md"
 }
 
-// contents is a whole file.
 type contents struct {
 	manifest
-	texts  map[string]string // page name → content
-	skills []skills.Bundle   // to write
-	found  *skills.Found     // as read
+	texts  map[string]string
+	skills []skills.Bundle
+	found  *skills.Found
 
-	// What only a bot from elsewhere brings (sources.go).
 	from     Source
-	memories []string // what it knew there
-	notes    []string // sentences about what could not come along
+	memories []string
+	notes    []string
 }
 
-// encode writes the file.
 func encode(c contents) ([]byte, error) {
 	c.Format, c.Version = formatName, version
 	head, err := json.MarshalIndent(c.manifest, "", "  ")
@@ -188,15 +167,12 @@ func encode(c contents) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// decode reads a file of somebody else. Nothing is written to the disk, only
-// the names it knows are read, and none further than its limit.
 func decode(ctx context.Context, data []byte) (contents, error) {
 	var c contents
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return c, invalid("this is not a bot file")
 	}
-	// Not z.Open: a second file of the same name must not hide the first.
 	at := func(name string) int {
 		return slices.IndexFunc(z.File, func(f *zip.File) bool { return f.Name == name })
 	}

@@ -16,7 +16,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Limits of the history tools.
 const (
 	historySearchMax  = 30
 	historyAroundMax  = 25
@@ -24,8 +23,6 @@ const (
 	historyToolOutput = 300
 )
 
-// historyTools let a bot look up older parts of its own thread and react
-// to messages.
 func (p *Provider) historyTools() []tools.Tool {
 	type searchArgs struct {
 		Query  string `json:"query"`
@@ -45,8 +42,7 @@ func (p *Provider) historyTools() []tools.Tool {
 	}
 	return []tools.Tool{
 		{
-			// Clean: the history looks after both itself.
-			Name: "search_history", Class: reads, Answer: tools.Clean,
+			Name: "search_history", Class: reads, Answer: tools.HandledByTool,
 			Description: "Search your own conversation with the user (all of it, also parts you no longer remember): messages, bot messages, routine prompts and tool-call titles. Every word must match; words match as prefixes; \"double quotes\" find an exact phrase; -word leaves out messages with that word. Best matches first. Each hit starts with #seq: read the messages around it with read_history.",
 			InputSchema: tools.Schema(tools.Props{
 				"query":  tools.Str("Words to search for."),
@@ -88,8 +84,6 @@ func (p *Provider) historyTools() []tools.Tool {
 				loc := usertz.Location(ctx, p.Store)
 				var b strings.Builder
 				for _, h := range hits {
-					// A snippet can cut a word that is to be forgotten in two, so
-					// the whole message decides.
 					if it, err := p.Store.Item(ctx, h.ItemID); err != nil {
 						continue
 					} else if seen, changed := hidden.Look(it); changed {
@@ -105,7 +99,7 @@ func (p *Provider) historyTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "read_history", Class: reads, Answer: tools.Clean,
+			Name: "read_history", Class: reads, Answer: tools.HandledByTool,
 			Description: "Read the messages of your own conversation around a #seq (from search_history), oldest first. Thinking is left out; tool calls show their title and the start of their output.",
 			InputSchema: tools.Schema(tools.Props{
 				"seq":    tools.Num("The #seq to read around."),
@@ -192,8 +186,6 @@ func (p *Provider) historyTools() []tools.Tool {
 	}
 }
 
-// keptText returns what a bot kept from earlier work. It may have read text
-// of others then: what it wrote about it brings the mark of that text along.
 func (p *Provider) keptText(ctx context.Context, call tools.Call, label, text string) tools.Result {
 	at := p.Engine.PlaceOfCall(ctx, call)
 	if p.Approvals.MarkKept(ctx, at.Session, outside.Source{Kind: "history", Label: label, BotID: call.BotID, TurnID: at.Turn}) {
@@ -202,8 +194,6 @@ func (p *Provider) keptText(ctx context.Context, call tools.Call, label, text st
 	return tools.Text(text)
 }
 
-// markPage is keptText for a page that changed since the bot first read text
-// of others.
 func (p *Provider) markPage(ctx context.Context, call tools.Call, pg domain.Page) {
 	if since, ok := p.Approvals.ReadOutside(ctx, call.BotID); ok && !pg.UpdatedAt.Before(since) {
 		at := p.Engine.PlaceOfCall(ctx, call)
@@ -218,14 +208,12 @@ func clampAround(v *int) int {
 	return min(max(*v, 0), historyAroundMax)
 }
 
-// marked puts [[ ]] around the matched words of a snippet.
 func marked(s string, ranges []domain.TextRange) string {
 	if len(ranges) == 0 {
 		return s
 	}
 	u := []rune(s)
-	// Ranges are UTF-16; map them to rune positions.
-	pos := make([]int, 0, len(u)+1) // utf16 offset of each rune
+	pos := make([]int, 0, len(u)+1)
 	off := 0
 	for _, r := range u {
 		pos = append(pos, off)
@@ -258,7 +246,6 @@ func marked(s string, ranges []domain.TextRange) string {
 	return b.String()
 }
 
-// authorLabel names who wrote an item, seen from the bot.
 func (p *Provider) authorLabel(ctx context.Context, bot domain.Bot, a domain.Author, kind domain.ItemKind) string {
 	switch a.Type {
 	case domain.AuthorUser:
@@ -280,7 +267,6 @@ func (p *Provider) authorLabel(ctx context.Context, bot domain.Bot, a domain.Aut
 	return "Acorn"
 }
 
-// historyLine renders one item for read_history ("" for items left out).
 func (p *Provider) historyLine(ctx context.Context, bot domain.Bot, it domain.Item, loc *time.Location) string {
 	head := fmt.Sprintf("#%d · %s · ", it.Seq, it.CreatedAt.In(loc).Format("2006-01-02 15:04"))
 	text := domain.Truncate(strings.TrimSpace(domain.Deref(it.Text)), historyTextRunes)

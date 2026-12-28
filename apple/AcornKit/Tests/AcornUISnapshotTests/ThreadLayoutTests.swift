@@ -28,7 +28,6 @@ struct ThreadLayoutTests {
         guard case .thoughts(let thoughts, let avatar) = rows[1] else { Issue.record("no thoughts row"); return }
         #expect(thoughts.map(\.id) == ["t1", "t2", "t3"])
         #expect(avatar)
-        // The row keeps the first thought's id while more join it.
         #expect(rows[1].id == "t1")
         guard case .item(let answer, let answerAvatar) = rows[2] else { Issue.record("no answer row"); return }
         #expect(answer.id == "a")
@@ -50,7 +49,6 @@ struct ThreadLayoutTests {
         return i
     }
 
-    /// Waiting requests of one bot are one card, at the place of the last.
     @Test func waitingRequestsOfOneBotAreOneCard() {
         let items = [item("c1", 1, .toolCall), approval("a1", 2), item("c2", 3, .toolCall), approval("a2", 4), approval("q", 5, kind: "question"),
                      approval("other", 6, bot: "z"), approval("done", 7, state: "allowed")]
@@ -59,13 +57,10 @@ struct ThreadLayoutTests {
         guard case .approvals(let stack) = rows[1] else { Issue.record("no stack"); return }
         #expect(stack.map(\.id) == ["a1", "a2"])
         #expect(rows[1].contains(itemId: "a1"))
-        // One left: a card of its own, in its place.
         let one = ThreadLayout.rows(for: [approval("a1", 2, state: "allowed"), item("m", 3, .assistantMessage), approval("a2", 4)])
         #expect(one.map(\.id) == ["a1", "m", "a2"])
     }
 
-    /// The steps of a routine run beside the chat stay out of the chat's own
-    /// messages; its answer stays in, and other turns are not touched.
     @Test func stepsOfARunBesideTheChatShowAtItsMarker() {
         func turn(_ i: Item, _ t: String) -> Item { var i = i; i.turnId = t; return i }
         var marker = turn(item("run", 1, .routineRun), "T")
@@ -82,8 +77,6 @@ struct ThreadLayoutTests {
         #expect(rows[2].contains(itemId: "a"))
     }
 
-    /// Such a run may start background tasks; the turn that reads their
-    /// results is a part of it.
     @Test func resultsOfARunBesideTheChatHideTheirSteps() {
         func results(_ beside: Bool) -> [Item] {
             var marker = item("res", 1, .taskResults)
@@ -99,8 +92,6 @@ struct ThreadLayoutTests {
         #expect(ThreadLayout.rows(for: results(false)).count == 2)
     }
 
-    // MARK: Events
-
     private func event(_ id: String, _ seq: Int, _ kind: ItemKind, turn: String? = nil, status: ItemStatus = .done) -> Item {
         var i = item(id, seq, kind)
         i.turnId = turn
@@ -114,7 +105,6 @@ struct ThreadLayoutTests {
         return i
     }
 
-    /// Several events in a row are one row; a message between them parts them.
     @Test func eventsInARowAreOneRow() {
         let rows = ThreadLayout.rows(for: [
             event("e1", 1, .userMessage), event("e2", 2, .userMessage), event("r", 3, .routineRun),
@@ -128,7 +118,6 @@ struct ThreadLayoutTests {
         #expect(ThreadEvent.summary(group + one) == "4 events")
     }
 
-    /// What failed or still runs is not hidden behind a number.
     @Test func whatNeedsAnEyeStandsAlone() {
         let rows = ThreadLayout.rows(for: [
             event("r1", 1, .routineRun), event("r2", 2, .routineRun, status: .error), event("r3", 3, .routineRun), event("r4", 4, .routineRun, status: .queued),
@@ -136,7 +125,6 @@ struct ThreadLayoutTests {
         #expect(rows.map(\.id) == ["r1", "r2", "r3", "r4"])
     }
 
-    /// Runs that found nothing are their lines only, so a quiet night is one row.
     @Test func runsThatFoundNothingFoldTheirSteps() {
         func run(_ n: Int, _ answer: String) -> [Item] {
             var call = item("c\(n)", n * 10 + 1, .toolCall), said = item("a\(n)", n * 10 + 2, .assistantMessage), end = item("s\(n)", n * 10 + 3, .turnSummary)
@@ -147,12 +135,9 @@ struct ThreadLayoutTests {
         #expect(quiet.map(\.id) == ["r1"])
         guard case .events(let events) = quiet.first else { Issue.record("no events"); return }
         #expect(events.map(\.foundNothing) == [true, true])
-        // A run with news keeps its steps and its answer in the thread.
         #expect(ThreadLayout.rows(for: run(1, "Two flights got cheaper.")).map(\.id) == ["r1", "work-c1", "a1", "s1"])
     }
 
-    /// The chat's answer right after one from beside the chat has its own
-    /// avatar, so it is not read as part of the routine's answer.
     @Test func theChatStartsAnewAfterAnAnswerFromBeside() {
         var beside = item("a", 1, .assistantMessage)
         beside.data = .object(["routine": .object(["id": .string("r"), "name": .string("N")])])
@@ -166,7 +151,6 @@ struct ThreadLayoutTests {
         #expect(!RoutineEditor.hasBlanks("See [the docs](https://example.com) and [1]."))
     }
 
-    /// Day dividers come where the day changes, also when many items share a day.
     @Test func dayDividersOnlyWhereTheDayChanges() {
         let calendar = Calendar(identifier: .gregorian)
         let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
@@ -184,22 +168,15 @@ struct ThreadLayoutTests {
         #expect(rows.count == 12 + 2)
     }
 
-    /// The view lays the thread out on every change, each streamed word, so
-    /// the work for one item must not grow with the length of the thread.
     @Test func aLongThreadCostsNoMoreForEachItem() {
         let kinds: [ItemKind] = [.userMessage, .thinking, .toolCall, .toolCall, .thinking, .toolCall, .assistantMessage, .turnSummary]
         let items = (0..<4000).map { item("i\($0)", $0 + 1, kinds[$0 % kinds.count], seconds: 3) }
         let start = Array(items.prefix(500))
         #expect(ThreadLayout.rows(for: items).count > 1000)
         let short = fastest { _ = ThreadLayout.rows(for: start) }, long = fastest { _ = ThreadLayout.rows(for: items) }
-        // 8 times the items. A step that looks at every other item takes 64 times as long.
         #expect(long < short * 24, "\(short) for 500 items, \(long) for 4000")
     }
 
-    /// In a group each member's run starts with the member's name, also when
-    /// a thought comes first (the name was only on answers, and a thought
-    /// before the answer took it away). A run of the same member does not
-    /// name it again.
     @Test func eachMemberOfAGroupIsNamedWhereTheirRunStarts() {
         func by(_ i: Item, _ bot: String) -> Item { var i = i; i.author = Author(type: .bot, id: bot, name: bot.capitalized); return i }
         let items = [
@@ -221,8 +198,6 @@ struct ThreadLayoutTests {
         #expect(named.map(\.1) == [false, true, false, true, false, false, true, false, false])
     }
 
-    /// A member who left the group keeps the name their items carry; the
-    /// group's own name and the lead's face are not theirs.
     @Test func aFormerMemberKeepsTheirName() {
         let standIn = Fixtures.bots[0]
         let row = ThreadRowView(row: .day(Date()), bot: standIn, authors: ["here": Fixtures.bots[1]])
@@ -232,12 +207,9 @@ struct ThreadLayoutTests {
         #expect(author.name == "Studybro")
         #expect(author.id == "gone")
         #expect(author.avatar != standIn.avatar)
-        // In a bot's own thread nothing changes.
         #expect(ThreadRowView(row: .day(Date()), bot: standIn).author(of: gone) == standIn)
     }
 
-    /// Rows do not see the bot's status: a status change must not draw
-    /// every row of the thread again (`ThreadRowView` is `Equatable`).
     @Test func rowBotIgnoresStatus() throws {
         let json = ##"{"id":"b","handle":"b","name":"B","role":"","avatar":{"colors":["#000000"],"seed":1},"instructions":"","brain":{"kind":"acp","agentId":"a"},"permissions":{},"approvalPreset":"balanced","status":{"state":"idle"},"threadId":"t","createdAt":"2026-12-01T09:00:00Z","updatedAt":"2026-12-01T09:00:00Z","unreadCount":0}"##
         let bot = try AcornJSON.decoder.decode(Bot.self, from: Data(json.utf8))

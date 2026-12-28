@@ -1,13 +1,8 @@
 import SwiftUI
 
-// The small parts of an approval card.
-
 enum ApprovalWords {
-    /// How a card ended, and where.
     static func state(_ req: ApprovalRequest) -> String {
-        // "Always allow" from a person stores both the person and the new rule.
         let person = req.decidedBy.flatMap { $0.isEmpty || $0 == "rule" ? nil : $0 }
-        // `decidedBy` names the device or channel ("iPhone", "Telegram").
         func with(_ verb: String) -> String {
             if let person { return person == ApprovalRequest.safetyCheck ? String(localized: "\(verb) by the safety check") : String(localized: "\(verb) on \(person)") }
             return req.ruleId != nil ? String(localized: "\(verb) by a rule") : verb
@@ -35,12 +30,10 @@ enum ApprovalWords {
         case RuleEndChoice.hour: return String(localized: "Allowed for 1 hour")
         case RuleEndChoice.today: return String(localized: "Allowed for today")
         case RuleEndChoice.task: return String(localized: "Allowed until this is done")
-        // An end that only a newer server knows.
         default: return String(localized: "Allowed")
         }
     }
 
-    /// "Gmail › Send message".
     static func toolName(_ req: ApprovalRequest) -> String {
         guard let tool = req.tool, !tool.isEmpty else { return String(localized: "Input") }
         guard let server = req.server, !server.isEmpty else { return ToolTitle.humanize(tool) }
@@ -48,7 +41,6 @@ enum ApprovalWords {
     }
 }
 
-/// "Ada wants to delete the bot @poet".
 struct ApprovalSentence: View {
     var request: ApprovalRequest
     var bot: String
@@ -63,7 +55,6 @@ struct ApprovalSentence: View {
     private var text: Text {
         let name = Text(bot).fontWeight(.semibold)
         if request.isQuestion {
-            // Several questions stand on the card with their fields.
             guard request.questions.count > 1 else { return Text("\(name) asks: \(Text(request.allQuestions[0].text).fontWeight(.semibold))") }
             return Text("\(name) has \(request.questions.count) questions")
         }
@@ -74,7 +65,6 @@ struct ApprovalSentence: View {
     }
 }
 
-/// The command, file or address of a request.
 struct ApprovalPreviewBlock: View {
     var request: ApprovalRequest
     var preview: String
@@ -82,7 +72,6 @@ struct ApprovalPreviewBlock: View {
     private var isScript: Bool { request.tool == "computer_applescript" }
 
     var body: some View {
-        // Wrapped, also a command: nothing to allow may hide behind the right edge.
         CodeBlockView(code: request.isCommand ? preview : ToolTitle.shortPath(preview), language: request.isCommand && !isScript ? "sh" : nil,
                       label: label, maxHeight: 220, wraps: true)
     }
@@ -98,7 +87,6 @@ struct ApprovalPreviewBlock: View {
     }
 }
 
-/// Why, in the bot's words. Shown as a quote: nobody checked it.
 struct ApprovalReason: View {
     var request: ApprovalRequest
     var body: some View {
@@ -110,12 +98,9 @@ struct ApprovalReason: View {
     }
 }
 
-/// What the safety check thinks, and whose text the bot has read. On an open
-/// card this is advice: the user decides.
 struct ApprovalReviewNote: View {
     var request: ApprovalRequest
 
-    /// The line "why Acorn asks" names the sources already when they are the reason.
     private var namesSources: Bool { !request.outside.isEmpty && request.because?.kind != .outside }
 
     var body: some View {
@@ -207,8 +192,6 @@ struct ApprovalWarningPill: View {
     }
 }
 
-/// How long the card stays open. Looks at the clock every 15 seconds, not
-/// every frame: the text shows minutes.
 struct ApprovalExpiryLabel: View {
     var request: ApprovalRequest
 
@@ -233,11 +216,9 @@ struct ApprovalExpiryLabel: View {
     }
 }
 
-/// Why Acorn asks, as a way to the rule or setting behind it.
 struct ApprovalBecauseLink: View {
     var request: ApprovalRequest
     @Environment(AcornStore.self) private var store
-    /// Not there in the menu bar's tests and in previews.
     @Environment(AppModel.self) private var app: AppModel?
     @State private var rule: ApprovalRule?
 
@@ -272,7 +253,6 @@ struct ApprovalBecauseLink: View {
     }
 }
 
-/// A text field on a card.
 struct ApprovalField: View {
     var prompt: String
     @Binding var text: String
@@ -298,7 +278,6 @@ struct ApprovalField: View {
     }
 }
 
-/// "Always allow": what the rule covers, before it is made.
 struct AlwaysAllowPanel: View {
     var request: ApprovalRequest
     var bot: String
@@ -326,14 +305,12 @@ struct AlwaysAllowPanel: View {
     }
 }
 
-/// The rules a request can become, narrow to wide, and for which bots.
 struct RuleChoiceList: View {
     var choices: [RuleChoice]
     var bot: String
     var isCommand: Bool
     @Binding var scope: RuleScope?
 
-    /// Narrow to wide, whatever the standard one is.
     private var sorted: [RuleChoice] {
         let order = ["exact", "prefix", "folder", "site", "tool", "kind"]
         return choices.enumerated().sorted {

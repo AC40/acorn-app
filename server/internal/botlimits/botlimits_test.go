@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -22,8 +23,6 @@ import (
 	"acorn/internal/store"
 )
 
-// TestMain lets the test program itself be the hungry one: hosts without
-// Python have it too, and it names its own size.
 func TestMain(m *testing.M) {
 	if n := os.Getenv("ACORN_EAT_MB"); n != "" {
 		var mb int
@@ -37,7 +36,7 @@ func TestMain(m *testing.M) {
 		for i := range all {
 			all[i] = byte(i) | 1
 		}
-		_, _ = io.Copy(os.Stdout, os.Stdin) // it answers, see lives
+		_, _ = io.Copy(os.Stdout, os.Stdin)
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
@@ -93,15 +92,12 @@ func (r *rig) bot(name string) string {
 	return dir
 }
 
-// program is a command of a bot that runs.
 type program struct {
 	in    io.Writer
 	out   *bufio.Reader
 	ended chan struct{}
 }
 
-// lives asks a program that repeats its input. One that was stopped does not
-// answer, also when it is not gone yet.
 func (p *program) lives() bool {
 	if _, err := io.WriteString(p.in, "alive\n"); err != nil {
 		return false
@@ -151,9 +147,6 @@ func (r *rig) said(code Code) (Event, bool) {
 	return r.events[i], true
 }
 
-// until ticks like Run, but faster, and waits for as long as the test may
-// take: how fast the kernel moves memory into swap depends on what else the
-// machine does.
 func (r *rig) until(what string, ok func() bool) {
 	r.t.Helper()
 	end := time.Now().Add(time.Minute)
@@ -169,8 +162,6 @@ func (r *rig) until(what string, ok func() bool) {
 	r.t.Fatalf("not in time: %s; events %+v, usage %+v", what, r.events, r.state().Usage)
 }
 
-// both runs a test with systemd, where the machine has it, and with the
-// watch of the server.
 func both(t *testing.T, f func(t *testing.T, start func(domain.BotLimits) *rig)) {
 	t.Run("systemd", func(t *testing.T) {
 		f(t, func(l domain.BotLimits) *rig {
@@ -194,21 +185,18 @@ func TestMemoryIsHeldForAllProgramsTogether(t *testing.T) {
 	both(t, func(t *testing.T, start func(domain.BotLimits) *rig) {
 		r := start(domain.BotLimits{Memory: mb(150)})
 		ada, bob := r.bot("Ada"), r.bot("Bob")
-		// Another bot and the first program of Ada are not over the limit.
 		other := r.start(bob, `ACORN_EAT_MB=70 "$1"`)
 		first := r.start(ada, `ACORN_EAT_MB=60 "$1"`)
 		r.until("both eat", func() bool {
 			u := r.state().Usage
 			return len(u) == 2 && slices.IndexFunc(r.list(), func(g *group) bool { return u[g.id].Memory < 50<<20 }) < 0
 		})
-		// Two programs that are small alone, one hidden from its parent.
 		around := r.start(ada, `(ACORN_EAT_MB=230 "$1" &) ; cat`)
 		r.until("the note", func() bool { _, ok := r.said(OverMemory); return ok })
 		e, _ := r.said(OverMemory)
 		if !strings.Contains(e.Text, "Ada needed more than 150 MB of memory") || !strings.Contains(e.Bot, "150 MB") {
 			t.Fatalf("event %+v", e)
 		}
-		// Only the largest was stopped.
 		for what, p := range map[string]*program{"the other bot": other, "the smaller program": first, "the command around it": around} {
 			if !p.lives() {
 				t.Errorf("%s was stopped", what)
@@ -229,7 +217,6 @@ func TestForkBomb(t *testing.T) {
 	})
 }
 
-// id is the ID of the bot with a handle.
 func (r *rig) id(handle string) string {
 	b, err := r.st.Bot(r.t.Context(), handle)
 	if err != nil {
@@ -257,7 +244,6 @@ func TestOwnLimitAndChangeWhileItRuns(t *testing.T) {
 	})
 }
 
-// A bot must not get out of its slice, raise it, or start something outside.
 func TestNoWayOut(t *testing.T) {
 	r := newRig(t, domain.BotLimits{Memory: mb(150)})
 	if r.Kind() != KindSystemd {
@@ -303,8 +289,6 @@ func TestProcessorShare(t *testing.T) {
 	if r.Kind() != KindSystemd || !slices.Contains(r.state().Can, "cpu") {
 		t.Skip("no processor limit here")
 	}
-	// Four busy loops for two seconds may use 5% of all processors: 0.1 seconds
-	// of each. Three times that is allowed for the start and rough counting.
 	name, args := r.Wrap(r.bot("Ada"), nil)("/bin/bash", []string{"-c", `for i in 1 2 3 4; do (while [ $SECONDS -lt 2 ]; do :; done) & done; wait; times`})
 	cmd := exec.Command(name, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -339,7 +323,6 @@ func TestDisk(t *testing.T) {
 	if e, ok := r.said(DiskStop); !ok || !strings.Contains(e.Text, "larger than its limit of 3 MB") {
 		t.Fatalf("events %+v", r.events)
 	}
-	// Tidying up while still over the limit is allowed.
 	if err := os.Truncate(filepath.Join(dir, "b"), 2<<20); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +332,6 @@ func TestDisk(t *testing.T) {
 	if !again.lives() {
 		t.Fatal("a bot that deletes was stopped")
 	}
-	// Without the stop, one warning, also over a restart of the server.
 	if err := r.SetAll(t.Context(), domain.BotLimits{Disk: mb(3)}); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +340,7 @@ func TestDisk(t *testing.T) {
 	}
 	g.warned = false
 	r.checkDisk(t.Context(), g)
-	g.warned, g.told = false, map[Code]time.Time{} // as after a restart
+	g.warned, g.told = false, map[Code]time.Time{}
 	r.checkDisk(t.Context(), g)
 	n := 0
 	for _, e := range r.events {
@@ -441,7 +423,6 @@ func TestStopLeavesNoRulesBehind(t *testing.T) {
 	}
 }
 
-// broken makes the setting for all bots unreadable.
 func (r *rig) broken() {
 	r.t.Helper()
 	if err := r.st.SetSetting(r.t.Context(), settingKey, "{"); err != nil {
@@ -467,7 +448,6 @@ func TestLimitsThatCannotBeReadStay(t *testing.T) {
 	if r.group(t.Context(), dir) != g || *g.limits.Memory != 150<<20 {
 		t.Errorf("the next command changed the limit to %d", *g.limits.Memory)
 	}
-	// A store that answers nothing at all: the bot is still known by its folder.
 	r.st.Close()
 	if r.group(t.Context(), dir) != g || *g.limits.Memory != 150<<20 {
 		t.Error("the bot lost its group")
@@ -508,7 +488,6 @@ func TestADeletedBotIsForgotten(t *testing.T) {
 	}
 }
 
-// A program that left the group of its command must not outlive the server.
 func TestCloseEndsWhatLeftItsCommand(t *testing.T) {
 	setsid, err := exec.LookPath("setsid")
 	if err != nil {
@@ -534,7 +513,6 @@ func TestCloseEndsWhatLeftItsCommand(t *testing.T) {
 	})
 }
 
-// fakeSystemd is a systemd that answers and writes down what it is told.
 func fakeSystemd(t *testing.T) (c *cgroups, said func() string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -584,14 +562,12 @@ func TestASystemdThatStartedAgainGetsTheLimitsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	limits("the second command", false)
-	if err := os.Remove(c.dir(id)); err != nil { // its slices end with systemd
+	if err := os.Remove(c.dir(id)); err != nil {
 		t.Fatal(err)
 	}
 	limits("after a new start of systemd", true)
 }
 
-// The kernel stopped a program: of a bot over its limit, or because the whole
-// machine was full. A bot that was deleted and is back hears nothing of old.
 func TestWhatTheKernelCounted(t *testing.T) {
 	r := rigWith(t, false, domain.BotLimits{Memory: mb(150)})
 	r.cg, _ = fakeSystemd(t)
@@ -637,7 +613,6 @@ func TestWhatTheKernelCounted(t *testing.T) {
 	}
 }
 
-// A disk that is full takes no note of who was warned.
 func TestAFullDiskIsSaidOnce(t *testing.T) {
 	r := rigWith(t, false, domain.BotLimits{Disk: mb(1)})
 	dir := r.bot("Ada")
@@ -649,7 +624,7 @@ func TestAFullDiskIsSaidOnce(t *testing.T) {
 	}
 	g := r.group(t.Context(), dir)
 	for range 2 {
-		g.told = map[Code]time.Time{} // the next look is much later
+		g.told = map[Code]time.Time{}
 		r.checkDisk(t.Context(), g)
 	}
 	if len(r.events) != 1 {
@@ -670,6 +645,29 @@ func TestWhatALimitDidInWords(t *testing.T) {
 	} {
 		if user, bot := c.r.words("Ada"); !strings.HasPrefix(user, c.want) || strings.Contains(bot, "Ada") || bot == "" {
 			t.Errorf("%+v: %q / %q", c.r, user, bot)
+		}
+	}
+}
+
+func TestNoSystemdIsGuessedPastTheNetworkRulesOfTheService(t *testing.T) {
+	if goruntime.GOOS != "linux" {
+		t.Skip("only Linux has systemd")
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if c, err := newCgroups(t.TempDir(), defaultsFor(readMachine("/"))); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR") {
+		t.Fatalf("%+v, %v", c, err)
+	}
+}
+
+func TestTheStepsAreThoseOfTheSettings(t *testing.T) {
+	swift, err := os.ReadFile("../../../apple/AcornKit/Sources/AcornUI/Settings/LimitSettings.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, steps := range map[string][]int64{"memory": memorySteps, "disk": diskSteps} {
+		list := strings.Join(strings.Fields(strings.Trim(fmt.Sprint(steps), "[]")), ", ")
+		if !regexp.MustCompile(`func ` + name + `\(.*steps\(\[` + list + `\]`).Match(swift) {
+			t.Errorf("%s: the app does not have the steps %s", name, list)
 		}
 	}
 }

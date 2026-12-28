@@ -9,8 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// scrubAll removes the value of every secret from a text: the check and the
-// list of decisions never hold one.
 func scrubAll(st *store.Store, log *slog.Logger) func(context.Context, string) string {
 	return func(ctx context.Context, text string) string {
 		if text == "" {

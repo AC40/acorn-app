@@ -32,8 +32,6 @@ func TestSummaryCountsByAreaAndBrain(t *testing.T) {
 	}
 }
 
-// A brain that only one of the two runs had is still shown, and a task that
-// left the suite is not in the sum.
 func TestComparisonShowsTheBrainsOfBothSides(t *testing.T) {
 	one, two := Tasks[0].ID, Tasks[1].ID
 	got := compareText(

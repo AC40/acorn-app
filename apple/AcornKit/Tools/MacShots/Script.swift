@@ -1,7 +1,6 @@
 import AcornKit
 import Foundation
 
-/// Something that did not go as the script says.
 struct Problem: Error, CustomStringConvertible {
     var description: String
     init(_ s: String) { description = s }
@@ -9,19 +8,16 @@ struct Problem: Error, CustomStringConvertible {
 
 typealias Step = @MainActor () async throws -> Void
 
-/// One command of the script: `{"<name>":<value>}`, with options beside it.
 @MainActor struct Command {
     let name: String
     let options: [String]
     let help: String
-    /// Reads the value and the options, before anything runs.
     let parse: @MainActor (Fields) throws -> Step
 
     init(_ name: String, options: [String] = [], _ help: String, parse: @escaping @MainActor (Fields) throws -> Step) {
         (self.name, self.options, self.help, self.parse) = (name, options, help, parse)
     }
 
-    /// `{"<name>":true}` or false.
     static func toggle(_ name: String, _ help: String, _ set: @escaping @MainActor (Bool) async throws -> Void) -> Command {
         Command(name, help) { f in
             let on = try f.flag()
@@ -29,7 +25,6 @@ typealias Step = @MainActor () async throws -> Void
         }
     }
 
-    /// `{"<name>":true}`.
     static func plain(_ name: String, _ help: String, _ run: @escaping Step) -> Command {
         Command(name, help) { f in
             guard try f.flag() else { throw Problem("\"\(name)\" takes only true") }
@@ -47,7 +42,6 @@ typealias Step = @MainActor () async throws -> Void
     }
 }
 
-/// The values of one line, as one of its commands reads them.
 struct Fields {
     let name: String
     let values: [String: JSONValue]
@@ -90,10 +84,8 @@ struct Fields {
         try read(key, Self.names(E.self), Self.one)
     }
 
-    /// The commands that take a window read it from "window".
     func window() throws -> WindowName { try one("window") ?? .main }
 
-    /// The value as fields of their own, of which only these are allowed.
     func inside(_ allowed: [String]) throws -> Fields {
         let given = try object()
         if let odd = given.keys.first(where: { !allowed.contains($0) }) { throw Problem("\"\(name)\" does not know \"\(odd)\"") }
@@ -113,8 +105,6 @@ struct Fields {
     private static func one<E: RawRepresentable<String> & CaseIterable>(_ v: JSONValue) -> E? { v.stringValue.flatMap(E.init(rawValue:)) }
 }
 
-/// A script, read as a whole before its first command runs: a picture of the
-/// wrong state is worse than none.
 @MainActor struct Script {
     private var lines: [(number: Int, steps: [Step])] = []
 
@@ -125,7 +115,6 @@ struct Fields {
             do {
                 let values: [String: JSONValue]
                 do { values = try JSONDecoder().decode([String: JSONValue].self, from: Data(line.utf8)) } catch { throw Problem("not a JSON object: \(line)") }
-                // "page" is a command, and beside "botSettings" an option of it.
                 let options = Set(values.keys.flatMap { known[$0]?.options ?? [] })
                 let steps = try values.keys.filter { !options.contains($0) }.sorted { Self.place(of: $0, in: line) < Self.place(of: $1, in: line) }.map { key in
                     guard let c = known[key] else { throw Problem("no command \"\(key)\"") }
@@ -137,13 +126,10 @@ struct Fields {
         if !wrong.isEmpty { throw Problem(wrong.joined(separator: "\n")) }
     }
 
-    /// The commands of a line run in the order they are written, which a dictionary loses.
     private static func place(of key: String, in line: String) -> String.Index {
         line.range(of: #"(?<!\\)"\#(NSRegularExpression.escapedPattern(for: key))"\s*:"#, options: .regularExpression)?.lowerBound ?? line.endIndex
     }
 
-    /// Runs every line. A step that fails ends its line, and the run goes on:
-    /// the other pictures are still of use.
     func run() async {
         for line in lines {
             do { for step in line.steps { try await step() } } catch { Shots.failed("line \(line.number): \(error)") }

@@ -1,14 +1,11 @@
 import SwiftUI
 
-/// A sheet the message field opens for a command.
 enum ComposerPanel: Identifiable {
     case routine(String)
     case files
     case help
-    /// Draw on an attached picture.
     case markup(DraftFile)
     #if os(macOS)
-    /// Why a screenshot needs a permission.
     case screenAccess(ScreenGrab.Kind)
     #endif
     var id: String {
@@ -24,35 +21,25 @@ enum ComposerPanel: Identifiable {
     }
 }
 
-/// What the message field holds and what its keys, buttons and commands do.
-/// `Composer` draws it.
 @MainActor
 @Observable
 final class ComposerModel {
-    /// What changes around the field while it is open.
     struct Surroundings: Equatable {
         var bot: Bot
         var kind: ThreadKind
-        /// This app has a voice mode.
         var hasVoiceMode: Bool
-        /// What Enter does while the bot works (Settings, per device).
         var busyEnter: BusyDelivery
         var sendKey: SendKey
-        /// Suggest the next message (Settings, per device).
         var suggests: Bool
     }
 
-    /// A queued message in the field, and what the field held before (it
-    /// comes back after the edit).
     struct QueuedEdit {
         var item: Item
         var held: MessageDraft
     }
 
-    /// The round button at the end of the field.
     enum MainAction { case send, stop, call }
 
-    /// The suggestion menu while it is open.
     struct Menu {
         var trigger: ComposerTrigger
         var groups: [SuggestionGroup]
@@ -62,46 +49,35 @@ final class ComposerModel {
     var around: Surroundings
     @ObservationIgnored let store: AcornStore
     @ObservationIgnored let app: AppModel
-    /// Holds the reply and the quotes of the message.
     @ObservationIgnored let focus: ThreadFocus
 
     var text = ""
-    /// What the user tagged with `@`; dropped when its text is deleted.
     private(set) var mentions: [Mention] = []
     let attached = DraftFiles()
     var error: AcornError?
     private(set) var edit: QueuedEdit?
-    /// Esc was pressed once while the bot works; a second one stops it.
     var escapeArmed: Date?
     let dictation = ComposerDictation()
     let suggested = SuggestedMessage()
 
     var panel: ComposerPanel?
     var showsPicker = false
-    /// A brain from the menu or `/model` that the picker must ask about.
     var proposedBrain: Brain?
     var showsFileImporter = false
     var showsVoice = false
-    /// Calls are not set up yet: what is missing.
     var preparesCall = false
 
-    /// The menu row the arrow keys or the pointer are on (nil: the first).
     var highlighted: String?
-    /// The trigger the reader closed with Escape; the menu stays closed until it changes.
     private var dismissed: String?
     private var files: [IndexedFile] = []
     private var filesLoading = false
 
     #if os(macOS)
     @ObservationIgnored let editor = ComposerEditor()
-    /// UTF-16, as the text view reports it.
     var selection = NSRange(location: 0, length: 0)
-    /// The sent message ↑ brought back last, and where it is in the list. It
-    /// counts while the field still holds it.
     private var recall: (index: Int, text: String)?
     #else
     var selection: TextSelection?
-    /// The text changes from a draft that comes back, not from a paste.
     @ObservationIgnored private var puttingBack = false
     #endif
 
@@ -118,47 +94,36 @@ final class ComposerModel {
 
     var bot: Bot { around.bot }
     var kind: ThreadKind { around.kind }
-    /// A side question gets its thread with the first message, so this can change.
     var thread: ThreadStore { store.thread(for: bot) }
 
-    /// Everything in the field.
     var current: MessageDraft {
         MessageDraft(text: text, mentions: mentions, files: attached.list, replyTo: focus.draft.replyTo, quotes: focus.draft.quotes)
     }
 
     var busy: Bool { bot.status.state.isBusy }
-    /// Files may still be on their way to the server: the message waits for
-    /// them, the user does not.
     var canSend: Bool { current.canSend && attached.reading == 0 }
-    /// Something the user would miss.
     var hasDraft: Bool { !current.isEmpty || attached.reading > 0 }
 
-    /// Enter's action while the bot works; a steer the brain cannot take is a queue.
     var primary: BusyDelivery {
         switch kind {
         case .chat: around.busyEnter.effective(canSteer: bot.status.canSteer)
-        // A message to a task goes to its work at once.
         case .task: bot.status.canSteer ? .steer : .now
         case .group, .side: .queue
         }
     }
-    /// The other main action (⌥↩ on the Mac). Only a chat has one.
     var alternate: BusyDelivery? { kind.isChat ? primary.alternate(canSteer: bot.status.canSteer) : nil }
 
     private var canCall: Bool { around.hasVoiceMode && kind.isChat && store.has(.voice) }
-    /// With nothing to send the button starts a call, where the bot takes one.
     var mainAction: MainAction {
         if canSend { return .send }
         if busy { return .stop }
         return canCall && edit == nil && attached.reading == 0 ? .call : .send
     }
 
-    /// The answer a suggestion would follow, nil when none is wanted.
     var answer: Item? {
         guard around.suggests, !busy, kind.isChat, edit == nil else { return nil }
         return SuggestedMessage.answer(in: thread)
     }
-    /// The suggested next message, while the field is empty.
     var suggestion: String? {
         guard current.isEmpty, attached.reading == 0, !dictation.isOn else { return nil }
         return suggested.text(for: answer?.id)
@@ -178,9 +143,6 @@ final class ComposerModel {
         }
     }
 
-    // MARK: The cursor
-
-    /// The cursor, when the field reports one that belongs to the text.
     private var cursor: String.Index? {
         #if os(macOS)
         return index(utf16: NSMaxRange(selection))
@@ -196,7 +158,6 @@ final class ComposerModel {
         return u.index(u.startIndex, offsetBy: offset, limitedBy: u.endIndex).flatMap { String.Index($0, within: text) }
     }
 
-    /// Gives the field the keyboard (once it is on screen).
     func focusField() {
         #if os(macOS)
         editor.focus()
@@ -205,7 +166,6 @@ final class ComposerModel {
         #endif
     }
 
-    /// Puts the cursor at `index` in the text (set the text first).
     private func setCursor(_ index: String.Index) {
         #if os(macOS)
         selection = NSRange(location: text.utf16.distance(from: text.utf16.startIndex, to: index), length: 0)
@@ -222,12 +182,8 @@ final class ComposerModel {
         #endif
     }
 
-    // MARK: Typing
-
     func textChanged(from old: String, to new: String) {
         #if os(iOS)
-        // The field says only what it holds now, so a long paste is
-        // found by what it gained.
         if let paste = LongPaste.inserted(old, new), !puttingBack {
             text = ComposerEdit(range: NSRange(location: paste.range.location, length: (paste.text as NSString).length), text: "", selection: NSRange())
                 .applied(to: new)
@@ -235,7 +191,6 @@ final class ComposerModel {
             return
         }
         puttingBack = false
-        // Return in a list item: the new line gets the next marker.
         if let edit = Self.listContinuation(old, new) {
             text = edit.applied(to: old)
             if let i = index(utf16: edit.selection.location) { setCursor(i) }
@@ -243,7 +198,6 @@ final class ComposerModel {
         }
         #endif
         dictation.textChanged(to: new, center: .shared)
-        // ":smile:" typed to the end becomes the emoji.
         if new.count == old.count + 1, let cursor, let done = ComposerTokens.finishedEmoji(in: new, cursor: cursor) {
             replace(done.range, with: done.emoji)
             return
@@ -253,8 +207,6 @@ final class ComposerModel {
     }
 
     #if os(iOS)
-    /// When the only change is a new line typed in a list item, the edit
-    /// that continues the list.
     private static func listContinuation(_ old: String, _ new: String) -> ComposerEdit? {
         guard new.utf16.count == old.utf16.count + 1 else { return nil }
         let diff = ComposerEdit.between(old, new, selection: NSRange())
@@ -263,7 +215,6 @@ final class ComposerModel {
     }
     #endif
 
-    /// Letters typed before the field had the keyboard.
     func takeTypeAhead() {
         guard !app.composerTypeAhead.isEmpty else { return }
         text += app.composerTypeAhead
@@ -279,10 +230,8 @@ final class ComposerModel {
         focusField()
     }
 
-    /// Puts `insert` in the place of `range` and the cursor after it.
     private func replace(_ range: Range<String.Index>, with insert: String) {
         var piece = insert
-        // No double space when one follows already.
         if piece.hasSuffix(" "), range.upperBound < text.endIndex, text[range.upperBound] == " " { piece.removeLast() }
         let offset = text.distance(from: text.startIndex, to: range.lowerBound) + piece.count + (piece == insert ? 0 : 1)
         var t = text
@@ -293,7 +242,6 @@ final class ComposerModel {
         focusField()
     }
 
-    /// A long text becomes a file; its chip can make it text again.
     func addPaste(_ pasted: String) {
         attached.add(name: LongPaste.name(taken: attached.list.map(\.name)), mime: "text/plain", data: Data(pasted.utf8), pasted: true, store: store)
     }
@@ -312,7 +260,6 @@ final class ComposerModel {
         focusField()
     }
 
-    /// Starts to write down what the user says, at the cursor, or stops.
     func toggleDictation() {
         if dictation.isOn {
             Task { await dictation.stop(.shared) }
@@ -326,11 +273,9 @@ final class ComposerModel {
             if let i = index(utf16: cursor) { setCursor(i) }
         }
         #if os(macOS)
-        focusField() // esc stops, Return sends
+        focusField()
         #endif
     }
-
-    // MARK: The menu
 
     var builder: SuggestionBuilder {
         SuggestionBuilder(store: store, bot: bot, voiceAvailable: around.hasVoiceMode && kind.isChat, files: files, kind: kind)
@@ -347,18 +292,14 @@ final class ComposerModel {
         return Menu(trigger: t, groups: groups, rows: groups.flatMap(\.items))
     }
 
-    /// The row Return takes: the one the arrows chose, else the current
-    /// model or level when nothing is typed, else the first.
     func chosen(in menu: Menu) -> Suggestion? {
         menu.rows.first { $0.id == highlighted }
             ?? (menu.trigger.query.isEmpty ? menu.rows.first(where: \.isCurrent) : nil)
             ?? menu.rows.first
     }
 
-    /// The trigger is another one, or gone.
     func triggerChanged() {
         guard let trigger else { dismissed = nil; return }
-        // Load what it lists, the first time it is typed.
         switch trigger.kind {
         case .command:
             if kind.isChat { Task { await store.loadCommands(botId: bot.id) } }
@@ -370,15 +311,12 @@ final class ComposerModel {
         }
     }
 
-    /// Loads what the menu lists, before it is asked for.
     func prepare() async {
         if kind.isChat { await store.loadCommands(botId: bot.id) }
-        // Not for a chat that is only passed by.
         guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
         loadFiles()
     }
 
-    /// Whose files `@` lists: the bot's, in a group the lead's.
     var filesBotId: String {
         switch kind {
         case .chat: bot.id
@@ -395,7 +333,6 @@ final class ComposerModel {
         Task {
             let own = await store.indexedFiles(root: .bot(botId))
             let shared = await store.indexedFiles(root: .shared)
-            // The bot's folder links to the shared one; list those files once, as shared.
             files = own.filter { !($0.path == "/shared" || $0.path.hasPrefix("/shared/")) }.map { IndexedFile(root: .bot(botId), entry: $0) }
                 + shared.map { IndexedFile(root: .shared, entry: $0) }
             filesLoading = false
@@ -436,12 +373,7 @@ final class ComposerModel {
         }
     }
 
-    // MARK: Commands
-
-    /// A command typed with its slash. The field keeps what the command does
-    /// not take: the words after `/stop`, or all of it when it is refused.
     private func runTyped(_ command: AcornCommand, args: String) {
-        // Without work `/stop` is not in the menu, but it has an answer.
         guard kind.isChat || command == .stop || builder.isAvailable(command) else {
             fail(String(localized: "/\(command.rawValue) works in a bot's own chat, not \(kind.place)."))
             return
@@ -452,7 +384,6 @@ final class ComposerModel {
         if !run(command, args: args) { fill(typed, tagged) }
     }
 
-    /// False when it cannot do what was asked; the error says why.
     @discardableResult
     private func run(_ command: AcornCommand, args: String = "") -> Bool {
         error = nil
@@ -487,7 +418,6 @@ final class ComposerModel {
         return false
     }
 
-    /// `/effort` steps up; `/effort down` steps down; `/effort high` sets it.
     @discardableResult
     private func setEffort(_ words: String) -> Bool {
         let models = store.models(for: bot.brain)
@@ -525,11 +455,10 @@ final class ComposerModel {
         return true
     }
 
-    /// Switches at once, or opens the picker with the question what may get lost.
-    private func propose(_ brain: Brain) {
+    func propose(_ brain: Brain) {
         guard !brain.sameSource(as: bot.brain) else { return switchBrain(brain) }
         attempt { [self] in
-            if try await store.previewSwitch(botId: bot.id, to: brain).losesContext {
+            if try await store.previewIfContextIsLost(botId: bot.id, to: brain) != nil {
                 proposedBrain = brain
                 showsPicker = true
             } else { switchBrain(brain) }
@@ -541,20 +470,16 @@ final class ComposerModel {
         attempt { [self] in _ = try await store.switchBrain(botId: bot.id, to: brain) }
     }
 
-    /// Starts a call, or shows what is missing for one. What the server said
-    /// last decides at once; when it said nothing yet, it is asked first.
     private func call() {
         let center = SpeechCenter.shared
         Task {
             let known = center.status(store)
             let state = known == .ready ? known : await center.loadInfo(store)?.status.state
-            // Without an answer the call itself says what is wrong.
             if state == nil || state == .ready { showsVoice = true } else { preparesCall = true }
             if known == .ready { await center.loadInfo(store) }
         }
     }
 
-    /// Voice mode from the menu or its key.
     func callIfPossible() { if canCall { call() } }
 
     private func stop() {
@@ -562,12 +487,9 @@ final class ComposerModel {
         attempt { [self] in try await thread.cancelTurn() }
     }
 
-    /// Runs something on the server; a failure shows above the field.
     private func attempt(_ work: @escaping () async throws -> Void) {
         Task { do { try await work() } catch { self.error = AcornError.from(error) } }
     }
-
-    // MARK: Sending
 
     func perform(_ action: MainAction) {
         switch action {
@@ -577,10 +499,8 @@ final class ComposerModel {
         }
     }
 
-    /// Sends the field. `how` overrides the Enter setting while the bot works.
     func send(_ how: BusyDelivery? = nil) {
         if dictation.isOn {
-            // The user sends while they dictate: first the last words.
             Task {
                 await dictation.stop(.shared)
                 send(how)
@@ -588,7 +508,6 @@ final class ComposerModel {
             return
         }
         if edit != nil { return saveEdit() }
-        // Acorn's own commands run here; anything else starting with "/" goes to the agent.
         if let (name, args) = ComposerTokens.slashCommand(in: text), let command = AcornCommand.named(name) {
             return runTyped(command, args: args)
         }
@@ -597,8 +516,6 @@ final class ComposerModel {
         message.mentions = ComposerTokens.activeMentions(mentions, in: text)
         let deliver = busy ? (how ?? primary).effective(canSteer: bot.status.canSteer) : .queue
         do {
-            // From here the outbox has it: shown at once, kept on this device
-            // until the server took it.
             try thread.post(message, deliver: deliver)
         } catch {
             self.error = AcornError.from(error)
@@ -606,14 +523,11 @@ final class ComposerModel {
             return
         }
         clear()
-        // The files stay on the device: the message has them now.
-        attached.handOver()
+        attached.releaseWithoutDeleting()
         focus.draft.clear()
         error = nil
         Haptics.tap()
     }
-
-    // MARK: The whole draft
 
     private func fill(_ words: String, _ tagged: [Mention]) {
         text = words
@@ -639,14 +553,11 @@ final class ComposerModel {
         highlighted = nil
     }
 
-    /// Keeps the field in the thread, which outlives it. While a queued
-    /// message is changed, the draft is what comes back after it.
     func keepDraft() {
         thread.draft = edit?.held ?? current
         thread.queuedEdit = edit.map { ($0.item, current) }
     }
 
-    /// Takes back what the thread kept.
     func takeDraft() {
         guard current.isEmpty, edit == nil else { return }
         if let kept = thread.queuedEdit {
@@ -658,49 +569,36 @@ final class ComposerModel {
         }
     }
 
-    /// The chat may have been open somewhere else meanwhile: the draft that
-    /// was written last is the one.
     func takeLastDraft() {
         if edit == nil, thread.draft != current { put(thread.draft) }
     }
 
-    /// Takes a message that was not sent back into the field.
     func editUnsent(_ id: String) {
         guard let d = store.outbox.take(id) else {
             app.notice = .init(text: String(localized: "Too late to change it: it is being sent"), symbol: "paperplane.fill")
             return
         }
-        // What the field held stays, below the message.
         endEdit()
         put(d.adding(current))
         focusField()
     }
 
-    // MARK: Editing a queued message
-
-    /// Puts a queued message in the field to change it. What the field held
-    /// comes back afterwards.
     func beginEdit(_ item: Item) {
         guard case .userMessage(let d) = item.payload else { return }
         error = nil
-        // First, so that the change to the text is not taken for the draft.
         edit = QueuedEdit(item: item, held: edit?.held ?? current)
         put(MessageDraft(text: item.text ?? "", mentions: d.mentions, files: d.attachments.map(DraftFile.init), replyTo: d.replyTo,
                          quotes: d.quotes.map(DraftQuote.init)))
         focusField()
     }
 
-    /// Ends the edit, saved or not: the field gets back what it held.
     func endEdit() {
         guard let held = edit?.held else { return }
-        // Files added for the change and not saved are not needed anymore.
         store.outbox.discard(attached.list)
         put(held)
         edit = nil
     }
 
-    /// Its turn may have taken the message while it was being changed. The
-    /// change stays in the field, with what the field held before below it.
     func queueChanged() {
         guard let edit, !thread.queued.contains(where: { $0.id == edit.item.id }) else { return }
         editCameTooLate(edit)
@@ -710,14 +608,12 @@ final class ComposerModel {
         let change = current
         edit = nil
         put(change.adding(late.held))
-        // With both empty nothing in the field changes, and the thread would keep the edit.
         keepDraft()
         error = AcornError(code: "not_queued", message: String(localized: "Too late to change that message: \(bot.name) already started on it."),
                            hint: String(localized: "Your text is still here. Send it as a new message, or clear it."))
         Haptics.error()
     }
 
-    /// Saves the change. The field keeps the text until the server took it.
     private func saveEdit() {
         guard let item = edit?.item, canSend else { return }
         let d = current
@@ -730,23 +626,16 @@ final class ComposerModel {
                 var refs: [AttachmentRef] = []
                 for f in d.files { refs.append(try await store.outbox.upload(f)) }
                 try await thread.editQueued(item.id, text: body, attachments: refs, mentions: tagged, replyTo: d.replyTo, quotes: d.quotes.map(\.quote))
-                // What was added while it was on its way is one more change to save.
                 if edit?.item.id == item.id, text == d.text, attached.list.map(\.id) == d.files.map(\.id) { endEdit() }
             } catch {
                 let e = AcornError.from(error)
                 if e.code == "not_queued", let edit, edit.item.id == item.id { return editCameTooLate(edit) }
-                // The queue may have said it already.
                 if self.error == nil { self.error = e }
                 Haptics.error()
             }
         }
     }
 
-    // MARK: Keys
-
-    /// Esc closes what is open, one thing for each press; with nothing left
-    /// to close it asks for a second press and stops the bot. True when it
-    /// did something.
     func escape() -> Bool {
         if dictation.isOn {
             Task { await dictation.stop(.shared) }
@@ -772,12 +661,6 @@ final class ComposerModel {
     }
 
     #if os(macOS)
-    /// Return, Tab, the arrows and Escape work the menu while it is open.
-    /// Otherwise: ↩ sends, ⇧↩ and ⌥↩ make a new line (⌥↩ does the other
-    /// main action while the bot works), ⌘↩ sends too. With "⌘Return sends"
-    /// ↩ makes a new line and ⌥⌘↩ does the other main action. ↑ in an empty field
-    /// changes the last queued message or brings back the last one sent.
-    /// True when the key was handled here; the text view does the rest.
     func handleKey(_ key: ComposerKey) -> Bool {
         if let menu {
             switch key.name {
@@ -804,7 +687,6 @@ final class ComposerModel {
             return escape()
         case .up:
             guard key.plain else { return false }
-            // ↑ in an empty field changes the last queued message.
             if text.isEmpty, attached.isEmpty, edit == nil, kind.isChat, let last = thread.queued.last {
                 beginEdit(last)
                 return true
@@ -821,7 +703,6 @@ final class ComposerModel {
             if around.sendKey == .commandReturn && !key.command { return false }
             if key.shift || key.control { return false }
             if key.option {
-                // While the bot works ⌥↩ does the other main action; else a new line.
                 guard busy, edit == nil, let alternate else { return false }
                 send(alternate)
                 return true
@@ -831,9 +712,6 @@ final class ComposerModel {
         }
     }
 
-    /// ↑ in an empty field (or on the first line of a message it brought
-    /// back) shows the message sent before; ↓ goes forward again, and past
-    /// the newest back to an empty field.
     private func recallSent(older: Bool) -> Bool {
         guard edit == nil, attached.isEmpty else { return false }
         let shown = recall.flatMap { $0.text == text ? $0.index : nil }
@@ -857,7 +735,6 @@ final class ComposerModel {
         setCursor(text.endIndex)
     }
 
-    /// The user's earlier messages in this thread, oldest first, for ↑ and ↓.
     private var sentMessages: [String] {
         let queued = Set(thread.queued.map(\.id))
         var out: [String] = []
@@ -869,7 +746,6 @@ final class ComposerModel {
         return out
     }
 
-    /// Takes a picture of a window or a part of the screen into the draft.
     func capture(_ kind: ScreenGrab.Kind) {
         guard ScreenGrab.isAllowed else {
             panel = .screenAccess(kind)
@@ -883,12 +759,10 @@ final class ComposerModel {
         }
     }
 
-    /// Starts Acorn again for a new permission, with the draft kept.
     func reopenApp() {
         endEdit()
         thread.draft = current
         store.saveDrafts()
-        // macOS does not quit an app with an open sheet, and the button is in one.
         panel = nil
         attempt {
             for _ in 0..<30 where AppRestart.isBlocked { try await Task.sleep(for: .milliseconds(100)) }

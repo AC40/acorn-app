@@ -5,7 +5,6 @@ import Testing
 
 @Suite("Files that go straight to the disk")
 struct FileDownloadTests {
-    /// A web server in this process: every request gets the same file.
     private final class FileServer: @unchecked Sendable {
         let url: URL
         private let listener: NWListener, asked: AsyncStream<String>
@@ -30,12 +29,10 @@ struct FileDownloadTests {
             self.asked = asked
         }
 
-        /// The first line and the headers of the next request.
         func next() async -> String { await asked.first { _ in true } ?? "" }
         deinit { listener.cancel() }
     }
 
-    /// The device was paired in the home network, and is somewhere else now.
     @Test(.timeLimit(.minutes(1))) func aZipComesFromTheAddressThatAnswers() async throws {
         let server = try await FileServer("zip")
         let home = URL(string: "http://127.0.0.1:1")!

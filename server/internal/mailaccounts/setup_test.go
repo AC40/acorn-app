@@ -29,8 +29,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// desk is a user with a mail server on this machine, two bots and somebody
-// who answers the approval cards.
 type desk struct {
 	t    *testing.T
 	ctx  context.Context
@@ -39,16 +37,16 @@ type desk struct {
 	s    *Service
 	mail *mailtest.Server
 	pace timing
-	ada  domain.Bot // has the accounts
-	bob  domain.Bot // has none
+	ada  domain.Bot
+	bob  domain.Bot
 
 	mu     sync.Mutex
 	asked  []approvals.Request
 	answer func(approvals.Request) approvals.Decision
 	notes  []string
 	marks  []outside.Source
-	reads  []string // who reads along
-	seal   func()   // runs once, before the next secret is written
+	reads  []string
+	seal   func()
 	log    bytes.Buffer
 }
 
@@ -95,7 +93,6 @@ func (d *desk) Readers(_ context.Context, call tools.Call) ([]string, error) {
 	return append([]string{call.BotID}, d.reads...), nil
 }
 
-// TurnOf: the calls of these tests name their turn themselves.
 func (d *desk) TurnOf(_ context.Context, call tools.Call) string { return call.TurnID }
 
 type slowSealer struct {
@@ -149,7 +146,6 @@ func newDesk(t *testing.T) *desk {
 	return d
 }
 
-// open starts the service; again after a stop of the server.
 func (d *desk) open() {
 	d.t.Helper()
 	s, err := New(d.ctx, Deps{Store: d.st, Bus: events.NewBus(100), Notify: d, Approvals: d, Engine: d, Files: files.New(d.dir), DataDir: d.dir,
@@ -162,7 +158,7 @@ func (d *desk) open() {
 		d.t.Fatal(err)
 	}
 	s.timing = d.pace
-	s.Finder = nowhere() // never the internet
+	s.Finder = nowhere()
 	d.s = s
 	if err := s.Start(d.ctx); err != nil {
 		d.t.Fatal(err)
@@ -182,7 +178,6 @@ func nowhere() *mailbox.Finder {
 		Probe: func(context.Context, domain.MailServer) bool { return false }}
 }
 
-// add makes a mailbox on the server and an account for it.
 func (d *desk) add(address string, bots ...string) (*mailtest.User, domain.MailAccount) {
 	d.t.Helper()
 	u := d.mail.User(address, "pw")
@@ -216,7 +211,6 @@ func (d *desk) until(what string, f func() bool) {
 	d.t.Fatalf("waited too long for: %s", what)
 }
 
-// ready waits for the first copy of an account.
 func (d *desk) ready(a domain.MailAccount) {
 	d.t.Helper()
 	d.until("the copy of "+a.Address, func() bool {
@@ -254,7 +248,6 @@ func text(r tools.Result) string {
 	return b.String()
 }
 
-// ok calls a tool that must work, no one that must not.
 func (d *desk) ok(name string, args map[string]any) string {
 	d.t.Helper()
 	r := d.callAs(d.ada, name, args)
@@ -273,7 +266,6 @@ func (d *desk) no(name string, args map[string]any, want string) string {
 	return text(r)
 }
 
-// id finds the id of the mail with a subject.
 func (d *desk) id(subject string) string {
 	d.t.Helper()
 	var ids []string
@@ -308,16 +300,13 @@ func without(t *testing.T, s string, no ...string) {
 	}
 }
 
-// gate is a line to the IMAP server that can hold back a command.
 type gate struct {
 	port int
-	held chan struct{} // a command waits
-	free chan struct{} // lets it go on
+	held chan struct{}
+	free chan struct{}
 	word string
 }
 
-// gate puts one in front of the server. Commands with the word wait until
-// somebody sends on free.
 func (d *desk) gate(word string) *gate {
 	d.t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -368,8 +357,6 @@ func (g *gate) pass(ctx context.Context, c net.Conn, server string) {
 	}
 }
 
-// during makes a call while a command waits, and lets one command after the
-// other pass until the call is done.
 func (g *gate) during(call func() string) string {
 	done := make(chan string, 1)
 	go func() { done <- call() }()
@@ -377,7 +364,7 @@ func (g *gate) during(call func() string) string {
 		select {
 		case out := <-done:
 			return out
-		case <-time.After(20 * time.Millisecond): // it needs a command to pass
+		case <-time.After(20 * time.Millisecond):
 		}
 		g.free <- struct{}{}
 		select {
@@ -388,7 +375,6 @@ func (g *gate) during(call func() string) string {
 	}
 }
 
-// open lets everything pass from now on.
 func (g *gate) open(ctx context.Context) {
 	close(g.free)
 	go func() {

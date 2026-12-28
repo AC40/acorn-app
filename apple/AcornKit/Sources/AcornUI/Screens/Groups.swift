@@ -1,8 +1,5 @@
 import SwiftUI
 
-// MARK: - Header pieces
-
-/// The members as small faces, each a button that opens the bot's own thread.
 struct MemberFaces: View {
     var group: BotGroup
     var size: CGFloat = 22
@@ -28,7 +25,6 @@ struct MemberFaces: View {
 }
 
 enum GroupStatusText {
-    /// "Ana is thinking · 1 queued"; nil while the group waits for you.
     static func text(_ group: BotGroup, store: AcornStore) -> String? {
         let s = group.status
         guard s.state != .idle || s.queueLength > 0 else { return nil }
@@ -51,10 +47,6 @@ enum GroupStatusText {
     }
 }
 
-// MARK: - Inspector and page
-
-/// What the side panel (Mac) or the group's page (iPhone) shows: the
-/// members, how the group answers, and the way to change it.
 public struct GroupInspector: View {
     public var group: BotGroup
     @Environment(AcornStore.self) private var store
@@ -145,13 +137,7 @@ public struct GroupInspector: View {
     #endif
 }
 
-// MARK: - New and edit
-
-/// Makes a group, or changes one: its name, its members (the first leads)
-/// and how many may answer a message. Changes to an existing group are saved
-/// by themselves. It can also be deleted here; its bots stay.
 public struct GroupEditor: View {
-    /// nil: a new group.
     public var groupId: String?
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -160,7 +146,6 @@ public struct GroupEditor: View {
     @State private var memberIds: [String] = []
     @State private var maxAnswers = BotGroup.defaultMaxAnswers
     @State private var loaded = false
-    /// The group as the sheet knows it from the server.
     @State private var base: Edit?
     @State private var saving = false
     @State private var created = false
@@ -180,13 +165,11 @@ public struct GroupEditor: View {
     private var countOK: Bool { (BotGroup.minMembers...BotGroup.maxMembers).contains(memberIds.count) }
     private var canSave: Bool { countOK && !saving && trimmedName.count <= 80 }
 
-    /// What the sheet edits.
     private struct Edit: Equatable {
         var name: String
         var memberIds: [String]
         var maxAnswers: Int
 
-        /// Only what differs from `old`; nil when nothing can or must be saved.
         func patch(from old: Edit?) -> GroupInput? {
             let name = name.trimmed
             guard let old, (BotGroup.minMembers...BotGroup.maxMembers).contains(memberIds.count), name.count <= 80 else { return nil }
@@ -198,7 +181,6 @@ public struct GroupEditor: View {
     }
     private var edit: Edit { Edit(name: name, memberIds: memberIds, maxAnswers: maxAnswers) }
 
-    /// Takes over what changed elsewhere, but not what was edited here.
     private func follow(_ g: BotGroup) {
         guard let old = base else { return }
         name.follow(g.name, from: old.name)
@@ -207,7 +189,6 @@ public struct GroupEditor: View {
         base = Edit(name: g.name, memberIds: g.memberIds, maxAnswers: g.maxAnswers)
     }
 
-    /// The name the server gives a group without one.
     private var autoName: String {
         let names = memberIds.compactMap { store.bot($0)?.name }
         return names.isEmpty ? String(localized: "Name") : BotGroup.defaultName(names)
@@ -226,7 +207,7 @@ public struct GroupEditor: View {
         .onAppear(perform: load)
         // The field takes the keyboard only when the sheet is gone.
         .onDisappear { if created { app.composerFocusToken += 1 } }
-        .autosaves(edit, save: autosave)
+        .autosaves(edit, saveIfChanged: autosave)
         .onChange(of: group) { _, now in if let now, !saver.isSaving { follow(now) } }
     }
 
@@ -292,12 +273,13 @@ public struct GroupEditor: View {
         return String(localized: "The lead answers first and asks the others when they can help.")
     }
 
-    /// The ones chosen keep their place, so the lead stays.
+    static func keepingTheLead(of members: [String], adding all: [String]) -> [String] { members + all.filter { !members.contains($0) } }
+
     private var allToggle: some View {
         let share = store.share(of: memberIds)
         return Button {
             withAnimation(Motion.quick) {
-                memberIds = share == .all ? [] : memberIds + store.bots.map(\.id).filter { !memberIds.contains($0) }
+                memberIds = share == .all ? [] : Self.keepingTheLead(of: memberIds, adding: store.bots.map(\.id))
             }
         } label: {
             HStack(spacing: 10) {
@@ -349,7 +331,6 @@ public struct GroupEditor: View {
         .accessibilityIdentifier("group.member.\(bot.handle)")
     }
 
-    /// A group made of the picked bots, for the avatar preview.
     private var preview: BotGroup {
         BotGroup(id: groupId ?? "new", name: trimmedName, memberIds: memberIds, threadId: "", createdAt: .now, updatedAt: .now)
     }
@@ -378,13 +359,11 @@ public struct GroupEditor: View {
             maxAnswers = group.maxAnswers
             base = edit
         } else if memberIds.isEmpty, let open = app.selectedBot {
-            // From a bot's chat: that bot leads.
             memberIds = [open.id]
         }
     }
 
     private func autosave(closing: Bool) {
-        // A deleted group has nothing to save.
         guard let groupId, group != nil, edit.patch(from: base) != nil else { return }
         let sent = edit
         saver.save(onError: closing ? { store.report($0) } : nil) {

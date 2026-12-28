@@ -2,18 +2,14 @@
 import CryptoKit
 import Foundation
 
-/// An iPhone or iPad this Mac knows.
 public struct ApplePhone: Codable, Hashable, Identifiable, Sendable {
-    /// The id `devicectl` uses.
     public var id: String
-    /// The id Apple's signing service uses.
     public var udid: String
     public var name: String
     public var model: String
     public var system: String
     public var developerMode: Bool
     public var paired: Bool
-    /// Connected by cable, or in the same network.
     public var reachable: Bool
 
     public init(id: String, udid: String, name: String, model: String, system: String, developerMode: Bool, paired: Bool, reachable: Bool) {
@@ -28,7 +24,6 @@ public struct ApplePhone: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// A signing team of an Apple account that Xcode is signed in to.
 public struct AppleTeam: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -41,7 +36,6 @@ public struct AppleTeam: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// What was put on a phone, and until when iOS starts it.
 public struct PhoneInstall: Codable, Hashable, Sendable {
     public var phone: ApplePhone
     public var team: AppleTeam
@@ -49,9 +43,7 @@ public struct PhoneInstall: Codable, Hashable, Sendable {
     public var version: String
     public var installedAt: Date
     public var expires: Date
-    /// The Mac app installs it again before it ends, and when it is newer.
     public var keepsFresh = true
-    /// Acorn was started on the phone from here, so iOS trusts it.
     public var opened = false
 
     public init(phone: ApplePhone, team: AppleTeam, bundleId: String, version: String, installedAt: Date, expires: Date, keepsFresh: Bool = true, opened: Bool = false) {
@@ -65,25 +57,15 @@ public struct PhoneInstall: Codable, Hashable, Sendable {
         self.opened = opened
     }
 
-    /// Two days before the end, or in the last third of a shorter time.
     public func isDue(version latest: String, now: Date = .now) -> Bool {
         let life = expires.timeIntervalSince(installedAt)
         return keepsFresh && (expires.timeIntervalSince(now) < min(2 * 86_400, life / 3) || AcornRelease.isNewer(latest, than: version))
     }
 }
 
-/// Puts Acorn on the user's own iPhone, signed with their own Apple account.
-///
-/// iOS starts an app only with a signature that Apple made for this phone.
-/// Without the App Store the one official way to it is Xcode. So an empty app
-/// with Acorn's ids is built with it ("Stub"): Xcode then registers the phone
-/// and the ids and fetches the profiles. The finished iPhone app, which comes
-/// with the Mac app, is signed again with them and installed. Nobody has to
-/// build Acorn, and Acorn never sees the password of the Apple account.
 public struct PhoneInstaller: Sendable {
     public enum Xcode: Hashable, Sendable {
         case missing
-        /// It is there, but was never opened, or its licence is new.
         case needsOpening
         case ready(version: String)
     }
@@ -104,10 +86,6 @@ public struct PhoneInstaller: Sendable {
         self.workFolder = workFolder ?? library.appendingPathComponent("Caches/app.acorn.mac/iphone", isDirectory: true)
     }
 
-    // MARK: What is there
-
-    /// Xcode's own folder of tools; `xcode-select` often names the small
-    /// Command Line Tools instead, which cannot sign for a phone.
     static func developerFolder() -> String? {
         let fm = FileManager.default
         var apps = ["/Applications/Xcode.app", NSHomeDirectory() + "/Applications/Xcode.app"]
@@ -126,8 +104,6 @@ public struct PhoneInstaller: Sendable {
         return .ready(version: v.output.split(whereSeparator: \.isNewline).first.map { $0.replacingOccurrences(of: "Xcode ", with: "") } ?? "")
     }
 
-    /// The teams of the accounts in Xcode › Settings › Accounts. Free ones last:
-    /// what a paid team signs works for a year.
     public func teams() -> [AppleTeam] {
         CFPreferencesAppSynchronize("com.apple.dt.Xcode" as CFString)
         return Self.teams(from: CFPreferencesCopyAppValue("IDEProvisioningTeamByIdentifier" as CFString, "com.apple.dt.Xcode" as CFString))
@@ -177,9 +153,6 @@ public struct PhoneInstaller: Sendable {
         .sorted { ($0.reachable ? 0 : 1, $0.name) < ($1.reachable ? 0 : 1, $1.name) }
     }
 
-    // MARK: Install
-
-    /// - Parameter fresh: ask Apple for new profiles, to put the end off.
     public func install(app ipa: URL, on phone: ApplePhone, team: AppleTeam, fresh: Bool, progress: @escaping @Sendable (Step) -> Void) async throws -> PhoneInstall {
         let fm = FileManager.default
         startLog()
@@ -204,7 +177,6 @@ public struct PhoneInstaller: Sendable {
             parts.append((e, ids.app + id.dropFirst(original.count)))
         }
 
-        // One empty app per id: Xcode fetches a profile for each.
         if fresh { forgetProfiles(of: parts.map(\.id), team: team.id) }
         let project = workFolder.appendingPathComponent("Stub.xcodeproj", isDirectory: true)
         try fm.createDirectory(at: project, withIntermediateDirectories: true)
@@ -220,7 +192,6 @@ public struct PhoneInstaller: Sendable {
             }
             expires = min(expires, try await expiry(of: profile))
             if identity.isEmpty { identity = try await signer(of: stub) }
-            // Its right to the shared folder and the keychain, as Apple allowed it.
             let rights = workFolder.appendingPathComponent("rights-\(i).plist")
             guard await run("/usr/bin/codesign", ["-d", "--entitlements", rights.path, "--xml", stub.path], timeout: 60).ok else {
                 throw AcornError(code: "phone_signing", message: String(localized: "The signature from Xcode could not be read."), hint: Self.logHint)
@@ -243,7 +214,7 @@ public struct PhoneInstaller: Sendable {
 
         progress(.installing)
         var installed = CommandResult(status: 1, output: "")
-        for attempt in 1...3 { // the phone sometimes refuses the first connection
+        for attempt in 1...3 {
             installed = await run("/usr/bin/xcrun", ["devicectl", "device", "install", "app", "--device", phone.id, app.path], timeout: 300)
             if installed.ok || !Self.isConnectionTrouble(installed.output) || attempt == 3 { break }
             try await Task.sleep(for: .seconds(5))
@@ -252,17 +223,13 @@ public struct PhoneInstaller: Sendable {
         return PhoneInstall(phone: phone, team: team, bundleId: ids.app, version: version, installedAt: .now, expires: expires)
     }
 
-    /// Starts Acorn on the phone, with a link when there is one (pairing).
     public func open(_ install: PhoneInstall, link: URL?) async throws {
         var args = ["devicectl", "device", "process", "launch", "--terminate-existing", "--device", install.phone.id]
         if let link { args += ["--payload-url", link.absoluteString] }
-        let r = await run("/usr/bin/xcrun", args + [install.bundleId], timeout: 90, secret: link?.absoluteString)
+        let r = await run("/usr/bin/xcrun", args + [install.bundleId], timeout: 90)
         guard r.ok else { throw Self.explain(r.output, phone: install.phone) }
     }
 
-    // MARK: Parts
-
-    /// Ids of the user's own: `app.acorn.ios` belongs to one Apple account.
     struct Ids {
         var app: String, group: String
         init(team: String) {
@@ -289,7 +256,6 @@ public struct PhoneInstaller: Sendable {
                                                 "-destination", destination, "-destination-timeout", "20", "-derivedDataPath", products.path,
                                                 "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration", "build"], timeout: 300)
         }
-        // With the phone as the target Xcode registers it with the account.
         var r = await build("id=\(phone.udid)")
         if !r.ok, r.output.contains("Unable to find a destination") || r.output.contains("Timed out waiting for all destinations") {
             r = await build("generic/platform=iOS")
@@ -303,7 +269,6 @@ public struct PhoneInstaller: Sendable {
         guard r.ok else { throw Self.explain(r.output, phone: nil) }
     }
 
-    /// The certificate that signed the stub, as codesign names it.
     private func signer(of stub: URL) async throws -> String {
         let prefix = workFolder.appendingPathComponent("signer").path
         _ = await run("/usr/bin/codesign", ["-d", "--extract-certificates=\(prefix)", stub.path], timeout: 60)
@@ -344,8 +309,6 @@ public struct PhoneInstaller: Sendable {
         return try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] ?? [:]
     }
 
-    /// Gives a bundle its new id, and the names of the shared folder and
-    /// keychain it finds its data by.
     static func patch(_ bundle: URL, id: String, ids: Ids, rights: URL) throws {
         var info = try info(bundle)
         info["CFBundleIdentifier"] = id
@@ -359,15 +322,12 @@ public struct PhoneInstaller: Sendable {
         (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
     }
 
-    // MARK: What went wrong
-
     static let logHint = String(localized: "The details are in ~/Library/Logs/Acorn/iphone-install.log.")
 
     static func isConnectionTrouble(_ output: String) -> Bool {
         ["timed out", "connection was", "not connected", "Unable to locate", "could not be found", "tunnel"].contains { output.localizedCaseInsensitiveContains($0) }  // stays English
     }
 
-    /// Turns what Apple's tools say into what the user can do.
     static func explain(_ output: String, phone: ApplePhone?) -> AcornError {
         func has(_ words: String...) -> Bool { words.contains { output.localizedCaseInsensitiveContains($0) } }
         let name = phone?.name ?? String(localized: "the iPhone")
@@ -411,8 +371,6 @@ public struct PhoneInstaller: Sendable {
         return AcornError(code: "phone_install", message: why.map { String(localized: "Apple's tools say:") + " " + $0.prefix(300) } ?? String(localized: "Acorn could not be put on the iPhone."), hint: logHint)
     }
 
-    // MARK: Commands
-
     struct CommandResult: Sendable {
         var status: Int32
         var output: String
@@ -435,9 +393,7 @@ public struct PhoneInstaller: Sendable {
         FileManager.default.temporaryDirectory.appendingPathComponent("acorn-\(UUID().uuidString)-\(name)")
     }
 
-    /// Runs a tool and collects what it says, with a time limit.
-    /// `secret` does not get into the log.
-    func run(_ tool: String, _ args: [String], timeout: TimeInterval, secret: String? = nil) async -> CommandResult {
+    func run(_ tool: String, _ args: [String], timeout: TimeInterval) async -> CommandResult {
         let result = await withCheckedContinuation { (done: CheckedContinuation<CommandResult, Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 let p = Process()
@@ -465,14 +421,15 @@ public struct PhoneInstaller: Sendable {
                 done.resume(returning: CommandResult(status: p.terminationReason == .uncaughtSignal ? 124 : p.terminationStatus, output: text))
             }
         }
-        var line = "$ " + ([tool] + args).joined(separator: " ") + "\n" + result.output + "\n[\(result.status)]\n\n"
-        if let secret { line = line.replacingOccurrences(of: secret, with: "…") }
-        note(line)
+        let line = "$ " + ([tool] + args).joined(separator: " ") + "\n" + result.output + "\n[\(result.status)]\n\n"
+        note(Self.hidingLinks(of: args, in: line))
         return result
     }
 
-    /// The smallest Xcode project that makes an iPhone app. The rights come from
-    /// a file next to it.
+    static func hidingLinks(of args: [String], in text: String) -> String {
+        args.filter { $0.contains("://") }.reduce(text) { $0.replacingOccurrences(of: $1, with: "…") }
+    }
+
     static func stubProject(id bundleId: String, team: String) -> String {
         func id(_ n: Int) -> String { String(format: "AC0E1000000000000000%04X", n) }
         let base = "SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 26.0; GENERATE_INFOPLIST_FILE = YES; PRODUCT_NAME = Stub; CODE_SIGN_STYLE = Automatic; "

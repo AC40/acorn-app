@@ -2,8 +2,6 @@ import AcornUI
 import AppKit
 import SwiftUI
 
-/// Keys, the pointer, the clipboard and files, given to our own windows only:
-/// never a global event, and the real pointer stays.
 @MainActor extension Command {
     private enum AtSpot: String, CaseIterable { case click, hover }
 
@@ -123,8 +121,6 @@ import SwiftUI
         view.paste(nil)
     }
 
-    // MARK: Scrolling
-
     private static func longest(_ all: [NSScrollView]) throws -> NSScrollView {
         guard let s = all.max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }) else { throw Problem("nothing to scroll") }
         return s
@@ -143,11 +139,9 @@ import SwiftUI
     }
 
     private static func wheel(_ by: Double) async throws {
-        // The thread: the largest view that scrolls.
         guard let s = Shots.views(NSScrollView.self, in: Shots.main).filter({ ($0.documentView?.frame.height ?? 0) > $0.frame.height })
             .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { throw Problem("nothing to scroll") }
         print("scrollBy \(by): \(Int(s.contentView.bounds.origin.y)) of \(Int(s.documentView?.frame.height ?? 0))")
-        // Wheel events given to the view itself: the pointer has no part in it.
         var rest = by
         while abs(rest) >= 1 {
             let part = max(-60, min(60, rest))
@@ -183,7 +177,6 @@ import SwiftUI
     }
 }
 
-/// A key by its name or its character, with the keys held beside it.
 struct Key {
     enum Mod: String, CaseIterable {
         case shift, option, command, control
@@ -221,8 +214,6 @@ struct Key {
                          context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
     }
 
-    /// ⌘ keys go the way AppKit sends them: the app's own key monitor sees
-    /// them first, then the key equivalents.
     @MainActor func send(to w: NSWindow) {
         let down = event(.keyDown, in: w)
         if w === Shots.main, w.attachedSheet == nil, MacShortcuts.handle(down, app: Shots.app, in: w) { return }
@@ -232,11 +223,9 @@ struct Key {
     }
 }
 
-/// The pointer as our views see it. Points count from the top left of the window.
 @MainActor enum Pointer {
     static func click(_ p: CGPoint, in w: NSWindow, count: Int = 1) async throws {
         let down = mouse(.leftMouseDown, p, in: w)
-        // A window that is not active does not give the keyboard to a text field that is clicked.
         if let root = w.contentView?.superview, let field = root.hitTest(root.convert(down.locationInWindow, from: nil)) as? NSTextView, field.isEditable {
             w.makeFirstResponder(field)
         }
@@ -254,8 +243,6 @@ struct Key {
                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1)!
     }
 
-    /// Tells the hosting view that the pointer moved. Tracking areas follow
-    /// the real pointer only, so the event goes to the view directly.
     static func hover(_ p: CGPoint, in w: NSWindow) {
         let e = mouse(.mouseMoved, p, in: w)
         for v in Shots.views(NSView.self, in: w) {
@@ -294,7 +281,6 @@ struct Key {
         view.mouseDown(with: down)
     }
 
-    /// The middle of these words, in the last message on screen that has them.
     static func spot(of words: String) -> CGPoint? {
         var spot: CGPoint?
         for t in Shots.textsOnScreen {
@@ -308,7 +294,6 @@ struct Key {
     }
 }
 
-/// Files over the main window.
 @MainActor enum DropTarget {
     static var held: (view: NSView, info: FakeDrag)?
 
@@ -329,14 +314,11 @@ struct Key {
         held = nil
     }
 
-    /// The view a real drag at this point would go to.
     private static func view(at loc: NSPoint, in w: NSWindow) -> NSView? {
         guard let root = w.contentView else { return nil }
         var v = root.hitTest(root.superview?.convert(loc, from: nil) ?? loc)
         while let view = v, view.registeredDraggedTypes.isEmpty { v = view.superview }
         if v != nil { return v }
-        // SwiftUI takes drops with a view of its own that no click finds:
-        // the last one drawn that holds the point.
         var found: NSView?
         func look(_ view: NSView) {
             if !view.registeredDraggedTypes.isEmpty, !view.isHidden, view.bounds.contains(view.convert(loc, from: nil)) { found = view }

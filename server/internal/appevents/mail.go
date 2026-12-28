@@ -6,24 +6,18 @@ import (
 	"time"
 )
 
-// Mail is a mail as a mailbox gives it.
 type Mail struct {
-	// ID is the Message-Id, or another name that stays the same.
-	ID      string
-	From    string // "Anna <anna@example.com>"
-	To, Cc  []string
-	Subject string
-	Folder  string
-	At      time.Time
-	Text    string
-	// Attachments are the names of the files in the mail.
+	ID          string
+	From        string
+	To, Cc      []string
+	Subject     string
+	Folder      string
+	At          time.Time
+	Text        string
 	Attachments []string
-	// Forged: the mail server says that the sender address is not true.
-	Forged bool
+	Forged      bool
 }
 
-// Event makes the event for a new mail. "from" and "to" can be compared with
-// the address, the name or the domain ("example.com").
 func (m Mail) Event() Event {
 	people := func(list ...string) (out []string) {
 		for _, p := range list {

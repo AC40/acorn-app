@@ -15,6 +15,12 @@ struct RoutineOptionTests {
         try #require(JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(value)) as? [String: Any])
     }
 
+    @Test func theSwitchOfARoutineSendsNothingElse() async throws {
+        let server = ScriptedServer()
+        _ = try? await APIClient(baseURL: Fixtures.serverURL, transport: server).setRoutineEnabled("r1", true)
+        #expect(server.calls == ["PATCH /api/routines/r1"] && server.bodies == [Data(#"{"enabled":true}"#.utf8)])
+    }
+
     @Test func anOlderServerSendsNoOptions() throws {
         let r = try routine()
         #expect(r.options == RoutineOptions())
@@ -29,7 +35,6 @@ struct RoutineOptionTests {
         #expect(try object(RoutinePatch(input: input))["maxRuns"] as? Int == 5)
         input.options = RoutineOptions()
         let patch = try object(RoutinePatch(input: input))
-        // Left out would keep the old value on the server.
         for key in ["brain", "endsAt", "maxRuns"] { #expect(patch[key] is NSNull, "\(key)") }
         #expect(patch["beside"] as? Bool == false && patch["remember"] as? Bool == true && patch["missed"] as? String == "run_once")
         #expect(patch["name"] as? String == "News")

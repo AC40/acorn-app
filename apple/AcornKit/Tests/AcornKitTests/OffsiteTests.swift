@@ -38,7 +38,6 @@ struct OffsiteTests {
         #expect(s.place == "mine at s3.example.com")
     }
 
-    /// What is not changed is not sent: a missing password stays as it is.
     @Test func aPatchHoldsOnlyWhatChanges() throws {
         let data = try AcornJSON.encoder.encode(OffsitePatch(keep: 30))
         #expect(String(decoding: data, as: UTF8.self) == #"{"keep":30}"#)

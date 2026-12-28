@@ -18,7 +18,6 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// refused reports whether an error blames the input.
 func refused(err error) bool {
 	_, ok := errors.AsType[*pages.InvalidError](err)
 	return ok
@@ -47,7 +46,6 @@ func TestExcerpt(t *testing.T) {
 	if got := pages.Excerpt("", "markdown", md); got != "Open deals\nUpdated daily by the bot.\nName · Value" {
 		t.Errorf("markdown excerpt %q", got)
 	}
-	// The title is not repeated.
 	if got := pages.Excerpt("Open Deals", "markdown", md); got != "Updated daily by the bot.\nName · Value\nACME · 10" {
 		t.Errorf("excerpt under title %q", got)
 	}
@@ -75,18 +73,15 @@ func TestMarkdownSection(t *testing.T) {
 	if got != want {
 		t.Errorf("got %q", got)
 	}
-	// The last section runs to the end; a body that repeats the heading keeps one heading.
 	got, _ = pages.ReplaceMarkdownSection(md, "## Next", "## Next\n\nShip it.")
 	if !strings.HasSuffix(got, "## Next\n\nShip it.") || strings.Count(got, "## Next") != 1 {
 		t.Errorf("last section %q", got)
 	}
-	// A heading inside a code block is not a heading.
 	code := "# A\n\n```\n# B\n```\n\n# B\n\nreal\n"
 	got, _ = pages.ReplaceMarkdownSection(code, "B", "new")
 	if !strings.Contains(got, "```\n# B\n```") || !strings.HasSuffix(got, "# B\n\nnew") {
 		t.Errorf("code fence %q", got)
 	}
-	// A block with four marks shows one with three; ~~~ does not end ```; code in one line opens nothing.
 	for _, block := range []string{"````\n```\n# B\n```\n# B\n````", "```\n~~~\n# B\n```", "```code```"} {
 		got, err := pages.ReplaceMarkdownSection("# A\n\n"+block+"\n\n# B\n\nreal\n", "B", "new")
 		if want := "# A\n\n" + block + "\n\n# B\n\nnew"; err != nil || got != want {
@@ -98,7 +93,6 @@ func TestMarkdownSection(t *testing.T) {
 	}
 }
 
-// The approval card shows Apply's result before Update runs.
 func TestApplyRefusesAnIncompleteChange(t *testing.T) {
 	t.Parallel()
 	p := domain.Page{Format: domain.PageMarkdown, Title: "Plan", Content: domain.Ptr("# Status\n\nold")}
@@ -178,7 +172,6 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 	if err != nil || !created || p.Version != 1 {
 		t.Fatalf("write %+v %v %v", p, created, err)
 	}
-	// Same turn, second change: one card, still "created".
 	if _, err := svc.Update(ctx, pages.UpdateInput{BotID: b.ID, Name: "deals", Section: "Status", SectionContent: domain.Ptr("3 open"), TurnID: "T1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +179,6 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 	if len(cs) != 1 || cs[0].Action != "created" || cs[0].Version != 2 || cs[0].Title != "Open deals" {
 		t.Fatalf("cards after one turn %+v", cs)
 	}
-	// Another turn: a second card.
 	p, err = svc.Update(ctx, pages.UpdateInput{BotID: b.ID, Name: "deals", Edits: []pages.Edit{{Find: "3 open", Replace: "4 open"}}, Title: "Deals", TurnID: "T2"})
 	if err != nil || p.Version != 3 || p.Title != "Deals" || !strings.Contains(*p.Content, "4 open") {
 		t.Fatalf("update %+v %v", p, err)
@@ -195,7 +187,6 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 	if len(cs) != 2 || cs[1].Action != "updated" || cs[1].Version != 3 {
 		t.Fatalf("cards after two turns %+v", cs)
 	}
-	// Edits are all or nothing.
 	_, err = svc.Update(ctx, pages.UpdateInput{BotID: b.ID, Name: "deals", Edits: []pages.Edit{{Find: "4 open", Replace: "5 open"}, {Find: "missing", Replace: "x"}}})
 	if !refused(err) {
 		t.Fatalf("bad edit: %v", err)
@@ -208,7 +199,6 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 	if cur.Version != 3 || !strings.Contains(*cur.Content, "4 open") {
 		t.Fatalf("a failed update changed the page: %+v", cur)
 	}
-	// Bad input.
 	for _, in := range []pages.WriteInput{
 		{BotID: b.ID, Name: "Bad Name", Title: "x", Content: "x"},
 		{BotID: b.ID, Name: "x", Title: " ", Content: "x"},
@@ -220,7 +210,6 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 		}
 	}
 
-	// History keeps the last 20; restore makes a new version.
 	for i := 0; i < 25; i++ {
 		if _, _, err := svc.Write(ctx, pages.WriteInput{BotID: b.ID, Name: "deals", Title: "Deals", Content: strings.Repeat("v", i+1)}); err != nil {
 			t.Fatal(err)
@@ -255,7 +244,6 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 		t.Fatal("versions still there")
 	}
 
-	// Events: page.updated without content, page.deleted.
 	seen := map[string]int{}
 	timeout := time.After(2 * time.Second)
 	for seen[events.TypePageDeleted] == 0 {
@@ -269,7 +257,7 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 			t.Fatalf("events %v", seen)
 		}
 	}
-	if seen[events.TypePageUpdated] != 29 { // 3 changes, 25 writes, 1 restore; failed updates publish nothing
+	if seen[events.TypePageUpdated] != 29 {
 		t.Fatalf("page.updated %d", seen[events.TypePageUpdated])
 	}
 }

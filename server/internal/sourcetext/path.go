@@ -16,18 +16,11 @@ import (
 )
 
 const (
-	// maxFile is how much of a file is read as text; of what is behind it only
-	// a sum is kept.
-	maxFile = 16 << 20
-	// A folder is listed this deep and with this many entries.
+	maxFile    = 16 << 20
 	maxDepth   = 3
 	maxEntries = 2000
 )
 
-// Path reads a file, or lists a folder, inside home. rel has slashes and is
-// clean. The bot owns the home and can swap its files for links and pipes at
-// any time, while the server may read more than the bot: so the path is opened
-// once, through os.Root, and everything after that looks at the open file.
 func Path(ctx context.Context, home, rel string) (string, error) {
 	root, err := os.OpenRoot(home)
 	if err != nil {
@@ -55,7 +48,6 @@ func Path(ctx context.Context, home, rel string) (string, error) {
 	return fileText(ctx, f, info.Size())
 }
 
-// list writes one line per entry of a folder (path, size, time).
 func list(ctx context.Context, root *os.Root, rel string) (string, error) {
 	dir, err := root.OpenRoot(rel)
 	if err != nil {
@@ -68,7 +60,7 @@ func list(ctx context.Context, root *os.Root, rel string) (string, error) {
 			return ctx.Err()
 		}
 		if err != nil || p == "." {
-			return nil // a folder that cannot be read is shown by its name
+			return nil
 		}
 		if len(lines) >= maxEntries {
 			return fs.SkipAll
@@ -106,7 +98,7 @@ func fileText(ctx context.Context, f io.Reader, size int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if rest > 0 { // the cut can be in the middle of a letter
+	if rest > 0 {
 		for i := 0; i < utf8.UTFMax && len(b) > 0 && !utf8.Valid(b[max(0, len(b)-utf8.UTFMax):]); i++ {
 			b = b[:len(b)-1]
 		}
@@ -121,7 +113,6 @@ func fileText(ctx context.Context, f io.Reader, size int64) (string, error) {
 	return string(b), nil
 }
 
-// stopping is a reader that ends with its context: a file can have any size.
 type stopping struct {
 	ctx context.Context
 	r   io.Reader

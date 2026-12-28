@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Build the iOS app for the simulator on the Mac and install it on a booted
-# simulator. No signing, no window, no input on the Mac.
-#
-#   apple/Tools/sim-install.sh [simulator-udid]
-#
-# Env: ACORN_SIMULATOR (used without an argument), ACORN_REMOTE_DIR (default
-# acorn-build/apps-sim). Launch and drive the app with the T3 device tools afterwards.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"

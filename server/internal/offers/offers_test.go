@@ -10,7 +10,7 @@ import (
 
 func TestShelf(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var mu sync.Mutex // two offers can end at the same moment
+		var mu sync.Mutex
 		var gone []string
 		s := New(func(v string) {
 			mu.Lock()

@@ -5,8 +5,6 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What was drawn on a picture, in order. Points are pixels of the whole
-/// picture, from its top left corner, so a crop later moves nothing.
 nonisolated struct ImageMarkup: Equatable, Sendable {
     enum Tool: String, CaseIterable, Identifiable, Sendable {
         case pen, arrow, box, text, crop
@@ -29,7 +27,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
             case .crop: "crop"
             }
         }
-        /// What to do with it, under the picture.
         var hint: String {
             switch self {
             case .pen: String(localized: "Draw on the picture.")
@@ -39,7 +36,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
             case .crop: String(localized: "Drag over the part to keep.")
             }
         }
-        /// The key that picks it, as in other drawing apps.
         var key: KeyEquivalent {
             switch self {
             case .pen: "p"
@@ -72,7 +68,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         case pen([CGPoint])
         case arrow(CGPoint, CGPoint)
         case box(CGRect)
-        /// The top left corner of the text.
         case text(String, CGPoint)
         case crop(CGRect)
     }
@@ -80,7 +75,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
     struct Mark: Equatable, Sendable {
         var shape: Shape
         var ink: Ink = .red
-        /// Line width in pixels; a text is `textScale` times as high.
         var width: CGFloat = 6
     }
 
@@ -92,7 +86,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
 
     init(size: CGSize) { self.size = size }
 
-    /// The part of the picture that is kept.
     var visible: CGRect {
         for m in marks.reversed() { if case .crop(let r) = m.shape { return r } }
         return CGRect(origin: .zero, size: size)
@@ -106,7 +99,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         switch mark.shape {
         case .crop(let r):
             let r = r.standardized.intersection(visible).integral.intersection(visible)
-            // A slip of the hand is not a crop.
             guard !r.isNull, r.width >= 8, r.height >= 8 else { return }
             mark.shape = .crop(r)
         case .box(let r):
@@ -128,9 +120,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
     mutating func undo() { if let m = marks.popLast() { undone.append(m) } }
     mutating func redo() { if let m = undone.popLast() { marks.append(m) } }
 
-    // MARK: Drawing
-
-    /// Draws a mark into a context whose origin is at the top left.
     static func draw(_ mark: Mark, in cg: CGContext) {
         cg.saveGState()
         defer { cg.restoreGState() }
@@ -157,8 +146,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
             let length = hypot(b.x - a.x, b.y - a.y)
             let angle = atan2(b.y - a.y, b.x - a.x)
             let head = min(max(mark.width * 4, 10), length * 0.6)
-            // The line ends inside the head, so that its round end does not
-            // stick out at the point.
             cg.move(to: a)
             cg.addLine(to: CGPoint(x: b.x - cos(angle) * head * 0.7, y: b.y - sin(angle) * head * 0.7))
             cg.strokePath()
@@ -186,7 +173,6 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         }
     }
 
-    /// A path through the points, round where the hand changed direction.
     static func smooth(_ p: [CGPoint]) -> CGPath {
         let path = CGMutablePath()
         path.move(to: p[0])
@@ -201,25 +187,19 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         return path
     }
 
-    /// The finished picture, as large as the part that is kept.
     func render(on image: CGImage) -> CGImage? {
         let part = visible
         let w = Int(part.width), h = Int(part.height)
         guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // The picture, drawn upwards, so that the kept part fills the page.
         cg.draw(image, in: CGRect(x: -part.minX, y: CGFloat(h) - size.height + part.minY, width: size.width, height: size.height))
-        // From here the origin is the top left corner of the whole picture.
         cg.translateBy(x: -part.minX, y: CGFloat(h) + part.minY)
         cg.scaleBy(x: 1, y: -1)
         for m in marks { Self.draw(m, in: cg) }
         return cg.makeImage()
     }
 
-    // MARK: Files
-
-    /// Reads a picture the right way up, at most this large.
     static func decode(_ data: Data, maxSide: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -238,12 +218,8 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
     }
 }
 
-// MARK: - The editor
-
-/// Draws on a picture before it is sent: pen, arrow, box, text and crop.
 struct ImageMarkupSheet: View {
     var file: DraftFile
-    /// The new picture: name, type and bytes.
     var onDone: (String, String, Data) -> Void
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -254,16 +230,12 @@ struct ImageMarkupSheet: View {
     @State private var saving = false
     @AppStorage("markup.tool") private var tool: ImageMarkup.Tool = .arrow
     @AppStorage("markup.ink") private var ink: ImageMarkup.Ink = .red
-    /// 0, 1 or 2: thin, medium, thick.
     @AppStorage("markup.width") private var weight = 1
-    /// The mark under the finger or pointer.
     @State private var current: ImageMarkup.Mark?
-    /// The text being typed and where it goes.
     @State private var typing: CGPoint?
     @State private var words = ""
     @FocusState private var typingFocused: Bool
 
-    /// Larger pictures are made smaller: no model reads more than this.
     nonisolated static let maxSide = 4096
 
     var body: some View {
@@ -303,13 +275,10 @@ struct ImageMarkupSheet: View {
                 }
             }
         }
-        // A swipe down would throw the drawing away.
         .interactiveDismissDisabled(!markup.isEmpty)
         .task { await load() }
         #endif
     }
-
-    // MARK: Tools
 
     private var tools: some View {
         #if os(macOS)
@@ -403,15 +372,12 @@ struct ImageMarkupSheet: View {
         .buttonStyle(.acornIcon(size: Self.button))
     }
 
-    // MARK: The picture
-
     private var stage: some View {
         canvas.overlay(alignment: .bottom) {
             if let saveError {
                 ErrorMessageView(saveError, retry: save).frame(maxWidth: 420).acornFloating(radius: Radius.m).padding(12)
             }
         }
-        // Who draws on gets the picture under the message back.
         .onChange(of: markup) { saveError = nil }
     }
 
@@ -451,7 +417,6 @@ struct ImageMarkupSheet: View {
         }
     }
 
-    /// What the crop throws away is dark while the corner is dragged.
     private func cropShade(_ r: CGRect, part: CGRect, scale: CGFloat) -> some View {
         let keep = CGRect(x: (r.minX - part.minX) * scale, y: (r.minY - part.minY) * scale, width: r.width * scale, height: r.height * scale)
         return ZStack(alignment: .topLeading) {
@@ -481,7 +446,6 @@ struct ImageMarkupSheet: View {
             .accessibilityIdentifier("markup.text")
     }
 
-    /// Line width in pixels: the same look on a small and a large picture.
     private var width: CGFloat { max(2, max(markup.visible.width, markup.visible.height) / 1000 * [3, 6, 11][min(max(weight, 0), 2)]) }
 
     private func drawing(part: CGRect, scale: CGFloat) -> some Gesture {
@@ -507,7 +471,6 @@ struct ImageMarkupSheet: View {
             .onEnded { v in
                 if tool == .text {
                     commitText()
-                    // The text's middle is where the pointer was.
                     typing = CGPoint(x: v.location.x / scale + part.minX, y: v.location.y / scale + part.minY - width * ImageMarkup.textScale * 0.6)
                     typingFocused = true
                     return
@@ -518,8 +481,6 @@ struct ImageMarkupSheet: View {
     }
 
     private func mark(_ s: ImageMarkup.Shape) -> ImageMarkup.Mark { ImageMarkup.Mark(shape: s, ink: ink, width: width) }
-
-    // MARK: Actions
 
     private func pick(_ t: ImageMarkup.Tool) {
         commitText()
@@ -533,7 +494,6 @@ struct ImageMarkupSheet: View {
     }
 
     private func undo() {
-        // Words still being typed become a mark first, so that redo brings them back.
         let blank = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if typing != nil, blank { typing = nil; words = ""; return }
         commitText()
@@ -565,7 +525,6 @@ struct ImageMarkupSheet: View {
                 saveError = AcornError(code: "image", message: String(localized: "Couldn't save the drawing."), hint: String(localized: "Your drawing is still here. Try again, or send the picture as it is."))
                 return
             }
-            // A HEIC or WebP becomes a PNG, so its name changes as well.
             let base = (file.name as NSString).deletingPathExtension
             let name = jpeg || file.mimeType == "image/png" ? file.name : base + ".png"
             onDone(name, jpeg ? "image/jpeg" : "image/png", data)

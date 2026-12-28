@@ -11,15 +11,8 @@ var (
 	headerish = regexp.MustCompile(`(?i)^(from|von):\s.+`)
 )
 
-// OwnWords is what the writer of a plain text wrote: without quoted lines,
-// also when the answer stands below them. "" when nothing else is there.
 func OwnWords(t string) string { return join(own(splitLines(t), true)) }
 
-// TrimQuoted leaves out the history of a plain text: "On … wrote:" with the
-// quote below it, a block of "> " lines at the end, and all that follows an
-// "-----Original Message-----" or an Outlook-style "From: …" header block.
-// Lines that the writer quoted without such a mark stay. A text that is
-// nothing but history is kept whole.
 func TrimQuoted(t string) string {
 	lines := own(splitLines(t), false)
 	end := len(lines)
@@ -36,8 +29,6 @@ func splitLines(t string) []string { return strings.Split(strings.ReplaceAll(t, 
 
 func quoted(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), ">") }
 
-// own returns the lines that are not history. Lines with ">" are left out
-// when dropQuotes is set, and always after an "On … wrote:".
 func own(lines []string, dropQuotes bool) (out []string) {
 	for i, l := range lines {
 		s := strings.TrimSpace(l)
@@ -48,7 +39,7 @@ func own(lines []string, dropQuotes bool) (out []string) {
 			}
 		case wroteLine.MatchString(s):
 			if !quoteFollows(lines[i+1:]) {
-				return out // a history without marks goes on to the end
+				return out
 			}
 			dropQuotes = true
 			continue
@@ -69,7 +60,6 @@ func quoteFollows(lines []string) bool {
 	return false
 }
 
-// headerBlock reports whether the header lines of an older mail start at i.
 func headerBlock(lines []string, i int) bool {
 	if !headerish.MatchString(strings.TrimSpace(lines[i])) || !strings.Contains(strings.Join(lines[i+1:min(i+4, len(lines))], " "), ":") {
 		return false

@@ -1,8 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// The requests of this chat and of the bot's background tasks, over the call. The bot reads out what
-/// can be decided by voice; everything can be decided here.
 public struct CallApprovals: View {
     private let store: AcornStore
     private let bot: Bot
@@ -13,7 +11,6 @@ public struct CallApprovals: View {
         self.bot = bot
     }
 
-    /// The same ones that the voice reads out.
     private var waiting: [ApprovalRequest] {
         store.pendingApprovals(for: bot.id).filter { r in r.threadId == bot.threadId || store.tasks.contains { $0.threadId == r.threadId } }
     }

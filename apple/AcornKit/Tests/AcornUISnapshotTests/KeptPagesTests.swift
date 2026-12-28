@@ -6,16 +6,13 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// Pages that are put aside in the Mac's window come back as they were.
 @MainActor
 @Suite("Kept pages", .serialized)
 struct KeptPagesTests {
-    /// What happened, one word each: "a appears", "a visit", "a left", "a back".
     @MainActor @Observable final class Log {
         @ObservationIgnored var words: [String] = []
         var page = "a"
         var ahead: String?
-        /// Something all pages show, and what each of them showed last.
         var number = 0
         @ObservationIgnored var shown: [String: Int] = [:]
         func take() -> [String] { defer { words = [] }; return words }
@@ -69,12 +66,11 @@ struct KeptPagesTests {
         return w
     }
 
-    /// Time for something that should not happen to happen.
     private func settle() async { try? await Task.sleep(for: .milliseconds(400)) }
 
-    /// What happened, once all of it has, and nothing after it.
     private func words(of log: Log, _ count: Int) async throws -> Set<String> {
         try await until("\(count) things happened") { log.words.count >= count }
+        if log.words.count < count { Issue.record("only \(log.words)") }
         await settle()
         return Set(log.take())
     }
@@ -90,7 +86,6 @@ struct KeptPagesTests {
         log.page = "b"
         #expect(try await words(of: log, 3) == ["a left", "b appears", "b visit 0 "])
         log.page = "a"
-        // With the text it had: it was not started from nothing.
         #expect(try await words(of: log, 4) == ["b left", "a appears", "a back", "a visit 1 draft"])
         let shown = hosts(in: try #require(w.contentView))
         #expect(shown.count == 1)
@@ -108,7 +103,6 @@ struct KeptPagesTests {
             log.number += 1
             try await until("b shows \(log.number)") { log.shown["b"] == log.number }
         }
-        // Nothing is done for a page that nobody sees.
         #expect(log.shown == ["a": 0, "b": 5])
         _ = log.take()
         log.page = "a"
@@ -117,7 +111,6 @@ struct KeptPagesTests {
         w.close()
     }
 
-    /// Nobody looks at a page that is only built: it asks nothing of the server.
     @Test func aPageBuiltAheadWaits() async throws {
         let log = Log()
         let w = open(log)
@@ -132,13 +125,10 @@ struct KeptPagesTests {
         w.close()
     }
 
-    /// A new window size reaches a page when it comes back.
     @Test func takesTheSizeOfTheWindow() async throws {
         let log = Log()
         let w = open(log)
         _ = try await words(of: log, 2)
-        // Both have the details beside them: page a opens and closes them, and
-        // that alone gives every page its size again.
         for page in ["b", "c"] {
             log.page = page
             _ = try await words(of: log, 3)

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Above the message field: who the reply goes to and the first line.
 struct ReplyQuoteBar: View {
     var reply: ReplyRef
     var bot: Bot
@@ -35,16 +34,12 @@ struct ReplyQuoteBar: View {
 }
 
 enum QuoteText {
-    /// The selected part when there is one, else the start of the message.
     static func body(_ r: ReplyRef) -> String {
         if let q = r.quote, !q.isEmpty { return q }
         let text = PlainText.fromMarkdown(r.excerpt)
         return text.isEmpty ? String(localized: "Message") : text
     }
 
-    /// Who wrote a quoted message, as the quote names them. It stands where a
-    /// name can stand, after "Reply to" and alone, so in other languages a bot
-    /// without a name needs words that fit all of these places.
     static func author(_ a: Author, bot: Bot) -> String {
         switch a.type {
         case .user: return "you"
@@ -55,7 +50,6 @@ enum QuoteText {
     }
 }
 
-/// A quote in a sent message: a bar, whose words, and the words.
 struct QuoteBox: View {
     var title: String
     var text: String
@@ -79,7 +73,6 @@ struct QuoteBox: View {
     }
 }
 
-/// The quote above a reply in the thread. A click goes to the original.
 struct QuotedReply: View {
     var reply: ReplyRef
     var bot: Bot

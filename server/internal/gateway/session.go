@@ -21,32 +21,24 @@ import (
 	"acorn/internal/vault"
 )
 
-// session is one run of a connection: a process, or a session with a remote
-// server.
 type session struct {
 	svc  *Service
 	conn domain.Connection
 
-	// Set by connect, then only read.
-	client *mcp.ClientSession // nil when connect failed
-	auth   string             // none | oauth | header
-	// secrets are the values in the connection's own settings (headers,
-	// env), so that they are taken out of results too.
+	client  *mcp.ClientSession
+	auth    string
 	secrets map[string]string
-	cmd     *exec.Cmd // the stdio process, if any
+	cmd     *exec.Cmd
 	stderr  tailBuffer
 
-	lastPost atomic.Int32 // status of the last POST
-	listing  sync.Mutex   // held while the tool list is read again
+	lastPost atomic.Int32
+	listing  sync.Mutex
 
-	// Under the lock of the upstream.
-	ending   bool // the gateway closes it itself: not a crash
-	calls    int  // tool calls that run now: it is not idle
+	ending   bool
+	calls    int
 	lastUsed time.Time
 }
 
-// connect starts the session. toolsChanged runs when the server says that
-// its tools changed.
 func (ses *session) connect(ctx context.Context, toolsChanged func()) (err error) {
 	ses.auth, ses.secrets = "none", map[string]string{}
 	client := mcp.NewClient(&mcp.Implementation{Name: "acorn-gateway", Version: ses.svc.opts.Version}, &mcp.ClientOptions{
@@ -61,8 +53,6 @@ func (ses *session) connect(ctx context.Context, toolsChanged func()) (err error
 	return err
 }
 
-// listTools reads the tool list and keeps it for sessions that open while
-// the sign-in is expired (a call then asks for the sign-in).
 func (ses *session) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 	var list []*mcp.Tool
 	for t, err := range ses.client.Tools(ctx, nil) {
@@ -79,7 +69,6 @@ func (ses *session) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 	return list, nil
 }
 
-// value is the value of a header or env setting.
 func (ses *session) value(ctx context.Context, nv domain.NameValue) (string, error) {
 	resolve := func(ctx context.Context, name string) (string, error) {
 		v, err := ses.svc.hooks.ResolveSecret(ctx, "", name)
@@ -110,7 +99,6 @@ func (ses *session) connectStdio(ctx context.Context, client *mcp.Client) (*mcp.
 		}
 		env = append(env, nv.Name+"="+v)
 	}
-	// The process lives as long as the session, not as long as ctx.
 	cmd := exec.Command(path, ses.conn.Args...)
 	cmd.Env, cmd.Dir, cmd.Stderr = env, ses.svc.opts.StdioDir, &ses.stderr
 	// Own process group, so a stop also ends children (npx → node → chrome).
@@ -128,7 +116,6 @@ func (ses *session) connectStdio(ctx context.Context, client *mcp.Client) (*mcp.
 	return cs, err
 }
 
-// endGroup ends what is left of a process group, first kindly.
 func endGroup(pid int) {
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
 	for range 40 {
@@ -151,7 +138,7 @@ func (ses *session) connectHTTP(ctx context.Context, client *mcp.Client) (*mcp.C
 	}
 	local := ses.svc.IsLocalT3(ses.conn)
 	if local {
-		ses.auth = "header" // a key the server gets and renews by itself
+		ses.auth = "header"
 		if err := ses.svc.ensureT3Key(ctx, ses.conn); err != nil {
 			return nil, err
 		}
@@ -197,15 +184,11 @@ func hasAuthorization(c domain.Connection) bool {
 	return false
 }
 
-// errUnauthorized: the server did not take the token or key. It did nothing
-// with the request, so the request can be sent again.
-var errUnauthorized = errors.New("the server did not accept the sign-in (401)")
+var errRefusedBeforeRunning = errors.New("the server did not accept the sign-in (401)")
 
-// headerTransport adds headers and the OAuth token, and renews a token that
-// the server refuses.
 type headerTransport struct {
 	header   http.Header
-	tokens   *storeTokenSource // nil: no OAuth
+	tokens   *storeTokenSource
 	lastPost *atomic.Int32
 }
 
@@ -237,7 +220,7 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp.Body.Close()
-	return nil, errUnauthorized
+	return nil, errRefusedBeforeRunning
 }
 
 func (t *headerTransport) send(req *http.Request, token string) (*http.Response, error) {
@@ -255,7 +238,6 @@ func (t *headerTransport) send(req *http.Request, token string) (*http.Response,
 	return resp, err
 }
 
-// tailBuffer keeps the last bytes written (stderr of a process).
 type tailBuffer struct {
 	mu sync.Mutex
 	b  []byte
@@ -273,8 +255,6 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// stderrTail is the last lines a process wrote, without the credentials of
-// the connection.
 func (ses *session) stderrTail() string {
 	ses.stderr.mu.Lock()
 	s := strings.TrimSpace(string(ses.stderr.b))

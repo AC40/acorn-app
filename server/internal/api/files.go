@@ -87,7 +87,6 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// MaxFileWrite is the largest file PUT accepted.
 const MaxFileWrite = 512 << 20
 
 func (s *Server) writeFile(w http.ResponseWriter, r *http.Request) error {
@@ -139,7 +138,6 @@ func (s *Server) searchFiles(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// maxFound is how many files or memories a search over everything gives.
 const maxFound = 50
 
 func foundLimit(r *http.Request) (int, error) {
@@ -150,7 +148,6 @@ func foundLimit(r *http.Request) (int, error) {
 	return n, err
 }
 
-// searchAllFiles looks in the folders of all bots and the shared one.
 func (s *Server) searchAllFiles(w http.ResponseWriter, r *http.Request) error {
 	limit, err := foundLimit(r)
 	if err != nil {
@@ -172,14 +169,12 @@ func (s *Server) searchAllFiles(w http.ResponseWriter, r *http.Request) error {
 }
 
 type foundFile struct {
-	// Path is the path as it was asked for.
 	Path string           `json:"path"`
 	Root string           `json:"root"`
 	File domain.FileEntry `json:"file"`
 	Line int              `json:"line,omitempty"`
 }
 
-// findFiles tells which paths in a bot's text are files the user can open.
 func (s *Server) findFiles(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		BotID string   `json:"botId"`
@@ -212,7 +207,7 @@ func (s *Server) findFiles(w http.ResponseWriter, r *http.Request) error {
 		root := "shared"
 		if f.Handle != "" {
 			if id == "" {
-				continue // a deleted bot's folder
+				continue
 			}
 			root = "bot:" + id
 		}
@@ -222,7 +217,6 @@ func (s *Server) findFiles(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// MaxUpload is the largest accepted upload.
 const MaxUpload = 100 << 20
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
@@ -232,12 +226,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Err(400, "bad_upload", "The upload could not be read.", "Send the file as multipart form field \"file\" (at most 100 MB).")
 	}
 	defer f.Close()
-	// The body limit above is what bounds the file.
 	up, err := s.Files.SaveUpload(hdr.Filename, f, MaxUpload+1<<20)
 	if err != nil {
 		return err
 	}
-	// The app knows the type of a file better than a guess from its first bytes.
 	if mt, _, err := mime.ParseMediaType(hdr.Header.Get("Content-Type")); err == nil && mt != "application/octet-stream" {
 		up.MimeType = mt
 	}

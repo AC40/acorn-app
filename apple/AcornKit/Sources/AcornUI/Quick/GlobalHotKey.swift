@@ -2,12 +2,10 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The key that opens the quick message from any app, as the user set it.
 struct QuickKeySetting: Equatable, Sendable, RawRepresentable {
     static let key = "quickMessage.hotKey"
     var isOn = true
     var combo = KeyCombo("space", [.control, .shift])
-    /// The place of the key on the keyboard: a global key goes by place, not by letter.
     var keyCode: UInt16 = 49
 
     static let standard = QuickKeySetting()
@@ -30,22 +28,16 @@ struct QuickKeySetting: Equatable, Sendable, RawRepresentable {
     }
 }
 
-/// The part of the system that knows global keys. Tests use one of their own:
-/// a test never takes a key on the Mac it runs on.
 @MainActor
 protocol HotKeySystem: AnyObject {
-    /// Nil when it worked.
     func register(keyCode: UInt16, mods: KeyCombo.Mods, pressed: @escaping @MainActor () -> Void) -> HotKeyProblem?
     func unregister()
-    /// macOS itself uses this key (Spotlight, input sources, …).
     func belongsToSystem(keyCode: UInt16, mods: KeyCombo.Mods) -> Bool
 }
 
 enum HotKeyProblem: Equatable, Sendable {
-    /// Another app has the key.
     case taken
     case system
-    /// Acorn itself uses it for something else.
     case acorn(AppAction)
     case failed(Int32)
 
@@ -65,14 +57,12 @@ final class CarbonHotKeys: HotKeySystem {
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var pressed: (@MainActor () -> Void)?
-    private static let id = EventHotKeyID(signature: 0x4143_524E /* ACRN */, id: 1)
+    private static let id = EventHotKeyID(signature: 0x4143_524E  , id: 1)
 
     func register(keyCode: UInt16, mods: KeyCombo.Mods, pressed: @escaping @MainActor () -> Void) -> HotKeyProblem? {
         unregister()
         if belongsToSystem(keyCode: keyCode, mods: mods) { return .system }
         let target = GetEventDispatcherTarget()
-        // Asked for alone first: macOS says no when another app has the key.
-        // Then without that, so that no other app loses it to Acorn unseen.
         var probe: EventHotKeyRef?
         let alone = RegisterEventHotKey(UInt32(keyCode), Self.carbon(mods), Self.id, target, OptionBits(kEventHotKeyExclusive), &probe)
         if let probe { UnregisterEventHotKey(probe) }
@@ -88,7 +78,6 @@ final class CarbonHotKeys: HotKeySystem {
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
                 guard id.signature == 0x4143_524E else { return OSStatus(eventNotHandledErr) }
-                // Carbon calls this on the main thread.
                 let me = Unmanaged<CarbonHotKeys>.fromOpaque(context).takeUnretainedValue()
                 MainActor.assumeIsolated { me.pressed?() }
                 return noErr
@@ -109,7 +98,6 @@ final class CarbonHotKeys: HotKeySystem {
         return Self.contains(all, keyCode: keyCode, mods: mods)
     }
 
-    /// Whether a key is in the system's list and turned on there.
     static func contains(_ list: [[String: Any]], keyCode: UInt16, mods: KeyCombo.Mods) -> Bool {
         let all = UInt32(cmdKey | shiftKey | optionKey | controlKey)
         return list.contains { k in
@@ -129,13 +117,11 @@ final class CarbonHotKeys: HotKeySystem {
     }
 }
 
-/// Keeps the global key as the user set it, and knows why it does not work.
 @MainActor
 @Observable
 final class QuickKey {
     private(set) var setting: QuickKeySetting
     private(set) var problem: HotKeyProblem?
-    /// The key works right now.
     private(set) var isActive = false
     @ObservationIgnored private var system: (any HotKeySystem)?
     @ObservationIgnored private let defaults: UserDefaults
@@ -146,7 +132,6 @@ final class QuickKey {
         setting = defaults.string(forKey: QuickKeySetting.key).flatMap(QuickKeySetting.init(rawValue:)) ?? .standard
     }
 
-    /// Takes the key. Without this call Acorn never does (tests, pictures).
     func start(system: any HotKeySystem, pressed: @escaping () -> Void) {
         self.system = system
         self.pressed = pressed
@@ -158,7 +143,6 @@ final class QuickKey {
         save()
     }
 
-    /// A new key. One that cannot work is not saved; the answer says why.
     @discardableResult
     func set(_ combo: KeyCombo, keyCode: UInt16) -> String? {
         if let text = Self.rule(combo) { return text }
@@ -169,7 +153,6 @@ final class QuickKey {
         new.keyCode = keyCode
         let worked = isActive
         if let problem = register(new) {
-            // The old key goes on, unless it rests while the new one is typed.
             if worked { apply() }
             return problem.text(combo)
         }
@@ -183,11 +166,9 @@ final class QuickKey {
         save()
     }
 
-    /// While a new key is being typed, the old one must not open the panel.
     func pause() { system?.unregister(); isActive = false }
     func resume() { apply() }
 
-    /// Keys that would take something away from every other app.
     static func rule(_ combo: KeyCombo) -> String? {
         guard combo.mods.contains(.command) || combo.mods.contains(.control) else { return String(localized: "Include ⌘ or ⌃ in the shortcut.") }
         if combo.mods == .command || combo.mods == [.command, .shift] { return String(localized: "Add ⌥ or ⌃ to avoid conflicting with other apps.") }

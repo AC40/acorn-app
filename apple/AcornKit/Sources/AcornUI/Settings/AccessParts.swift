@@ -1,9 +1,5 @@
 import SwiftUI
 
-// The parts that show who may use what, on every page the same: a row with
-// its bots, the switches, and the sheet of one thing with all bots.
-
-/// The picture of a thing a bot can use.
 struct AccessIcon: View {
     var item: AccessItem
     var size: CGFloat = 28
@@ -22,7 +18,6 @@ struct AccessIcon: View {
     }
 }
 
-/// The dot and the words of a state.
 struct AccessStateLine: View {
     var state: AccessState
     var showsDot = true
@@ -37,7 +32,6 @@ struct AccessStateLine: View {
     }
 }
 
-/// The bots that may use something, as faces. "All bots" and "No bots" in words.
 struct BotFaces: View {
     var bots: [Bot]
     var isAll = false
@@ -70,10 +64,8 @@ struct BotFaces: View {
     }
 }
 
-/// A row of a thing that bots use: picture, name, state, the bots, an arrow.
 struct AccessRow: View {
     var item: AccessItem
-    /// Words in place of the state.
     var note: String?
     @Environment(AcornStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
@@ -87,7 +79,6 @@ struct AccessRow: View {
                 Text(ServerAddressSettings.breaksAtDots(store.title(of: item))).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2)
                 if let d = store.distinction(of: item) { Text(d).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle) }
                 AccessStateLine(state: note.map { .init(level: state.level, text: $0) } ?? state, showsDot: state.level != .off && (!item.isAbility || item == .ability(.computer)))
-                // Large text needs the whole width.
                 if textSize.isAccessibilitySize, showsBots { BotFaces(bots: bots, isAll: all) }
             }
             Spacer(minLength: Space.s)
@@ -104,8 +95,6 @@ struct AccessRow: View {
 }
 
 extension AcornStore {
-    /// Sets it, and shows the wish at once. When the server refuses, the wish
-    /// is taken back. One that was changed again meanwhile stays.
     func setAccess(_ item: AccessItem, bot: Bot?, on: Bool, wish: Binding<Bool?>) {
         wish.wrappedValue = on
         Task {
@@ -115,11 +104,8 @@ extension AcornStore {
     }
 }
 
-/// The switch of one bot for one thing. It shows the wish at once and takes
-/// it back when the server refuses.
 struct AccessSwitch: View {
     var item: AccessItem
-    /// nil: all bots at once.
     var bot: Bot?
     var label: String
     @Environment(AcornStore.self) private var store
@@ -135,7 +121,6 @@ struct AccessSwitch: View {
     }
 }
 
-/// All bots with a switch each, for one thing. Saved with each click.
 struct AccessPicker: View {
     var item: AccessItem
     var title = String(localized: "Allowed bots")
@@ -148,7 +133,6 @@ struct AccessPicker: View {
     }
 }
 
-/// The same switches as rows of a form.
 struct AccessToggles: View {
     var item: AccessItem
     @Environment(AcornStore.self) private var store
@@ -168,7 +152,6 @@ struct AccessToggles: View {
     }
 }
 
-/// One thing with its bots: opened from a row of Settings › Access.
 struct AccessSheet: View {
     var item: AccessItem
     @Environment(AcornStore.self) private var store
@@ -182,7 +165,6 @@ struct AccessSheet: View {
                     HStack(spacing: Space.m) {
                         AccessIcon(item: item, size: 34)
                         VStack(alignment: .leading, spacing: 2) {
-                            // The title of the sheet has one line, a long name needs more.
                             if store.title(of: item).count > 24 { Text(store.title(of: item)).font(item.isSecret ? .acornMono : .acornBody).foregroundStyle(AcornColor.ink) }
                             AccessStateLine(state: store.state(of: item), showsDot: !item.isAbility)
                         }
@@ -201,13 +183,10 @@ struct FoldTitle: View {
     var body: some View { Text(title).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent) }
 }
 
-/// The last row of a long group: "Show 72 More".
 struct FoldRow: View {
     var title: String
     var note: String?
-    /// For a row that stays and closes again: an arrow shows which it is.
     var isOpen: Bool?
-    /// Counts as in `RowDivider`: from a row with 12 points of room.
     var inset: CGFloat
     var action: () -> Void
     @Environment(\.groupInset) private var groupInset

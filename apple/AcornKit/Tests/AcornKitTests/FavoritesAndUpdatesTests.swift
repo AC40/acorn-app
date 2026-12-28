@@ -3,7 +3,6 @@ import Foundation
 @testable import AcornKit
 import AcornFixtures
 
-/// Favorites and updates; everything else is the fixtures.
 nonisolated struct UpdatesTransport: HTTPTransport {
     var fails = false
 

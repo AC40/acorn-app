@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Tests deploy/install.sh on Linux in a home folder of its own. "systemctl",
-# "loginctl", "sudo", "sleep" and "curl" are stand-ins: no real service is touched.
 set -euo pipefail
 [ "$(uname -s)" = Linux ] && [ "$(id -u)" != 0 ] || { echo "Run this on Linux, not as root."; exit 1; }
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,7 +8,6 @@ case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; *) arch=arm64 ;; esac
 mkdir -p "$top/rel" "$top/stubs" "$top/home"
 (cd "$root/server" && CGO_ENABLED=0 go build -o "$top/rel/acorn-linux-$arch" ./cmd/acorn)
 (cd "$top/rel" && "./acorn-linux-$arch" version | sed 's/^acorn //' > VERSION)
-# Signed with a key of its own.
 sign() { (cd "$root/server" && ACORN_SIGNING_KEY="$top/signing.key" go run ./cmd/acorn-sign "$@"); }
 key=$(sign key | tail -1)
 pack() { (cd "$top/rel" && gzip -1nkf "acorn-linux-$arch" && sha256sum acorn-* VERSION > SHA256SUMS); sign sign "$top/rel" >/dev/null; }
@@ -67,7 +64,6 @@ echo "✓ an update without variables keeps folder, sandbox and source"
 
 auto() { python3 -c 'import sqlite3,sys; r=sqlite3.connect(sys.argv[1]).execute("select value from settings where key=\"update:auto\"").fetchone(); print(r[0] if r else "-")' "$data/acorn.db"; }
 [ "$(auto)" = - ] || bad "nobody chose anything about updates"
-# A timer from before the app had a switch: the choice goes to the server, the timer goes.
 units="$(dirname "$unit")"; mkdir -p "$units/timers.target.wants"
 echo "ExecStart=$acorn update --data x" > "$units/acorn-update.service"; echo x > "$units/acorn-update.timer"
 ln -s "$units/acorn-update.timer" "$units/timers.target.wants/acorn-update.timer"
@@ -79,7 +75,6 @@ install ACORN_AUTO_UPDATE=0 && [ "$(auto)" = 0 ] || bad "ACORN_AUTO_UPDATE=0"
 install && [ "$(auto)" = 0 ] || bad "an update changed the choice"
 echo "✓ nightly updates: the old timer becomes the switch, and the choice stays"
 
-# A unit from an older installer, or changed by hand: no quotes, more options.
 mv "$data" "$top/plain"; sed -i "s|--data .*|--data $top/plain --addr :7999|" "$unit"
 install || bad "the update of an older unit"
 grep -qF "serve --data \"$top/plain\"" "$unit" || bad "it took the options for a part of the folder"

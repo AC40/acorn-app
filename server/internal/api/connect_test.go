@@ -13,7 +13,6 @@ import (
 	"acorn/internal/api"
 )
 
-// What a stranger sees of a server on the internet, and what a link can do.
 func TestPublicInfoAndPairingLink(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -38,7 +37,6 @@ func TestPublicInfoAndPairingLink(t *testing.T) {
 	if link := api.ConnectLink("https://a.example/", code); link != "https://a.example/connect#"+code || len(code) != 32 {
 		t.Fatal(link)
 	}
-	// Somebody guesses six digits until pairing is blocked; the link still works, once.
 	for range 10 {
 		h.do("POST", "/api/pair", map[string]any{"code": "000000", "deviceName": "x", "platform": "cli"}, 400, nil)
 	}
@@ -56,7 +54,6 @@ func TestPublicInfoAndPairingLink(t *testing.T) {
 	}
 }
 
-// signalBody tells when the server starts to read a body.
 type signalBody struct {
 	io.ReadCloser
 	once  sync.Once
@@ -68,8 +65,6 @@ func (b *signalBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-// Guesses sent together count like guesses sent one by one. The bodies are
-// held back until the server waits for every one of them.
 func TestPairingLimitHoldsForParallelGuesses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

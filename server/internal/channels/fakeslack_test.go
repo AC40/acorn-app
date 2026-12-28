@@ -18,8 +18,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// fakeSlack is a small Slack: the Web API methods Acorn uses, Socket Mode and
-// the file store. It behaves as docs.slack.dev says.
 type fakeSlack struct {
 	t        *testing.T
 	srv      *httptest.Server
@@ -28,30 +26,26 @@ type fakeSlack struct {
 
 	mu      sync.Mutex
 	seq     int
-	tickets map[string]string // ticket → the app it is for
+	tickets map[string]string
 	conn    map[string]*websocket.Conn
 	conns   int
-	others  int // programs that hold a connection to the app, too
+	others  int
 	acks    []string
 	sent    []slackSent
 	edits   []slackSent
-	eyes    map[string]int    // message → 1 while the eyes are on it
-	history []map[string]any  // every message of a person, oldest first
-	page    int               // how many messages a call for the history gives at most
-	files   map[string][]byte // path → content to download
-	uploads map[string][]byte // file id → bytes
+	eyes    map[string]int
+	history []map[string]any
+	page    int
+	files   map[string][]byte
+	uploads map[string][]byte
 	shared  []slackSent
-	limited int // answer the next posts with 429
+	limited int
 	refuse  map[string]string
-	fails   map[string]int // so many calls of a method end with a fault first
+	fails   map[string]int
 
-	// onPost runs before chat.postMessage is answered: the message is there,
-	// and Acorn does not know it yet.
 	onPost func(slackSent)
 }
 
-// The tokens of a second app in the workspace. Its direct messages are
-// channels of their own ("D1-A2").
 const (
 	secondBotToken = "xoxb-second-bot"
 	secondAppToken = "xapp-second-app"
@@ -60,7 +54,7 @@ const (
 type slackSent struct {
 	Channel, Thread, TS, Text string
 	Blocks                    []map[string]any
-	Raw                       string // the blocks as JSON
+	Raw                       string
 	Files                     []string
 }
 
@@ -72,7 +66,6 @@ func newFakeSlack(t *testing.T) *fakeSlack {
 	return f
 }
 
-// ts is the next message timestamp.
 func (f *fakeSlack) ts() string {
 	f.seq++
 	return fmt.Sprintf("%d.%06d", time.Now().Unix(), f.seq)
@@ -211,7 +204,7 @@ func (f *fakeSlack) serve(w http.ResponseWriter, r *http.Request) {
 	case "conversations.history", "conversations.replies":
 		out := f.stored(p.Get("channel"), p.Get("ts"))
 		if method == "conversations.history" {
-			slices.Reverse(out) // the newest first
+			slices.Reverse(out)
 		}
 		out = slices.DeleteFunc(out, func(m map[string]any) bool { return m["ts"].(string) <= p.Get("oldest") })
 		at, _ := strconv.Atoi(p.Get("cursor"))
@@ -241,7 +234,6 @@ func (f *fakeSlack) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// socket is one Socket Mode connection: a ticket works once.
 func (f *fakeSlack) socket(w http.ResponseWriter, r *http.Request) {
 	ticket := strings.TrimPrefix(r.URL.Path, "/socket/")
 	f.mu.Lock()
@@ -291,9 +283,6 @@ func (f *fakeSlack) connections() int {
 	return f.conns
 }
 
-// stored are the messages of a direct message as Slack hands them over later:
-// links have got a preview. thread "" are those outside of threads, else the
-// first message of a thread and what was written there.
 func (f *fakeSlack) stored(channel, thread string) (out []map[string]any) {
 	for _, m := range f.history {
 		in, _ := m["thread_ts"].(string)
@@ -317,7 +306,6 @@ func (f *fakeSlack) stored(channel, thread string) (out []map[string]any) {
 	return out
 }
 
-// frame sends a raw frame, once a connection is there.
 func (f *fakeSlack) frame(v map[string]any) { f.t.Helper(); f.frameTo("A1", v) }
 
 func (f *fakeSlack) frameTo(app string, v map[string]any) {
@@ -339,7 +327,7 @@ func (f *fakeSlack) envelope(app, kind string, payload map[string]any) {
 	f.mu.Unlock()
 	polls := 0
 	waitFor(f.t, "the acknowledgement", func() bool {
-		if polls%25 == 0 { // Slack sends it again when a connection ended before the answer
+		if polls%25 == 0 {
 			f.frameTo(app, map[string]any{"type": kind, "envelope_id": id, "accepts_response_payload": false, "payload": payload})
 		}
 		polls++
@@ -349,8 +337,6 @@ func (f *fakeSlack) envelope(app, kind string, payload map[string]any) {
 	})
 }
 
-// event is a message event of a direct message, which is in the history from
-// then on. The channel of user U1 is D1.
 func (f *fakeSlack) event(user, text string, extra map[string]any) map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -372,7 +358,6 @@ func (f *fakeSlack) deliver(event map[string]any) {
 	f.envelope(app, "events_api", map[string]any{"type": "event_callback", "team_id": "T1", "api_app_id": "A1", "event_id": "Ev", "event": event})
 }
 
-// message sends a direct message and returns its timestamp.
 func (f *fakeSlack) message(user, text string, extra map[string]any) string {
 	f.t.Helper()
 	m := f.event(user, text, extra)
@@ -412,14 +397,12 @@ func (f *fakeSlack) sharedFiles() []slackSent {
 	return append([]slackSent(nil), f.shared...)
 }
 
-// set changes how Slack behaves.
 func (f *fakeSlack) set(change func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	change()
 }
 
-// buttons returns the labels and values of a card.
 func (s slackSent) buttons() (labels []string, values map[string]string) {
 	values = map[string]string{}
 	for _, b := range s.Blocks {

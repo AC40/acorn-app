@@ -27,8 +27,6 @@ func taskAge(from, to time.Time) string {
 	return fmt.Sprintf("%ds", int(d.Seconds()))
 }
 
-// taskView is a background task as a bot reads it. task_list leaves out the
-// job and its result.
 type taskView struct {
 	ID        string           `json:"id"`
 	Title     string           `json:"title"`
@@ -59,13 +57,11 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 	type startArgs struct {
 		Tasks  []domain.TaskSpec `json:"tasks"`
 		Report domain.TaskReport `json:"report"`
-		// One task without the list around it, as agents guess it.
 		domain.TaskSpec
 	}
 	type listArgs struct {
 		State string `json:"state"`
 	}
-	// Agents that load schemas late guess these names on the first call.
 	type idArgs struct {
 		ID     string `json:"id"`
 		TaskID string `json:"taskId"`
@@ -115,8 +111,6 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 					a.Tasks = []domain.TaskSpec{a.TaskSpec}
 				}
 				for i, t := range a.Tasks {
-					// A job out of the chat with the user is easier to understand
-					// with it. Another bot reads the chat only when that is asked for.
 					if t.Context == "" && t.Command == "" && t.Bot == "" && group == "" && call.RoutineID() == "" {
 						a.Tasks[i].Context = "chat"
 					}
@@ -242,7 +236,6 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 	}
 }
 
-// taskErr takes the prefix off an error the model should read.
 func taskErr(err error) error {
 	if errors.Is(err, engine.ErrBadTask) {
 		return errors.New(strings.TrimPrefix(err.Error(), engine.ErrBadTask.Error()+": "))
@@ -250,7 +243,6 @@ func taskErr(err error) error {
 	return err
 }
 
-// lastSteps are the newest steps of a task, oldest first, one line each.
 func (p *Provider) lastSteps(ctx context.Context, t domain.Task, n int) []string {
 	items, err := p.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindToolCall, domain.KindAssistantMessage, domain.KindError}, 0, n)
 	if err != nil {

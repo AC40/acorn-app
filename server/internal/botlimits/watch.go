@@ -26,36 +26,31 @@ import (
 // than that. rlimits are no way out: they count for each process alone, and
 // Node.js reserves far more address space than it uses.
 type watch struct {
-	dir string // <data>/run/limits, which no bot can write
+	dir string
 
 	mu    sync.Mutex
-	first map[string]string       // file of a command → start time of its process
-	bots  map[string]map[int]proc // the programs seen last, by bot
+	first map[string]string
+	bots  map[string]map[int]proc
 	sizes map[string]Usage
 }
 
-// proc is one process. A number is used again after a while, so the start
-// time belongs to it.
 type proc struct {
-	pid, parent, family int // family is the process group
+	pid, parent, family int
 	start               string
 	memory              int64
 	name                string
 }
 
-// programs are what runs for one bot.
 type programs struct {
-	roots []int  // its commands
-	all   []proc // with what they started
+	roots []int
+	all   []proc
 }
 
 func newWatch(dir string) *watch {
-	_ = os.RemoveAll(dir) // of a server that ran before
+	_ = os.RemoveAll(dir)
 	return &watch{dir: dir, first: map[string]string{}, bots: map[string]map[int]proc{}, sizes: map[string]Usage{}}
 }
 
-// underWatch notes the number of the process, which stays the same, and lets
-// the server go first when the processor is busy or the memory is full.
 const underWatch = `echo $$ >"$0"; [ ! -e /proc/self/oom_score_adj ] || echo 500 2>/dev/null >/proc/self/oom_score_adj; exec nice -n 5 "$@"`
 
 func (w *watch) command(group, path string, args []string) (string, []string, error) {
@@ -74,14 +69,13 @@ func (w *watch) usage(group string) Usage {
 	return w.sizes[group]
 }
 
-// started reads which commands run for each bot, and forgets the ended ones.
 func (w *watch) started(files []string, all map[int]proc, families map[int][]int) map[string][]int {
 	out := map[string][]int{}
 	for _, p := range files {
 		b, _ := os.ReadFile(p)
 		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil {
-			continue // written in this moment
+			continue
 		}
 		now, ok := all[pid]
 		start, seen := w.first[p]
@@ -99,12 +93,10 @@ func (w *watch) started(files []string, all map[int]proc, families map[int][]int
 	return out
 }
 
-// look finds the programs of each bot, and which process started which. It
-// needs w.mu.
-func (w *watch) look() (found map[string]programs, children map[int][]int) {
+func (w *watch) lookLocked() (found map[string]programs, children map[int][]int) {
 	files, _ := filepath.Glob(filepath.Join(w.dir, "*", "*"))
 	if len(files) == 0 && len(w.bots) == 0 {
-		return nil, nil // nothing runs
+		return nil, nil
 	}
 	all := processes()
 	if len(all) == 0 {
@@ -121,14 +113,13 @@ func (w *watch) look() (found map[string]programs, children map[int][]int) {
 	roots := w.started(files, all, families)
 	for id := range w.bots {
 		if _, ok := roots[id]; !ok {
-			roots[id] = nil // what its commands left behind still counts
+			roots[id] = nil
 		}
 	}
 	found = map[string]programs{}
 	for id, pids := range roots {
 		mine, done := map[int]proc{}, map[int]bool{}
 		todo := slices.Clone(pids)
-		// A program whose parent ended is still the bot's.
 		for pid, p := range w.bots[id] {
 			if now, ok := all[pid]; ok && now.start == p.start {
 				todo = append(todo, pid)
@@ -146,7 +137,7 @@ func (w *watch) look() (found map[string]programs, children map[int][]int) {
 				mine[pid] = p
 				todo = append(todo, families[p.family]...)
 			} else {
-				todo = append(todo, families[pid]...) // a command that ended
+				todo = append(todo, families[pid]...)
 			}
 			todo = append(todo, children[pid]...)
 		}
@@ -166,35 +157,31 @@ func (w *watch) look() (found map[string]programs, children map[int][]int) {
 	return found, children
 }
 
-// check looks at all programs of the bots and stops what is too much. It
-// returns which bots reached a limit.
 func (w *watch) check(limits map[string]domain.BotLimits) map[string]reached {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	found, children := w.look()
+	found, children := w.lookLocked()
 	out := map[string]reached{}
 	for id, p := range found {
 		l, ok := limits[id]
 		if !ok {
-			continue // the server forgot this bot, or has only just started its first command
+			continue
 		}
 		u := w.sizes[id]
 		switch {
 		case *l.Processes > 0 && u.Processes > *l.Processes:
-			end(spreading(p.all, p.roots, children))
+			freezeAllThenKill(spreading(p.all, p.roots, children))
 			out[id] = reached{code: TooManyProcesses, limit: *l.Processes}
 		case *l.Memory > 0 && u.Memory > *l.Memory:
 			largest := slices.MaxFunc(p.all, func(a, b proc) int { return cmp.Compare(a.memory, b.memory) })
-			end([]proc{largest})
+			freezeAllThenKill([]proc{largest})
 			out[id] = reached{code: OverMemory, limit: *l.Memory, program: largest.name}
 		}
 	}
 	return out
 }
 
-// end stops programs. Only all at once: what is left would start the rest
-// again.
-func end(victims []proc) {
+func freezeAllThenKill(victims []proc) {
 	for _, sig := range []syscall.Signal{syscall.SIGSTOP, syscall.SIGKILL} {
 		for _, p := range victims {
 			_ = syscall.Kill(p.pid, sig)
@@ -202,8 +189,6 @@ func end(victims []proc) {
 	}
 }
 
-// spreading finds the programs to stop when there are too many: the branch
-// that holds most of them, else everything below the bot's commands.
 func spreading(list []proc, roots []int, children map[int][]int) []proc {
 	byPID := map[int]proc{}
 	for _, p := range list {
@@ -243,16 +228,15 @@ func spreading(list []proc, roots []int, children map[int][]int) []proc {
 	return slices.DeleteFunc(list, func(p proc) bool { return slices.Contains(roots, p.pid) })
 }
 
-// kill ends all programs of these bots, or of every bot.
 func (w *watch) kill(groups ...string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for range 20 { // new ones can start meanwhile
-		found, _ := w.look()
+	for range 20 {
+		found, _ := w.lookLocked()
 		n := 0
 		for id, p := range found {
 			if len(groups) == 0 || slices.Contains(groups, id) {
-				end(p.all)
+				freezeAllThenKill(p.all)
 				n += len(p.all)
 			}
 		}
@@ -263,7 +247,6 @@ func (w *watch) kill(groups ...string) {
 	}
 }
 
-// processes lists what runs on the machine.
 func processes() map[int]proc {
 	if goruntime.GOOS == "darwin" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -295,7 +278,6 @@ func processes() map[int]proc {
 		p.parent, _ = strconv.Atoi(f[1])
 		p.family, _ = strconv.Atoi(f[2])
 		status := wordsOf("/proc/" + d.Name() + "/status")
-		// Without the libraries and files that programs share.
 		p.memory = (status.after("RssAnon:") + status.after("RssShmem:") + status.after("VmSwap:")) << 10
 		out[pid] = p
 	}

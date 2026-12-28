@@ -59,8 +59,6 @@ func TestAllowRuleDoesNotCoverChains(t *testing.T) {
 	}
 }
 
-// Lines that hide a second command or a file write from a naive splitter.
-// Every one runs "touch" (or writes a file) in real bash.
 var hiddenCommandLines = []string{
 	`echo $'\'' ; touch A1`,
 	`echo $'\\' ; touch A1b`,
@@ -134,9 +132,6 @@ func TestAllowRuleDoesNotCoverHiddenCommands(t *testing.T) {
 	}
 }
 
-// TestHiddenCommandsAgainstBash runs each line in real bash and checks that
-// a line the splitter calls safe and single creates no file. It guards the
-// claims in hiddenCommandLines and the splitter against bash itself.
 func TestHiddenCommandsAgainstBash(t *testing.T) {
 	t.Parallel()
 	bash, err := exec.LookPath("bash")

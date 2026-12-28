@@ -1,12 +1,3 @@
-// Package ntfy sends the news of the bots through an ntfy server
-// (https://ntfy.sh, or one of the user), for phones that get no push from
-// Acorn itself. It is off until the user turns it on, says nothing while an
-// Acorn app is in use, and by default names only the bot and the kind of
-// news: whoever runs the ntfy server can read what goes through it.
-//
-// What counts as news is decided by the same rules as in the apps
-// (AcornKit/NotificationPolicy.swift), see policy.go. Nothing can be approved
-// through ntfy: a message only leads back into Acorn.
 package ntfy
 
 import (
@@ -33,45 +24,35 @@ import (
 	"acorn/internal/store"
 )
 
-// DefaultServer is the public server of the makers of ntfy.
 const DefaultServer = "https://ntfy.sh"
 
 const (
 	settingKey = "ntfy"
-	tokenKey   = "ntfy_token" // sealed
+	tokenKey   = "ntfy_token"
 )
 
-// Settings is what the user chose.
 type Settings struct {
-	Enabled bool   `json:"enabled"`
-	Server  string `json:"server"`
-	// Topic works like a password: who knows it can read along.
-	Topic string `json:"topic"`
-	// FullText puts what the bot says into the message.
-	FullText  bool `json:"fullText"`
-	Approvals bool `json:"approvals"`
-	Answers   bool `json:"answers"`
-	Notes     bool `json:"notes"`
-	Errors    bool `json:"errors"`
+	Enabled   bool   `json:"enabled"`
+	Server    string `json:"server"`
+	Topic     string `json:"topic"`
+	FullText  bool   `json:"fullText"`
+	Approvals bool   `json:"approvals"`
+	Answers   bool   `json:"answers"`
+	Notes     bool   `json:"notes"`
+	Errors    bool   `json:"errors"`
 }
 
-// View is the answer of GET /api/ntfy.
 type View struct {
 	Settings
-	HasToken bool `json:"hasToken"`
-	// SubscribeURL shows the topic in a browser.
-	SubscribeURL string `json:"subscribeUrl"`
-	// Problem says why the last message did not get out.
-	Problem *string `json:"problem"`
+	HasToken     bool    `json:"hasToken"`
+	SubscribeURL string  `json:"subscribeUrl"`
+	Problem      *string `json:"problem"`
 }
 
-// Input changes the settings; missing fields stay as they are.
 type Input struct {
-	Enabled *bool   `json:"enabled"`
-	Server  *string `json:"server"`
-	// Topic "" makes a new random one.
-	Topic *string `json:"topic"`
-	// Token is write-only; "" removes it.
+	Enabled   *bool   `json:"enabled"`
+	Server    *string `json:"server"`
+	Topic     *string `json:"topic"`
 	Token     *string `json:"token"`
 	FullText  *bool   `json:"fullText"`
 	Approvals *bool   `json:"approvals"`
@@ -80,51 +61,41 @@ type Input struct {
 	Errors    *bool   `json:"errors"`
 }
 
-// Deps are what the service works with. Log has a default.
 type Deps struct {
-	Store *store.Store
-	Bus   *events.Bus
-	Log   *slog.Logger
-	// AppOnline reports whether an Acorn app is in use; it shows the news then.
+	Store     *store.Store
+	Bus       *events.Bus
+	Log       *slog.Logger
 	AppOnline func(ctx context.Context) bool
-	// Muted reports whether the user wants no notifications from a chat.
-	Muted func(ctx context.Context, chatID string) bool
-	// Scrub takes the secrets of the vault out of a text.
-	Scrub func(ctx context.Context, text string) string
+	Muted     func(ctx context.Context, chatID string) bool
+	Scrub     func(ctx context.Context, text string) string
 }
 
-// Service sends the messages.
 type Service struct {
 	Deps
 	http   *http.Client
 	policy policy
-	queue  chan letter // from the event stream to the sender
+	queue  chan letter
 
-	mu      sync.Mutex // the stored settings with their token, and what follows
-	changes int        // how often the settings were changed
-	problem string     // of the settings as they are now
+	mu      sync.Mutex
+	changes int
+	problem string
 }
 
-// target is where messages go. All of it is read at one moment, because the
-// token is only for this server.
 type target struct {
 	Settings
 	token    string
 	tokenErr error
-	change   int // Service.changes when it was read
+	change   int
 }
 
-// letter is a message on its way.
 type letter struct {
 	to target
 	at time.Time
 	message
 }
 
-// maxQueue is far more than comes together while a server is slow.
 const maxQueue = 100
 
-// New makes the service.
 func New(d Deps) *Service {
 	deps.Check("ntfy", d, "Log")
 	if d.Log == nil {
@@ -157,8 +128,7 @@ func (s *Service) target(ctx context.Context) (target, error) {
 	return t, nil
 }
 
-// view needs s.mu.
-func (s *Service) view(ctx context.Context, c Settings) (View, error) {
+func (s *Service) viewLocked(ctx context.Context, c Settings) (View, error) {
 	token, err := s.Store.Setting(ctx, tokenKey)
 	if err != nil {
 		return View{}, err
@@ -170,7 +140,6 @@ func (s *Service) view(ctx context.Context, c Settings) (View, error) {
 	return v, nil
 }
 
-// Get returns the settings.
 func (s *Service) Get(ctx context.Context) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -178,13 +147,11 @@ func (s *Service) Get(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, c)
+	return s.viewLocked(ctx, c)
 }
 
-// https://docs.ntfy.sh/publish/#picking-a-topic
 var topicForm = regexp.MustCompile(`^[-_A-Za-z0-9]{1,64}$`)
 
-// with returns the settings after a change.
 func (c Settings) with(in Input) (Settings, error) {
 	if in.Server != nil {
 		u, err := ownserver.Clean(cmp.Or(strings.TrimSpace(*in.Server), DefaultServer))
@@ -211,7 +178,6 @@ func (c Settings) with(in Input) (Settings, error) {
 	return c, nil
 }
 
-// Set changes the settings.
 func (s *Service) Set(ctx context.Context, in Input) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -228,9 +194,6 @@ func (s *Service) Set(ctx context.Context, in Input) (View, error) {
 		return View{}, httpx.Invalid("This is no access token. It starts with tk_ and has no spaces.", "")
 	}
 	s.changes++
-	// The token belongs to the server it was entered for. The old one goes
-	// first and the new one comes last, so that a write that fails in between
-	// leaves no token rather than one beside the wrong server.
 	if c.Server != was.Server {
 		if err := s.Store.SealSetting(ctx, tokenKey, ""); err != nil {
 			return View{}, err
@@ -244,11 +207,10 @@ func (s *Service) Set(ctx context.Context, in Input) (View, error) {
 			return View{}, err
 		}
 	}
-	s.problem = "" // of the settings before
-	return s.view(ctx, c)
+	s.problem = ""
+	return s.viewLocked(ctx, c)
 }
 
-// Test sends one message now, also while an app is in use.
 func (s *Service) Test(ctx context.Context) (View, error) {
 	t, err := s.target(ctx)
 	if err != nil {
@@ -265,8 +227,6 @@ func (s *Service) Test(ctx context.Context) (View, error) {
 	return s.Get(ctx)
 }
 
-// note keeps why a message did not get out, for the settings page. It says
-// nothing about settings that were changed since.
 func (s *Service) note(t target, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -285,14 +245,12 @@ func (s *Service) changed(t target) bool {
 	return t.change != s.changes
 }
 
-// Run sends the news until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	var sender sync.WaitGroup
 	defer sender.Wait()
 	sender.Go(func() { s.send(ctx) })
 	for ctx.Err() == nil {
 		s.follow(ctx)
-		// Too slow for the bus: start again with what comes now.
 		select {
 		case <-ctx.Done():
 		case <-time.After(200 * time.Millisecond):
@@ -322,8 +280,6 @@ func (s *Service) handle(ctx context.Context, ev events.Event) {
 			s.Log.Error("ntfy: event handler panicked", "type", ev.Type, "panic", v)
 		}
 	}()
-	// The policy follows the turns also while this is off, so that it knows
-	// them when it is turned on.
 	n, ok := s.policy.news(ctx, s.Store, ev)
 	if !ok {
 		return
@@ -336,7 +292,6 @@ func (s *Service) handle(ctx context.Context, ev events.Event) {
 	if !t.Enabled || t.Topic == "" || !t.wants(n.kind) || n.chat != "" && s.Muted(ctx, n.chat) || s.AppOnline(ctx) {
 		return
 	}
-	// Sending can take a while; keep the event stream moving.
 	select {
 	case s.queue <- letter{to: t, at: time.Now(), message: s.message(ctx, t.Settings, n)}:
 	default:
@@ -361,16 +316,15 @@ func (s *Service) message(ctx context.Context, c Settings, n news) message {
 	if c.FullText {
 		m.Title, m.Message = domain.Truncate(s.Scrub(ctx, n.title), 200), domain.Truncate(s.Scrub(ctx, n.body), 1000)
 		if strings.TrimSpace(m.Message) == "" {
-			m.Message = n.private() // ntfy writes "triggered" for an empty one
+			m.Message = n.private()
 		}
 	}
 	if n.kind != kindAnswer && n.kind != kindNote {
-		m.Priority = 4 // high: a bot waits, or stopped
+		m.Priority = 4
 	}
 	return m
 }
 
-// send sends the messages one after the other until ctx ends.
 func (s *Service) send(ctx context.Context) {
 	for {
 		select {
@@ -382,11 +336,9 @@ func (s *Service) send(ctx context.Context) {
 	}
 }
 
-// tries are the waits before each try: a server is often away only for a moment.
 var tries = []time.Duration{0, 5 * time.Second, time.Minute}
 
 func (s *Service) deliver(ctx context.Context, l letter) {
-	// Others waited in front of it until the server was back.
 	if time.Since(l.at) > maxAge {
 		s.Log.Warn("ntfy: message not sent, because it is old")
 		return
@@ -398,7 +350,7 @@ func (s *Service) deliver(ctx context.Context, l letter) {
 			return
 		case <-time.After(wait):
 		}
-		if s.changed(l.to) { // to another server perhaps, or off
+		if s.changed(l.to) {
 			return
 		}
 		err = s.post(ctx, l.to, l.message)
@@ -416,7 +368,6 @@ func (s *Service) deliver(ctx context.Context, l letter) {
 	s.note(l.to, err)
 }
 
-// message is the JSON form of a message, https://docs.ntfy.sh/publish/#publish-as-json.
 type message struct {
 	Topic    string `json:"topic"`
 	Title    string `json:"title"`
@@ -425,7 +376,6 @@ type message struct {
 	Priority int    `json:"priority,omitempty"`
 }
 
-// errAgain is a failure that may be over in a minute.
 type errAgain struct{ text string }
 
 func (e *errAgain) Error() string { return e.text }

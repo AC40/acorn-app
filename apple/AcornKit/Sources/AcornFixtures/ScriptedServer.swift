@@ -1,8 +1,6 @@
 import AcornKit
 import Foundation
 
-/// A server that answers by method and path, and notes what it gets. What it
-/// has no answer for goes to `otherwise`, or is a 404.
 public nonisolated final class ScriptedServer: HTTPTransport, FileTransport, @unchecked Sendable {
     private nonisolated enum Answer { case reply(Int, String), broken(URLError.Code) }
     private let lock = NSLock()
@@ -14,16 +12,13 @@ public nonisolated final class ScriptedServer: HTTPTransport, FileTransport, @un
 
     public init(otherwise: (any HTTPTransport)? = nil) { self.otherwise = otherwise }
 
-    /// In the order they came; an upload has its file as the body.
     public var requests: [URLRequest] { lock.withLock { _requests } }
     public var calls: [String] { requests.map(Self.call) }
     public var bodies: [Data] { requests.compactMap(\.httpBody) }
     public var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
     public var delay: Duration { get { lock.withLock { _delay } } set { lock.withLock { _delay = newValue } } }
 
-    /// Answers of a path come in order; the last one stays.
     public func on(_ call: String, _ status: Int, _ body: String) { add(.reply(status, body), to: call) }
-    /// The connection breaks off with this error.
     public func on(_ call: String, fails code: URLError.Code) { add(.broken(code), to: call) }
     private func add(_ answer: Answer, to call: String) { lock.withLock { answers[call, default: []].append(answer) } }
 

@@ -21,7 +21,6 @@ func TestRuleSuggestions(t *testing.T) {
 	if err := st.UpdateBot(ctx, b.ID, func(x *domain.Bot) error { x.ApprovalPreset = b.ApprovalPreset; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	// A doubt of the check keeps the offer off the card, and here no check answers.
 	if err := svc.SetSafetySettings(ctx, domain.SafetySettings{Review: domain.ReviewOff, Strict: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +74,6 @@ func TestRuleSuggestions(t *testing.T) {
 		t.Fatalf("%+v", xs)
 	}
 
-	// One card offers it, the next one does not.
 	ask := func(c string) *domain.RuleSuggestion {
 		t.Helper()
 		r := command(c)
@@ -98,7 +96,6 @@ func TestRuleSuggestions(t *testing.T) {
 	if g := ask("rm -rf build"); g != nil {
 		t.Fatal("offered for deleting")
 	}
-	// The no counts for good.
 	if rule, err := svc.AnswerSuggestion(ctx, xs[0].ID, false); rule != nil || err != nil {
 		t.Fatal(rule, err)
 	}
@@ -109,7 +106,6 @@ func TestRuleSuggestions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A yes makes exactly that rule, and nothing is left to suggest.
 	put(command("ls other"), 5, "Mac", nil)
 	rule, err := svc.AnswerSuggestion(ctx, list()[0].ID, true)
 	if err != nil || rule.Match.Pattern != "ls other" || domain.Deref(rule.BotID) != b.ID {
@@ -120,7 +116,6 @@ func TestRuleSuggestions(t *testing.T) {
 	if a := actionOf(t, svc, r); a != domain.ActionAllow || len(list()) != 0 {
 		t.Fatal(a)
 	}
-	// Whoever deletes it does not hear about it again.
 	if err := st.DeleteRule(ctx, rule.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +133,6 @@ func TestRuleSuggestions(t *testing.T) {
 	}
 }
 
-// A list of suggestions that is not complete must not look like one.
 func TestSuggestionsSayWhenTheyCannotBeRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.db")
 	st, err := store.Open(context.Background(), storetest.File(t, path), store.NewDevSealer())

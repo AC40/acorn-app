@@ -30,7 +30,6 @@ func TestSearchAPI(t *testing.T) {
 		h.do("GET", "/api/search?"+q, nil, 200, &r)
 		return r
 	}
-	// The user messages and the echo answers in both threads.
 	if r := get("q=budget"); len(r.Hits) != 4 || r.HasMore {
 		t.Fatalf("all: %+v", r)
 	}
@@ -74,7 +73,6 @@ func TestReplyAndReactionsAPI(t *testing.T) {
 		}
 	}
 
-	// Reply.
 	var reply domain.Item
 	h.do("POST", "/api/threads/"+a.ThreadID+"/messages", map[string]any{"text": "Why?", "replyTo": map[string]any{"itemId": answer.ID}}, 201, &reply)
 	var d domain.UserMessageData
@@ -91,7 +89,6 @@ func TestReplyAndReactionsAPI(t *testing.T) {
 	h.do("POST", "/api/threads/"+a.ThreadID+"/messages", map[string]any{"text": "x", "replyTo": map[string]any{"itemId": "nope"}}, 400, nil)
 	h.do("POST", "/api/threads/"+a.ThreadID+"/messages", map[string]any{"text": "x", "replyTo": map[string]any{}}, 400, nil)
 
-	// Reactions: add, add again (no change), a second one, remove, live events.
 	sub, _, _, _ := h.app.Bus.Subscribe(0, 64)
 	defer sub.Close()
 	var it domain.Item
@@ -130,7 +127,6 @@ func TestReplyAndReactionsAPI(t *testing.T) {
 		t.Fatalf("remove %+v", it.Reactions)
 	}
 	waitUpdate(1)
-	// The thread lists reactions with the item.
 	for _, li := range h.waitItems(a.ThreadID, hasKind(domain.KindTurnSummary, 2)) {
 		if li.ID == answer.ID && len(li.Reactions) != 1 {
 			t.Fatalf("listed %+v", li.Reactions)
@@ -144,4 +140,23 @@ func TestReplyAndReactionsAPI(t *testing.T) {
 			h.do("POST", "/api/items/"+li.ID+"/reactions", map[string]any{"emoji": "👍"}, 400, nil)
 		}
 	}
+}
+
+func TestTheTextOfAPageButtonIsMarkedAsSuch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	a := h.createBot("Ada", nil)
+	page := domain.Page{ID: "p1", BotID: a.ID, Name: "prices", Title: "Prices", Format: "markdown", Content: domain.Ptr("x"), Version: 1, CreatedAt: domain.Now(), UpdatedAt: domain.Now()}
+	if err := h.app.Store.SavePage(t.Context(), page, "bot", nil); err != nil {
+		t.Fatal(err)
+	}
+	for pageID, prepared := range map[string]bool{"": false, "p1": true} {
+		var it domain.Item
+		h.do("POST", "/api/threads/"+a.ThreadID+"/messages", map[string]any{"text": "Send it", "pageId": pageID}, 201, &it)
+		var d domain.UserMessageData
+		if err := json.Unmarshal(it.Data, &d); err != nil || d.Prepared != prepared {
+			t.Errorf("page %q: %v %s", pageID, err, it.Data)
+		}
+	}
+	h.do("POST", "/api/threads/"+a.ThreadID+"/messages", map[string]any{"text": "Send it", "pageId": "gone"}, 404, nil)
 }

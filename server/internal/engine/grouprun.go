@@ -14,34 +14,25 @@ import (
 	"acorn/internal/threads"
 )
 
-// groupMsg is a user message waiting in a group.
 type groupMsg struct {
 	message
 
-	// direct is a turn for one member (botID) that no message asked for: it
-	// reads the results of its background tasks.
 	botID  string
 	direct *input
-	// rest is what a restart left of the round of this message.
-	rest *round
+	rest   *round
 }
 
-// roundPrefix keeps, for each group, who still has to answer in the round that
-// runs. After a restart the round goes on with them.
 const roundPrefix = "group.round."
 
-// round is how far the answers to one message are.
 type round struct {
 	ItemID     string        `json:"itemId"`
 	Queue      []groupTarget `json:"queue"`
 	Answered   []string      `json:"answered"`
-	Routed     int           `json:"routed"` // members the message was given to: by the user, or by the lead
+	Routed     int           `json:"routed"`
 	BotReplies int           `json:"botReplies"`
-	paused     bool          // the thread says that the bots talk too much
+	paused     bool
 }
 
-// restoreRounds goes on with the rounds that the stop of the server cut off.
-// The member who was answering has its own way back (goOnAfterRestart).
 func (e *Engine) restoreRounds(ctx context.Context) {
 	saved, _ := e.Store.SettingsWithPrefix(ctx, roundPrefix)
 	for key, v := range saved {
@@ -62,7 +53,6 @@ func (e *Engine) restoreRounds(ctx context.Context) {
 	}
 }
 
-// groupRunner works through a group's user messages one at a time.
 type groupRunner struct {
 	e    *Engine
 	id   string
@@ -74,10 +64,10 @@ type groupRunner struct {
 	mu        sync.Mutex
 	queue     []*groupMsg
 	curMsg    *groupMsg
-	curBot    string // the member answering now
-	curTurn   func() // stops its turn, also one that waits or has not begun
-	waiting   int    // members still to answer in this round
-	cancelled bool   // the user stopped this round
+	curBot    string
+	curTurn   func()
+	waiting   int
+	cancelled bool
 	lastPub   domain.GroupStatus
 }
 
@@ -89,7 +79,7 @@ func (e *Engine) groupRunnerFor(groupID string) *groupRunner {
 	}
 	ctx, cancel := context.WithCancel(e.ctx)
 	r := &groupRunner{e: e, id: groupID, ctx: ctx, quit: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	if e.ctx.Err() != nil { // the message waits in the store
+	if e.ctx.Err() != nil {
 		close(r.done)
 		return r
 	}
@@ -126,8 +116,6 @@ func (r *groupRunner) stop() {
 	<-r.done
 }
 
-// cancelRound stops the member answering now and drops the others of the
-// round. Later messages in the queue still run.
 func (r *groupRunner) cancelRound() bool {
 	r.mu.Lock()
 	if r.curMsg == nil || r.cancelled {
@@ -177,9 +165,6 @@ func (r *groupRunner) run() {
 	}
 }
 
-// answer runs the round of one user message: the routed members answer one
-// after the other; what a member's answer asks of other members (@handle)
-// adds them.
 func (r *groupRunner) answer(m *groupMsg) {
 	e, ctx := r.e, r.ctx
 	g, err := e.Store.Group(ctx, r.id)
@@ -206,16 +191,16 @@ func (r *groupRunner) answer(m *groupMsg) {
 		t := rd.Queue[0]
 		rd.Queue = rd.Queue[1:]
 		if cur, err := e.Store.Group(ctx, r.id); ctx.Err() != nil {
-			return // the rest goes on after the restart
+			return
 		} else if err != nil || !cur.Has(t.BotID) {
-			continue // the member left meanwhile
+			continue
 		}
 		in := &input{kind: domain.TurnByGroup, message: m.message, groupID: r.id, groupReason: t.Reason, groupBy: t.By}
 		in.mentions = mentions
 		if t.Reason == reasonLead {
 			in.groupHandoffs = g.MaxAnswers - 1
 		}
-		rd.Answered = append(rd.Answered, t.BotID) // also when it is this turn that a restart cuts off
+		rd.Answered = append(rd.Answered, t.BotID)
 		r.save(rd)
 		out, ended := r.memberTurn(t.BotID, in, len(rd.Queue))
 		if ctx.Err() != nil {
@@ -224,19 +209,16 @@ func (r *groupRunner) answer(m *groupMsg) {
 		if !ended {
 			break
 		}
-		m.seq = in.seq // the first turn moves a message that waited to the end
+		m.seq = in.seq
 		if out.end == turnCompleted {
 			r.passOn(rd, g, t, out.final)
 		}
 	}
 	rd.Queue = nil
 	r.save(rd)
-	// A message nobody started (all members left, or stopped before the
-	// first turn) must not stay queued.
 	r.finishMsg(m, "")
 }
 
-// save keeps what is left of a round for a restart.
 func (r *groupRunner) save(rd *round) {
 	if len(rd.Queue) == 0 {
 		r.e.dropState(context.WithoutCancel(r.ctx), roundPrefix+r.id)
@@ -245,8 +227,6 @@ func (r *groupRunner) save(rd *round) {
 	r.e.saveState(r.ctx, roundPrefix+r.id, rd)
 }
 
-// memberTurn runs one turn of a member and waits for its end. ended is false
-// when the user stopped the round before it, or the group ends.
 func (r *groupRunner) memberTurn(botID string, in *input, waiting int) (out turnOutcome, ended bool) {
 	in.done = make(chan turnOutcome, 1)
 	a := r.e.actorFor(domain.GroupSession(botID, r.id))
@@ -267,7 +247,6 @@ func (r *groupRunner) memberTurn(botID string, in *input, waiting int) (out turn
 	}
 }
 
-// passOn gives the turn to the members that an answer names.
 func (r *groupRunner) passOn(rd *round, g domain.Group, t groupTarget, answer string) {
 	e := r.e
 	named, _ := memberRefs(answer, e.memberBots(r.ctx, g))
@@ -276,15 +255,12 @@ func (r *groupRunner) passOn(rd *round, g domain.Group, t groupTarget, answer st
 			continue
 		}
 		if t.Reason == reasonLead {
-			// The lead routes a plain message: up to maxAnswers in all.
 			if rd.Routed < g.MaxAnswers && !slices.Contains(rd.Answered, id) {
 				rd.Routed++
 				rd.Queue = append(rd.Queue, groupTarget{BotID: id, Reason: reasonHandoff, By: t.BotID})
 			}
 			continue
 		}
-		// Members asking each other: a loop guard per user message and
-		// the bot-pair guard (D15).
 		if rd.BotReplies >= hopLimit || !e.pairs.allow(t.BotID, id, e.cfg.Now()) {
 			if !rd.paused {
 				rd.paused = true
@@ -297,8 +273,6 @@ func (r *groupRunner) passOn(rd *round, g domain.Group, t groupTarget, answer st
 	}
 }
 
-// outsideMentions leaves out the mentions that only say who answers: members
-// of the group are routing, not context.
 func (e *Engine) outsideMentions(ctx context.Context, g domain.Group, in []domain.Mention) []domain.Mention {
 	var out []domain.Mention
 	for _, x := range in {
@@ -315,8 +289,6 @@ func (e *Engine) outsideMentions(ctx context.Context, g domain.Group, in []domai
 	return out
 }
 
-// finishMsg marks a message that is still queued as done, with an optional
-// note why nobody answered.
 func (r *groupRunner) finishMsg(m *groupMsg, note string) {
 	ctx := context.WithoutCancel(r.ctx)
 	it, err := r.e.Store.Item(ctx, m.itemID)
@@ -336,10 +308,6 @@ func (r *groupRunner) note(g domain.Group, code, text string) {
 	_ = r.e.Writer.Create(context.WithoutCancel(r.ctx), &sys)
 }
 
-// --- status ---
-
-// GroupStatusOf is the live status of a group: idle, or the state of the
-// member answering now.
 func (e *Engine) GroupStatusOf(groupID string) domain.GroupStatus {
 	e.mu.Lock()
 	r := e.groups[groupID]
@@ -356,7 +324,7 @@ func (e *Engine) GroupStatusOf(groupID string) domain.GroupStatus {
 		return st
 	}
 	st.BotID = domain.Ptr(bot)
-	st.State = domain.StateThinking // queued for the member, not started yet
+	st.State = domain.StateThinking
 	if a := e.existingActor(domain.GroupSession(bot, groupID)); a != nil {
 		bs := a.status()
 		if bs.State != domain.StateIdle {
@@ -370,7 +338,6 @@ func (e *Engine) GroupStatusOf(groupID string) domain.GroupStatus {
 	return st
 }
 
-// publishGroupStatus sends group.status when it changed.
 func (e *Engine) publishGroupStatus(groupID string) {
 	st := e.GroupStatusOf(groupID)
 	e.mu.Lock()

@@ -1,6 +1,3 @@
-// Package selfupdate lets the app update the server it talks to. The work is
-// done by "acorn update" in a process of its own, so that it lives on while
-// the server is replaced and started again.
 package selfupdate
 
 import (
@@ -17,63 +14,44 @@ import (
 	"acorn/internal/release"
 )
 
-// MacService is the launchd service of the installer.
 const MacService = "app.acorn.server"
 
-// Way says how this server can be updated.
 type Way struct {
-	// Can: the server may replace its program, and something starts it again.
-	Can bool `json:"can"`
-	// Else: why not, and what to do instead.
+	Can     bool   `json:"can"`
 	Reason  string `json:"reason,omitempty"`
 	Hint    string `json:"hint,omitempty"`
 	Command string `json:"command,omitempty"`
 
-	// CanAuto: it can also happen at night, without being asked. When only that
-	// is missing, AutoHint and AutoCommand say how to get it.
-	CanAuto     bool   `json:"canAuto"`
-	AutoHint    string `json:"autoHint,omitempty"`
-	AutoCommand string `json:"autoCommand,omitempty"`
-	// Nightly: a timer of root does it, when the server says so. (Nothing to do
-	// with nightly versions.)
-	Nightly bool `json:"-"`
-	// CanNightlies: the user may choose nightly versions.
-	CanNightlies bool `json:"canNightlies"`
-	// AutoBefore: it was chosen at the installation, before the app could.
-	AutoBefore bool `json:"-"`
+	CanAuto      bool   `json:"canAuto"`
+	AutoHint     string `json:"autoHint,omitempty"`
+	AutoCommand  string `json:"autoCommand,omitempty"`
+	Nightly      bool   `json:"-"`
+	CanNightlies bool   `json:"canNightlies"`
+	AutoBefore   bool   `json:"-"`
 
-	// Service is what runs this server; User: it belongs to the user's own
-	// service manager.
 	Service string `json:"-"`
 	User    bool   `json:"-"`
-	// Program is the file to replace.
 	Program string `json:"-"`
 }
 
-// around is what a Way depends on; tests make their own.
 type around struct {
 	goos, version, program string
 	docker, hosted, root   bool
-	cgroup                 string // Linux: /proc/self/cgroup
-	launchd                string // macOS: XPC_SERVICE_NAME of a program that launchd started
+	cgroup                 string
+	launchd                string
 	mainPID                func(unit string, user bool) int
 	pid                    int
 	writable               func(dir string) bool
 	timer                  timer
 }
 
-// timer is the nightly timer of the installer (Linux).
 type timer struct {
-	on bool
-	// old: from before the app had a switch. It was only there for a user
-	// who had chosen nightly updates.
+	on  bool
 	old bool
 }
 
-// installerAgain adds the timer to a server that has none.
 const installerAgain = "curl -fsSL " + release.DefaultURL + "/install.sh | sudo bash"
 
-// findTimer looks for the timer beside the unit of the server.
 func findTimer(user bool) (t timer) {
 	units := "/etc/systemd/system"
 	if user {
@@ -90,8 +68,6 @@ func findTimer(user bool) (t timer) {
 	return timer{on: err == nil, old: err == nil && !strings.Contains(string(b), "--nightly")}
 }
 
-// InTimer: the installer's nightly timer started this process. Timers from
-// before the app had a switch run a plain "acorn update".
 func InTimer() bool {
 	b, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
@@ -101,7 +77,6 @@ func InTimer() bool {
 	return unit == "acorn-update.service"
 }
 
-// Find looks at how this process runs.
 func Find(version string) Way {
 	a := around{goos: runtime.GOOS, version: version, docker: os.Getenv("ACORN_IN_IMAGE") != "", hosted: os.Getenv("ACORN_HOSTED") == "1",
 		root: os.Geteuid() == 0, pid: os.Getpid(), mainPID: mainPID,
@@ -129,7 +104,7 @@ func (a around) way() Way {
 	case a.docker || dev:
 	case w.Can:
 		w.CanAuto = true
-	case a.hosted: // the choice of whoever runs it, not of the user
+	case a.hosted:
 		w.Nightly = a.timer.on
 	case w.Service != "" && !w.User && a.timer.on:
 		w.CanAuto, w.Nightly = true, true
@@ -137,15 +112,13 @@ func (a around) way() Way {
 		w.AutoHint, w.AutoCommand = "Re-run the installer on the server to enable automatic updates without changing your data.", installerAgain
 	}
 	w.AutoBefore = a.timer.old && (w.CanAuto || w.Nightly)
-	// Also where the server is updated by hand: the apps follow the choice.
 	w.CanNightlies = !a.hosted
 	if !w.Can {
-		w.Service, w.User, w.Program = "", false, "" // nothing here is to be replaced
+		w.Service, w.User, w.Program = "", false, ""
 	}
 	return w
 }
 
-// byHand says whether somebody can start an update from the app.
 func (a around) byHand() Way {
 	w := Way{Program: a.program}
 	no := func(reason, hint, command string) Way {
@@ -179,8 +152,6 @@ func (a around) byHand() Way {
 	return w
 }
 
-// unitOf reads the systemd service out of /proc/self/cgroup, for example
-// "0::/user.slice/user-1000.slice/user@1000.service/app.slice/acorn.service".
 func unitOf(cgroup string) (unit string, user bool) {
 	for line := range strings.Lines(cgroup) {
 		_, p, ok := strings.Cut(strings.TrimSpace(line), "::")
@@ -194,8 +165,6 @@ func unitOf(cgroup string) (unit string, user bool) {
 	return "", false
 }
 
-// mainPID makes sure that the service is this server, and not something that
-// started it by the way.
 func mainPID(unit string, user bool) int {
 	out, err := exec.Command("systemctl", systemctlArgs(user, "show", "--property=MainPID", "--value", unit)...).Output()
 	if err != nil {

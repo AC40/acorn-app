@@ -44,7 +44,6 @@ case "$cmd" in
         hcloud firewall add-rule acorn --direction in --protocol "${p% *}" --port "${p#* }" --source-ips 0.0.0.0/0 --source-ips ::/0 >/dev/null
       done
     fi
-    # With a domain the installer starts when the name points to the machine.
     data="$(mktemp)"; trap 'rm -f "$data"' EXIT
     cat > "$data" <<EOF
 #cloud-config

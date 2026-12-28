@@ -11,7 +11,6 @@ import (
 	"acorn/internal/voice"
 )
 
-// newMeetings makes the meetings feature.
 func (a *App) newMeetings(eng *engine.Ref) *meetings.Service {
 	port := 7777
 	if _, p, err := net.SplitHostPort(a.Opts.Addr); err == nil {
@@ -24,13 +23,13 @@ func (a *App) newMeetings(eng *engine.Ref) *meetings.Service {
 			_, err := a.Notify.Notify(ctx, botID, title, body, itemID)
 			return err
 		},
-		Calendar:    a.Apple.UserAppointments,
+		Calendar:    a.Apple.UserAppointmentsWithoutGrant,
 		CalendarFor: a.Apple.MayReadCalendar,
 		Accounts:    func(ctx context.Context) ([]apple.Account, error) { return a.Calendars.ForBot(ctx, "") },
-		OfAccount:   a.Apple.AccountAppointments,
+		OfAccount:   a.Apple.AccountAppointmentsWithoutGrant,
 		Approvals:   a.Approvals,
 		Give: func(ctx context.Context, botID, text string) error {
-			_, err := eng.SendUserMessage(ctx, botID, engine.MessageInput{Text: text, Prepared: true, Others: "What was said in a call"})
+			_, err := eng.SendUserMessage(ctx, botID, engine.MessageInput{Text: text, NotTypedByUser: true, WordsOfOthersIn: "What was said in a call"})
 			return err
 		},
 	})

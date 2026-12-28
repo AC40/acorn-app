@@ -1,7 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// An `acorn` block of a page.
 struct PageBlockView: View {
     var code: String
 
@@ -14,7 +13,6 @@ struct PageBlockView: View {
     }
 }
 
-/// A line that says why there is nothing to see.
 struct DataNote<Action: View>: View {
     var symbol: String
     var text: String
@@ -61,7 +59,6 @@ struct DataDeletedView: View {
     }
 }
 
-/// A view of a table in the page: title, tools, the view itself.
 struct DataBlockView: View {
     var spec: DataViewSpec
     @Environment(PageDataContext.self) private var context
@@ -82,13 +79,11 @@ struct DataBlockView: View {
     }
 }
 
-/// The rows a view shows, worked out once per change.
 @MainActor
 final class DataViewCache {
     struct Result {
         var plan: DataViewPlan
         var rows: [PageDataRow]
-        /// Of the plan's columns, in their order.
         var widths: [CGFloat]
         var version: Int
     }
@@ -102,7 +97,6 @@ final class DataViewCache {
         let k = Key(table: t.id, stamp: t.stamp, spec: ref.spec, state: state, day: DataCells.day(.now), scale: textScaled(1))
         if k == key, let result { return result }
         let plan = DataViewPlan(ref.spec, t.info)
-        // The columns may have changed since the user set a filter.
         let filters = plan.filters + state.filters.compactMap { f in t.info.column(f.column.id).map { DataFilter(column: $0, op: f.op, values: f.values) } }
         let sort = state.sort.flatMap { s in t.info.column(s.column.id).map { [DataSort(column: $0, descending: s.descending)] } } ?? plan.sort
         var rows = DataQuery.run(t.rows, columns: t.info.columns, filters: filters, search: state.search, sort: sort)
@@ -113,9 +107,7 @@ final class DataViewCache {
         return r
     }
 
-    /// A width for each column from what is in it.
     private static func widths(_ columns: [PageColumn], _ rows: [PageDataRow]) -> [CGFloat] {
-        // Larger text needs wider columns.
         #if os(macOS)
         let letter = textScaled(6.9), least = textScaled(76)
         #else
@@ -126,7 +118,6 @@ final class DataViewCache {
             for r in rows.prefix(80) {
                 longest = max(longest, DataCells.display(c, r.cells[c.id]).count + (c.type == .choice ? 5 : c.type == .link ? 3 : 0))
             }
-            // Text may be cut; of a number every digit counts.
             let most: CGFloat = c.type == .number ? 420 : c.type == .text ? 300 : 220
             return min(max(CGFloat(longest) * letter + 26, least), textScaled(most))
         }
@@ -136,7 +127,6 @@ final class DataViewCache {
 struct DataView: View {
     var table: PageTableStore
     var ref: DataViewRef
-    /// Fills the page, with all rows.
     var full: Bool
     @Environment(PageDataContext.self) private var context
     @Environment(\.onPaper) private var print
@@ -173,8 +163,6 @@ struct DataView: View {
         .textSelection(.disabled)
     }
 
-    /// The first rows of a long table say something only where they are the
-    /// first ones here, too: not sorted, filtered, grouped or counted.
     private func showsFirstRows(_ plan: DataViewPlan, _ state: DataViewState) -> Bool {
         table.isPartial && spec.kind == .table && state.isPlain && plan.filters.isEmpty && plan.sort.isEmpty && plan.group == nil
     }
@@ -206,7 +194,6 @@ struct DataView: View {
     }
 }
 
-/// The title of a view and its tools: filter, sort, add, more.
 struct DataViewHeader: View {
     var table: PageTableStore
     var ref: DataViewRef
@@ -261,7 +248,6 @@ struct DataViewHeader: View {
 
     private var count: String { result.rows.count == table.count || !table.isLoaded ? table.count.formatted() : String(localized: "\(result.rows.count.formatted()) of \(table.count.formatted())") }
 
-    /// A new row matches the simple filters of the view, so it shows where it was added.
     private var preset: PageCells {
         var out: PageCells = [:]
         for f in result.plan.filters {
@@ -323,7 +309,6 @@ struct DataViewHeader: View {
     }
 }
 
-/// One view that fills the page, with all its rows.
 struct DataFullView: View {
     var ref: DataViewRef
     var pageTitle: String
@@ -352,7 +337,6 @@ struct DataFullView: View {
     }
 }
 
-/// "Show all 240 rows" under a view that shows the first ones.
 struct DataShowAll: View {
     var ref: DataViewRef
     var total: Int
@@ -368,7 +352,6 @@ struct DataShowAll: View {
     }
 }
 
-/// A table without controls, for a PDF.
 struct DataPrintTable: View {
     var plan: DataViewPlan
     var rows: [PageDataRow]

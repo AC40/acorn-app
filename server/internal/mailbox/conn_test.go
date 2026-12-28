@@ -37,7 +37,6 @@ func smtpOf(s *mailtest.Server, addr, pw string) Account {
 	return Account{Address: addr, Password: pw, Host: s.Host, Port: s.SMTPPort, Security: "none"}
 }
 
-// odd are mails as they really come, each with what must be read of it.
 var odd = []struct {
 	name, raw     string
 	subject, from string
@@ -155,7 +154,6 @@ func TestOddMails(t *testing.T) {
 			t.Fatal("reading must not mark a mail as read")
 		}
 	}
-	// A file comes back as it was put in.
 	b, err := c.File(ms[5].UID, ms[5].Files[0], 1000)
 	if err != nil || string(b) != "%PDF-" {
 		t.Fatalf("%q %v", b, err)
@@ -202,7 +200,6 @@ func TestMoveIsNeverALoss(t *testing.T) {
 			}
 		})
 	}
-	// Another program marked a mail as deleted; a plain EXPUNGE would take it.
 	s := mailtest.New(t)
 	s.NoMove()
 	u := s.User("me@x.test", "pw")
@@ -264,7 +261,6 @@ func TestARefusedFolderIsNotAMissingOne(t *testing.T) {
 			t.Errorf("%q: %v", r, err)
 		}
 	}
-	// The connection still works.
 	if _, err := c.Open("INBOX", false); err != nil || c.Current() != "INBOX" {
 		t.Errorf("%v", err)
 	}
@@ -317,7 +313,6 @@ func TestEncryption(t *testing.T) {
 		if err := Send(t.Context(), out, "me@x.test", []string{"a@x.test"}, raw); err != nil {
 			t.Errorf("%s: %v", c.security, err)
 		}
-		// Without the certificate the system knows, nothing is told.
 		in.roots, out.roots = nil, nil
 		before := s.Logins()
 		if _, err := Dial(t.Context(), in); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "certificate is not valid") || s.Logins() != before {
@@ -330,7 +325,6 @@ func TestEncryption(t *testing.T) {
 	if len(s.Got()) != 2 {
 		t.Errorf("%d mails were sent", len(s.Got()))
 	}
-	// A server that offers no encryption gets no password.
 	plain := mailtest.New(t)
 	in, out := imapOf(plain, "me@x.test", "pw"), smtpOf(plain, "me@x.test", "pw")
 	in.Security, out.Security = domain.MailStartTLS, domain.MailStartTLS
@@ -395,8 +389,6 @@ func TestSending(t *testing.T) {
 		return Send(t.Context(), smtpOf(s, "me@x.test", "pw"), "me@x.test", to, raw)
 	}
 	var no *RefusedError
-	// A short mail goes out in one piece with its end, so a break there is
-	// treated as "maybe sent", too: rather one question too many.
 	for mode, want := range map[string]error{mailtest.LostBeforeDot: ErrMaybeSent, mailtest.LostAfterDot: ErrMaybeSent, mailtest.VanishAfterDot: ErrMaybeSent, mailtest.NoSubmission: ErrSignIn} {
 		if err := try(mode, "a@x.test"); !errors.Is(err, want) {
 			t.Errorf("%s: %v", mode, err)
@@ -420,8 +412,6 @@ func TestSending(t *testing.T) {
 		t.Error(err)
 	}
 }
-
-// --- finding servers ---
 
 type trip func(*http.Request) (*http.Response, error)
 

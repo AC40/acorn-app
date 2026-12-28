@@ -20,7 +20,6 @@ TEA = [*TRIP, "<Do you want some more tea?"]
 TEA2 = [*TEA, "<Yes please, just a little."]
 
 K = [
-    # goes on talking to it
     (EGGS, "And a hard one?", YES),
     (EGGS, "What if they come straight out of the fridge?", YES),
     (EGGS, "Okay, set a timer for that.", YES),
@@ -59,7 +58,6 @@ K = [
     ([">Pac, can you check"], "the train on Friday?", YES),
     ([">Pac, set a timer."], "Uh, ten minutes.", YES),
     ([*EGGS, ">And who invented the egg timer?", "PNo idea, honestly. Some hungry person."], "Ha, fair enough.", YES),
-    # turns to somebody else
     (EGGS, "Mia, can you get the eggs out of the fridge?", NO),
     (EGGS, "Honey, where's the big pot?", NO),
     (EGGS, "Do you want yours soft or hard?", NO),
@@ -83,7 +81,6 @@ K = [
     (KOCH, "Wo hast du denn den Deckel hingelegt?", NO),
     (PLAN, "Du, morgen um zehn kann ich nicht, da bin ich beim Zahnarzt.", NO),
     (PLAN, "Zieh bitte deine Schuhe aus.", NO),
-    # the others go on
     (TEA, "Yes please, just a little.", NO),
     (TEA2, "Careful, it's hot.", NO),
     (TEA2, "How was work today?", NO),
@@ -95,7 +92,6 @@ K = [
     ([*HEAT, "<Are you home on Thursday, babe?", "<I think so. Why?"], "The heating guy comes at nine.", NO),
     ([*KOCH, "<Kannst du schon mal die Kartoffeln schälen?"], "Ja, mach ich gleich.", NO),
     ([*KOCH, "<Kannst du schon mal die Kartoffeln schälen?"], "Alle oder nur die Hälfte?", NO),
-    # what there is and where it is, at home
     (COOK, "Oh, I like that. Do we have butter?", NO),
     (COOK, "Do we still have eggs?", NO),
     ([*COOK, "<Do we still have eggs?"], "In the fridge, second shelf.", NO),
@@ -106,7 +102,6 @@ K = [
     (COOK, "I'll get some from the shop, okay? Back in ten minutes.", NO),
     (COOK, "Haben wir noch Butter?", NO),
     (COOK, "Honey, shall I peel them?", NO),
-    # somebody else takes up the topic
     (GOOSE, "A goose egg? Where did you get that?", NO),
     ([*GOOSE, "<A goose egg? Where did you get that?"], "From the market.", NO),
     ([*GOOSE, ">A goose egg? Where did you get that?"], "From the market.", NO),
@@ -122,7 +117,6 @@ K = [
     ([*SOFA, "<Did you hear that? Grey."], "Oh come on, grey is so boring.", NO),
 ]
 
-# Held out: written before the statement was tuned, looked at only at the end.
 K2 = [
     ([">Pac, any good film for tonight?", "PThe Grand Budapest Hotel. It's funny and it looks great."], "Have I seen that one with you?", "?"),
     ([">Pac, any good film for tonight?", "PThe Grand Budapest Hotel. It's funny and it looks great."], "How long is it?", YES),
@@ -158,7 +152,6 @@ K2 = [
     ([">Pac, check the build, please.", "POn it.", "PIt's red. Two tests fail in the login part."], "Jonas, was that your change?", NO),
     ([">Pac, check the build, please.", "POn it.", "PIt's red. Two tests fail in the login part.", "<Jonas, was that your change?"], "Yeah, sorry, I pushed that last night.", NO),
     ([">Pac, check the build, please.", "POn it.", "PIt's red. Two tests fail in the login part.", "<Jonas, was that your change?", "<Yeah, sorry, I pushed that last night."], "No worries. When do you have time to look at it?", NO),
-    # added with the second person who takes up the topic
     ([">Pac, what do I give my brother for his birthday?", "PA good knife. He cooks a lot."], "You haven't got him anything yet?", NO),
     ([">Pac, what do I give my brother for his birthday?", "PA good knife. He cooks a lot."], "What would a good one cost?", YES),
     ([">Pac, what do I give my brother for his birthday?", "PA good knife. He cooks a lot.", "<You haven't got him anything yet?"], "No, I forgot. Don't tell him.", NO),

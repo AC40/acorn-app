@@ -8,19 +8,13 @@ import (
 	"acorn/eval/month"
 )
 
-// scriptedLife answers the fake provider as one of the scripted assistants,
-// which saves and forgets with the real memory tools. The score of such a life
-// is known beforehand, so it tests the driver.
 type scriptedLife struct{ life.Scripted }
 
 var memID = regexp.MustCompile(`"id"\s*:\s*"([^"]+)"`)
 
-// say answers a message, or uses the memory tools first. A message can hold
-// older ones before it (a handover), so the last text that is known counts.
 func (b scriptedLife) say(c chat) (string, []toolUse) {
 	user, results := c.User, c.Results
 	at := 0
-	// The end counts, because the subject of a mail can be a word of a chat.
 	end := func(text string) int {
 		if i := strings.LastIndex(user, text); i >= 0 {
 			return i + len(text)

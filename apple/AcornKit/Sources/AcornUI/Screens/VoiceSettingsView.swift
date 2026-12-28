@@ -1,18 +1,12 @@
 import AcornSpeech
 import SwiftUI
 
-/// The voice mode choices (Settings › Voice):
-/// who hears and speaks, the voice, the model, who does the talking, the language, the speed
-/// and whether the user can interrupt the bot. Stored on the server (`/api/voice/settings`), so
-/// every device uses the same voice.
 struct VoiceSettingsRows: View {
     @Environment(AcornStore.self) private var store
-    /// Changes when a key or an address changes, to load again.
     var keyToken: String
 
     @State private var info: VoiceInfo?
     @State private var loadedVoices: ProviderVoices?
-    /// The key or address they came with.
     @State private var voicesToken = ""
     @State private var speed: Double = 1
     @State private var error: AcornError?
@@ -21,7 +15,6 @@ struct VoiceSettingsRows: View {
     @State private var addingKey = false
     private let center = SpeechCenter.shared
 
-    /// Those of another provider do not fit.
     private var offered: ProviderVoices? { loadedVoices?.provider == info?.settings.speaks ? loadedVoices : nil }
     private var voices: [VoiceOption] { offered?.list ?? [] }
 
@@ -65,8 +58,6 @@ struct VoiceSettingsRows: View {
         }
         .sheet(isPresented: $addingKey) { ProviderKeySheet(id: "openrouter", kind: .openrouter, existing: store.providers.first { $0.id == "openrouter" }) }
     }
-
-    // MARK: Rows
 
     @ViewBuilder
     private func statusRow(_ s: VoiceStatus) -> some View {
@@ -148,7 +139,6 @@ struct VoiceSettingsRows: View {
         if let print = info.voicePrint { VoicePrintRow(print: print) { self.info?.voicePrint = $0 } }
     }
 
-    /// The models of ElevenLabs.
     @ViewBuilder
     private func modelRow(_ info: VoiceInfo) -> some View {
         RowDivider()
@@ -162,7 +152,6 @@ struct VoiceSettingsRows: View {
         }
     }
 
-    /// With two languages recognition listens for these and no other.
     @ViewBuilder
     private func secondLanguageRow(_ s: VoiceSettings) -> some View {
         if let second = s.secondLanguage, let first = s.language, !first.isEmpty {
@@ -177,7 +166,6 @@ struct VoiceSettingsRows: View {
         }
     }
 
-    /// Who does the talking.
     @ViewBuilder
     private func talkerRow(_ info: VoiceInfo) -> some View {
         let usable = info.talkers.filter(\.available)
@@ -200,7 +188,6 @@ struct VoiceSettingsRows: View {
         }
     }
 
-    /// When a bot answers, and what it answers to. A server of version 0.2.0 does not send these.
     @ViewBuilder
     private func answerRows(_ voice: VoiceInfo) -> some View {
         let s = voice.settings
@@ -218,7 +205,6 @@ struct VoiceSettingsRows: View {
                 }
                 .accessibilityIdentifier("settings.voice.answer")
             }
-            // Without any key for a fast model, "Quick replies" offers this one.
             if byName, voice.followsTalk == false, voice.talkers.contains(where: \.available) {
                 RowDivider()
                 SettingsRow(title: String(localized: "Continuous conversation"), subtitle: String(localized: "Add an OpenRouter key so saying the bot’s name once starts a full conversation.")) {
@@ -248,7 +234,6 @@ struct VoiceSettingsRows: View {
             : String(localized: "Bot names, plus \(words.map { String(localized: "“\($0)”") }.formatted(.list(type: .or).locale(.app)))")
     }
 
-    /// The saved choice, or Automatic when it cannot be used (any more).
     private func talkerChoice(_ info: VoiceInfo) -> String {
         let id = info.settings.talker ?? ""
         return id == VoiceTalker.off || info.talkers.contains { $0.id == id && $0.available } ? id : ""
@@ -273,8 +258,6 @@ struct VoiceSettingsRows: View {
         return list
     }
 
-    // MARK: Actions
-
     private func load() async {
         do {
             let i = try await store.api.voiceInfo()
@@ -285,12 +268,10 @@ struct VoiceSettingsRows: View {
             if i.status.state != .needsKey, loadedVoices == nil {
                 do {
                     let voices = try await ProviderVoices.load(of: i.settings.speaks, from: store.api)
-                    // Another one was chosen meanwhile: its own voices may be here already.
                     guard info?.settings.speaks == voices.provider else { return }
                     loadedVoices = voices
                     voicesToken = keyToken
                 } catch where i.settings.speaks == VoiceProvider.ownServer {
-                    // The row of its models says why it does not answer.
                 }
             }
             error = nil
@@ -303,7 +284,6 @@ struct VoiceSettingsRows: View {
     private func pickVoice(_ id: String) {
         guard let v = voices.first(where: { $0.id == id }), let speaks = info?.settings.speaks else { return }
         save(VoiceSettingsPatch(voice: v, of: speaks))
-        // A free recording plays at once; the button plays one that costs.
         if v.previewUrl != nil, !center.isSampling("eleven." + v.id) { center.sample(v, of: speaks, store: store) }
     }
 
@@ -315,7 +295,7 @@ struct VoiceSettingsRows: View {
                 if let info { center.set(info) }
                 speed = s.speed
                 error = nil
-                if patch.changesProvider { await load() } // another status, other voices
+                if patch.changesProvider { await load() }
             } catch {
                 self.error = AcornError.from(error)
                 if let info { speed = info.settings.speed }
@@ -324,7 +304,6 @@ struct VoiceSettingsRows: View {
     }
 }
 
-/// The words that call a bot besides its name.
 struct CallWordsSheet: View {
     var save: ([String]) async throws -> Void
     @Environment(\.dismiss) private var dismiss
@@ -371,7 +350,6 @@ struct CallWordsSheet: View {
 }
 
 extension VoiceOption {
-    /// "American · Female · Young", or that it is the user's own voice.
     var words: String? {
         let words = [labels["accent"], labels["gender"], labels["age"], labels["descriptive"] ?? labels["description"]]
             .compactMap { $0?.replacingOccurrences(of: "_", with: " ") }

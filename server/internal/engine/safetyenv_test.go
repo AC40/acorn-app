@@ -18,7 +18,6 @@ import (
 	"acorn/internal/skills"
 )
 
-// safetyEnv is an engine with one bot, to ask what the safety check would see.
 type safetyEnv struct {
 	*Engine
 	*approvalstest.Env
@@ -34,15 +33,12 @@ func newSafetyEnv(t testing.TB) *safetyEnv {
 		Sites: enginetest.OpenSites{}, Spending: enginetest.NoLimits{}, LimitNote: enginetest.NoNote}, Config{})}
 }
 
-// seen is what the check asks about an address in the thread of the bot.
 func (e *safetyEnv) seen(ctx context.Context) func(string) bool {
 	var info approvals.TurnInfo
 	e.evidence.Thread(ctx, &info, e.Bot.ThreadID)
 	return info.Seen
 }
 
-// checkedTurn is a turn of the bot that has read a mail, and a check that answers
-// "allow" after it has called during.
 func checkedTurn(t *testing.T, e *safetyEnv, during func(prompt string)) *turnHost {
 	t.Helper()
 	e.ReadsMail(e.Bot)
@@ -63,8 +59,6 @@ func checkedTurn(t *testing.T, e *safetyEnv, during func(prompt string)) *turnHo
 
 var yesOrNo = []runtime.PermissionOption{{ID: "yes", Kind: "allow_once"}, {ID: "no", Kind: "reject_once"}}
 
-// asksTheUser reports whether a command of the turn waits for the user. With
-// no card the check has decided, and the command may run or not.
 func (h *turnHost) asksTheUser(t *testing.T, line string) (card, allowed bool) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())

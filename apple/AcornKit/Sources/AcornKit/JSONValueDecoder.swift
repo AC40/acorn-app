@@ -1,24 +1,15 @@
-// Whoever uses AcornKit gets the JSON type with it.
 @_exported import AcornWire
 import Foundation
 
 extension JSONValue {
-    /// Converts any Encodable value to a JSONValue.
     public init<T: Encodable>(encoding value: T) throws {
         let data = try AcornJSON.encoder.encode(value)
         self = try AcornJSON.decoder.decode(JSONValue.self, from: data)
     }
 
-    /// Decodes this value into a Decodable type.
     public func decode<T: Decodable>(_ type: T.Type = T.self) throws -> T { try JSONValueDecoder.decode(type, from: self) }
 }
 
-/// Reads a `Decodable` straight out of a `JSONValue`.
-///
-/// Every item of a thread has free-form `data` that becomes a typed payload.
-/// To write that value out as text and to parse the text again took most of
-/// the time a page of a thread needed. The rules are those of
-/// `AcornJSON.decoder`: dates are RFC 3339, data is base64.
 struct JSONValueDecoder: Decoder {
     let value: JSONValue
     fileprivate var path = Path.root
@@ -46,7 +37,6 @@ struct JSONValueDecoder: Decoder {
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer { self }
 
-    /// A value of any type; those that JSON has no form of its own for are read as `AcornJSON.decoder` reads them.
     fileprivate func read<T: Decodable>(_ type: T.Type) throws -> T {
         if type == JSONValue.self { return value as! T }
         if type == Date.self {
@@ -85,8 +75,6 @@ struct JSONValueDecoder: Decoder {
         return n
     }
 
-    // MARK: Errors
-
     private func mismatch(_ wanted: Any.Type) -> DecodingError {
         let context = DecodingError.Context(codingPath: codingPath, debugDescription: "Expected \(wanted), found \(value.kindName).")
         return value.isNull ? .valueNotFound(wanted, context) : .typeMismatch(wanted, context)
@@ -94,7 +82,6 @@ struct JSONValueDecoder: Decoder {
 
     private func corrupted(_ text: String) -> DecodingError { .dataCorrupted(.init(codingPath: codingPath, debugDescription: text)) }
 
-    /// Where a value stands. The list of keys is made only for an error.
     fileprivate indirect enum Path {
         case root
         case key(any CodingKey, in: Path)
@@ -195,7 +182,6 @@ private struct Unkeyed: UnkeyedDecodingContainer {
         self.path = path
     }
 
-    /// Reads the value it stands at, and goes on only when that went well.
     private mutating func next<T>(_ read: (JSONValueDecoder) throws -> T) throws -> T {
         guard !isAtEnd else {
             throw DecodingError.valueNotFound(T.self, .init(codingPath: codingPath, debugDescription: "Unkeyed container is at end."))
@@ -232,7 +218,6 @@ private struct Unkeyed: UnkeyedDecodingContainer {
     mutating func superDecoder() throws -> any Decoder { try next { $0 } }
 }
 
-/// A place in an array, for the path in an error.
 private struct Place: CodingKey {
     var stringValue: String
     var intValue: Int?

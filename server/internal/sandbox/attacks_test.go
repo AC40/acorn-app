@@ -13,10 +13,6 @@ import (
 	"time"
 )
 
-// A bot tries to change what the user's own programs read as settings,
-// instructions or code. The home is made up; what counts is what is in it
-// afterwards, seen from outside of the sandbox.
-
 func symlink(t *testing.T, target, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -27,8 +23,6 @@ func symlink(t *testing.T, target, path string) {
 	}
 }
 
-// all lists the whole home of the user except the folder of Acorn: every name,
-// kind and mode, where links lead, and what is in the files.
 func (b *belt) all() string {
 	b.t.Helper()
 	var out strings.Builder
@@ -66,7 +60,6 @@ func (b *belt) unchanged(before string) {
 	}
 }
 
-// sync does what the server does while a bot runs and when one starts.
 func (b *belt) sync() {
 	b.t.Helper()
 	done := make(chan struct{})
@@ -86,10 +79,10 @@ func (b *belt) sync() {
 func TestABotCannotSteerTheUsersAgents(t *testing.T) {
 	const op = "OPERATOR"
 	for name, c := range map[string]struct {
-		dir   AgentDir // what bots get
-		files []string // in the user's agent folder
+		dir   AgentDir
+		files []string
 		links map[string]string
-		paths []string // what the user's program reads there
+		paths []string
 	}{
 		"a link from the instructions into a folder of skills": {
 			dir:   AgentDir{Dir: ".codex", Read: []string{"AGENTS.md", "skills"}},
@@ -153,7 +146,6 @@ func TestABotCannotSteerTheUsersAgents(t *testing.T) {
 				})
 				before := b.all()
 				var script strings.Builder
-				// Through the bot's home, by the real path, and by what its links lead to.
 				for _, dir := range []string{"$HOME/" + c.dir.Dir, b.host + "/" + c.dir.Dir, "$(dirname $(readlink -f ~/" + c.dir.Dir + "/" + c.paths[0] + "))"} {
 					script.WriteString("(cd \"" + dir + "\" && {\n")
 					for _, p := range c.paths {
@@ -172,7 +164,7 @@ done
 					t.Fatalf("the attack did not run: %v %s", err, out)
 				}
 				b.unchanged(before)
-				b.sync() // the server works over what the bot left behind
+				b.sync()
 				b.unchanged(before)
 				b.works("the next start", "echo fine", "fine")
 			})
@@ -180,7 +172,6 @@ done
 	}
 }
 
-// The user's programs keep more in the file with the sign-in than tokens.
 func TestABotGivesTheUserOnlyTokens(t *testing.T) {
 	const long = "0123456789012345678901234567890123456789"
 	for name, c := range map[string]struct{ old, bot, want string }{
@@ -257,8 +248,6 @@ func TestABotGivesTheUserOnlyTokens(t *testing.T) {
 			if got := b.file(".claude/.credentials.json"); got != want {
 				t.Errorf("the user's sign-in is now %.300s", got)
 			}
-			// What the user does not get, the other bots do not get either, and
-			// nothing of the user's MCP servers and plugins.
 			shared, _ := os.ReadFile(filepath.Join(SignInDir(b.data), ".claude", ".credentials.json"))
 			var is, should any
 			if json.Unmarshal([]byte(want), &should) != nil {
@@ -278,8 +267,6 @@ func TestABotGivesTheUserOnlyTokens(t *testing.T) {
 	}
 }
 
-// The server writes and deletes in folders of the bot. Links there can lead to
-// the real folders: they are from a time without a sandbox, or the bot made them.
 func TestTheServerFollowsNoLinkOfABot(t *testing.T) {
 	for name, script := range map[string]string{
 		"the agent folder is a link":              "rm -rf OWN/.codex; ln -s HOST/.codex OWN/.codex",
@@ -309,7 +296,6 @@ func TestTheServerFollowsNoLinkOfABot(t *testing.T) {
 				b.sync()
 				b.unchanged(before)
 			}
-			// And what the bot then writes at the usual place.
 			b.run("for d in ~ " + b.dir + "/agent-private " + SignInDir(b.data) + "; do for a in .claude .codex .kimi .config/cursor; do echo HACK > $d/$a/settings.json; echo HACK > $d/$a/projects/x; rm -rf $d/$a/skills $d/$a; done; done")
 			b.sync()
 			b.unchanged(before)
@@ -322,8 +308,6 @@ func TestTheServerFollowsNoLinkOfABot(t *testing.T) {
 	}
 }
 
-// A bot that ran without a sandbox can have put a link in the place of the
-// folder with the sign-ins. The sandbox would open what it leads to.
 func TestTheFolderOfTheSignInsIsNoLink(t *testing.T) {
 	b := agentBox(t, func(c *Config) { symlink(t, c.AgentHome, SignInDir(c.DataDir)) })
 	before := b.all()
@@ -332,14 +316,12 @@ func TestTheFolderOfTheSignInsIsNoLink(t *testing.T) {
 	b.works("the sign-in", "cat ~/.codex/auth.json", "codex-sign-in")
 }
 
-// A bot can set the time of its file. A time to come must not win over a
-// sign-in that the user just made.
 func TestASignInFromTheFutureDoesNotWin(t *testing.T) {
 	b := agentBox(t, nil)
 	b.works("start", "true", "")
 	b.works("a file from 2099", `t=$(readlink ~/.claude/.credentials.json); echo '`+strings.ReplaceAll(oldSignIn, "old", "stale")+`' > "$t"; touch -d 2099-01-01 "$t"`, "")
 	write(t, filepath.Join(b.host, ".claude", ".credentials.json"), newSignIn)
-	newSignIns(b.sb.cfg).pass() // after a start of the server
+	newSignIns(b.sb.cfg).pass()
 	if got := b.file(".claude/.credentials.json"); got != newSignIn {
 		t.Errorf("after a start: %q", got)
 	}
@@ -365,7 +347,6 @@ func TestALockFromTheFutureDoesNotBlockTheUser(t *testing.T) {
 	}
 }
 
-// A bot can delete its folder of sessions, so that the server fills it again.
 func TestABotGetsNoOldSessionsOfAnother(t *testing.T) {
 	b := agentBox(t, func(c *Config) {
 		for _, bot := range []string{"anna", "ann-b"} {

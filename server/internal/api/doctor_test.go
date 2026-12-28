@@ -27,5 +27,5 @@ func TestDoctorOverHTTP(t *testing.T) {
 		t.Fatalf("%+v", got.Checks)
 	}
 	h.do("POST", "/api/doctor/brains/fix", nil, 409, nil)
-	h.do("POST", "/api/doctor/data/fix", nil, 200, nil) // nothing to do
+	h.do("POST", "/api/doctor/data/fix", nil, 200, nil)
 }

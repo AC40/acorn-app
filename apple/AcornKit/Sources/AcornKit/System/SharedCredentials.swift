@@ -1,16 +1,6 @@
 import Foundation
 import Security
 
-/// The sign-in for the extensions: a second keychain item next to the app's
-/// own (`KeychainCredentialStore`), which stays as it is. So an update never
-/// touches the user's sign-in, and an older app still finds it.
-///
-/// - iPhone and iPad: the item is in a keychain access group that only the
-///   app and its extensions have.
-/// - Mac: a keychain group needs a provisioning profile there, which ends
-///   after a year. The item is in the login keychain instead, and its access
-///   list names the app and its extensions, by their signature. Any other
-///   app is refused.
 public struct SharedCredentialStore: CredentialStore {
     public let service: String
     let group: String?
@@ -19,7 +9,6 @@ public struct SharedCredentialStore: CredentialStore {
     #endif
 
     #if os(macOS)
-    /// - readers: the programs that may read the item, next to this one.
     public init(service: String = "app.acorn.shared", readers: [URL] = []) {
         self.service = service
         group = nil
@@ -32,7 +21,6 @@ public struct SharedCredentialStore: CredentialStore {
     }
     #endif
 
-    /// The store of this process. Nil in a build without app extensions.
     public static let current: SharedCredentialStore? = {
         guard SharedSpace.current.isShared else { return nil }
         #if os(macOS)
@@ -44,7 +32,6 @@ public struct SharedCredentialStore: CredentialStore {
     }()
 
     #if os(macOS)
-    /// The programs of the extensions inside the app.
     static func extensionPrograms(of app: Bundle) -> [URL] {
         guard let folder = app.builtInPlugInsURL,
               let list = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
@@ -60,10 +47,6 @@ public struct SharedCredentialStore: CredentialStore {
 
     public func readAccounts() throws -> [ServerAccount] { try Keychain.accounts(query) }
 
-    /// Writes the copy. An empty list removes it.
-    ///
-    /// The item is made new each time: so its access list always names the
-    /// extensions of the app that runs now.
     public func saveAccounts(_ accounts: [ServerAccount]) throws {
         let gone = SecItemDelete(query as CFDictionary)
         guard gone == errSecSuccess || gone == errSecItemNotFound else { throw Keychain.failure(gone, String(localized: "Couldn't update the sign-in in the keychain.")) }
@@ -99,9 +82,7 @@ public struct SharedCredentialStore: CredentialStore {
     #endif
 }
 
-/// The server an extension or an intent talks to: the one the app shows.
 public enum SharedAccount {
-    /// Nil: not signed in. Throws when the keychain cannot be read now.
     public static func active(in space: SharedSpace, credentials: (any CredentialStore)?) throws -> ServerAccount? {
         let accounts = try credentials?.readAccounts() ?? []
         let id = space.settings.activeAccount

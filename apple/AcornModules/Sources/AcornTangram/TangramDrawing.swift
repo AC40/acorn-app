@@ -1,12 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// An sRGB color, 0…1.
 public struct TangramColor: Hashable, Sendable {
     public var r, g, b: Double
     public init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
 
-    /// `#RRGGBB`. Nil for anything else.
     public init?(hex: String) {
         let s = hex.trimmingCharacters(in: .whitespaces).drop { $0 == "#" }
         guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
@@ -26,7 +24,6 @@ public struct TangramColor: Hashable, Sendable {
 
     func cg(_ alpha: Double = 1) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: alpha) }
 
-    /// Three colors of one family, made from one that the user picks.
     public static func theme(from c: TangramColor) -> [TangramColor] {
         let light = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b
         let mid = light > 0.72 ? c.mixed(.deep, light - 0.72) : light < 0.4 ? c.mixed(.white, (0.55 - light) * 0.9) : c
@@ -37,11 +34,8 @@ public struct TangramColor: Hashable, Sendable {
 }
 
 extension TangramFigure {
-    /// Draws into a square of `side` points at the origin, y down.
-    /// `scale` is the number of pixels in a point.
     public func draw(in c: CGContext, side: Double, scale: Double) { draw(in: c, side: side, scale: scale, shadows: nil) }
 
-    /// The tiles as flat shapes, back to front, in the same square: for a glyph in one color.
     public func outlines(side: Double) -> [CGPath] {
         let k = side / 2 / radius
         return order.map { tile in
@@ -65,7 +59,6 @@ extension TangramFigure {
         defer { c.restoreGState() }
         c.setLineJoin(.round)
         if side >= 100 {
-            // The shadow on the ground.
             c.saveGState()
             c.translateBy(x: side / 2, y: side * 0.95)
             c.scaleBy(x: 1, y: 0.13)
@@ -90,16 +83,12 @@ extension TangramFigure {
             face.addLines(between: points)
             face.closeSubpath()
 
-            // A tile catches the light as it turns.
             let light = 0.055 * cos(p.angle * 2 - 0.8)
             let own = tile == .square && amber > 0.01 ? shades[i].mixed(.amber, amber) : shades[i]
             let color = light > 0 ? own.mixed(.white, light) : own.mixed(.deep, -light)
 
-            // The soft shadow, a little lower than the tile.
             c.saveGState()
             if shadows == nil, k * scale > 75 {
-                // A very large picture (the app icon): layers would show as rings,
-                // so this one time a real blur. The tile itself covers what casts it.
                 c.translateBy(x: wall.x, y: wall.y)
                 c.setShadow(offset: .zero, blur: 0.34 * k * scale, color: TangramColor(0.12, 0.07, 0.03).cg(0.42))
                 c.setFillColor(color.mixed(.deep, 0.4).cg())
@@ -114,7 +103,6 @@ extension TangramFigure {
             if let shadows, !small { shadows.draw(i, in: c) } else if k * scale <= 75 { TangramShadows.paint(i, in: c, steps: small ? 1 : 8) }
             c.restoreGState()
 
-            // The edge of the tile: one wall for each side.
             c.setFillColor(color.mixed(.deep, 0.4).cg())
             for (j, a) in points.enumerated() {
                 let b = points[(j + 1) % points.count]
@@ -154,7 +142,6 @@ extension TangramFigure {
         }
     }
 
-    /// The outline of the hole. `y` moves it down.
     private func eyePath(_ size: Double, open: Double, side: Double, y: Double = 0) -> CGPath {
         let n = 20, e = eyeLook
         var top: [CGPoint] = [], bottom: [CGPoint] = []
@@ -175,7 +162,6 @@ extension TangramFigure {
                          gradient: ([CGColor], [CGFloat], Double, Double) -> Void) {
         let e = eyeLook
         if e.cross > 0.5 {
-            // Two crossed cuts.
             let r = size * 0.8 * (e.cross * 2 - 1) * shown
             c.setLineWidth(size * 0.46)
             c.setStrokeColor(color.mixed(.deep, 0.86).cg())
@@ -184,7 +170,6 @@ extension TangramFigure {
             c.strokePath()
             return
         }
-        // While the eye moves to another tile it closes to nothing.
         let r = size * (1 - e.cross * 1.6) * min(1, shown * 2.5), open = e.open * blink * shown
         guard r > 0 else { return }
         let hole = eyePath(r, open: open, side: side)
@@ -194,7 +179,6 @@ extension TangramFigure {
             c.fillPath()
             return
         }
-        // Light on the lower rim.
         c.setStrokeColor(color.mixed(.white, 0.7).cg(0.9))
         c.setLineWidth(r * 0.13)
         c.addPath(eyePath(r, open: open, side: side, y: r * 0.07))
@@ -211,7 +195,6 @@ extension TangramFigure {
             dot(-r * 0.26 + gaze.x * r * 0.42, -r * 0.3 - gaze.y * r * 0.4, r * 0.27, color.mixed(.white, 0.92).cg(m))
             dot(r * 0.3 + gaze.x * r * 0.3, r * 0.38 - gaze.y * r * 0.3, r * 0.12, color.mixed(.white, 0.6).cg(0.75 * m))
         }
-        // The cut edge: the thickness of the tile shows at the top of the hole.
         c.addRect(CGRect(x: -r * 2, y: -r * 2, width: r * 4, height: r * 4))
         c.addPath(eyePath(r, open: open, side: side, y: r * 0.24))
         c.setFillColor(color.mixed(.deep, 0.36).cg())
@@ -219,13 +202,10 @@ extension TangramFigure {
     }
 }
 
-/// The soft shadow of each tile, drawn once and then only turned. Drawing it
-/// again for each frame was two thirds of the cost of a large avatar.
 final class TangramShadows {
     private static let reach = 0.24, margin = 0.3
     private let images: [CGImage?]
 
-    /// `unit`: pixels for a length of 1.
     init(unit: Double) {
         images = Tile.corners.indices.map { i in
             let far = Tile.corners[i].reduce(SIMD2<Double>.zero) { pointwiseMax($0, $1) } + 2 * Self.margin
@@ -238,7 +218,6 @@ final class TangramShadows {
         }
     }
 
-    /// In the tile's own coordinates.
     func draw(_ tile: Int, in c: CGContext) {
         guard let image = images[tile] else { return }
         let far = Tile.corners[tile].reduce(SIMD2<Double>.zero) { pointwiseMax($0, $1) } + 2 * Self.margin
@@ -263,7 +242,6 @@ final class TangramShadows {
     }
 }
 
-/// A bitmap that is drawn again and again.
 final class TangramCanvas {
     let pixels: Int
     private let side: Double

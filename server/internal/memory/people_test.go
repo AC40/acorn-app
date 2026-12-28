@@ -33,9 +33,9 @@ func TestPeopleByRelation(t *testing.T) {
 		ids[k] = m.ID
 	}
 	for q, want := range map[string][]string{
-		"Was macht meine Nichte?": {"nora", "lena"}, // the same word first, then the step
+		"Was macht meine Nichte?": {"nora", "lena"},
 		"Opa Hobby":               {"karl"},
-		"Sohn":                    {}, // "son" is not the start of "song"
+		"Sohn":                    {},
 		"Monday":                  {"plain"},
 	} {
 		got, err := s.Search(ctx, "", q, 20)

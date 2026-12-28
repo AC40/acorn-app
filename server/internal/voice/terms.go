@@ -16,21 +16,13 @@ import (
 	"acorn/internal/store"
 )
 
-// Names and terms that speech should know: how a word is written (what
-// hearing should produce), how it is spoken (what the voice should say), and
-// what it is usually misheard as.
-
-// Term is one of them.
 type Term struct {
-	ID   string `json:"id"`
-	Term string `json:"term"`
-	// Say is how to pronounce it, spelled as it sounds ("" = as written).
-	Say string `json:"say"`
-	// Heard are spellings that speech recognition writes instead.
+	ID    string   `json:"id"`
+	Term  string   `json:"term"`
+	Say   string   `json:"say"`
 	Heard []string `json:"heard"`
 }
 
-// TermInput makes or changes a term.
 type TermInput struct {
 	Term  *string   `json:"term"`
 	Say   *string   `json:"say"`
@@ -38,25 +30,19 @@ type TermInput struct {
 }
 
 const (
-	termsKey = "voice_terms"
-	maxTerms = 200
-	// maxKeyterms and maxKeyterm are the limits of ElevenLabs' live
-	// recognition.
+	termsKey    = "voice_terms"
+	maxTerms    = 200
 	maxKeyterms = 50
 	maxKeyterm  = 20
 )
 
-// Glossary is the list of names and terms. It needs no voice calls: dictation
-// and reading aloud on the device use it as well.
 type Glossary struct {
-	store *store.Store
-	mu    sync.Mutex // one change at a time
+	store  *store.Store
+	editMu sync.Mutex
 }
 
-// NewGlossary returns the list kept in st.
 func NewGlossary(st *store.Store) *Glossary { return &Glossary{store: st} }
 
-// Terms lists the terms by name.
 func (s *Glossary) Terms(ctx context.Context) ([]Term, error) {
 	raw, err := s.store.Setting(ctx, termsKey)
 	out := []Term{}
@@ -77,10 +63,9 @@ func (s *Glossary) saveTerms(ctx context.Context, list []Term) error {
 	return s.store.SetSetting(ctx, termsKey, string(domain.MustJSON(list)))
 }
 
-// SaveTerm adds a term (id "") or changes one.
 func (s *Glossary) SaveTerm(ctx context.Context, id string, in TermInput) (Term, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	list, err := s.Terms(ctx)
 	if err != nil {
 		return Term{}, err
@@ -138,10 +123,9 @@ func (s *Glossary) SaveTerm(ctx context.Context, id string, in TermInput) (Term,
 	return t, s.saveTerms(ctx, list)
 }
 
-// DeleteTerm removes a term.
 func (s *Glossary) DeleteTerm(ctx context.Context, id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	list, err := s.Terms(ctx)
 	if err != nil {
 		return err
@@ -151,7 +135,7 @@ func (s *Glossary) DeleteTerm(ctx context.Context, id string) error {
 			return s.saveTerms(ctx, append(list[:i], list[i+1:]...))
 		}
 	}
-	return nil // already gone
+	return nil
 }
 
 func clean(s string) string {
@@ -164,8 +148,6 @@ func clean(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// keyterms are what live recognition listens for: the bot, Acorn, the call
-// words, the terms and the other bots, as many as it takes.
 func (s *Glossary) keyterms(ctx context.Context, bot domain.Bot, call []string, terms []Term) []string {
 	list := append([]string{"Acorn", bot.Name}, call...)
 	for _, t := range terms {
@@ -188,7 +170,6 @@ func (s *Glossary) keyterms(ctx context.Context, bot domain.Bot, call []string, 
 	return out
 }
 
-// termsNote tells the talking model how names are written.
 func termsNote(terms []Term) string {
 	if len(terms) == 0 {
 		return ""
@@ -201,7 +182,6 @@ func termsNote(terms []Term) string {
 		strings.Join(names, ", ") + ".\n"
 }
 
-// Pronounce spells the terms the way they sound, for a voice.
 func Pronounce(text string, terms []Term) string {
 	m := map[string]string{}
 	for _, t := range terms {
@@ -212,7 +192,6 @@ func Pronounce(text string, terms []Term) string {
 	return replaceWords(text, m)
 }
 
-// Correct writes the terms the way the user does, after recognition.
 func Correct(text string, terms []Term) string {
 	m := map[string]string{}
 	for _, t := range terms {
@@ -223,8 +202,6 @@ func Correct(text string, terms []Term) string {
 	return replaceWords(text, m)
 }
 
-// replaceWords replaces whole words, whatever their case, longest first and
-// in one pass, so that a replacement is never replaced again.
 func replaceWords(text string, m map[string]string) string {
 	if len(m) == 0 || text == "" {
 		return text
@@ -258,7 +235,6 @@ func replaceWords(text string, m map[string]string) string {
 	return b.String() + text[last:]
 }
 
-// wordEdge reports whether no word runs across position i.
 func wordEdge(s string, i int) bool {
 	in := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
 	before, _ := utf8.DecodeLastRuneInString(s[:i])

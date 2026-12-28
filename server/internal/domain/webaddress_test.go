@@ -48,7 +48,6 @@ func TestReadWebAddresses(t *testing.T) {
 	}
 }
 
-// An address that programs read in different ways must not pass as none.
 func TestAddressesNobodyCanRead(t *testing.T) {
 	for _, in := range []string{
 		`{"url":"javascript:fetch('https://evil.example')"}`,
@@ -74,20 +73,20 @@ func TestAddressesNobodyCanRead(t *testing.T) {
 	}
 }
 
-func TestWithSite(t *testing.T) {
+func TestWithCleanedHost(t *testing.T) {
 	p := BotPermissions{Internet: InternetSites, Sites: []string{"a.example"}}
-	got, err := p.WithSite("b.example")
+	got, err := p.WithCleanedHost("b.example")
 	if err != nil || !slices.Equal(got.Sites, []string{"a.example", "b.example"}) || len(p.Sites) != 1 {
 		t.Errorf("%v %v", got.Sites, err)
 	}
-	if got, err := p.WithSite("www.a.example"); err != nil || len(got.Sites) != 1 {
+	if got, err := p.WithCleanedHost("www.a.example"); err != nil || len(got.Sites) != 1 {
 		t.Errorf("a website below one of the list: %v %v", got.Sites, err)
 	}
-	if got, err := (BotPermissions{Internet: InternetOff}).WithSite("a.example"); err != nil || len(got.Sites) != 0 {
+	if got, err := (BotPermissions{Internet: InternetOff}).WithCleanedHost("a.example"); err != nil || len(got.Sites) != 0 {
 		t.Errorf("without a list: %v %v", got.Sites, err)
 	}
 	p.Sites = make([]string, MaxSites)
-	if _, err := p.WithSite("b.example"); err != ErrSitesFull {
+	if _, err := p.WithCleanedHost("b.example"); err != ErrSitesFull {
 		t.Errorf("a full list: %v", err)
 	}
 }

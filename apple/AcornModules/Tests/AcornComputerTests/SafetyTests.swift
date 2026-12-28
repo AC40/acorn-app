@@ -1,9 +1,9 @@
 #if os(macOS)
+import ApplicationServices
 import Foundation
 import Testing
 @testable import AcornComputer
 
-/// Stop, the indicator and the borders of what a bot may touch.
 @Suite("Stop and its limits", .serialized)
 @MainActor
 struct SafetyTests {
@@ -17,7 +17,6 @@ struct SafetyTests {
         executor = ComputerExecutor(safety: safety)
     }
 
-    /// Counts looks, not time: other suites draw pictures on the main thread and can hold it for seconds.
     private func until(_ seconds: Double, _ done: () -> Bool) async throws -> Bool {
         for _ in 0..<Int(seconds * 50) { if done() { return true }; try await Task.sleep(for: .milliseconds(20)) }
         return done()
@@ -53,6 +52,29 @@ struct SafetyTests {
         }
     }
 
+    private func refused(_ action: String, _ params: [String: JSONValue], by executor: ComputerExecutor) async {
+        let e = await #expect(throws: ComputerError.self, "\(action)") { try await executor.perform(action: action, params: params) }
+        #expect(e?.code == .actionNotAllowed, "\(action)")
+    }
+
+    @Test func aBotCannotClickInAWindowOfAcorn() async {
+        let executor = ComputerExecutor(safety: safety, allowsOwnProcess: false, shellOutputLimit: 1000, readFileLimit: 1000,
+                                        mayInput: { true }, isOwnWindow: { _ in true }, hasOwnKeyboard: { false })
+        await refused("click", ["x": 0, "y": 0, "button": "middle"], by: executor)
+        await refused("drag", ["fromX": 0, "fromY": 0, "toX": 0, "toY": 0], by: executor)
+    }
+
+    @Test func aBotCannotPressKeysWhileAcornHasTheKeyboard() async {
+        let executor = ComputerExecutor(safety: safety, allowsOwnProcess: false, shellOutputLimit: 1000, readFileLimit: 1000,
+                                        mayInput: { true }, isOwnWindow: { _ in false }, hasOwnKeyboard: { true })
+        await refused("key", ["keys": "f20"], by: executor)
+    }
+
+    @Test func aPasswordIsNeverShownToABot() {
+        #expect(AXApp.maskedIfSecure("hunter2-and-more", subrole: kAXSecureTextFieldSubrole) == "••••••••")
+        #expect(AXApp.maskedIfSecure("plain", subrole: nil) == "plain")
+    }
+
     @Test func onlyRealFilesAreRead() async throws {
         let e = await #expect(throws: ComputerError.self) { try await executor.perform(action: "read_file", params: ["path": "/dev/null"]) }
         #expect(e?.code == .invalidParams)
@@ -83,7 +105,6 @@ struct SafetyTests {
         }
     }
 
-    /// `ui_tree` shows "menu"; the protocol and models also say showmenu.
     @Test func theContextMenuHasAllItsNames() {
         for word in ["menu", "showmenu", "ShowMenu", "AXShowMenu"] { #expect(UIAction(word: word) == .menu) }
         #expect(UIAction(name: "AXShowMenu") == .menu && UIAction.menu.name == "AXShowMenu")

@@ -13,7 +13,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// workApp is an app with one bot, b1.
 func workApp(t *testing.T) (*App, domain.Bot) {
 	t.Helper()
 	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer()})
@@ -28,9 +27,6 @@ func workApp(t *testing.T) (*App, domain.Bot) {
 	return a, b
 }
 
-// What the check reads about a change of the list: the words of the user, and
-// what the bot wrote before them. An address that the user did not write needs
-// no check: the answer is no.
 func TestTheCheckReadsWhatTheUserAnswered(t *testing.T) {
 	t.Parallel()
 	a, b := workApp(t)

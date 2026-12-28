@@ -8,7 +8,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Factory returns the runtime.Factory for Brain.Kind "acp".
 func (s *Service) Factory() runtime.Factory { return factory{s} }
 
 type factory struct{ s *Service }
@@ -25,13 +24,10 @@ func (f factory) New(b runtime.Brain) (runtime.Runtime, error) {
 	return &botRuntime{s: f.s, brain: b}, nil
 }
 
-// botRuntime prepares the bot's HOME (credential links), then runs the ACP
-// runtime with the agent's install.
 type botRuntime struct {
 	*acp.Runtime
-	s     *Service
-	brain runtime.Brain
-	// release lets go of the version this runs on.
+	s       *Service
+	brain   runtime.Brain
 	release func()
 }
 
@@ -62,7 +58,6 @@ func (r *botRuntime) Open(ctx context.Context, cfg runtime.SessionConfig, host r
 		return "", false, r.s.refused(ctx, r.brain.AgentID, ae)
 	}
 	if err == nil {
-		// An open session proves that the sign-in works.
 		if r.s.setAuth(r.brain.AgentID, "ok", "") {
 			r.s.notify(r.brain.AgentID)
 		}

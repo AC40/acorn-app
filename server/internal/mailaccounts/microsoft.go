@@ -19,11 +19,6 @@ import (
 	"acorn/internal/mailbox"
 )
 
-// Microsoft takes no password from other programs. The user signs in in the
-// browser, and Acorn gets a token for reading over IMAP and sending over
-// SMTP, and nothing else. For that Acorn must be known to Microsoft as an
-// app; its id is not secret and is entered once.
-
 const microsoftMissing = "Microsoft wants to know the program that reads the mail. Register Acorn once at Microsoft and enter the app ID in Settings › Connections, then you can add this address."
 
 var microsoftScopes = []string{"https://outlook.office.com/IMAP.AccessAsUser.All", "https://outlook.office.com/SMTP.Send", "offline_access"}
@@ -35,7 +30,7 @@ type microsoft struct {
 	authority string
 	mu        sync.Mutex
 	pending   map[string]*pendingSignIn
-	locks     map[string]*sync.Mutex // for each account, see lock
+	locks     map[string]*sync.Mutex
 }
 
 type pendingSignIn struct {
@@ -47,7 +42,6 @@ type pendingSignIn struct {
 	at       time.Time
 }
 
-// microsoftToken is what is kept, sealed.
 type microsoftToken struct {
 	ClientID string    `json:"clientId"`
 	Tenant   string    `json:"tenant,omitempty"`
@@ -64,16 +58,11 @@ func newMicrosoft(s *Service) *microsoft {
 	return m
 }
 
-// MicrosoftView is what the app shows about the registration.
 type MicrosoftView struct {
 	Ready    bool   `json:"ready"`
 	ClientID string `json:"clientId,omitempty"`
-	// Tenant is the organization the app is registered for; empty = every
-	// organization and personal accounts.
-	Tenant string `json:"tenant,omitempty"`
-	// Fixed: the id comes from the environment of the server.
-	Fixed bool `json:"fixed,omitempty"`
-	// Redirect is the address to enter at Microsoft.
+	Tenant   string `json:"tenant,omitempty"`
+	Fixed    bool   `json:"fixed,omitempty"`
 	Redirect string `json:"redirect"`
 }
 
@@ -89,26 +78,22 @@ func (m *microsoft) clientID(ctx context.Context) string {
 	return v
 }
 
-// tenant is the organization whose accounts may sign in; empty = all.
 func (m *microsoft) tenant(ctx context.Context) string {
 	if v := strings.TrimSpace(os.Getenv("ACORN_MICROSOFT_TENANT")); v != "" {
 		return v
 	}
 	if os.Getenv("ACORN_MICROSOFT_CLIENT_ID") != "" {
-		return "" // a kept tenant belongs to a kept app id
+		return ""
 	}
 	v, _ := m.s.Store.Setting(ctx, settingTenant)
 	return v
 }
 
-// personal reports an address at Outlook.com: there is no administrator.
 func personal(address string) bool {
 	p, known := mailbox.Guess(address)
 	return known && p.Auth == domain.MailAuthMicrosoft
 }
 
-// adminURL is the page where an administrator approves Acorn for the whole
-// organization of an address. Microsoft wants the organization by name here.
 func (m *microsoft) adminURL(ctx context.Context, address string) string {
 	id, tenant := m.clientID(ctx), m.tenant(ctx)
 	if id == "" || personal(address) {
@@ -130,8 +115,6 @@ func isGUID(s string) bool {
 	return len(s) == 36 && strings.Count(s, "-") == 4 && strings.Trim(strings.ToLower(s), "0123456789abcdef-") == ""
 }
 
-// SetMicrosoft keeps the id of the app the user registered ("" = none), and
-// the organization it is registered for ("" = every account). nil stays.
 func (s *Service) SetMicrosoft(ctx context.Context, id, tenant *string) error {
 	set := map[string]string{}
 	if id != nil {
@@ -163,21 +146,18 @@ func (s *Service) SetMicrosoft(ctx context.Context, id, tenant *string) error {
 
 func (m *microsoft) config(id, tenant, redirect string) *oauth2.Config {
 	if tenant == "" {
-		tenant = "common" // Microsoft's word for: any account
+		tenant = "common"
 	}
 	base := m.authority + "/" + url.PathEscape(tenant)
 	return &oauth2.Config{ClientID: id, RedirectURL: redirect, Scopes: microsoftScopes,
 		Endpoint: oauth2.Endpoint{AuthURL: base + "/oauth2/v2.0/authorize", TokenURL: base + "/oauth2/v2.0/token", AuthStyle: oauth2.AuthStyleInParams}}
 }
 
-// SignIn is where the user signs in.
 type SignIn struct {
 	URL   string `json:"url"`
 	State string `json:"state"`
 }
 
-// StartMicrosoft begins the sign-in for an address, new or known. loopback is
-// the address the app listens on.
 func (s *Service) StartMicrosoft(ctx context.Context, in Input, loopback string) (SignIn, error) {
 	address, err := checkAddress(trim(in.Address))
 	if err != nil {
@@ -216,7 +196,6 @@ func (s *Service) StartMicrosoft(ctx context.Context, in Input, loopback string)
 	return SignIn{State: state, URL: p.cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(p.verifier), oauth2.SetAuthURLParam("login_hint", address))}, nil
 }
 
-// Answer is what the browser brought back.
 type Answer struct {
 	State       string `json:"state"`
 	Code        string `json:"code"`
@@ -224,8 +203,6 @@ type Answer struct {
 	Description string `json:"error_description"`
 }
 
-// FinishMicrosoft takes the answer, tries the mailbox and keeps the account.
-// notice says what does not work although the account was added.
 func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.MailAccount, notice string, err error) {
 	m := s.ms
 	m.mu.Lock()
@@ -259,8 +236,6 @@ func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.Mail
 	if a, err = s.microsoftAccount(ctx, p.address, in); err != nil {
 		return a, "", err
 	}
-	// Reading and sending are two permissions of the mailbox: an organization
-	// can switch off either one while the sign-in works.
 	box, out := at(a, a.IMAP), at(a, a.SMTP)
 	box.Token, out.Token = tok.AccessToken, tok.AccessToken
 	c, err := mailbox.Dial(ctx, box)
@@ -277,7 +252,7 @@ func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.Mail
 		a.Sending = domain.MailSendingOff
 	case errors.Is(err, mailbox.ErrSwitchedOff):
 		a.Sending, notice = domain.MailSendingBlocked, noSending(a.Address, err)+" Searching, reading and drafts work."
-	case err != nil: // it is tried again with the next connection
+	case err != nil:
 		a.Sending, notice = domain.MailSendingUnknown, noSending(a.Address, err)+" Searching, reading and drafts work. Acorn tries again."
 	}
 	found := a.Sending
@@ -285,9 +260,6 @@ func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.Mail
 	return a, notice, err
 }
 
-// microsoftAccount is the account of an address as it signs in at Microsoft,
-// not tried and not stored yet. An address that had a password can have been
-// at another provider: its servers are of no use any more.
 func (s *Service) microsoftAccount(ctx context.Context, address string, in Input) (domain.MailAccount, error) {
 	a, err := s.accountFor(ctx, address)
 	if err != nil {
@@ -313,8 +285,6 @@ func (s *Service) microsoftAccount(ctx context.Context, address string, in Input
 	return a, err
 }
 
-// microsoftRefused puts an error of Microsoft's sign-in in plain words. The
-// number (AADSTS…) says more than the name of the error.
 func microsoftRefused(address, name, text string) error {
 	has := func(codes ...string) bool {
 		return slices.ContainsFunc(codes, func(c string) bool {
@@ -345,7 +315,6 @@ func microsoftRefused(address, name, text string) error {
 
 const manageApps = "Microsoft 365 admin center › Users › Active users › your name › Mail › Manage email apps"
 
-// notOpened is about a mailbox that stays closed although the sign-in works.
 func notOpened(address string) (msg, hint string) {
 	msg = "Microsoft signed you in, but does not open the mailbox " + address + "."
 	if personal(address) {
@@ -373,9 +342,6 @@ func firstLine(s string) string {
 	return domain.Truncate(strings.TrimSpace(s), 200)
 }
 
-// lock takes the sign-in of an account. Who changes it reads and writes it
-// while it holds the lock: a renewal uses up the old key, and nobody may write
-// that one back.
 func (m *microsoft) lock(account string) (unlock func()) {
 	m.mu.Lock()
 	l := m.locks[account]
@@ -388,8 +354,6 @@ func (m *microsoft) lock(account string) (unlock func()) {
 	return l.Unlock
 }
 
-// dropAccess makes the next token() ask for a new token: the server did not
-// take the present one.
 func (m *microsoft) dropAccess(ctx context.Context, account string) {
 	defer m.lock(account)()
 	var t microsoftToken
@@ -411,8 +375,8 @@ func (m *microsoft) address(ctx context.Context, account string) string {
 	return a.Address
 }
 
-// token returns a token that is good for some minutes, and renews it when
-// needed.
+const renewalMayTake = 45 * time.Second
+
 func (m *microsoft) token(ctx context.Context, account string) (string, error) {
 	defer m.lock(account)()
 	secret, err := m.s.Store.MailSecret(ctx, account)
@@ -426,8 +390,13 @@ func (m *microsoft) token(ctx context.Context, account string) (string, error) {
 	if t.Access != "" && t.Expiry.Sub(m.s.Now()) > 3*time.Minute {
 		return t.Access, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	untilSaved, done := context.WithTimeout(context.WithoutCancel(ctx), renewalMayTake)
+	defer done()
 	cfg := m.config(t.ClientID, t.Tenant, "")
-	tok, err := cfg.TokenSource(m.http(ctx), &oauth2.Token{RefreshToken: t.Refresh}).Token()
+	tok, err := cfg.TokenSource(m.http(untilSaved), &oauth2.Token{RefreshToken: t.Refresh}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && slices.Contains([]string{"invalid_grant", "interaction_required", "consent_required", "invalid_client", "unauthorized_client"}, re.ErrorCode) {
@@ -437,11 +406,10 @@ func (m *microsoft) token(ctx context.Context, account string) (string, error) {
 	}
 	t.Access, t.Expiry = tok.AccessToken, tok.Expiry
 	if tok.RefreshToken != "" {
-		t.Refresh = tok.RefreshToken // Microsoft hands out a new one each time
+		t.Refresh = tok.RefreshToken
 	}
 	b, _ := json.Marshal(t)
-	// Kept also when the caller has gone: the old key may be used up.
-	if err := m.s.Store.SaveMailSecret(context.WithoutCancel(ctx), account, b); err != nil {
+	if err := m.s.Store.SaveMailSecret(untilSaved, account, b); err != nil {
 		return "", err
 	}
 	return t.Access, nil

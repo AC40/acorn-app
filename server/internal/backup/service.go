@@ -20,127 +20,102 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Kind is where a backup comes from.
 type Kind string
 
 const (
-	KindManual   Kind = "manual"   // the user asked for it
-	KindAuto     Kind = "auto"     // the schedule
-	KindSafety   Kind = "safety"   // made right before a restore
-	KindUploaded Kind = "uploaded" // brought from elsewhere
+	KindManual   Kind = "manual"
+	KindAuto     Kind = "auto"
+	KindSafety   Kind = "safety"
+	KindUploaded Kind = "uploaded"
 )
 
-// KeepSafety is how many copies made before a restore are kept.
 const KeepSafety = 2
 
 const FileExt = ".acornbackup"
 
-// Errors a person can do something about. The text is for people.
 var (
 	ErrBusy     = errors.New("a backup or restore is already running")
 	ErrNotFound = errors.New("that backup does not exist")
 )
 
-// Problem is an error with a hint for the user.
 type Problem struct {
 	Code, Message, Hint string
 }
 
 func (p *Problem) Error() string { return p.Message }
 
-// Backup is one stored backup.
 type Backup struct {
 	ID        string    `json:"id"`
 	Kind      Kind      `json:"kind"`
 	CreatedAt time.Time `json:"createdAt"`
 	Size      int64     `json:"size"`
-	// Locked: it needs its password before it can be read.
-	Locked   bool      `json:"locked"`
-	Manifest *Manifest `json:"manifest"`
-	// Problem says why it cannot be restored here.
-	Problem string `json:"problem,omitempty"`
+	Locked    bool      `json:"locked"`
+	Manifest  *Manifest `json:"manifest"`
+	Problem   string    `json:"problem,omitempty"`
 }
 
-// Outcome is how the last job ended.
 type Outcome struct {
 	Kind     JobKind   `json:"kind"`
 	At       time.Time `json:"at"`
 	OK       bool      `json:"ok"`
 	BackupID string    `json:"backupId,omitempty"`
 	Message  string    `json:"message"`
-	// SafetyID is the copy made before a restore.
-	SafetyID string `json:"safetyId,omitempty"`
-	// Skipped are files that could not be read.
-	Skipped []string `json:"skipped,omitempty"`
+	SafetyID string    `json:"safetyId,omitempty"`
+	Skipped  []string  `json:"skipped,omitempty"`
 }
 
-// Overview is everything the backup page shows.
 type Overview struct {
-	Backups  []Backup   `json:"backups"`
-	Settings Settings   `json:"settings"`
-	NextAt   *time.Time `json:"nextAt"`
-	Disk     *Disk      `json:"disk"`
-	// Used is what all backups take.
-	Used int64 `json:"used"`
-	Job  *Job  `json:"job"`
-	// Last is the newest result, also from before a restart.
-	Last *Outcome `json:"last"`
-	// LastRestore is how the last restore ended.
-	LastRestore *Outcome `json:"lastRestore"`
-	// Offsite is about the copies in another place.
-	Offsite OffsiteStatus `json:"offsite"`
+	Backups     []Backup      `json:"backups"`
+	Settings    Settings      `json:"settings"`
+	NextAt      *time.Time    `json:"nextAt"`
+	Disk        *Disk         `json:"disk"`
+	Used        int64         `json:"used"`
+	Job         *Job          `json:"job"`
+	Last        *Outcome      `json:"last"`
+	LastRestore *Outcome      `json:"lastRestore"`
+	Offsite     OffsiteStatus `json:"offsite"`
 }
 
 const (
-	settingsKey   = "backup:settings"
-	attemptKey    = "backup:last_attempt" // of the schedule, unix ms
-	lastKey       = "backup:last"
-	lastBackupKey = "backup:last_backup" // like lastKey, but only of backups that nobody cancelled
-	diskKey       = "server_disk:warned"
+	settingsKey   = store.OwnBackupSettings + "settings"
+	attemptKey    = store.OwnBackupSettings + "last_attempt"
+	lastKey       = store.OwnBackupSettings + "last"
+	lastBackupKey = store.OwnBackupSettings + "last_backup"
+	diskKey       = store.OwnDiskSettings + "warned"
 )
 
-// Notifier sends an inbox note.
 type Notifier interface {
 	Notify(ctx context.Context, botID, title, body string, itemID *string) (domain.Notification, error)
 }
 
-// Options connect the service.
 type Options struct {
-	Store   *store.Store
-	Bus     events.Publisher
-	Notify  Notifier
-	DataDir string
-	Version string
-	// ServerName is asked for every backup.
+	Store      *store.Store
+	Bus        events.Publisher
+	Notify     Notifier
+	DataDir    string
+	Version    string
 	ServerName func(ctx context.Context) string
-	// WithAudio says whether recordings of calls go in too; nil: yes.
-	WithAudio func(ctx context.Context) bool
-	// Restart ends the server so that a prepared restore goes in; nil: a
-	// restore is not possible.
-	Restart func()
-	Log     *slog.Logger
-	// Disk and Now replace the system (tests).
-	Disk func(dir string) (Disk, error)
-	Now  func() time.Time
+	WithAudio  func(ctx context.Context) bool
+	Restart    func()
+	Log        *slog.Logger
+	Disk       func(dir string) (Disk, error)
+	Now        func() time.Time
 }
 
-// Service makes, keeps and restores backups.
 type Service struct {
 	Options
 
 	mu     sync.Mutex
 	job    *Job
 	cancel context.CancelCauseFunc
-	told   time.Time // last progress event
+	told   time.Time
 
-	// What runs beside the request that began it ends with life.
 	life    context.Context
 	stop    context.CancelFunc
 	running sync.WaitGroup
 
-	offMu   sync.Mutex // the state of the copies in another place
-	fetched *Outcome   // under mu
-	// connect signs in at the other place (tests have their own).
+	offMu   sync.Mutex
+	fetched *Outcome
 	connect func(context.Context, offsiteTarget) (offsitePlace, string, error)
 
 	useMu   sync.Mutex
@@ -148,7 +123,6 @@ type Service struct {
 	usageAt time.Time
 }
 
-// New returns a service. Run starts its schedule.
 func New(o Options) *Service {
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -170,7 +144,6 @@ func (s *Service) changed() { s.Bus.Publish(events.TypeBackups, struct{}{}) }
 
 var validID = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,120}$`)
 
-// Path is where a backup lies on the server.
 func (s *Service) Path(id string) (string, error) {
 	if !validID.MatchString(id) {
 		return "", ErrNotFound
@@ -240,7 +213,6 @@ func sentence(err error) string {
 	return t
 }
 
-// List returns the backups, newest first.
 func (s *Service) List() ([]Backup, error) { return list(s.dir()) }
 
 func list(dir string) ([]Backup, error) {
@@ -264,10 +236,7 @@ func list(dir string) ([]Backup, error) {
 	return out, nil
 }
 
-// Overview returns everything the backup page shows.
 func (s *Service) Overview(ctx context.Context) (o Overview, err error) {
-	// First what goes on, then the files: a job that has ended here has its
-	// backup in the list.
 	s.mu.Lock()
 	if s.job != nil {
 		j := *s.job
@@ -300,7 +269,6 @@ func (s *Service) Overview(ctx context.Context) (o Overview, err error) {
 	return o, nil
 }
 
-// Delete removes a backup.
 func (s *Service) Delete(id string) error {
 	p, err := s.Path(id)
 	if err != nil {
@@ -319,7 +287,6 @@ func (s *Service) Delete(id string) error {
 	return nil
 }
 
-// Send writes a backup to w: as it is, or locked with a password.
 func (s *Service) Send(w io.Writer, id, password string) error {
 	p, err := s.Path(id)
 	if err != nil {

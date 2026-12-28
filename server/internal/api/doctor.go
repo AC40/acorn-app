@@ -8,8 +8,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// The checks of "acorn doctor", for the app.
-
 func (s *Server) doctorRoutes() {
 	s.device("GET /api/doctor", s.runDoctor)
 	s.device("POST /api/doctor/{id}/fix", s.fixProblem)

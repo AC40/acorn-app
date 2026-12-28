@@ -14,19 +14,18 @@ FORGOT = (
     "So when they ask about the beginning or the first thing, about everything, the whole talk or the evening, or about something that is not in the notes, "
     "say so first, in everyday words and never with the number of a minute (\"The first quarter of an hour is gone, but after that ...\"), then tell what you do know."
 )
-KEEP = 120_000  # characters the bot still knows: about two hours of talk
-DROP = 12_000  # so much goes at once when it is full: a start that stays the same is cheaper and faster to read again
-CLOCK = 600.0  # seconds of listening from which on the bot also knows when something was said
-
+KEEP = 120_000
+DROP = 12_000
+CLOCK = 600.0
 
 class Notes:
     """Times are seconds since 1970, as in the messages of the talk."""
 
     def __init__(self) -> None:
         self._lines: list[tuple[float, str, Turn | None]] = []
-        self._size = 0  # characters in them
-        self._first = 0.0  # when the first line was said, also when that is forgotten
-        self._forgot = False  # the beginning had to go
+        self._size = 0
+        self._first = 0.0
+        self._forgot = False
 
     def add(self, text: str, at: float, turn: Turn | None = None) -> None:
         """turn is whose voice it was; its name may come a moment later."""
@@ -78,7 +77,6 @@ class Notes:
         for place, note in reversed(notes):
             ctx.items.insert(place, note)
         if clock:
-            # Right before the user's words: what stands before stays the same.
             last = next((i for i in range(len(ctx.items) - 1, -1, -1) if ctx.items[i].type == "message" and ctx.items[i].role == "user"), len(ctx.items))
             ctx.items.insert(last, llm.ChatMessage(role="system", content=[self._clock(now)]))
         return ctx

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// The database and the stored credentials of the stack were made with these
-// keys, so a second setup must not make new ones.
 func TestASecondSetupKeepsKeysAndPorts(t *testing.T) {
 	dir := t.TempDir()
 	first, err := write(Options{Dir: dir, Project: "p", AcornPort: 7000, Seats: 3})

@@ -17,7 +17,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// toolResult is what a tool returns to the model.
 type toolResult struct {
 	Text    string
 	IsError bool
@@ -30,23 +29,17 @@ func failed(text string) toolResult { return toolResult{Text: text, IsError: tru
 
 func failure(err error) toolResult { return failed(err.Error()) }
 
-// tool is one callable tool in a session.
 type tool struct {
-	def    ToolDef
-	kind   string // runtime tool kind
-	server string // MCP server name ("" for built-in)
-	name   string // MCP tool name / built-in name
-	// ask means the call needs permission.
-	ask bool
-	// reads: the call only looks and asks nobody, so it may run beside others
-	// of its kind (parallel.go).
-	reads bool
-	title func(args json.RawMessage) string
-	run   func(ctx context.Context, args json.RawMessage) toolResult
+	def       ToolDef
+	kind      string
+	server    string
+	name      string
+	askInLoop bool
+	reads     bool
+	title     func(args json.RawMessage) string
+	run       func(ctx context.Context, args json.RawMessage) toolResult
 }
 
-// safely runs the tool. A fault in one tool fails that call; it must not end
-// the server and with it every other bot.
 func (t *tool) safely(ctx context.Context, args json.RawMessage) (res toolResult) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -58,7 +51,6 @@ func (t *tool) safely(ctx context.Context, args json.RawMessage) (res toolResult
 
 const maxToolOutput = 30000
 
-// clip keeps head and tail of long output.
 func clip(s string) string {
 	if len(s) <= maxToolOutput {
 		return s
@@ -68,8 +60,6 @@ func clip(s string) string {
 	return head + fmt.Sprintf("\n\n[… %d characters cut …]\n\n", len(s)-maxToolOutput) + tail
 }
 
-// builtins are the tools that need no server: a shell, files and the web. They
-// work in the folder of the bot.
 type builtins struct {
 	sh  acp.Shell
 	fs  acp.FSPolicy
@@ -81,7 +71,7 @@ func (b builtins) tools() []*tool {
 		{
 			def: ToolDef{"bash", "Run a shell command (bash) in your home folder on the server. Use it for any command-line work. Output (stdout and stderr) is returned with the exit code; long output is cut in the middle. Each call is a new shell: cd does not carry over, and background processes end when the call returns, so start a server, use it and stop it in one command. Default timeout 120 s, maximum 600 s.",
 				json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"The command line to run."},"timeout_seconds":{"type":"integer","description":"Time limit in seconds (default 120, max 600)."}},"required":["command"]}`)},
-			kind: "execute", name: "bash", ask: true, title: titled("", "command", ""), run: with(b.bash),
+			kind: "execute", name: "bash", askInLoop: true, title: titled("", "command", ""), run: with(b.bash),
 		},
 		{
 			def: ToolDef{"read_file", "Read a text file. Paths are relative to your home folder. Use offset (1-based line) and limit (lines) for big files.",
@@ -91,12 +81,12 @@ func (b builtins) tools() []*tool {
 		{
 			def: ToolDef{"write_file", "Create or overwrite a text file (parent folders are created). Paths are relative to your home folder.",
 				json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}`)},
-			kind: "edit", name: "write_file", ask: true, title: titled("Write ", "path", ""), run: with(b.writeFile),
+			kind: "edit", name: "write_file", askInLoop: true, title: titled("Write ", "path", ""), run: with(b.writeFile),
 		},
 		{
 			def: ToolDef{"edit_file", "Replace text in a file. old_string must match exactly once unless replace_all is true.",
 				json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["path","old_string","new_string"]}`)},
-			kind: "edit", name: "edit_file", ask: true, title: titled("Edit ", "path", ""), run: with(b.editFile),
+			kind: "edit", name: "edit_file", askInLoop: true, title: titled("Edit ", "path", ""), run: with(b.editFile),
 		},
 		{
 			def: ToolDef{"list_dir", "List a folder (default: your home folder).",
@@ -106,13 +96,12 @@ func (b builtins) tools() []*tool {
 		{
 			def: ToolDef{"web_fetch", "Fetch a URL with HTTP GET and return its text (HTML is turned into plain text).",
 				json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"},"max_chars":{"type":"integer"}},"required":["url"]}`)},
-			kind: "fetch", name: "web_fetch", ask: true, // an address can carry data out
+			kind: "fetch", name: "web_fetch", askInLoop: true,
 			title: titled("Fetch ", "url", ""), run: with(b.webFetch),
 		},
 	}
 }
 
-// with reads the input of a call for a tool.
 func with[T any](run func(context.Context, T) toolResult) func(context.Context, json.RawMessage) toolResult {
 	return func(ctx context.Context, args json.RawMessage) toolResult {
 		var in T
@@ -123,17 +112,15 @@ func with[T any](run func(context.Context, T) toolResult) func(context.Context, 
 	}
 }
 
-// titled names a call by its most telling argument, or by orElse without it.
 func titled(verb, key, orElse string) func(json.RawMessage) string {
 	return func(args json.RawMessage) string {
 		var in map[string]any
-		_ = json.Unmarshal(args, &in) // the call itself reports it
+		_ = json.Unmarshal(args, &in)
 		what, _ := in[key].(string)
 		return verb + cmp.Or(what, orElse)
 	}
 }
 
-// path is a path of the model as a real one.
 func (b builtins) path(p string) string {
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		p = filepath.Join(b.sh.Dir, rest)
@@ -187,7 +174,7 @@ func (b builtins) writeFile(_ context.Context, in writeArgs) toolResult {
 		return failed("path and content are required")
 	}
 	p := b.path(in.Path)
-	old, _ := b.fs.ReadTextFile(p, nil, nil) // only for the diff; a new file has none
+	old, _ := b.fs.ReadTextFile(p, nil, nil)
 	return b.write(p, old, in.Content, fmt.Sprintf("Wrote %d bytes to %s", len(in.Content), p))
 }
 
@@ -262,8 +249,7 @@ type fetchArgs struct {
 func (b builtins) webFetch(ctx context.Context, in fetchArgs) toolResult {
 	res := webFetch(ctx, b.web, in.URL, in.MaxChars)
 	if !res.IsError {
-		// The engine sees the call and marks the turn.
-		res.Text = outside.Wrap(in.URL, res.Text)
+		res.Text = outside.FenceWithoutMark(in.URL, res.Text)
 	}
 	return res
 }

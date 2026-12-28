@@ -9,8 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// A service manager can start the server without HOME. The bots must not see
-// the home folder then either.
 func TestTheHomeIsHiddenWithoutHOME(t *testing.T) {
 	u, err := user.Current()
 	if err != nil || u.HomeDir == "" {

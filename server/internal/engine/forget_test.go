@@ -10,9 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// A session that nobody has opened since the server started would bring the
-// forgotten words back, so every stored one ends: the chat's, that of a
-// group on a fallback and that of a task with its own brain.
 func TestForgetEndsStoredSessions(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -41,13 +38,11 @@ func TestForgetEndsStoredSessions(t *testing.T) {
 	}
 }
 
-// The words may be cleaned from the agent's files only when no turn uses
-// them, and what the running turn stored must not be opened again.
 func TestForgetWaitsForTheTurn(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
 	e := newEnv(t, fakeruntime.Gate(release))
-	e.fake.OpenDelay = 200 * time.Millisecond // the session is stored after the forgetting began
+	e.fake.OpenDelay = 200 * time.Millisecond
 	b := e.bot("ada", domain.BotPermissions{})
 	e.say(b, "one")
 	e.waitFor("the turn", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" })
@@ -64,5 +59,21 @@ func TestForgetWaitsForTheTurn(t *testing.T) {
 	e.waitFor("the next turn", func() bool { return count(e.items(b), domain.KindTurnSummary) == 2 })
 	if rs := e.fake.Runtimes(); len(rs) != 2 || !rs[0].Closed() || rs[1].Config().ResumeID != "" {
 		t.Fatalf("%d sessions; the last resumes %q", len(rs), e.fake.Last().Config().ResumeID)
+	}
+}
+
+func TestForgetIsDoneWhenASessionStopsBeforeItsTurnEnds(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, fakeruntime.Gate(nil))
+	b := e.bot("ada", domain.BotPermissions{})
+	e.say(b, "one")
+	e.waitFor("the turn", func() bool { return len(e.promptTexts()) == 1 })
+	done := make(chan struct{})
+	e.eng.EndSessions(e.ctx, b.ID, func() { close(done) })
+	e.eng.BotRemoved(e.ctx, b.ID)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it still waits for a session that is gone")
 	}
 }

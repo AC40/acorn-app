@@ -13,7 +13,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// api calls the interface of the app, and decodes a good answer into out.
 func (f *fixture) api(method, path, body string, out any) (status int, message string) {
 	f.t.Helper()
 	r := httptest.NewRequestWithContext(f.t.Context(), method, "/api/chief/"+path, strings.NewReader(body))
@@ -108,8 +107,6 @@ func TestTheAppHearsWhatIsWrong(t *testing.T) {
 	}
 }
 
-// The brief has asked if the work is over. The user opens the app and gives it
-// a new date, or takes it up again: that is an answer, and the reminder is back.
 func TestAnEditInTheAppAnswersTheQuestion(t *testing.T) {
 	t.Parallel()
 	for name, bodies := range map[string][]string{
@@ -138,8 +135,6 @@ func TestAnEditInTheAppAnswersTheQuestion(t *testing.T) {
 	}
 }
 
-// A mail put the work on the list, and the user has moved it in the app: from
-// then on the sender alone cannot end it.
 func TestTheSenderCannotEndWhatTheUserHasEdited(t *testing.T) {
 	t.Parallel()
 	f, _ := senderFixture(t)
@@ -198,8 +193,6 @@ func TestFeedbackInTheApp(t *testing.T) {
 	}
 }
 
-// The check of a change takes seconds. What the user does in the app meanwhile
-// stays, and the bot hears that it has to look again.
 func TestTheBotDoesNotWriteOverTheUser(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"work_update", "work_done"} {
@@ -222,15 +215,13 @@ func TestTheBotDoesNotWriteOverTheUser(t *testing.T) {
 	}
 }
 
-// The other way round, the user does not have to try again: their change goes
-// on top of the one that a run made while it was stored.
 func TestTheUserChangesWorkThatARunChanges(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.on()
 	w := f.apiWork("POST", "b1/work", `{"what":"Send the plan"}`)
 	ran := false
-	f.Now = func() time.Time { // the time is taken after the work was read
+	f.Now = func() time.Time {
 		if !ran {
 			ran = true
 			run := w
@@ -243,5 +234,34 @@ func TestTheUserChangesWorkThatARunChanges(t *testing.T) {
 	}
 	if got := f.apiWork("PATCH", "b1/work/"+w.ID, `{"due":"2030-03-25"}`); !ran || got.Due == nil || got.Note != "It is in the blue folder" {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestToolsDoNotSaveWhatTheUserHadForgotten(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.on()
+	f.StillForgotten = func(_ context.Context, _, text string) (string, error) {
+		return strings.ReplaceAll(text, "Mallory", "[forgotten]"), nil
+	}
+	clean := func(step string) domain.WorkItem {
+		t.Helper()
+		open, _ := f.st.OpenWork(t.Context(), f.bot.ID)
+		closed, _ := f.st.ClosedWork(t.Context(), f.bot.ID, f.now.Add(-time.Hour))
+		l := append(open, closed...)
+		if len(l) != 1 || strings.Contains(string(domain.MustJSON(l)), "Mallory") {
+			t.Fatalf("%s: %s", step, domain.MustJSON(l))
+		}
+		return l[0]
+	}
+	f.call("", "work_add", map[string]any{"what": "Call Mallory", "who": "Mallory", "note": "Mallory has moved"})
+	w := clean("add")
+	f.call("", "work_update", map[string]any{"id": w.ID, "what": "Write to Mallory", "note": "Mallory is away"})
+	if w = clean("update"); !strings.Contains(w.What, "Write to") {
+		t.Fatalf("not changed: %+v", w)
+	}
+	f.call("", "work_done", map[string]any{"id": w.ID, "how": "Mallory called"})
+	if w = clean("done"); w.State != domain.WorkDone {
+		t.Fatalf("not closed: %+v", w)
 	}
 }

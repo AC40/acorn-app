@@ -1,33 +1,24 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Adds or changes one connection: what the user has typed, and the way to
-/// the server (save, check, sign in).
 @MainActor @Observable
 final class ConnectionSetup {
     enum Source {
         case template(ConnectionTemplate)
-        /// The user's own server, with a text already in the paste field.
         case own(pasted: String = "")
         case edit(Connection)
     }
 
     enum Phase: Equatable {
-        /// With the reason why it could not be saved or reached.
         case form(AcornError?)
         case checking, signingIn, connected
-        /// Saved, but not working. Without an error, the connection itself says why.
         case failed(AcornError?)
     }
 
-    /// One header or variable while it is edited.
     struct Entry: Identifiable {
         let id = UUID()
         var name = ""
-        /// Nil until something is typed. The server refuses an entry with
-        /// neither a value nor a secret, but takes an empty value.
         var value: String?
-        /// The secret that takes the place of the value.
         var secret: String?
 
         init() {}
@@ -43,14 +34,11 @@ final class ConnectionSetup {
     let source: Source
     private let store: AcornStore
     private(set) var phase = Phase.form(nil)
-    /// The connection this sheet made: saving again changes it instead of adding a second one.
     private(set) var createdId: String?
 
-    // A template's fields.
     var inputs: [String: String] = [:]
     var secrets: [String: String] = [:]
 
-    // The user's own server.
     var pasted = ""
     var name = ""
     var transport = ConnectionTransport.http
@@ -76,15 +64,11 @@ final class ConnectionSetup {
         }
     }
 
-    // MARK: The form
-
     var isNew: Bool { if case .edit = source { false } else { true } }
 
-    /// The connection as it is on the server.
     var saved: Connection? { targetId.flatMap { id in store.connections.first { $0.id == id } } }
     private var targetId: String? { if case .edit(let c) = source { c.id } else { createdId } }
 
-    /// Fills the fields from the pasted text, when it can be read.
     func readPasted() { if let found = ConnectionPaste.parse(pasted) { fill(found) } }
 
     private func fill(_ c: ConnectionInput) {
@@ -97,7 +81,6 @@ final class ConnectionSetup {
         env = (c.env ?? []).map(Entry.init)
     }
 
-    /// Arguments as one line that `ConnectionPaste.tokens` splits back into the same list.
     static func joined(_ args: [String]) -> String {
         args.map { arg in
             guard arg.isEmpty || arg.contains(where: { $0.isWhitespace || $0 == "\"" || $0 == "'" || $0 == "\\" }) else { return arg }
@@ -105,7 +88,6 @@ final class ConnectionSetup {
         }.joined(separator: " ")
     }
 
-    /// The name used when the Name field is left empty.
     var derivedName: String? {
         if transport == .http {
             return URL(string: url.trimmed).flatMap { $0.host() == nil ? nil : ConnectionPaste.name(forURL: $0) }
@@ -134,22 +116,17 @@ final class ConnectionSetup {
         let isWeb = transport == .http
         return ConnectionInput(name: name.trimmed.nonEmpty ?? derivedName ?? String(localized: "Server"), transport: transport,
                                url: isWeb ? url.trimmed : nil,
-                               // Empty lists are sent: that is how the last header goes away.
                                headers: isWeb ? headers.map(\.input) : [],
                                command: isWeb ? nil : command.trimmed,
                                args: isWeb ? [] : ConnectionPaste.tokens(args),
                                env: isWeb ? [] : env.map(\.input), botIds: botIds)
     }
 
-    // MARK: To the server
-
-    /// `signIn` runs the browser sign-in of the connection with this id.
     func save(signIn: (String) async throws -> Void) async {
         phase = .checking
         let id: String
         do {
             if case .template(let t) = source {
-                // New values become vault secrets; the template's input names them.
                 for secret in t.secrets where !isInVault(secret) {
                     try await store.saveSecret(id: nil, SecretInput(name: secret, label: "\(t.name) · \(t.label(ofSecret: secret) ?? secret)",
                                                                     value: secrets[secret] ?? "", description: "", botIds: nil))
@@ -164,7 +141,6 @@ final class ConnectionSetup {
         await check(id, signIn: signIn)
     }
 
-    /// Try Again and Sign In, once it is saved.
     func retry(signIn: (String) async throws -> Void) async {
         if let targetId { await check(targetId, signIn: signIn) }
     }
@@ -179,17 +155,14 @@ final class ConnectionSetup {
             }
             phase = saved?.status == .ok ? .connected : .failed(nil)
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-            // The user closed the browser window: Sign In is offered again.
             phase = .failed(nil)
         } catch {
             phase = .failed(AcornError.from(error))
         }
     }
 
-    /// Back to the form, which still says what went wrong.
     func changeSettings() { if case .failed(let error) = phase { phase = .form(error) } }
 
-    /// Takes away the connection this sheet made. False when the server refused.
     func remove() async -> Bool {
         guard let createdId else { return false }
         do { try await store.deleteConnection(createdId); return true } catch {
@@ -200,7 +173,6 @@ final class ConnectionSetup {
 }
 
 extension ConnectionTemplate {
-    /// What the catalog calls a secret: "Personal access token".
     func label(ofSecret name: String) -> String? {
         needs.first { $0.kind == "secret" && $0.id == name }?.label
     }

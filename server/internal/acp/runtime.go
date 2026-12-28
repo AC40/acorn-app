@@ -17,55 +17,29 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Options configure an ACP runtime for one agent.
 type Options struct {
-	AgentID string
-	// Command starts the agent. Command.Env is the base environment (see
-	// BuildEnv); SessionConfig.Env is laid over it. Command.Dir is replaced
-	// by SessionConfig.WorkDir.
-	Command       Command
-	ClientVersion string
-	// DefaultMode is the session mode set after a session starts when the
-	// brain sets no "mode" option (e.g. "default" for Claude, so every
-	// sensitive tool call goes to Acorn's approvals). Empty keeps the
-	// agent's own default.
-	DefaultMode string
-	// HookList is the method that lists the hooks of an agent, and
-	// HookCommand the one that must be among them and trusted, because it
-	// brings the agent's tool calls to Acorn's approvals. Without it, and in
-	// a session without tools, the agent runs in SafeMode whatever the brain
-	// says.
+	AgentID                         string
+	Command                         Command
+	ClientVersion                   string
+	DefaultMode                     string
 	HookList, HookCommand, SafeMode string
-	// MetaSystemPrompt sends the prompt as _meta.systemPrompt {append} when
-	// the agent does not advertise sessionCapabilities.systemPrompt (older
-	// claude-agent-acp versions).
-	MetaSystemPrompt bool
-	// SessionMeta is merged into _meta of session/new and session/load
-	// (agent-specific session options).
-	SessionMeta Meta
-	// BareMeta is SessionMeta for a session without tools.
-	BareMeta Meta
-	// AuthMethodID, when set, is passed to authenticate before session/new.
-	AuthMethodID string
+	MetaSystemPrompt                bool
+	SessionMeta                     Meta
+	BareMeta                        Meta
+	AuthMethodID                    string
 }
 
 const (
-	// sessionTimeout bounds the sign-in, session/new and session/load.
 	sessionTimeout = 3 * time.Minute
-	// cancelGrace is how long Prompt waits for the agent to end a cancelled
-	// turn before giving up on it.
-	cancelGrace = 15 * time.Second
+	cancelGrace    = 15 * time.Second
 )
 
-// AuthRequiredError means the agent needs a sign-in before it can run.
 type AuthRequiredError struct {
 	AgentID string
 	Methods []AuthMethod
 	Err     error
 }
 
-// ErrSignedOut is the Err of an AuthRequiredError when the agent only reported
-// its state and gave no reason of its own.
 var ErrSignedOut = errors.New("the agent reports that nobody is signed in")
 
 func (e *AuthRequiredError) Error() string {
@@ -74,8 +48,6 @@ func (e *AuthRequiredError) Error() string {
 
 func (e *AuthRequiredError) Unwrap() error { return e.Err }
 
-// stdioBridge runs "<acorn binary> mcp-bridge --url URL [--header
-// 'Name: value']..." so agents without HTTP MCP support reach HTTP servers.
 func stdioBridge(s runtime.MCPServer) (runtime.MCPServer, bool) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -88,8 +60,6 @@ func stdioBridge(s runtime.MCPServer) (runtime.MCPServer, bool) {
 	return runtime.MCPServer{Name: s.Name, Command: exe, Args: args, Env: s.Env}, true
 }
 
-// Runtime runs one bot session on an ACP agent. It implements
-// runtime.Runtime.
 type Runtime struct {
 	opts  Options
 	brain runtime.Brain
@@ -100,29 +70,26 @@ type Runtime struct {
 	cfg       runtime.SessionConfig
 	fs        FSPolicy
 	terms     *Terminals
-	// fixedMode holds the session in SafeMode, also when the brain changes.
 	fixedMode string
 
-	mu       sync.Mutex
-	config   []ConfigOption
-	modes    *SessionModeState
-	models   *SessionModelState
-	commands []AvailableCommand
-	tools    map[string]*call  // until the end of the turn in which they finish
-	children map[string]*child // the agent's own subagents, by session id
-	turn     *turnState
-	costBase float64 // the session's cost total at the end of the last turn
-	suppress bool    // drop updates (session/load history replay)
-	// The last compaction the agent reported, and its summary as streamed.
+	mu             sync.Mutex
+	config         []ConfigOption
+	modes          *SessionModeState
+	models         *SessionModelState
+	commands       []AvailableCommand
+	tools          map[string]*call
+	children       map[string]*child
+	turn           *turnState
+	costBase       float64
+	suppress       bool
 	compaction     CompactionUpdate
 	compactSummary strings.Builder
 	closed         bool
 }
 
-// call is a tool call of the agent.
 type call struct {
 	runtime.ToolCall
-	started  time.Time // when it was first heard of or allowed
+	started  time.Time
 	terminal string
 }
 
@@ -134,21 +101,17 @@ type turnState struct {
 	permCtx    context.Context
 	permCancel context.CancelFunc
 	usage      *runtime.Usage
-	// cost is the last running total of the session's cost the agent
-	// reported in this turn (haveCost); model is the model it named.
-	cost     float64
-	haveCost bool
-	model    string
+	cost       float64
+	haveCost   bool
+	model      string
 }
 
-// New makes a runtime. Open starts the agent.
 func New(b runtime.Brain, opts Options) *Runtime {
 	return &Runtime{opts: opts, brain: b, tools: map[string]*call{}, children: map[string]*child{}}
 }
 
 var _ runtime.Runtime = (*Runtime)(nil)
 
-// AgentInfo returns the agent's initialize response.
 func (r *Runtime) AgentInfo() InitializeResponse {
 	if r.agent == nil {
 		return InitializeResponse{}
@@ -156,7 +119,6 @@ func (r *Runtime) AgentInfo() InitializeResponse {
 	return r.agent.Init
 }
 
-// Open implements runtime.Runtime.
 func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runtime.Host) (string, bool, error) {
 	r.cfg, r.host = cfg, host
 	if err := r.startAgent(ctx); err != nil {
@@ -177,7 +139,6 @@ func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runt
 	return r.sessionID, resumed, nil
 }
 
-// startAgent prepares the work dir and starts the agent in it.
 func (r *Runtime) startAgent(ctx context.Context) error {
 	if dir := r.cfg.WorkDir; dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -188,7 +149,7 @@ func (r *Runtime) startAgent(ctx context.Context) error {
 		}
 	}
 	cmd := r.opts.Command
-	cmd.Env = OverlayEnv(cmd.Env, r.cfg.Env)
+	cmd.Env = overlayStrippedEnv(cmd.Env, r.cfg.Env)
 	cmd.Dir = r.cfg.WorkDir
 	r.fs = NewFSPolicy(r.cfg.WorkDir, r.cfg.SharedDir).WithReadOnly(r.cfg.ReadOnlyDirs...)
 	r.terms = &Terminals{Dir: r.cfg.WorkDir, Env: cmd.Env, Wrap: r.cfg.Wrap}
@@ -201,7 +162,6 @@ func (r *Runtime) startAgent(ctx context.Context) error {
 	return nil
 }
 
-// signIn makes sure that the agent has an account to run with.
 func (r *Runtime) signIn(ctx context.Context) error {
 	if r.opts.AuthMethodID != "" {
 		ctx, cancel := context.WithTimeout(ctx, sessionTimeout)
@@ -229,10 +189,7 @@ func (r *Runtime) authRequired(err error) error {
 	return &AuthRequiredError{AgentID: r.opts.AgentID, Methods: r.agent.Init.AuthMethods, Err: err}
 }
 
-// openSession continues the session of cfg.ResumeID when the agent still has
-// it, else it starts a new one.
 func (r *Runtime) openSession(ctx context.Context) (resumed bool, err error) {
-	// Updates can arrive before the agent has named the session.
 	r.agent.SetPending(r)
 	setup := r.sessionSetup()
 	if r.cfg.ResumeID != "" && r.agent.Init.AgentCapabilities.LoadSession {
@@ -267,7 +224,7 @@ func (r *Runtime) loadSession(ctx context.Context, setup NewSessionRequest) erro
 	}
 	r.sessionID = r.cfg.ResumeID
 	r.mu.Lock()
-	r.costBase = r.cfg.CostSoFar // the agent goes on counting from here
+	r.costBase = r.cfg.CostSoFar
 	r.mu.Unlock()
 	r.setState(resp)
 	return nil
@@ -294,7 +251,6 @@ func (r *Runtime) setSuppress(on bool) {
 	r.mu.Unlock()
 }
 
-// applyBrain sets the model, the options and the mode of a new session.
 func (r *Runtime) applyBrain(ctx context.Context) error {
 	mode, err := r.ownMode(ctx)
 	if err != nil {
@@ -306,16 +262,12 @@ func (r *Runtime) applyBrain(ctx context.Context) error {
 	if mode == "" {
 		return nil
 	}
-	// The user cannot see that a mode is missing, so this is no notice.
 	if err := r.setOption(ctx, "mode", mode); err != nil {
 		return fmt.Errorf("the agent did not take the mode %q: %w", mode, err)
 	}
 	return nil
 }
 
-// ownMode is the mode that Acorn sets, "" when that is up to the brain and the
-// agent. It is SafeMode when the agent does not ask Acorn before each tool or
-// must not use tools; an agent that does not offer SafeMode gets no session.
 func (r *Runtime) ownMode(ctx context.Context) (string, error) {
 	if safe := r.opts.SafeMode; safe != "" && (r.cfg.Bare || !r.hooked(ctx)) {
 		if !r.hasMode(safe) {
@@ -333,7 +285,6 @@ func (r *Runtime) ownMode(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// hooked reports whether the agent will ask Acorn before each tool.
 func (r *Runtime) hooked(ctx context.Context) bool {
 	if r.opts.HookCommand == "" {
 		return false
@@ -344,7 +295,6 @@ func (r *Runtime) hooked(ctx context.Context) bool {
 	return err == nil && h.Trust == "trusted"
 }
 
-// sessionSetup is what a session starts with, new or loaded.
 func (r *Runtime) sessionSetup() NewSessionRequest {
 	reduced := r.cfg.Bare || r.cfg.Lean
 	own := r.opts.SessionMeta
@@ -365,7 +315,7 @@ func (r *Runtime) sessionSetup() NewSessionRequest {
 		setup.SystemPrompt = &SystemPrompt{Mode: mode, Content: []ContentBlock{{Type: "text", Text: prompt}}}
 	} else if r.opts.MetaSystemPrompt {
 		setup.Meta["systemPrompt"] = map[string]any{"append": prompt}
-	} // else AGENTS.md / CLAUDE.md carry it
+	}
 	return setup
 }
 
@@ -399,7 +349,6 @@ func (r *Runtime) mcpServers(in []runtime.MCPServer) []MCPServer {
 func (r *Runtime) setState(s SessionResponse) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// What is missing here may have come as an update before.
 	if s.ConfigOptions != nil {
 		r.config = s.ConfigOptions
 	}
@@ -433,7 +382,6 @@ func (r *Runtime) hasMode(id string) bool {
 	return false
 }
 
-// Models lists the models the session offers.
 func (r *Runtime) Models() []domain.ModelInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -442,7 +390,6 @@ func (r *Runtime) Models() []domain.ModelInfo {
 
 func (r *Runtime) emit(e runtime.Event) { r.host.Emit(e) }
 
-// Prompt implements runtime.Runtime.
 func (r *Runtime) Prompt(ctx context.Context, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	return r.prompt(ctx, req, false)
 }
@@ -464,7 +411,6 @@ func (r *Runtime) prompt(ctx context.Context, req runtime.PromptRequest, hidden 
 		pcancel()
 		r.mu.Lock()
 		r.turn = nil
-		// They hold whole files and outputs, and a session can live for months.
 		maps.DeleteFunc(r.tools, func(_ string, c *call) bool { return c.finished() })
 		r.mu.Unlock()
 	}()
@@ -559,15 +505,10 @@ func firstNonEmpty(ss ...string) string {
 	return ""
 }
 
-// CanSteer implements runtime.Steerer: true when the agent advertised the
-// steering extension at initialize.
 func (r *Runtime) CanSteer() bool {
 	return r.agent != nil && r.agent.Init.SupportsSteering()
 }
 
-// Steer implements runtime.Steerer with _session/steering. The agent takes
-// the message in at its next tool boundary; the running session/prompt then
-// ends only after the agent answered it.
 func (r *Runtime) Steer(ctx context.Context, content []runtime.ContentBlock) error {
 	if !r.CanSteer() {
 		return runtime.ErrUnsupported
@@ -593,15 +534,11 @@ func (r *Runtime) Steer(ctx context.Context, content []runtime.ContentBlock) err
 	case "promptRequired":
 		return runtime.ErrNoTurn
 	case "startedNewTurn":
-		// An agent that ignored idleBehavior runs it as a turn of its own,
-		// which Acorn does not follow. Should not happen with the agents above.
 		return fmt.Errorf("acp: the agent started a new turn for the message")
 	}
 	return fmt.Errorf("acp: the agent could not take the message (%s)", firstNonEmpty(resp.Outcome, "no answer"))
 }
 
-// Cancel implements runtime.Runtime: session/cancel, and every pending
-// permission request is answered "cancelled".
 func (r *Runtime) Cancel(ctx context.Context) error {
 	if r.agent == nil || r.sessionID == "" {
 		return nil
@@ -617,9 +554,6 @@ func (r *Runtime) Cancel(ctx context.Context) error {
 	return err
 }
 
-// SetModel implements runtime.Runtime. model is matched against the agent's
-// model option (value, name, or fuzzy); options are matched by config option
-// id or category ("effort" → thought_level, "mode", "speed"/"fast").
 func (r *Runtime) SetModel(ctx context.Context, model string, options map[string]string) error {
 	if r.agent == nil || r.sessionID == "" {
 		return errNoSession
@@ -706,7 +640,6 @@ var optionAliases = map[string][]string{
 	"model":     {"model"},
 }
 
-// findOption finds a config option by id, then by category alias.
 func findOption(cfg []ConfigOption, key string) *ConfigOption {
 	for i := range cfg {
 		if cfg[i].ID == key {
@@ -799,10 +732,6 @@ func (r *Runtime) setConfig(ctx context.Context, req SetConfigOptionRequest) err
 	return nil
 }
 
-// turnUsage is the usage of a finished turn: tokens from the prompt
-// response, the context size and cost from usage_update. A cost the agent
-// reports is a running total for the session; the turn's part is what it
-// added since the last turn.
 func (r *Runtime) turnUsage(t *turnState, pu *PromptUsage) *runtime.Usage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -820,13 +749,13 @@ func (r *Runtime) turnUsage(t *turnState, pu *PromptUsage) *runtime.Usage {
 		if strings.HasPrefix(r.opts.AgentID, "claude") || cache > in {
 			in += cache
 		}
-		u.InputTokens, u.OutputTokens = in, pu.OutputTokens
+		u.InputTokensWithCache, u.OutputTokens = in, pu.OutputTokens
 		u.CacheReadTokens, u.CacheWriteTokens = pu.CachedReadTokens, pu.CachedWriteTokens
 	}
 	if t.haveCost {
 		have = true
 		d := t.cost - r.costBase
-		if d < 0 { // the agent started counting again
+		if d < 0 {
 			d = t.cost
 		}
 		r.costBase = t.cost
@@ -841,8 +770,6 @@ func (r *Runtime) turnUsage(t *turnState, pu *PromptUsage) *runtime.Usage {
 	return &u
 }
 
-// Summarize implements runtime.Runtime: a hidden prompt whose updates are
-// not emitted. Permission requests during it are refused.
 func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, error) {
 	res, err := r.prompt(ctx, runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: instructions}}}, true)
 	if err != nil {
@@ -857,7 +784,6 @@ func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, e
 	return res.FinalText, nil
 }
 
-// Close implements runtime.Runtime.
 func (r *Runtime) Close() error {
 	r.mu.Lock()
 	if r.closed {
@@ -887,15 +813,10 @@ func (r *Runtime) Close() error {
 
 var errNoSession = errors.New("acp: no session")
 
-// Session handler side.
-
-// FS implements SessionHandler.
 func (r *Runtime) FS() *FSPolicy { return &r.fs }
 
-// Terminals implements SessionHandler.
 func (r *Runtime) Terminals() *Terminals { return r.terms }
 
-// RequestPermission implements SessionHandler.
 func (r *Runtime) RequestPermission(ctx context.Context, req RequestPermissionRequest) RequestPermissionResponse {
 	return r.requestPermission(ctx, req, "")
 }
@@ -908,7 +829,7 @@ func (r *Runtime) requestPermission(ctx context.Context, req RequestPermissionRe
 		r.mu.Unlock()
 		return cancelled
 	}
-	r.mergeTool(req.ToolCall, false)
+	r.mergeToolLocked(req.ToolCall, false)
 	c := r.tools[req.ToolCall.ToolCallID]
 	tc := c.ToolCall
 	r.mu.Unlock()
@@ -945,10 +866,6 @@ func (r *Runtime) requestPermission(ctx context.Context, req RequestPermissionRe
 
 var mcpToolName = regexp.MustCompile(`^mcp__(.+?)__(.+)$`)
 
-// mcpServerTool finds the MCP server and tool of a tool call from its
-// structured fields: the tool name or _meta.claudeCode.toolName
-// ("mcp__server__tool"), or a rawInput of exactly {server, tool,
-// arguments} (Codex). Never from the title.
 func mcpServerTool(f ToolCallFields) (server, tool string) {
 	name := ""
 	if f.Name != nil {
@@ -963,8 +880,6 @@ func mcpServerTool(f ToolCallFields) (server, tool string) {
 	}
 	if m := mcpToolName.FindStringSubmatch(name); m != nil {
 		if strings.Contains(m[2], "__") {
-			// "acorn__x" + "tool" or "acorn" + "x__tool": the name does not
-			// say which, and only one of them may run without a question.
 			return "", ""
 		}
 		return m[1], m[2]
@@ -984,14 +899,11 @@ func mcpServerTool(f ToolCallFields) (server, tool string) {
 	return server, tool
 }
 
-// antigravityTools are the built-in tools of Antigravity with the kind that
-// says what they do; "" keeps the kind the agent gives.
 var antigravityTools = map[string]string{
 	"run_command": "", "read_file": "", "write_file": "", "edit_file": "",
 	"search_web": "fetch", "read_url": "fetch", "read_url_content": "fetch",
 }
 
-// antigravityFields are its field names, and what other agents call them.
 var antigravityFields = map[string]string{
 	"CommandLine": "command", "toolSummary": "description", "Path": "file_path", "Url": "url",
 	"Content": "content", "Target": "old_string", "Replacement": "new_string",
@@ -1029,8 +941,6 @@ func plainFields(f ToolCallFields) ToolCallFields {
 	changed := false
 	for theirs, ours := range antigravityFields {
 		if v, ok := in[theirs]; ok {
-			// Theirs is what runs: it replaces a field of our name, which
-			// could only be there to mislead.
 			in[ours] = v
 			delete(in, theirs)
 			changed = true
@@ -1044,9 +954,7 @@ func plainFields(f ToolCallFields) ToolCallFields {
 	return f
 }
 
-// mergeTool folds an ACP tool call (create or update) into the stored state
-// and returns the event carrying the changed fields. Call with r.mu held.
-func (r *Runtime) mergeTool(f ToolCallFields, create bool) runtime.ToolCall {
+func (r *Runtime) mergeToolLocked(f ToolCallFields, create bool) runtime.ToolCall {
 	f = plainFields(f)
 	cur := r.tools[f.ToolCallID]
 	if cur == nil {
@@ -1075,9 +983,6 @@ func (r *Runtime) mergeTool(f ToolCallFields, create bool) runtime.ToolCall {
 	if len(f.RawInput) > 0 && string(f.RawInput) != "null" && string(f.RawInput) != "{}" {
 		cur.Input, ev.Input = f.RawInput, f.RawInput
 	}
-	// MCP server/tool, only from structured fields. The engine allows
-	// calls to the Acorn server and to gateway connections without asking,
-	// so the title (text the model can shape) is never used for this.
 	if server, tool := mcpServerTool(f); server != "" {
 		cur.Server, cur.Tool = server, tool
 		ev.Server, ev.Tool = server, tool
@@ -1139,7 +1044,6 @@ func (r *Runtime) mergeTool(f ToolCallFields, create bool) runtime.ToolCall {
 	return ev
 }
 
-// OnUpdate implements SessionHandler.
 func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 	r.mu.Lock()
 	t := r.turn
@@ -1176,7 +1080,7 @@ func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 			return
 		}
 		r.mu.Lock()
-		ev := r.mergeTool(f, kind == "tool_call")
+		ev := r.mergeToolLocked(f, kind == "tool_call")
 		r.mu.Unlock()
 		if emit {
 			r.emit(ev)
@@ -1215,7 +1119,6 @@ func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 			return
 		}
 		if !suppress {
-			// How full the session is, at once and also in hidden turns.
 			r.emit(runtime.Context{Tokens: u.Used, Window: u.Size})
 		}
 		ev := runtime.Usage{ContextTokens: u.Used, ContextWindow: u.Size}
@@ -1241,8 +1144,6 @@ func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 			r.mu.Lock()
 			r.commands = u.AvailableCommands
 			r.mu.Unlock()
-			// The list is state, not history: pass it on also while a
-			// session/load replays the past and outside turns.
 			r.emit(runtime.Commands{List: commandList(u.AvailableCommands)})
 		}
 	case "current_mode_update":
@@ -1281,7 +1182,6 @@ func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 	}
 }
 
-// Commands returns the slash commands the agent offers now.
 func (r *Runtime) Commands() []runtime.Command {
 	r.mu.Lock()
 	defer r.mu.Unlock()

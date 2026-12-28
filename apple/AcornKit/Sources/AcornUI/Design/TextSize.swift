@@ -2,7 +2,6 @@ import AcornBlob
 import SwiftUI
 
 extension TextScale {
-    /// Sets the text size of the whole app; threads keep their place.
     @MainActor static func choose(_ percent: Int) {
         #if os(macOS)
         ReadingPlace.keep()
@@ -12,7 +11,6 @@ extension TextScale {
 }
 
 extension AppModel {
-    /// ⌘+, ⌘− and ⌘0: one step larger or smaller, 0 for the normal size.
     @discardableResult
     func changeTextSize(by delta: Int) -> Bool {
         let now = TextScale.stored
@@ -29,7 +27,6 @@ extension AppModel {
 }
 
 #if os(macOS)
-/// Settings › Appearance: the text size of the whole app, with a sample.
 struct TextSizeRow: View {
     @AppStorage(TextScale.key) private var percent = 100
 

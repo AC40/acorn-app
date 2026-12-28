@@ -13,13 +13,11 @@ import (
 	"acorn/internal/usage"
 )
 
-// failure is why a brain could not do a turn.
 type failure struct {
-	cause    string    // domain.Cause…
-	resetsAt time.Time // when a limit starts again (zero = not known)
+	cause    string
+	resetsAt time.Time
 }
 
-// codeCauses are the causes behind the codes of runtime.UserError.
 var codeCauses = map[string]string{
 	"agent_auth_required":      domain.CauseSignedOut,
 	"agent_not_installed":      domain.CauseNotInstalled,
@@ -32,7 +30,6 @@ var codeCauses = map[string]string{
 	"provider_model_not_found": domain.CauseModel,
 }
 
-// limitWords and downWords are for agents that only send a text.
 var (
 	limitWords = []string{"usage limit", "session limit", "weekly limit", "hit your limit", "quota exceeded", "exceeded your current quota",
 		"out of credits", "insufficient credits", "credit balance is too low"}
@@ -41,7 +38,6 @@ var (
 		"api error: 5"}
 )
 
-// classify finds the cause of an error of a brain.
 func (e *Engine) classify(ctx context.Context, err error, b domain.Brain) failure {
 	f := failure{cause: e.causeOf(err, b)}
 	var ce runtime.CauseError
@@ -58,7 +54,7 @@ func (e *Engine) classify(ctx context.Context, err error, b domain.Brain) failur
 		}
 	}
 	if !f.resetsAt.After(now) {
-		f.resetsAt = time.Time{} // over already, or an old reading: not known
+		f.resetsAt = time.Time{}
 	}
 	return f
 }
@@ -67,7 +63,7 @@ func (e *Engine) causeOf(err error, b domain.Brain) string {
 	var ce runtime.CauseError
 	if errors.As(err, &ce) {
 		if c, _ := ce.Cause(); c != "" {
-			return c // the runtime's names are the ones of domain
+			return c
 		}
 	}
 	var ue runtime.UserError
@@ -100,7 +96,6 @@ func (e *Engine) causeOf(err error, b domain.Brain) string {
 	return domain.CauseUnknown
 }
 
-// sourceOf names the agent or the provider of a brain.
 func (e *Engine) sourceOf(ctx context.Context, b domain.Brain) domain.BrainSource {
 	s := domain.BrainSource{Kind: "agent", ID: b.AgentID, Name: usage.AgentName(b.AgentID)}
 	if b.Kind == runtime.BrainAPI {
@@ -114,7 +109,6 @@ func (e *Engine) sourceOf(ctx context.Context, b domain.Brain) domain.BrainSourc
 	return s
 }
 
-// brainName names a brain in a sentence: "Claude (opus)".
 func (e *Engine) brainName(ctx context.Context, b domain.Brain) string {
 	n := e.sourceOf(ctx, b).Name
 	if b.Model != "" {

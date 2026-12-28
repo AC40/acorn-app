@@ -1,4 +1,3 @@
-# tools/check.sh looks for secrets with this.
 [extend]
 useDefault = true
 [[allowlists]]

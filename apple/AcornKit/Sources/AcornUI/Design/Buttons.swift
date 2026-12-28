@@ -2,14 +2,11 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// The room and the shape of a button with words. iPhone: a capsule with room
-/// for a thumb, as the system's own buttons. Mac: a small rounded box.
 private struct ButtonRoom: ViewModifier {
     var small: Bool
     var wide: CGFloat
 
     #if os(iOS)
-    /// A capsule, but with two lines of large text a box: a capsule cut into their corners.
     static func shape(small: Bool) -> RoundedRectangle { RoundedRectangle(cornerRadius: 26, style: .continuous) }
     func body(content: Content) -> some View {
         content.padding(.horizontal, small ? 14 : 20).padding(.vertical, small ? 7 : 12).frame(minHeight: small ? 36 : 48)
@@ -22,8 +19,6 @@ private struct ButtonRoom: ViewModifier {
     #endif
 }
 
-/// For a short button beside a long text: the words stay in one line and the
-/// text gives way. Large text sizes may still wrap.
 private struct KeepsOneLine: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     func body(content: Content) -> some View { content.fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false) }
@@ -35,7 +30,6 @@ extension View {
 
 struct AcornPrimaryButtonStyle: ButtonStyle {
     var small: Bool
-    /// Destroys something: red instead of the accent.
     var danger = false
     @Environment(\.isEnabled) private var isEnabled
 
@@ -76,7 +70,6 @@ public struct AcornSecondaryButtonStyle: ButtonStyle {
 
 struct AcornIconButtonStyle: ButtonStyle {
     var size: CGFloat
-    /// With words beside the symbol (a button of an `ActionBar`): as wide as they are.
     var hugs = false
     func makeBody(configuration: Configuration) -> some View {
         IconButtonBody(configuration: configuration, size: size, hugs: hugs)
@@ -109,18 +102,11 @@ struct AcornIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Shows that a row or a tile answers: a soft veil under the pointer, a
-/// stronger one while it is pressed. In a group the veil keeps a small
-/// distance from the edges, so its corners follow those of the group.
-///
-/// iPhone: a pressed row in a group (`acornGroup`) turns gray from edge to
-/// edge, at once, and fades when the finger lets go.
 struct RowVeil: ViewModifier {
     var isPressed = false
     var inset: CGFloat = 4
     var radius: CGFloat = Radius.m
     var isActive = true
-    /// A tile has corners of its own.
     var isTile = false
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
@@ -147,7 +133,6 @@ struct RowVeil: ViewModifier {
     }
 }
 
-/// A whole row or tile that is a button.
 struct AcornRowButtonStyle: ButtonStyle {
     var inset: CGFloat = 4
     var radius: CGFloat = Radius.m
@@ -159,7 +144,6 @@ struct AcornRowButtonStyle: ButtonStyle {
     }
 }
 
-/// A word or two in the text that do something: "Show All", "Make Lead".
 struct AcornLinkButtonStyle: ButtonStyle {
     var font: Font
     var tint: Color
@@ -175,7 +159,6 @@ struct AcornLinkButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(font.weight(.medium)).foregroundStyle(tint)
-                // Quiet's accent is almost the colour of the text.
                 .underline(AcornTheme.current == .quiet, color: tint.opacity(0.45))
                 .opacity(!isEnabled ? 0.5 : configuration.isPressed ? 0.55 : hovering ? 0.78 : 1)
                 .fingerSized(room: 10)
@@ -187,7 +170,6 @@ struct AcornLinkButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == AcornRowButtonStyle {
     static var acornRow: AcornRowButtonStyle { AcornRowButtonStyle() }
     static func acornRow(inset: CGFloat) -> AcornRowButtonStyle { AcornRowButtonStyle(inset: inset) }
-    /// A box with corners of its own; the veil covers all of it.
     static func acornTile(_ radius: CGFloat) -> AcornRowButtonStyle { AcornRowButtonStyle(inset: 0, radius: radius, isTile: true) }
 }
 
@@ -208,6 +190,5 @@ extension ButtonStyle where Self == AcornSecondaryButtonStyle {
 
 extension ButtonStyle where Self == AcornIconButtonStyle {
     static func acornIcon(size: CGFloat = 28) -> AcornIconButtonStyle { AcornIconButtonStyle(size: size) }
-    /// A symbol with words, in an `ActionBar`.
     static var acornBar: AcornIconButtonStyle { AcornIconButtonStyle(size: 24, hugs: true) }
 }

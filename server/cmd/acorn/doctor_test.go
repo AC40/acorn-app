@@ -13,7 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// changeDB runs SQL on the database in dir, as it is.
 func changeDB(t *testing.T, dir, sqlText string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", app.DBPath(dir))
@@ -35,7 +34,6 @@ func newDB(t *testing.T, dir string) {
 	st.Close()
 }
 
-// The server of the version before can still work with this database.
 func TestDoctorChangesNoDatabase(t *testing.T) {
 	dir := t.TempDir()
 	changeDB(t, dir, `CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (0)`)
@@ -72,7 +70,6 @@ func program(t *testing.T, dir, name, script string) {
 	}
 }
 
-// The doctor looks with the eyes of the service, not of this shell.
 func TestDoctorSeesAsTheService(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root has another file")

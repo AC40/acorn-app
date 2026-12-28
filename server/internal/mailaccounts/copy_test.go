@@ -11,7 +11,6 @@ import (
 	"acorn/internal/mailbox"
 )
 
-// A copy of the layout before Bcc keeps its mails and reads the drafts anew.
 func TestCopyGetsTheNewColumn(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "mail.db")
@@ -51,7 +50,6 @@ func TestCopyGetsTheNewColumn(t *testing.T) {
 	}
 }
 
-// The copy is only thrown away when it is of no use.
 func TestCopyIsMadeAnewOnlyWhenItIsUseless(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -87,7 +85,7 @@ func TestCopyIsMadeAnewOnlyWhenItIsUseless(t *testing.T) {
 		c.db.Close()
 	}
 	again(true)
-	again(false) // another layout
+	again(false)
 	if c, err = openCopy(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +93,7 @@ func TestCopyIsMadeAnewOnlyWhenItIsUseless(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.db.Close()
-	again(false) // half made
+	again(false)
 	if err := os.WriteFile(path, []byte(strings.Repeat("no database ", 1000)), 0o600); err != nil {
 		t.Fatal(err)
 	}

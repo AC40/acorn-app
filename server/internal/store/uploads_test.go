@@ -7,7 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// An earlier version of a page can come back, and must find its pictures.
 func TestUploadOfAnEarlierPageVersionStays(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

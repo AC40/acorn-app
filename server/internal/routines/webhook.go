@@ -24,36 +24,26 @@ import (
 	"acorn/internal/store"
 )
 
-// Webhook limits.
 const (
-	// WebhookRate is how many calls a routine takes per WebhookWindow.
-	WebhookRate   = 30
-	WebhookWindow = time.Minute
-	// MaxWebhookBody is the largest request body read.
-	MaxWebhookBody = 1 << 20
-	// webhookContextBody is how much of the body the run sees.
+	WebhookRate        = 30
+	WebhookWindow      = time.Minute
+	MaxWebhookBody     = 1 << 20
 	webhookContextBody = 16 << 10
-	// signatureTolerance is how far a signed timestamp may be off.
 	signatureTolerance = 5 * time.Minute
-	// deliveryMemory is how long a webhook-id is remembered (retries of
-	// one delivery start one run).
-	deliveryMemory = 10 * time.Minute
+	deliveryMemory     = 10 * time.Minute
 )
 
-// Webhook errors.
 var (
 	ErrUnauthorized = errors.New("the webhook key or signature is missing or wrong")
 	ErrRoutineOff   = errors.New("the routine or this webhook is off")
 )
 
-// RateLimitError is returned when a routine had too many webhook calls.
 type RateLimitError struct{ RetryAfter time.Duration }
 
 func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("too many webhook calls; try again in %d seconds", int(e.RetryAfter.Seconds()+0.5))
 }
 
-// WebhookRequest is an incoming webhook call.
 type WebhookRequest struct {
 	Method   string
 	Path     string
@@ -67,8 +57,6 @@ type seenDelivery struct {
 	at    time.Time
 }
 
-// Webhook handles a call of a webhook trigger. On success the run is
-// queued (not finished). With ErrRoutineOff, a skipped run is recorded.
 func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequest) (domain.RoutineRun, error) {
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
@@ -86,13 +74,13 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 	}
 	deliveryID := strings.TrimSpace(req.Header.Get("webhook-id"))
 	if deliveryID != "" {
-		if runID, ok := s.seenDelivery(triggerID+"/"+deliveryID, now); ok {
+		if runID, ok := s.seenDeliveryLocked(triggerID+"/"+deliveryID, now); ok {
 			if run, err := s.store.RoutineRun(ctx, runID); err == nil {
 				return run, nil
 			}
 		}
 	}
-	if wait := s.allow(t.RoutineID, now); wait > 0 {
+	if wait := s.allowLocked(t.RoutineID, now); wait > 0 {
 		return domain.RoutineRun{}, &RateLimitError{RetryAfter: wait}
 	}
 	r, err := s.store.Routine(ctx, t.RoutineID)
@@ -116,7 +104,7 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 		}
 		return run, ErrRoutineOff
 	}
-	run, err = s.fire(ctx, r, run, &t, effects{})
+	run, err = s.fireLocked(ctx, r, run, &t, effects{})
 	if err != nil {
 		return run, err
 	}
@@ -126,7 +114,6 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 	return run, nil
 }
 
-// keyMatches checks Authorization: Bearer <key> and X-Acorn-Key.
 func keyMatches(h http.Header, key string) bool {
 	if key == "" {
 		return false
@@ -146,8 +133,6 @@ func keyMatches(h http.Header, key string) bool {
 	return false
 }
 
-// signingKey is the HMAC key of a Standard Webhooks secret ("whsec_" +
-// base64). A secret that is not base64 is used as it is.
 func signingKey(secret string) []byte {
 	raw := strings.TrimPrefix(secret, "whsec_")
 	if b, err := base64.StdEncoding.DecodeString(raw); err == nil && len(b) > 0 {
@@ -156,8 +141,6 @@ func signingKey(secret string) []byte {
 	return []byte(secret)
 }
 
-// signatureMatches checks a Standard Webhooks signature
-// (webhook-id, webhook-timestamp, webhook-signature: "v1,<base64> …").
 func signatureMatches(secret string, h http.Header, body []byte, now time.Time) bool {
 	id, ts, sigs := h.Get("webhook-id"), h.Get("webhook-timestamp"), h.Get("webhook-signature")
 	if id == "" || ts == "" || sigs == "" {
@@ -188,9 +171,7 @@ func signatureMatches(secret string, h http.Header, body []byte, now time.Time) 
 	return false
 }
 
-// allow counts a call against the routine's limit. It returns how long to
-// wait when the limit is reached. Callers hold trigMu.
-func (s *Service) allow(routineID string, now time.Time) time.Duration {
+func (s *Service) allowLocked(routineID string, now time.Time) time.Duration {
 	cut := now.Add(-WebhookWindow)
 	calls := s.limits[routineID]
 	i := 0
@@ -210,8 +191,7 @@ func (s *Service) allow(routineID string, now time.Time) time.Duration {
 	return 0
 }
 
-// seenDelivery is the run that a delivery has started. Callers hold trigMu.
-func (s *Service) seenDelivery(key string, now time.Time) (string, bool) {
+func (s *Service) seenDeliveryLocked(key string, now time.Time) (string, bool) {
 	for k, v := range s.seenHook {
 		if now.Sub(v.at) > deliveryMemory {
 			delete(s.seenHook, k)
@@ -221,8 +201,6 @@ func (s *Service) seenDelivery(key string, now time.Time) (string, bool) {
 	return v.runID, ok
 }
 
-// shownHeader reports whether a header goes to the run: the content type,
-// the sender and event headers, never anything that may hold a secret.
 func shownHeader(name string) bool {
 	n := strings.ToLower(name)
 	for _, bad := range []string{"auth", "key", "token", "secret", "signature", "cookie", "password", "session", "x-forwarded", "x-real-ip"} {
@@ -237,9 +215,6 @@ func shownHeader(name string) bool {
 	return strings.HasPrefix(n, "x-")
 }
 
-// webhookContext writes the request for the run: method, query, the
-// headers that matter and the body (JSON pretty-printed, cut to 16 KB).
-// detail is a short line for the run history.
 func webhookContext(ctx context.Context, req WebhookRequest) (string, string) {
 	var b strings.Builder
 	line := req.Method + " " + req.Path
@@ -284,11 +259,9 @@ func webhookContext(ctx context.Context, req WebhookRequest) (string, string) {
 	if ev := eventName(req.Header); ev != "" {
 		detail = ev + " · " + detail
 	}
-	// The run's turn marks itself: nobody knows its id yet.
-	return "The webhook request:\n" + outside.Wrap("Webhook request", strings.TrimSpace(b.String())), detail
+	return "The webhook request:\n" + outside.FenceWithoutMark("Webhook request", strings.TrimSpace(b.String())), detail
 }
 
-// eventName finds an event header such as X-GitHub-Event.
 func eventName(h http.Header) string {
 	for k, v := range h {
 		n := strings.ToLower(k)

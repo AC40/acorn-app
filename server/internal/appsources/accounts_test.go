@@ -14,8 +14,6 @@ import (
 	"acorn/internal/vault"
 )
 
-// A trigger is paused when its account is gone. A database that does not answer
-// is no reason for that.
 func TestOnlyAMissingAccountIsARefusedSignIn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -60,7 +58,6 @@ func TestOnlyAMissingAccountIsARefusedSignIn(t *testing.T) {
 		t.Errorf("no answer from the database: %v", err)
 	}
 
-	// The key of the server is another one: the user has to sign in again.
 	other, err := vault.GenerateKey()
 	if err != nil {
 		t.Fatal(err)

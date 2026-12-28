@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// programs are those that only read or only touch the bot's own folder and
-// cannot start others or reach the network, each with the words behind it that
-// keep it so.
 var programs = func() map[string]func([]shellWord) bool {
 	out := map[string]func([]shellWord) bool{
 		"cd": notNearRoot, "grep": notNearRoot, "egrep": notNearRoot, "fgrep": notNearRoot, "diff": notNearRoot, "command": commandLooks,
@@ -30,29 +27,20 @@ var programs = func() map[string]func([]shellWord) bool {
 	return out
 }()
 
-// OnlyLooks reports whether a program by itself starts nothing and opens only
-// the files that it is given.
 func OnlyLooks(name string) bool { return programs[name] != nil && name != "git" }
 
-// plainWords is for programs that may get any word, as long as it is known what
-// the shell makes of it.
 func plainWords(args []shellWord) bool {
 	return !slices.ContainsFunc(args, func(a shellWord) bool { return a.complex })
 }
 
-// known is for programs that are harmless only with the right words: none may
-// become several.
 func known(looks func([]shellWord) bool) func([]shellWord) bool {
 	return func(args []shellWord) bool {
 		return !slices.ContainsFunc(args, func(a shellWord) bool { return a.complex || a.splits }) && looks(args)
 	}
 }
 
-// standardDirs hold the programs of the system. A program elsewhere is
-// whatever somebody put there, also when it is called "ls".
 var standardDirs = []string{"/bin", "/usr/bin", "/usr/local/bin", "/sbin", "/usr/sbin", "/opt/homebrew/bin"}
 
-// programName is the name of a program of the system, "" for anything else.
 func programName(w shellWord) string {
 	if w.complex || w.splits || w.glob || w.variable || strings.Contains(w.text, "/") && (path.Clean(w.text) != w.text || !slices.Contains(standardDirs, path.Dir(w.text))) {
 		return ""
@@ -60,22 +48,12 @@ func programName(w shellWord) string {
 	return path.Base(w.text)
 }
 
-// flagRule lists the options a program may get and stay harmless. What is
-// not in it can write a file or start a program, or is not known here.
 type flagRule struct {
-	// short are the letters that may stand after one dash; valued are those
-	// that take a value, in the same word or the next.
 	short, valued string
-	// alone: a letter with a value must be the last one of its word, or have
-	// a number behind it. The program does not read the rest as its value.
-	alone bool
-	// optional are letters that may have a value, only in the same word.
-	optional string
-	// long options, without the dashes. A longer spelling (--color=always) is
-	// covered.
-	long []string
-	// operands is the most other words it may get, -1 for any number.
-	operands int
+	alone         bool
+	optional      string
+	long          []string
+	operands      int
 }
 
 var flagRules = map[string]flagRule{
@@ -110,12 +88,8 @@ var gitRules = map[string]func([]shellWord) bool{
 	"stash": func(args []shellWord) bool { return len(args) == 1 && args[0].text == "list" },
 }
 
-// anyWords is for the commands of Git that have too many options to list. The
-// ones that write or start something are known (gitWrites).
 func anyWords([]shellWord) bool { return true }
 
-// orList also takes "--list" and its other spellings in front: only then the
-// words behind it are patterns, and no new names.
 func orList(r flagRule, list ...string) func([]shellWord) bool {
 	return func(args []shellWord) bool {
 		if len(args) > 0 && slices.Contains(list, args[0].text) {
@@ -137,7 +111,6 @@ func gitLooks(args []shellWord) bool {
 			return false
 		}
 		for _, bad := range gitWrites {
-			// Git takes a shorter spelling, too.
 			flag, _, _ := strings.Cut(a.text, "=")
 			if strings.HasPrefix(flag, bad) || len(flag) > 4 && strings.HasPrefix(bad, flag) {
 				return false
@@ -148,8 +121,6 @@ func gitLooks(args []shellWord) bool {
 	return looks != nil && looks(args[1:])
 }
 
-// gitArgs leaves out the options in front of the name of the command that
-// change nothing but the folder.
 func gitArgs(args []shellWord) []shellWord {
 	for len(args) > 0 {
 		switch {
@@ -164,7 +135,6 @@ func gitArgs(args []shellWord) []shellWord {
 	return args
 }
 
-// findParts are the parts of a find expression that only look.
 var findParts = map[string]bool{"name": true, "iname": true, "path": true, "ipath": true, "wholename": true, "iwholename": true, "regex": true, "iregex": true, "regextype": true,
 	"lname": true, "ilname": true, "type": true, "xtype": true, "maxdepth": true, "mindepth": true, "mtime": true, "mmin": true, "ctime": true, "cmin": true, "atime": true, "amin": true,
 	"newer": true, "newermt": true, "newerct": true, "anewer": true, "cnewer": true, "size": true, "empty": true, "print": true, "print0": true, "printf": true, "ls": true, "prune": true,
@@ -239,8 +209,6 @@ func pagerLooks(r flagRule) func([]shellWord) bool {
 	}
 }
 
-// pdftotextLooks: the second file is written. A text file next to it is what
-// the program is for; another name can replace anything.
 func pdftotextLooks(args []shellWord) bool {
 	files := 0
 	for i := 0; i < len(args); i++ {
@@ -280,8 +248,6 @@ func commandLooks(args []shellWord) bool {
 	return plainWords(args) && len(args) == 2 && (args[0].text == "-v" || args[0].text == "-V") && !args[1].anything() && !args[1].glob
 }
 
-// notNearRoot: from the root of the disk, each file of each program can be
-// reached.
 func notNearRoot(args []shellWord) bool {
 	return plainWords(args) && !slices.ContainsFunc(args, func(a shellWord) bool { return nearRoot(a.text) })
 }
@@ -299,8 +265,6 @@ var (
 	psForm   = regexp.MustCompile(`^(aux|auxw+|ax|axu|-e|-ef|-A|-f|-ax|-aux|(-p [0-9]+(,[0-9]+)*|-e|-A)? ?(-o FIELDS)?|-eo FIELDS|-Ao FIELDS|axo FIELDS)( --sort=[-+]?[a-z%]+| --forest| --no-headers)*$`)
 	psFields = regexp.MustCompile(`^((pid|ppid|user|comm|args|cmd|etime|etimes|time|stat|%cpu|%mem|pcpu|pmem|rss|vsz|start|lstart|nlwp|tty)=?,?)+$`)
 
-	// aSetting is a word in front of a command that only changes how times
-	// and letters look.
 	aSetting = regexp.MustCompile(`^(TZ|LANG|LC_[A-Z]+)=[A-Za-z0-9_+:,-]*([./][A-Za-z0-9_+-]+)*$`)
 	aVersion = map[string]bool{"node": true, "npm": true, "pnpm": true, "bun": true, "deno": true, "python": true, "python3": true, "pip": true, "pip3": true, "uv": true, "ruby": true, "go": true, "java": true, "gcc": true, "make": true, "docker": true, "ffmpeg": true, "git": true, "gh": true}
 )
@@ -323,8 +287,6 @@ func psLooks(args []shellWord) bool {
 	return psForm.MatchString(strings.Join(l, " "))
 }
 
-// nearRoot: a path that is the root of the disk, or so many steps up that it
-// can be.
 func nearRoot(p string) bool {
 	return slices.ContainsFunc(strings.FieldsFunc(p, func(r rune) bool { return strings.ContainsRune("{,}", r) }), func(p string) bool {
 		p = path.Clean(p)
@@ -341,7 +303,7 @@ func (r flagRule) covers(args []shellWord) bool {
 			return false
 		case t == "--":
 			if i > 0 && strings.HasPrefix(args[i-1].text, "--") && !strings.Contains(args[i-1].text, "=") {
-				return false // it can be the value of the option before
+				return false
 			}
 			operands += len(args) - i - 1
 			i = len(args)
@@ -357,7 +319,7 @@ func (r flagRule) covers(args []shellWord) bool {
 				}
 				if strings.ContainsRune(r.valued, c) {
 					if j == len(t)-2 {
-						i++ // the next word is its value
+						i++
 						if i < len(args) && (args[i].anything() || args[i].glob) {
 							return false
 						}
@@ -377,8 +339,6 @@ func (r flagRule) covers(args []shellWord) bool {
 	return r.operands < 0 || operands <= r.operands
 }
 
-// sedLooks reports whether a sed call only prints: no file is written and
-// none of its commands starts a program.
 func sedLooks(args []shellWord) bool {
 	scripts, files := []string{}, 0
 	for i := 0; i < len(args); i++ {
@@ -419,13 +379,7 @@ func sedLooks(args []shellWord) bool {
 	return !slices.ContainsFunc(scripts, func(s string) bool { return !sedScriptLooks(s) })
 }
 
-// The forms of a sed script that are known to only print: p, d and q with or
-// without an address, and s with a simple pattern, one after the other. Sed
-// has many ways to write a script, and each reading of my own differed from
-// it somewhere. All other scripts go to the check.
 var sedForms = func() *regexp.Regexp {
-	// text is a pattern or a replacement up to the sign d. Sets in [ ] may
-	// hold only plain signs, and no escape that makes another sign.
 	text := func(d string) string {
 		plain := strings.ReplaceAll("A-Za-z0-9 _.,:;=@%+*!?()-", d, "")
 		return `(?:[^` + `\\\n\[` + regexp.QuoteMeta(d) + `]|\\[^\ncdox]|\[\^?(?:[` + plain + `]|\[:[a-z]+:\])+\])*`

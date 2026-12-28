@@ -19,7 +19,7 @@ func TestClientStaysOnThePublicInternet(t *testing.T) {
 	}
 }
 
-type answers map[string]string // address → where it leads
+type answers map[string]string
 
 func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
 	to, more := a[r.URL.String()]

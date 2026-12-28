@@ -23,8 +23,6 @@ func (s *Server) eventSourceRoutes() {
 	s.device("GET /api/event-accounts/{id}/options", s.eventOptions)
 }
 
-// eventSources lists the apps with their events and filters, and the
-// accounts the user connected.
 func (s *Server) eventSources(w http.ResponseWriter, r *http.Request) error {
 	accounts, err := s.Store.EventAccounts(r.Context())
 	if err != nil {
@@ -34,7 +32,6 @@ func (s *Server) eventSources(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// sourceErr turns an error of an app into an answer with words for the user.
 func sourceErr(err error) error {
 	var bad appsources.InvalidError
 	var limit *appevents.LimitError
@@ -107,11 +104,7 @@ func (s *Server) eventSample(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// eventWebhook takes a call of GitHub or Linear (public: the signature is
-// the auth).
 func (s *Server) eventWebhook(w http.ResponseWriter, r *http.Request) error {
-	// GitHub sends up to 25 MB, but a payload of the events here is far
-	// smaller.
 	body, err := readBody(r, 5<<20)
 	if err != nil {
 		return err

@@ -26,11 +26,9 @@ struct DeviceRightsTests {
         s.apply(try hello("approve"))
         #expect(!s.maySetUp && s.mayApprove)
         #expect(s.has(.tasks) && s.has(.pages) && !s.has(.routines) && !s.has(.meetings))
-        // The next start knows it before the server answers.
         #expect(AcornStore(account: s.account).deviceRights == .approve)
         s.apply(try hello("chat"))
         #expect(!s.mayApprove)
-        // A newer server's right is the smallest one, not the largest.
         s.apply(try hello("something new"))
         #expect(s.deviceRights == .chat)
         s.apply(try hello("all"))
@@ -49,7 +47,6 @@ struct DeviceRightsTests {
         }
     }
 
-    /// Server 0.3.0 does not know rights: each of its codes is for everything.
     @Test func aLimitedCodeIsNeverAFullOne() async throws {
         let code = #"{"code":"123456","expiresAt":"2026-07-01T10:00:00Z""#
         let old = ScriptedServer(), new = ScriptedServer()
@@ -62,7 +59,6 @@ struct DeviceRightsTests {
         #expect(sent == ["rights": "chat"])
     }
 
-    /// Lists it may not see are no fault to show.
     @Test func whatItMayNotSeeIsQuiet() async {
         let server = ScriptedServer()
         server.on("GET /api/approval-rules", 403, #"{"error":{"code":"device_limited","message":"This device may not do that."}}"#)

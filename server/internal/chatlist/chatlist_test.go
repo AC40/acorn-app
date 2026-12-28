@@ -60,11 +60,10 @@ func TestPlacesOfChats(t *testing.T) {
 		return l
 	}
 	l := must(s.Get(ctx))
-	if l.Pins == nil || l.Sections == nil || l.Chats == nil { // clients read lists, not null
+	if l.Pins == nil || l.Sections == nil || l.Chats == nil {
 		t.Errorf("an empty list: %+v", l)
 	}
 	must(s.SetChat(ctx, "group", domain.ChatPlaceInput{Hidden: new(true), Muted: new(true)}))
-	// A pinned chat is always in sight.
 	l = must(s.SetChat(ctx, "group", domain.ChatPlaceInput{Pinned: new(true)}))
 	if !slices.Equal(l.Pins, []string{"group"}) || l.Chats["group"] != (domain.ChatPlace{Muted: true}) {
 		t.Errorf("pinned: %+v", l)
@@ -78,12 +77,10 @@ func TestPlacesOfChats(t *testing.T) {
 	if l.Sections[0].Name != "Work" || !slices.Equal(l.Pins, []string{"group"}) || !maps.Equal(l.Chats, map[string]domain.ChatPlace{"ada": {SectionID: work}, "group": {Muted: true}}) {
 		t.Errorf("with a section: %+v", l)
 	}
-	// Moving a pinned chat into a section takes it from the pins.
 	l = must(s.SetChat(ctx, "group", domain.ChatPlaceInput{SectionID: in(work)}))
 	if len(l.Pins) != 0 || l.Chats["group"].SectionID != work {
 		t.Errorf("moved: %+v", l)
 	}
-	// The section goes, its chats do not.
 	l = must(s.DeleteSection(ctx, work))
 	if len(l.Sections) != 0 || !maps.Equal(l.Chats, map[string]domain.ChatPlace{"group": {Muted: true}}) {
 		t.Errorf("without the section: %+v", l)
@@ -143,8 +140,6 @@ func TestOrderOfSections(t *testing.T) {
 	}
 }
 
-// A deleted bot is out of sight, but a restore puts it where it was, also
-// when the pins were sorted in between.
 func TestDeletedChatKeepsItsPlace(t *testing.T) {
 	s, st, _ := newService(t, "ada", "ben")
 	ctx := context.Background()
@@ -169,7 +164,6 @@ func TestDeletedChatKeepsItsPlace(t *testing.T) {
 	if l, _ := s.Get(ctx); !slices.Equal(l.Pins, []string{"ben", "ada"}) || !l.Chats["ada"].Muted {
 		t.Errorf("restored: %+v", l)
 	}
-	// Gone for good: nothing is left of it.
 	s.Forget(ctx, "ada")
 	if v, _ := st.Setting(ctx, settingKey); strings.Contains(v, "ada") {
 		t.Errorf("still saved: %s", v)

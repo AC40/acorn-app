@@ -26,14 +26,12 @@ from words import Replacer
 
 logger = logging.getLogger("acorn-voice")
 
-REST = 30.0  # seconds a conversation stays open without a word for or from the bot
-AWAY_LINES = 2  # lines in a row, clearly for somebody else, that end it
-ANSWER = 12.0  # seconds after just its name in which everything is for the bot
-OWED = 6.0  # seconds after a call in which its answer can still be on its way
-VOICE_WAIT = 0.4  # seconds an answer to a request waits to know whose voice it was
+REST = 30.0
+AWAY_LINES = 2
+ANSWER = 12.0
+OWED = 6.0
+VOICE_WAIT = 0.4
 
-# When the bot answers: always, only when it is called by name, or what is
-# said while the button is held.
 HANDS_FREE, NAME_ONLY, PUSH_TO_TALK = "hands_free", "name_only", "push_to_talk"
 
 
@@ -45,19 +43,17 @@ class Conversation:
         self.called = called
         self._on_open = on_open
         self._now = now
-        self.quiet = False  # answer only when called by name
-        self.open = False  # called: they talk to the bot now and need no name
-        self.lines: deque[str] = deque(maxlen=12)  # the last ones, whoever spoke
-        self._began = self._ended = 0.0  # when the user last began and stopped speaking
-        self.bot_spoke_at = 0.0  # when the bot last began to speak
+        self.quiet = False
+        self.open = False
+        self.lines: deque[str] = deque(maxlen=12)
+        self._began = self._ended = 0.0
+        self.bot_spoke_at = 0.0
         self._bot_ended = 0.0
-        self._only_name = False  # they said just the name: what follows is for the bot
-        self._called_at = 0.0  # when the bot was last spoken to
-        self._with_it = 0.0  # when something was last said to or by the bot
-        self._away = 0  # lines for somebody else since then
+        self._only_name = False
+        self._called_at = 0.0
+        self._with_it = 0.0
+        self._away = 0
         self._timer: asyncio.TimerHandle | None = None
-
-    # --- who said what, when ---
 
     def line(self, role: str, text: str, to_others: bool = False) -> None:
         if text := " ".join(text.split()):
@@ -80,8 +76,6 @@ class Conversation:
 
     def bot_ended(self) -> None:
         self._bot_ended = self._with_it = self._now()
-
-    # --- open or at rest ---
 
     def set_quiet(self, on: bool) -> None:
         self.quiet, self._only_name, self._called_at = on, False, 0.0
@@ -115,7 +109,6 @@ class Conversation:
         """Ends a conversation whose time is over; else looks again later."""
         now = self._now()
         left = self._with_it + REST - now
-        # Not while somebody speaks, nor before it is known what they said.
         busy = self._began > self._ended or now - self._ended < 2.0 or self.bot_spoke_at > self._bot_ended
         if left <= 0 and not busy:
             self.rest()
@@ -126,8 +119,6 @@ class Conversation:
     def among_others(self) -> bool:
         """The talk in the room is not with the bot right now."""
         return self.quiet and (not self.open or self._away > 0)
-
-    # --- is the bot meant? ---
 
     @property
     def unanswered(self) -> bool:
@@ -157,23 +148,20 @@ class Conversation:
             if await self.called.meant(text, before):
                 self._only_name = names.only(text)
                 if self._only_name:
-                    self.bot_ended()  # they may go on before it says "Yeah?"
+                    self.bot_ended()
                 return True
-            if names.surely(text):  # they talk about it
+            if names.surely(text):
                 self._away += 1
                 return False
-            # A word that only sounds like the name: "how far is the park?"
-        elif self._follows_name:  # "Pac?" "Yes?" "What's the time?"
+        elif self._follows_name:
             self._only_name = False
             return True
         if not self.open:
-            # Without the model: "Pac, can you check … the train on Friday".
             return self.unanswered and not self.called.ask
         odds = await self.called.still(text, before)
         if odds is None:
             return self.unanswered
         self._away += odds < AWAY
-        # Before its first word a line more likely goes on with theirs.
         return odds >= (AWAY if self.unanswered else STILL)
 
 
@@ -181,9 +169,9 @@ class Listener(Agent):
     """What the call needs of an agent. Talker has a talking model, VoiceAgent
     (brain.py) reads out what the bot's own brain says."""
 
-    talks: bool  # there is a talking model
-    session_model: llm.LLM  # what LiveKit asks for an answer
-    models: list[llm.LLM] = []  # those that talk
+    talks: bool
+    session_model: llm.LLM
+    models: list[llm.LLM] = []
 
     def __init__(self, acorn: Acorn, status: Status, talk: Conversation, *, turns: Any, write_like: Replacer, who: Who | None, instructions: str) -> None:
         super().__init__(instructions=instructions)
@@ -191,13 +179,13 @@ class Listener(Agent):
         self.status = status
         self.talk = talk
         self.mode = HANDS_FREE
-        self.floor = asyncio.Lock()  # one unasked speech at a time
-        self.asks = Asks(acorn, lambda: self.session, self.floor, note=self.note, log=self.log, talks=self.talks)
-        self._turns = turns  # the model that knows when the user is done
+        self.only_speaker = asyncio.Lock()
+        self.asks = Asks(acorn, lambda: self.session, self.only_speaker, note=self.note, log=self.log, talks=self.talks)
+        self._turns = turns
         self._write_like = write_like
-        self.who = who  # the user has taught their voice
-        self.voices: dict[str, Turn] = {}  # who spoke, by the id of the message
-        self._question = ""  # what the bot was last asked in quiet listening
+        self.who = who
+        self.voices: dict[str, Turn] = {}
+        self._question = ""
 
     def begin(self) -> None:
         """The call is connected."""
@@ -256,16 +244,12 @@ class Listener(Agent):
         return turn
 
     async def on_user_turn_completed(self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage) -> None:
-        # Only live speech gets here; typed text goes another way.
         text, names = new_message.text_content or "", self.talk.called.names
         turn = await self._whose(new_message)
         if not self.talk.quiet:
             if await self.asks.answer(text, turn):
                 raise StopResponse()
             return
-        # In a room with others a "yes" may be for them: it decides something
-        # only together with the name, also while they talk with the bot. While
-        # a yes is read back, each word counts, so that no objection gets lost.
         if (self.asks.reading_back or names.surely(text)) and await self.asks.answer(names.strip(text), turn):
             raise StopResponse()
         if not text.strip():

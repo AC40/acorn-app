@@ -12,24 +12,16 @@ import (
 	"acorn/internal/store"
 )
 
-// The chat is one long session. Meanwhile the runs beside it read mail, close
-// work and correct facts, and the chat would go on with what it knew in the
-// morning. So each message of the user brings along what has changed.
-
 const (
 	chatNewsPrefix = "chief.chat."
-	// chatNewsBack is how far a new session looks back.
-	chatNewsBack  = 48 * time.Hour
-	maxChatNews   = 25
-	chatNewsRunes = 900 // a long note must not lose its end, where the news often is
+	chatNewsBack   = 48 * time.Hour
+	maxChatNews    = 25
+	chatNewsRunes  = 900
 )
 
-// ChatNews returns what has changed since the user's last message ("" =
-// nothing), and whose words are in it. fresh: the session knows nothing yet.
 func (s *Service) ChatNews(ctx context.Context, botID string, fresh bool) (text string, from []outside.Source) {
 	text, from, err := s.chatNews(ctx, botID, fresh)
 	if err != nil {
-		// The next message brings them: the time of the last news stays.
 		s.Log.Error("chief: read the news for the chat", "bot", botID, "err", err)
 		return "", nil
 	}
@@ -92,13 +84,12 @@ func (s *Service) chatNews(ctx context.Context, botID string, fresh bool) (strin
 			lines = append(lines, news{w.UpdatedAt, how + strings.TrimPrefix(strings.TrimSpace(s.lines(ctx, []domain.WorkItem{w})), "- ")})
 		}
 	}
-	// What a run told the user is in the chat already, and came from mail.
 	told, err := s.Store.ToldSince(ctx, botID, since)
 	if err != nil {
 		return "", nil, err
 	}
 	if slices.ContainsFunc(told, func(t domain.Told) bool { return t.State == domain.ToldSent }) {
-		heard(domain.WorkSource{By: domain.WorkByOthers, Label: "What your runs told the user"})
+		heard(domain.WorkSource{By: domain.WorkByOthers, UntrustedLabel: "What your runs told the user"})
 	}
 	mem, err := s.Store.Memories(ctx, store.MemoryFilter{BotID: botID, IncludeShared: true, Limit: 200})
 	if err != nil {
@@ -109,7 +100,7 @@ func (s *Service) chatNews(ctx context.Context, botID string, fresh bool) (strin
 			continue
 		}
 		byRun = true
-		heard(domain.WorkSource{By: domain.WorkByOthers, Label: m.SaidBy})
+		heard(domain.WorkSource{By: domain.WorkByOthers, UntrustedLabel: m.SaidBy})
 		lines = append(lines, news{m.UpdatedAt, "Fact: " + m.Content + " (says " + m.SaidBy + ")"})
 	}
 	if err := s.Store.SetSetting(ctx, chatNewsPrefix+botID, now.UTC().Format(time.RFC3339Nano)); err != nil {

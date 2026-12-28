@@ -14,8 +14,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Event is an event as a device sends it, or an account gives it. Times are
-// UTC; an all-day event has days instead, because it has no time zone.
 type Event struct {
 	ID           string     `json:"id"`
 	Title        string     `json:"title"`
@@ -37,18 +35,12 @@ type Event struct {
 	ReadOnly     bool       `json:"readOnly"`
 	FromOthers   bool       `json:"fromOthers"`
 	AlarmMinutes []int      `json:"alarmMinutes"`
-	// Version marks what was read. Only an account sends it, and it gets it
-	// back with a change: the change is refused when the event is another now.
-	Version string `json:"version"`
-	// Series is the same for all dates of a repeating event. Only an account
-	// gives it, and only for such an event.
-	Series string `json:"-"`
+	Version      string     `json:"version"`
+	Series       string     `json:"-"`
 
-	from *Device // where it was read, in a list from more than one place
+	from *Device
 }
 
-// UnmarshalJSON refuses an all-day event without its days: everything after
-// it works with them.
 func (e *Event) UnmarshalJSON(raw []byte) error {
 	type plain Event
 	if err := json.Unmarshal(raw, (*plain)(e)); err != nil {
@@ -60,14 +52,12 @@ func (e *Event) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// Attendee is a person who is invited.
 type Attendee struct {
 	Name   string `json:"name,omitempty"`
 	Email  string `json:"email,omitempty"`
 	Answer string `json:"answer,omitempty"`
 }
 
-// eventRow is an event as the model sees it.
 type eventRow struct {
 	ID        string     `json:"id"`
 	Day       string     `json:"day"`
@@ -110,7 +100,6 @@ func (e Event) row(d Device, loc *time.Location, full bool) eventRow {
 	return r
 }
 
-// when is the time of an event for people.
 func (e Event) when(loc *time.Location) string {
 	if e.AllDay {
 		if e.FirstDay == e.LastDay {
@@ -126,8 +115,6 @@ func (e Event) when(loc *time.Location) string {
 	return fmt.Sprintf("%s to %s (%s)", a.Format(timeText), end, loc)
 }
 
-// EventDraft is what a device or an account gets to add or change an event. A field that is
-// missing stays as it is, an empty text removes it.
 type EventDraft struct {
 	target
 	Title        *string    `json:"title,omitempty"`
@@ -143,7 +130,7 @@ type EventDraft struct {
 	Notes        *string    `json:"notes,omitempty"`
 	AlarmMinutes *[]int     `json:"alarmMinutes,omitempty"`
 	Repeat       *Repeat    `json:"repeat,omitempty"`
-	Scope        string     `json:"scope,omitempty"` // for a change
+	Scope        string     `json:"scope,omitempty"`
 	Version      string     `json:"version,omitempty"`
 }
 
@@ -157,8 +144,6 @@ func (p *EventDraft) setTime(e Event, loc *time.Location) {
 	p.Start, p.End, p.TimeZone = &start, &end, loc.String()
 }
 
-// Repeat is how something repeats, as the model gives it and as the device
-// gets it.
 type Repeat struct {
 	Every    string   `json:"every"`
 	Interval int      `json:"interval,omitempty"`
@@ -176,8 +161,6 @@ func repeatSchema() tools.Props {
 
 var weekdays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 
-// EventQuery is a range of the calendar. To is not part of it, but ToDay is:
-// the days name the same range for events of whole days.
 type EventQuery struct {
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
@@ -186,13 +169,10 @@ type EventQuery struct {
 	TimeZone string    `json:"timeZone"`
 	Query    string    `json:"query,omitempty"`
 	Calendar string    `json:"calendar,omitempty"`
-	// A device answers in pages; an account gives all at once.
-	Limit  int    `json:"limit"`
-	Cursor string `json:"cursor,omitempty"`
+	Limit    int       `json:"limit"`
+	Cursor   string    `json:"cursor,omitempty"`
 }
 
-// check validates the rule, fills in the interval and describes the rule for
-// people.
 func (r *Repeat) check() (string, error) {
 	if !slices.Contains([]string{"day", "week", "month", "year"}, r.Every) {
 		return "", errorf("repeat.every must be day, week, month or year.")
@@ -259,9 +239,6 @@ func scopeProp() tools.Props {
 	return tools.Enum("For a repeating event: this (default) or future (this one and all after it).", "this", "future")
 }
 
-// times reads start and end into an event that has nothing else. cur is the
-// event as it is on the device, nil for a new one: its start is used when only
-// the end is given, and its length stays when only the start is given.
 func (a eventArgs) times(loc *time.Location, cur *Event) (Event, error) {
 	if a.Start == "" {
 		switch {
@@ -311,7 +288,6 @@ func (a eventArgs) times(loc *time.Location, cur *Event) (Event, error) {
 	return e, nil
 }
 
-// others adds the plain fields and describes them for the card.
 func (a eventArgs) others(p *EventDraft) []string {
 	p.Location, p.URL, p.AlarmMinutes, p.Notes = a.Location, a.URL, a.AlarmMinutes, a.Notes
 	var lines []string
@@ -389,7 +365,6 @@ func (s *Service) calendarEvents(ctx context.Context, call tools.Call, a struct 
 	return tools.Text(text), nil
 }
 
-// readFrom adds to the head of a list where it comes from.
 func readFrom(head tools.Props, d Device, notRead []string) tools.Props {
 	head["device"] = d.Name
 	if len(notRead) > 0 {
@@ -399,14 +374,13 @@ func readFrom(head tools.Props, d Device, notRead []string) tools.Props {
 }
 
 func (s *Service) event(ctx context.Context, call tools.Call, id string) (Device, Event, error) {
-	r := request{call: call, kind: Calendar, action: "calendar_event"}
-	d, raw, err := s.owner(ctx, id, r)
+	d, raw, err := s.owner(ctx, id, request{call: call, kind: Calendar})
 	if err != nil {
 		return Device{}, Event{}, err
 	}
 	var e Event
-	r.params = target{ID: raw}
-	r.account = func(ctx context.Context, id string) (err error) { e, err = s.Accounts.Event(ctx, id, raw); return err }
+	r := request{call: call, params: target{ID: raw}}.calendar("calendar_event",
+		func(ctx context.Context, id string) (err error) { e, err = s.Accounts.Event(ctx, id, raw); return err })
 	return d, e, s.askDevice(ctx, d, r, &e)
 }
 
@@ -449,18 +423,17 @@ func (s *Service) calendarCreate(ctx context.Context, call tools.Call, a eventAr
 		lines = append(lines, "Calendar: "+a.Calendar)
 	}
 	lines = append(lines, a.others(&p)...)
-	r := request{call: call, kind: Calendar, action: "calendar_event_create", params: p, device: a.Device}
+	var e Event
+	r := request{call: call, params: p, device: a.Device}.calendar("calendar_event_create", func(ctx context.Context, id string) (err error) {
+		e, err = s.Accounts.CreateEvent(ctx, id, p)
+		return err
+	})
 	place, err := s.placeFor(ctx, r, a.Calendar)
 	if err != nil {
 		return tools.Result{}, err
 	}
 	if r.device = place.ID; isAccount(place) {
 		lines = append(lines, "Account: "+place.Name)
-	}
-	var e Event
-	r.account = func(ctx context.Context, id string) (err error) {
-		e, err = s.Accounts.CreateEvent(ctx, id, p)
-		return err
 	}
 	d, err := s.create(ctx, r,
 		card{title: "Add to the calendar: " + domain.Truncate(*a.Title, 80), preview: strings.Join(lines, "\n")}, &e)
@@ -531,16 +504,15 @@ func (s *Service) calendarUpdate(ctx context.Context, call tools.Call, a eventAr
 	}
 	if isAccount(from) {
 		p.Version = cur.Version
-		if len(cur.Attendees) > 0 { // the server writes to them, a Mac asks
+		if len(cur.Attendees) > 0 {
 			lines = append(lines, invited(len(cur.Attendees)))
 		}
 	}
 	var e Event
-	r := request{call: call, kind: Calendar, action: "calendar_event_update",
-		account: func(ctx context.Context, id string) (err error) {
-			e, err = s.Accounts.UpdateEvent(ctx, id, p)
-			return err
-		}}
+	r := request{call: call}.calendar("calendar_event_update", func(ctx context.Context, id string) (err error) {
+		e, err = s.Accounts.UpdateEvent(ctx, id, p)
+		return err
+	})
 	d, err := s.change(ctx, a.ID, &p, r,
 		card{title: "Change the event: " + domain.Truncate(cur.Title, 80), preview: strings.Join(lines, "\n")}, &e)
 	if err != nil {
@@ -591,16 +563,13 @@ func (s *Service) calendarDelete(ctx context.Context, call tools.Call, a eventAr
 	if isAccount(from) {
 		p.Version = cur.Version
 	}
-	r := request{call: call, kind: Calendar, action: "calendar_event_delete",
-		account: func(ctx context.Context, id string) error { return s.Accounts.DeleteEvent(ctx, id, p) }}
+	r := request{call: call}.calendar("calendar_event_delete", func(ctx context.Context, id string) error { return s.Accounts.DeleteEvent(ctx, id, p) })
 	if _, err := s.change(ctx, a.ID, &p, r,
 		card{title: "Delete the event: " + domain.Truncate(cur.Title, 80), preview: strings.Join(lines, "\n")}, nil); err != nil {
 		return tools.Result{}, err
 	}
 	return tools.Text("Deleted: " + tools.Compact(cur.Title) + ", " + cur.when(loc) + "."), nil
 }
-
-// --- free time ---
 
 func (s *Service) calendarFree(ctx context.Context, call tools.Call, a struct {
 	From, To, DayStart, DayEnd, Device string
@@ -634,15 +603,13 @@ func (s *Service) calendarFree(ctx context.Context, call tools.Call, a struct {
 	return tools.Text(tools.Table(readFrom(tools.Props{"timeZone": loc.String(), "events": len(got.events)}, got.d, got.notRead), "free", rows, "")), nil
 }
 
-// found is what was read of a range of the calendar.
 type found struct {
-	d       Device // all of them together, when several answered
+	d       Device
 	events  []Event
-	notRead []string // the places that did not answer
-	more    bool     // there is more, which was left out
+	notRead []string
+	more    bool
 }
 
-// eventsIn reads all pages of a range from one place, 50 at most.
 func (s *Service) eventsIn(ctx context.Context, r request, q EventQuery) (out found, err error) {
 	q.Limit = 200
 	var got page[Event]
@@ -662,15 +629,12 @@ func (s *Service) eventsIn(ctx context.Context, r request, q EventQuery) (out fo
 	}
 }
 
-// reading is the request for events. An account says in notRead what it left
-// out.
 func (s *Service) reading(r request, q EventQuery, got *page[Event], notRead *[]string) request {
-	r.kind, r.action, r.params = Calendar, "calendar_events", q
-	r.account = func(ctx context.Context, id string) (err error) {
+	r.params = q
+	return r.calendar("calendar_events", func(ctx context.Context, id string) (err error) {
 		got.Items, *notRead, err = s.Accounts.Events(ctx, id, q)
 		return err
-	}
-	return r
+	})
 }
 
 func clockTime(name, v string, def time.Duration) (time.Duration, error) {
@@ -694,9 +658,6 @@ type freeRow struct {
 	Minutes int    `json:"minutes"`
 }
 
-// freeTime returns the gaps between events inside the hours of each day.
-// Events that show as free, that the user declined or that are cancelled do
-// not count; an all-day event counts only when it shows as busy.
 func freeTime(events []Event, sp span, loc *time.Location, open, shut, least time.Duration, weekends bool) []freeRow {
 	type busy struct{ from, to time.Time }
 	var bs []busy
@@ -716,7 +677,6 @@ func freeTime(events []Event, sp span, loc *time.Location, open, shut, least tim
 		if !weekends && (day.Weekday() == time.Saturday || day.Weekday() == time.Sunday) {
 			continue
 		}
-		// Clock times, so that a day with a clock change keeps its hours.
 		at := time.Date(day.Year(), day.Month(), day.Day(), 0, int(open.Minutes()), 0, 0, loc)
 		end := time.Date(day.Year(), day.Month(), day.Day(), 0, int(shut.Minutes()), 0, 0, loc)
 		if at.Before(sp.from) {

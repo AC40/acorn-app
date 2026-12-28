@@ -16,16 +16,9 @@ import (
 	"acorn/internal/store"
 )
 
-// What a paired device may do. This table is the only place that says which
-// route a limited device may use. A route that is not in it needs every
-// right, and a test fails until somebody has decided (TestEveryRouteHasRights).
-//
-// A device that may chat can ask a bot for anything; what bots may do is up
-// to their permissions and approvals, and not to the device.
 var routeRights = map[domain.Rights][]string{
 	domain.RightsChat: {
 		"GET /api/ws", "GET /api/features", "GET /api/addresses",
-		// Itself only: see listDevices, deleteDevice and patchMe.
 		"GET /api/devices", "DELETE /api/devices/{id}", "PATCH /api/devices/me",
 
 		"GET /api/bots", "GET /api/bots/{id}", "GET /api/bots/{id}/commands", "GET /api/brains",
@@ -43,7 +36,6 @@ var routeRights = map[domain.Rights][]string{
 		"POST /api/bots/{id}/session/fresh", "POST /api/bots/{id}/session/fresh/undo", "POST /api/bots/{id}/session/compact",
 		"GET /api/bots/{id}/side", "POST /api/bots/{id}/side", "POST /api/side/{id}/move", "DELETE /api/side/{id}",
 		"GET /api/search",
-		// Files of a chat. The folders of the bots (/api/files) need every right.
 		"POST /api/uploads", "GET /api/uploads/{id}",
 		"GET /api/link-previews", "GET /api/link-previews/{key}/icon",
 
@@ -53,7 +45,6 @@ var routeRights = map[domain.Rights][]string{
 		"PATCH /api/chief/{botId}/work/{id}", "DELETE /api/chief/{botId}/work/{id}",
 		"GET /api/chief/{botId}/told", "POST /api/chief/told/{id}/feedback",
 
-		// Pages are read and used, not deleted or rebuilt.
 		"GET /api/pages", "GET /api/pages/{id}", "GET /api/pages/{id}/data", "GET /api/pages/{id}/data/{name}",
 		"POST /api/pages/{id}/data/{name}/rows", "PATCH /api/pages/{id}/data/{name}/rows",
 		"POST /api/pages/{id}/data/{name}/rows/delete", "GET /api/pages/{id}/data/{name}/changes",
@@ -64,8 +55,6 @@ var routeRights = map[domain.Rights][]string{
 
 		"GET /api/voice", "POST /api/voice/transcribe", "POST /api/voice/speech", "GET /api/voice/terms", "POST /api/threads/{id}/voice",
 
-		// The cards stand in the chats anyway. A device that only chats answers
-		// questions of bots, and nothing else: see mayDecide.
 		"GET /api/approvals", "POST /api/approvals/{id}",
 	},
 	domain.RightsApprove: {
@@ -119,13 +108,10 @@ var routeRights = map[domain.Rights][]string{
 		"GET /api/backups/offsite/files", "POST /api/backups/offsite/files/{name}/fetch",
 		"GET /api/doctor", "POST /api/doctor/{id}/fix", "GET /api/diagnostics", "GET /api/log", "PATCH /api/log",
 		"GET /api/update", "POST /api/update", "PUT /api/update", "DELETE /api/update", "POST /api/update/check",
-		// Whole parts with routes of their own.
 		"/api/channels", "/api/channels/", "/api/ntfy", "/api/ntfy/", "/api/calendars", "/api/calendars/", "/api/apple", "/api/apple/", "/api/mail", "/api/mail/", "/api/chief/", "/api/meetings", "/api/meetings/",
 	},
 }
 
-// eventRights are the events a limited device gets; all others need every
-// right (TestEveryEventHasRights).
 var eventRights = map[string]domain.Rights{
 	events.TypeHello: domain.RightsChat, events.TypeResync: domain.RightsChat, events.TypePong: domain.RightsChat,
 	events.TypeBotUpdated: domain.RightsChat, events.TypeBotDeleted: domain.RightsChat, events.TypeBotStatus: domain.RightsChat,
@@ -148,7 +134,6 @@ var eventRights = map[string]domain.Rights{
 	events.TypeDeletedChanged: domain.RightsAll, events.TypeBackups: domain.RightsAll, events.TypeServerDisk: domain.RightsAll,
 }
 
-// rightsMux finds the entry of a request the way the server finds its route.
 var rightsMux = func() *http.ServeMux {
 	m := http.NewServeMux()
 	for _, patterns := range routeRights {
@@ -169,7 +154,6 @@ var rightsOf = func() map[string]domain.Rights {
 	return m
 }()
 
-// needs is the right a request asks for.
 func needs(r *http.Request) domain.Rights {
 	_, pattern := rightsMux.Handler(r)
 	if n := rightsOf[pattern]; n != "" {
@@ -178,7 +162,6 @@ func needs(r *http.Request) domain.Rights {
 	return domain.RightsAll
 }
 
-// mayAll reports whether the device behind a request has every right.
 func mayAll(r *http.Request) bool { return may(r, domain.RightsAll) }
 
 func may(r *http.Request, need domain.Rights) bool {
@@ -194,8 +177,6 @@ func limitedErr(need domain.Rights) error {
 	return httpx.Err(403, "device_limited", what, "Change its rights on a device that may do everything, in Settings › Devices.")
 }
 
-// withoutSetup leaves the names and models a chat shows, without the addresses,
-// keys and faults of how they are set up.
 func withoutSetup(b *domain.BrainsResponse) {
 	for i := range b.Agents {
 		b.Agents[i].AuthMethods, b.Agents[i].LastError, b.Agents[i].UpdateError = []domain.AuthMethod{}, nil, nil
@@ -205,8 +186,6 @@ func withoutSetup(b *domain.BrainsResponse) {
 	}
 }
 
-// mayDecide: a device that only chats answers the questions of bots. One that
-// approves says yes or no to one request; a rule would count for all later ones.
 func (s *Server) mayDecide(r *http.Request, decision string) error {
 	if mayAll(r) {
 		return nil
@@ -232,8 +211,6 @@ func (s *Server) mayDecide(r *http.Request, decision string) error {
 	return nil
 }
 
-// ws streams what the device may see. What it sends (computer use, Apple
-// data) counts only from a device with every right.
 func (s *Server) ws(w http.ResponseWriter, r *http.Request) error {
 	id := deviceID(r)
 	rights, _ := r.Context().Value(rightsKey).(domain.Rights)
@@ -247,11 +224,10 @@ func (s *Server) ws(w http.ResponseWriter, r *http.Request) error {
 	r, done := s.untilStop(r)
 	defer done()
 	s.Hub.ServeLimited(w, r, id, limits)
-	s.touch(id) // an open connection is use, too
+	s.touch(id)
 	return nil
 }
 
-// patchDevice changes the rights of a device.
 func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Rights domain.Rights `json:"rights"`
@@ -269,12 +245,10 @@ func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return toNotFound(err, "device")
 	}
-	s.Hub.Disconnect(d.ID) // it comes back with its new rights
+	s.Hub.Disconnect(d.ID)
 	httpx.Write(w, 200, d)
 	return nil
 }
-
-// --- devices nobody uses ---
 
 const settingSignOutDays = "devices_sign_out_days"
 
@@ -313,9 +287,6 @@ func (s *Server) putDeviceSettings(w http.ResponseWriter, r *http.Request) error
 	return s.getDeviceSettings(w, r)
 }
 
-// signOutIdle deletes devices that were not used for the time in the
-// settings. It runs when devices are listed and when one of them comes back,
-// so an old device never gets in, also without a timer.
 func (s *Server) signOutIdle(ctx context.Context) error {
 	set, err := s.deviceSettings(ctx)
 	if err != nil || set.SignOutAfterDays == 0 {
@@ -330,8 +301,6 @@ func (s *Server) signOutIdle(ctx context.Context) error {
 
 func idleSince(days int) time.Time { return domain.Now().Add(-time.Duration(days) * 24 * time.Hour) }
 
-// knownDevice finds the device of a token. One that was not used for too long
-// is signed out at this moment.
 func (s *Server) knownDevice(ctx context.Context, token string) (domain.Device, error) {
 	d, err := s.Store.DeviceByTokenHash(ctx, auth.HashToken(token))
 	if err != nil {
@@ -345,7 +314,7 @@ func (s *Server) knownDevice(ctx context.Context, token string) (domain.Device, 
 		if err := s.signOutIdle(ctx); err != nil {
 			return d, err
 		}
-		return s.Store.DeviceByTokenHash(ctx, auth.HashToken(token)) // it may be the last one
+		return s.Store.DeviceByTokenHash(ctx, auth.HashToken(token))
 	}
 	return d, nil
 }

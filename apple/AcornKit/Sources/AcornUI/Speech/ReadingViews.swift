@@ -1,12 +1,9 @@
 import AcornSpeech
 import SwiftUI
 
-/// Above the message field while an answer is read aloud: who, which voice,
-/// pause, back, speed, stop.
 struct ReadingBar: View {
     var center: SpeechCenter = .shared
 
-    /// A finger needs more room than a pointer.
     #if os(iOS)
     private static let target: CGFloat = 40
     #else
@@ -50,7 +47,6 @@ struct ReadingBar: View {
             if let note = reader.note {
                 Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    // The least width: see `ErrorMessageView`.
                     .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.bottom, 6)
                     .accessibilityIdentifier("reading.note")
@@ -88,8 +84,6 @@ struct ReadingBar: View {
     static func name(_ s: Double) -> String { s.formatted(.number.precision(.fractionLength(0...2))) + "×" }
 }
 
-/// The player, or why an answer could not be read. In every chat, so that a
-/// voice can always be stopped where the user is.
 struct ReadingSlot: View {
     @Environment(\.threadTakesCommands) private var isMain
     private let center = SpeechCenter.shared
@@ -115,8 +109,6 @@ struct ReadingSlot: View {
     }
 }
 
-/// "Read Aloud" for an answer: a row in its menu, an icon in its bar. Its own
-/// view, so that a player that starts draws this and not every message.
 struct ReadAloudButton: View {
     var item: Item
     var bot: Bot
@@ -141,7 +133,6 @@ struct ReadAloudButton: View {
 }
 
 extension AppModel {
-    /// Reads the last answer of the open chat, or pauses and goes on.
     func readLastAnswer() -> Bool {
         let center = SpeechCenter.shared
         if center.reading != nil { center.reader.toggle(); return true }

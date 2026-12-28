@@ -7,45 +7,36 @@ import (
 	"acorn/internal/events"
 )
 
-// EventType says what a line of the reply stream is.
 type EventType string
 
 const (
-	EventDelta     EventType = "delta"     // Text is the next piece to speak
-	EventActivity  EventType = "activity"  // the bot started a tool; Text is its title
-	EventDone      EventType = "done"      // the turn ended
-	EventError     EventType = "error"     // the turn failed without a reply; Text says why
-	EventCancelled EventType = "cancelled" // the message or the turn was stopped
-	EventApproval  EventType = "approval"  // the bot waits for a decision in the app; Text is what it asks
-	// EventStarted: a call task was accepted. Text is its id, Ahead how many
-	// inputs run before it. News and WatchAsks start with an empty one.
-	EventStarted EventType = "started"
-	EventResult  EventType = "result"   // Text is what the bot says about background tasks that ended
-	EventAsk     EventType = "ask"      // the bot needs an okay; Text is what to read out
-	EventAskGone EventType = "ask_gone" // that request was decided
+	EventDelta     EventType = "delta"
+	EventActivity  EventType = "activity"
+	EventDone      EventType = "done"
+	EventError     EventType = "error"
+	EventCancelled EventType = "cancelled"
+	EventApproval  EventType = "approval"
+	EventStarted   EventType = "started"
+	EventResult    EventType = "result"
+	EventAsk       EventType = "ask"
+	EventAskGone   EventType = "ask_gone"
 )
 
-// TurnEvent is one line of the reply stream the voice worker reads.
 type TurnEvent struct {
-	Type  EventType `json:"type"`
-	Text  string    `json:"text,omitempty"`
-	Ahead int       `json:"ahead,omitempty"`
-	// Ask and ByVoice belong to "ask" and "ask_gone" (see WatchAsks).
-	Ask     string `json:"ask,omitempty"`
-	ByVoice bool   `json:"byVoice,omitempty"`
+	Type    EventType `json:"type"`
+	Text    string    `json:"text,omitempty"`
+	Ahead   int       `json:"ahead,omitempty"`
+	Ask     string    `json:"ask,omitempty"`
+	ByVoice bool      `json:"byVoice,omitempty"`
 }
 
-// tracker follows one voice message through the live events: the user
-// message gets a turnId when its turn starts; the assistant messages of
-// that turn are the reply; turn.completed ends it. It is the Go twin of
-// the apps' VoiceTurnTracker.
 type tracker struct {
 	threadID string
 	clientID string
 
 	userItemID string
 	turnID     string
-	yielded    map[string]int // assistant item id → bytes sent
+	yielded    map[string]int
 	tools      map[string]bool
 	order      []string
 	errText    string
@@ -56,7 +47,6 @@ func newTracker(threadID, clientID string) *tracker {
 	return &tracker{threadID: threadID, clientID: clientID, yielded: map[string]int{}, tools: map[string]bool{}}
 }
 
-// handle turns one bus event into reply events (often none).
 func (t *tracker) handle(ev events.Event) []TurnEvent {
 	if t.done {
 		return nil
@@ -140,7 +130,7 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 		return out
 	case domain.KindToolCall:
 		if t.tools[it.ID] {
-			return nil // said once, when it started
+			return nil
 		}
 		t.tools[it.ID] = true
 		var d struct {

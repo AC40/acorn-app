@@ -1,21 +1,16 @@
 import Foundation
 
-/// LaTeX inside running text: `\( … \)`, `$ … $` and `$$ … $$`. Prices are not math.
 public enum MathText {
-    /// Stands for one formula in the text given to the Markdown parser.
     public static let mark: Character = "\u{F0F0}"
 
     public struct Formula: Hashable, Sendable {
         public var tex: String
-        /// As it was written, with its signs.
         public var source: String
         public init(tex: String, source: String) { self.tex = tex; self.source = source }
     }
 
-    /// A quick no, for text without any.
     public static func mayContain(_ s: String) -> Bool { s.utf8.contains(UInt8(ascii: "$")) || s.contains("\\(") || s.contains("\\[") }
 
-    /// The text with `mark` for each formula, and the formulas in order.
     public static func split(_ s: String) -> (text: String, formulas: [Formula]) {
         guard mayContain(s) else { return (s, []) }
         let c = Array(s)
@@ -25,7 +20,6 @@ public enum MathText {
             out.append(mark)
             i = end
         }
-        /// Where the two characters stand next, before `limit`.
         func find(_ a: Character, _ b: Character, from: Int) -> Int? {
             var j = from
             while j + 1 < c.count {
@@ -37,7 +31,6 @@ public enum MathText {
         scan: while i < c.count {
             switch c[i] {
             case "`":
-                // Code keeps its signs.
                 var n = 0
                 while i + n < c.count, c[i + n] == "`" { n += 1 }
                 var j = i + n
@@ -75,8 +68,6 @@ public enum MathText {
         return (out, found)
     }
 
-    /// The closing `$` for the one at `i`, by the rules of GitHub and Pandoc:
-    /// no space inside the signs, no digit after the second one.
     private static func dollarEnd(_ c: [Character], _ i: Int) -> Int? {
         guard i + 2 < c.count, !c[i + 1].isWhitespace, i == 0 || !(c[i - 1].isLetter || c[i - 1].isNumber) else { return nil }
         var j = i + 1
@@ -86,13 +77,11 @@ public enum MathText {
         }
         guard j < c.count, !c[j - 1].isWhitespace, j + 1 >= c.count || !(c[j + 1].isNumber || c[j + 1].isLetter) else { return nil }
         let inside = c[(i + 1)..<j]
-        // "$HOME/$USER" and "$5 (or $" are not math; "$x$" and "$a_1 = 2$" are.
         guard inside.count == 1 || inside.contains(where: { "\\^_=+-*/<>{}|()'".contains($0) }) || inside.allSatisfy({ $0.isLetter }) && inside.count < 4 else { return nil }
         if inside.first?.isNumber == true, inside.contains(" "), !inside.contains(where: { "\\^_=".contains($0) }) { return nil }
         return j
     }
 
-    /// The text with its formulas as plain characters, for one line in a list.
     public static func readable(_ s: String) -> String {
         guard mayContain(s) else { return s }
         let (text, formulas) = split(s)
@@ -103,7 +92,6 @@ public enum MathText {
         return out
     }
 
-    /// One formula as plain characters, until its picture is there.
     public static func readable(_ f: Formula) -> String { plain(f.tex) }
 
     private static let signs: [String: String] = [
@@ -123,7 +111,6 @@ public enum MathText {
         return s.filter { !"{}&\\".contains($0) }.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
     }
 
-    /// A block of math that starts at a line; `next` is the line after it.
     public static func block(_ lines: ArraySlice<String>, from i: Int) -> (tex: String, next: Int)? {
         let first = lines[i].trimmingCharacters(in: .whitespaces)
         let (open, close) = first.hasPrefix("$$") ? ("$$", "$$") : ("\\[", "\\]")
@@ -133,7 +120,6 @@ public enum MathText {
         var line = String(first.dropFirst(2))
         while true {
             if let r = line.range(of: close) {
-                // Words after it: the formula stands in a sentence.
                 guard line[r.upperBound...].allSatisfy({ $0.isWhitespace || ".,;".contains($0) }) else { return nil }
                 body.append(String(line[..<r.lowerBound]))
                 let tex = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)

@@ -1,25 +1,15 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// Sound from files instead of the devices, for tests and for looking at the
-/// app without recording anybody. The app reads it from a JSON file when the
-/// environment has `ACORN_RECORDER_STANDIN=<path>`; tests make it directly.
 public struct RecorderStandIn: Codable, Sendable {
-    /// Files with the sound of the microphone and of the call. Empty: silence.
     public var me: String?
     public var others: String?
-    /// For both permissions; `granted` when it is missing.
     public var permission: RecorderPermission?
     public var soundPermission: RecorderPermission?
-    /// The microphone's clock is so much too fast, in millionths.
     public var drift: Double?
-    /// So many times faster than real time.
     public var speed: Double?
-    /// The sound of the call is only silence, as without the permission.
     public var silent: Bool?
-    /// Free bytes on the disk.
     public var free: Int64?
-    /// The files begin again at their end.
     public var loops: Bool?
 
     public init(me: String? = nil, others: String? = nil, permission: RecorderPermission? = nil, soundPermission: RecorderPermission? = nil, drift: Double? = nil, speed: Double? = nil, silent: Bool? = nil, free: Int64? = nil, loops: Bool? = nil) {
@@ -27,8 +17,7 @@ public struct RecorderStandIn: Codable, Sendable {
     }
 
     static let fromEnvironment: RecorderStandIn? = ProcessInfo.processInfo.environment["ACORN_RECORDER_STANDIN"].map {
-        // A mistake in the file must not end in a recording of the real microphone.
-        do { return try JSONDecoder().decode(RecorderStandIn.self, from: Data(contentsOf: URL(filePath: $0))) } catch { fatalError("ACORN_RECORDER_STANDIN: \(error)") }
+        do { return try JSONDecoder().decode(RecorderStandIn.self, from: Data(contentsOf: URL(filePath: $0))) } catch { fatalError("ACORN_RECORDER_STANDIN, refusing to use the real microphone: \(error)") }
     }
 }
 
@@ -37,9 +26,7 @@ final class StandInHardware: RecordingHardware {
     var config: RecorderStandIn
     let clock: HostClock
     var speed: Double { config.speed ?? 1 }
-    /// The devices that were made, for tests.
     private(set) var sources: [FileSource] = []
-    /// For tests: the sound of the call cannot be opened at the start.
     var callSoundRefuses: RecorderProblem?
 
     init(_ config: RecorderStandIn) {
@@ -64,7 +51,6 @@ final class StandInHardware: RecordingHardware {
     func soundPermission(ask: Bool) async -> RecorderPermission { config.soundPermission ?? config.permission ?? .granted }
 }
 
-/// Plays a file into the recorder as a device would, silently.
 @MainActor
 final class FileSource: SoundSource {
     private let samples: [Float]
@@ -77,14 +63,10 @@ final class FileSource: SoundSource {
     private var task: Task<Void, Never>?
     private var sound: (@Sendable (Sound) -> Void)?
     private(set) var news: (@Sendable (SourceNews) -> Void)?
-    /// The file began at this time and runs on also when nobody listens, as a
-    /// call does.
     private var began: Double?
     private(set) var starts = 0
-    /// For tests: the next start fails.
     var refuses: RecorderProblem?
     private(set) var refusals = 0
-    /// For tests: the device gives nothing.
     var hangs = false
 
     init(file: String?, clock: HostClock, speed: Double, drift: Double, silent: Bool, loops: Bool) {
@@ -120,7 +102,6 @@ final class FileSource: SoundSource {
         task = Task.detached { [samples, rate, clock, speed, silent, loops] in
             var at = Int((now - began) * real)
             while !Task.isCancelled {
-                // The samples of this piece were heard before now.
                 let end = began + Double(at + piece) / real
                 let wait = (end - clock.now()) / speed
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)); if Task.isCancelled { return } }

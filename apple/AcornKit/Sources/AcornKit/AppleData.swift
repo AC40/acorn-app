@@ -1,22 +1,16 @@
 import Foundation
 
-/// A kind of the user's own data that bots can use through this device
-/// (PROTOCOL.md, "Apple data").
 public enum AppleKind: String, Codable, CaseIterable, Hashable, Identifiable, Sendable {
     case calendar, reminders, contacts, notes, mail, messages, location, health
     public var id: String { rawValue }
 
-    /// The kinds a Mac can answer, and those an iPhone can answer.
     public static let onMac: [AppleKind] = [.calendar, .reminders, .contacts, .notes, .mail, .messages]
     public static let onPhone: [AppleKind] = [.calendar, .reminders, .contacts, .location, .health]
 }
 
-/// What the system says about Acorn's access to a kind.
 public enum ApplePermission: String, OpenEnum {
     case granted
-    /// Only the contacts the user chose.
     case limited
-    /// Health: the system never says what the user chose.
     case asked
     case notAsked = "not_asked"
     case denied
@@ -27,7 +21,6 @@ public enum ApplePermission: String, OpenEnum {
 }
 
 public struct AppleKindState: Codable, Hashable, Sendable {
-    /// The user turned it on in Acorn on that device.
     public var on: Bool
     public var permission: ApplePermission
     public init(on: Bool, permission: ApplePermission) {
@@ -38,11 +31,8 @@ public struct AppleKindState: Codable, Hashable, Sendable {
     public var works: Bool { on && permission.canRead }
 }
 
-/// `apple.status`: what this device offers now.
 public struct AppleReport: Codable, Hashable, Sendable {
-    /// False when the iPhone app is about to be paused by the system.
     public var awake: Bool
-    /// True when nobody is at this Mac. It still answers bots. Left out otherwise.
     public var away: Bool?
     public var kinds: [String: AppleKindState]
 
@@ -57,7 +47,6 @@ public struct AppleReport: Codable, Hashable, Sendable {
     }
 }
 
-/// One device in `GET /api/apple`.
 public struct AppleDevice: Codable, Hashable, Identifiable, Sendable {
     public var deviceId: String
     public var name: String
@@ -83,7 +72,6 @@ public struct AppleDevice: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// `GET /api/apple`: which device offers what, and which bot may use what.
 public struct AppleOverview: Codable, Hashable, Sendable {
     public var devices: [AppleDevice]
     public var bots: [String: [String]]
@@ -97,18 +85,14 @@ public struct AppleOverview: Codable, Hashable, Sendable {
         Set((bots[botId] ?? []).compactMap(AppleKind.init(rawValue:)))
     }
 
-    /// The devices where a kind is turned on and allowed.
     public func devices(with kind: AppleKind) -> [AppleDevice] { devices.filter { $0[kind].works } }
 }
 
-/// One request a bot made, for the list on the device. It names the action
-/// and never holds content.
 public struct AppleUse: Hashable, Identifiable, Sendable {
     public var id: UUID
     public var date: Date
     public var botName: String
     public var kind: AppleKind
-    /// "Read events", "Sent a mail".
     public var action: String
     public var failed: Bool
 
@@ -122,27 +106,16 @@ public struct AppleUse: Hashable, Identifiable, Sendable {
     }
 }
 
-/// The part of the app that holds the user's Apple data (AcornApple). The
-/// store hands it the `apple_…` requests; the settings screens show it.
 @MainActor
 public protocol AppleDataHost: AnyObject {
-    /// The kinds this device can offer.
     var kinds: [AppleKind] { get }
     var report: AppleReport { get }
-    /// The last requests, newest first.
     var recent: [AppleUse] { get }
-    /// A second permission that a kind needs only to write or send (on a Mac:
-    /// Automation for Mail, Messages and Notes). Nil: none, or not known yet.
     func sendPermission(_ kind: AppleKind) -> ApplePermission?
-    /// Turns a kind on and asks the system for permission when it has not
-    /// been asked yet. Returns the permission after the user answered.
     func turnOn(_ kind: AppleKind) async -> ApplePermission
     func turnOff(_ kind: AppleKind)
-    /// Opens the system settings where the user can repair a permission.
     func openSystemSettings(_ kind: AppleKind)
-    /// Reads the permissions again (the user may have changed them).
     func refresh()
-    /// Called whenever `report` changes.
     var onChange: (() -> Void)? { get set }
 
     func perform(_ request: ComputerRequest) async throws -> JSONValue
@@ -151,7 +124,6 @@ public protocol AppleDataHost: AnyObject {
 extension APIClient {
     public func apple() async throws -> AppleOverview { try await request(.get, "/api/apple") }
 
-    /// The kinds a bot may use. Only a paired app can set them.
     public func setAppleKinds(bot botId: String, _ kinds: [String]) async throws -> AppleOverview {
         struct Body: Encodable { var kinds: [String] }
         return try await request(.put, "/api/apple/bots/\(Self.esc(botId))", body: Body(kinds: kinds))
@@ -159,7 +131,6 @@ extension APIClient {
 }
 
 extension ToolTitle {
-    /// The tools for Apple data, in the words people use.
     static let appleTools: [String: String] = [
         "apple_data_status": String(localized: "Check your Apple data"),
         "calendar_list": String(localized: "List your calendars"), "calendar_events": String(localized: "Look at your calendar"), "calendar_event_read": String(localized: "Open an event"), "calendar_free": String(localized: "Find free time"),

@@ -10,16 +10,13 @@ import (
 	"acorn/internal/threads"
 )
 
-// The end of a background task, and how its result reaches the owner.
-
-// taskTurnEnded is called by the task's actor after each turn.
 func (e *Engine) taskTurnEnded(a *actor, out turnOutcome) {
 	if a.ctx.Err() != nil && out.end != turnCompleted {
-		return // the server stops, or the bot was deleted: not the task's end
+		return
 	}
 	ctx := context.WithoutCancel(a.ctx)
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	t, err := e.Store.Task(ctx, a.TaskID())
 	if err != nil || t.State != domain.TaskRunning {
 		return
@@ -35,7 +32,7 @@ func (e *Engine) taskTurnEnded(a *actor, out turnOutcome) {
 	case live.stopBy != "":
 		t.State, t.StoppedBy = domain.TaskStopped, live.stopBy
 	case more:
-		return // a message came in: it goes on with that
+		return
 	case out.end == turnFailed:
 		t.State, t.Error = domain.TaskFailed, domain.Ptr(humanError(out.err))
 	case out.end != turnCompleted:
@@ -49,7 +46,6 @@ func (e *Engine) taskTurnEnded(a *actor, out turnOutcome) {
 	e.endLocked(ctx, t)
 }
 
-// endLocked stores a final state and wakes the owner when it is time.
 func (e *Engine) endLocked(ctx context.Context, t domain.Task) {
 	now := e.cfg.Now()
 	if l, ok := e.tasks.peek(t.ID); ok {
@@ -60,7 +56,7 @@ func (e *Engine) endLocked(ctx context.Context, t domain.Task) {
 	}
 	t.FinishedAt, t.UpdatedAt = &now, now
 	if t.State == domain.TaskStopped && t.StoppedBy == "bot" {
-		t.DeliveredAt = &now // the owner did it itself
+		t.DeliveredAt = &now
 	}
 	if err := e.Store.UpdateTask(ctx, t); err != nil {
 		e.Log.Error("engine: end task", "task", t.ID, "err", err)
@@ -69,7 +65,7 @@ func (e *Engine) endLocked(ctx context.Context, t domain.Task) {
 	e.tasks.drop(t.ID)
 	e.cancelTaskItems(ctx, t)
 	if e.ctx.Err() != nil {
-		return // it ended just before the server stopped: restoreTasks wakes the owner
+		return
 	}
 	e.publishTask(t)
 	e.wakeLocked(ctx, t)
@@ -79,7 +75,6 @@ func (e *Engine) endLocked(ctx context.Context, t domain.Task) {
 	}()
 }
 
-// cancelTaskItems ends messages no turn will take any more.
 func (e *Engine) cancelTaskItems(ctx context.Context, t domain.Task) {
 	items, _ := e.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindBotMessage}, 0, 200)
 	for _, it := range items {
@@ -90,28 +85,24 @@ func (e *Engine) cancelTaskItems(ctx context.Context, t domain.Task) {
 	}
 }
 
-// retireTask closes the agent process of a task that ended. Its session is
-// kept, so a later message goes on where it stopped.
 func (e *Engine) retireTask(t domain.Task) {
 	session := domain.TaskSession(t.WorkerID, t.ID)
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	cur, err := e.Store.Task(context.Background(), t.ID)
 	if err == nil && !cur.Ended() {
-		e.tasks.mu.Unlock()
-		return // it was started again
+		e.tasks.beforeActorMu.Unlock()
+		return
 	}
 	e.mu.Lock()
 	a := e.actors[session]
 	delete(e.actors, session)
 	e.mu.Unlock()
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	if a != nil {
 		a.stop()
 	}
 }
 
-// wakeLocked queues the turn in which the owner reads the results, when the
-// batch of t is ready for it.
 func (e *Engine) wakeLocked(ctx context.Context, t domain.Task) {
 	if t.Report == domain.ReportUser {
 		e.notifyTask(ctx, t)
@@ -139,12 +130,11 @@ func (e *Engine) wakeLocked(ctx context.Context, t domain.Task) {
 		return
 	}
 	if !news && !(allEnded && t.Origin.OwesOther()) {
-		return // everything was stopped by the user: they know
+		return
 	}
 	e.queueWake(ctx, t, batch)
 }
 
-// owesLocked reports whether tasks of an origin have undelivered results.
 func (e *Engine) owesLocked(ctx context.Context, originID string) bool {
 	if originID == "" {
 		return false
@@ -202,14 +192,12 @@ func (e *Engine) queueWake(ctx context.Context, t domain.Task, batch []domain.Ta
 		return
 	}
 	if t.Origin.Beside {
-		// The run goes on in a session of its own; the chat stays free.
 		e.actorFor(domain.RoutineSession(owner.ID, t.Origin.RoutineID)).enqueue(in)
 		return
 	}
 	e.actorFor(domain.ChatSession(owner.ID)).enqueue(in)
 }
 
-// resultsData counts the results a turn reads.
 func resultsData(batchID string, o domain.TaskOrigin, r *domain.Routine, ts []domain.Task) domain.TaskResultsData {
 	d := domain.TaskResultsData{BatchID: batchID, TaskIDs: []string{}, Source: o.Source}
 	if r != nil {
@@ -242,7 +230,6 @@ func resultsLine(d domain.TaskResultsData) string {
 	return "Background tasks: " + strings.Join(parts, ", ")
 }
 
-// notifyTask tells the user that a task they started has ended.
 func (e *Engine) notifyTask(ctx context.Context, t domain.Task) {
 	if t.State == domain.TaskStopped {
 		return
@@ -257,12 +244,9 @@ func (e *Engine) notifyTask(ctx context.Context, t domain.Task) {
 	_, _ = e.Notify.Notify(ctx, t.OwnerID, title, domain.Truncate(body, 500), domain.StrPtr(t.CardItemID))
 }
 
-// collectResults returns the results a wake-up brings: those of its batch,
-// and of other batches of the same chat that are ready and owe nobody else
-// an answer (their own wake-up then has nothing left to do).
 func (e *Engine) collectResults(ctx context.Context, bot domain.Bot, in *input) []domain.Task {
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	ts, err := e.Store.Tasks(ctx, store.TaskFilter{OwnerID: bot.ID, Undelivered: true, OldestFirst: true})
 	if err != nil {
 		return nil
@@ -289,12 +273,10 @@ func (e *Engine) markDelivered(ctx context.Context, ts []domain.Task) {
 	if len(ts) == 0 {
 		return
 	}
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	now := e.cfg.Now()
 	for _, t := range ts {
-		// Read it again: it may have been started again meanwhile, and a result
-		// that came after that is not the one that was read.
 		if cur, err := e.Store.Task(ctx, t.ID); err == nil && cur.Ended() && cur.DeliveredAt == nil &&
 			domain.Deref(cur.FinishedAt).Equal(domain.Deref(t.FinishedAt)) {
 			cur.DeliveredAt = &now
@@ -303,21 +285,16 @@ func (e *Engine) markDelivered(ctx context.Context, ts []domain.Task) {
 	}
 }
 
-// openWork reports whether the turn of in left tasks that will wake the bot
-// again. What the turn owes (a routine's report, an answer to a bot) then
-// waits for that turn.
 func (e *Engine) openWork(ctx context.Context, in *input, turnID string) bool {
 	o := originOf(in, turnID)
 	if o.ID == "" || !o.Owes() {
 		return false
 	}
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	return e.owesLocked(ctx, o.ID)
 }
 
-// ReadTask returns a task to its owner. Reading a final result counts as
-// delivered, unless another turn still has to answer somebody with it.
 func (e *Engine) ReadTask(ctx context.Context, botID, groupID, id string) (domain.Task, error) {
 	t, err := e.ownTask(ctx, botID, id)
 	if err != nil {
@@ -344,7 +321,6 @@ func (e *Engine) ownTask(ctx context.Context, botID, id string) (domain.Task, er
 	return t, nil
 }
 
-// dropWake hides a wake-up that has nothing to bring any more.
 func (e *Engine) dropWake(ctx context.Context, in *input) {
 	if it, err := e.Store.Item(ctx, in.itemID); err == nil {
 		it.Status = domain.ItemCancelled

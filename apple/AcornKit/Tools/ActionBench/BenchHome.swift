@@ -3,20 +3,14 @@ import AcornKit
 import BenchKit
 import Foundation
 
-/// A server in memory with the size of a well used home: 40 bots with long
-/// threads, requests, 120 notes, and the fixtures for all other pages. Each
-/// answer takes as long as over a good phone connection, and what a real
-/// server says by the live connection comes through `onEvent`.
 nonisolated final class BenchHome: HTTPTransport, @unchecked Sendable {
     static let latency = Double(BenchSettings.value("BENCH_LATENCY_MS") ?? "") ?? 40
     static let botCount = 40
 
-    /// The last line of a thread, to know its end when it is on screen.
     static func lastLine(_ thread: String) -> String { "This is the end of \(thread)." }
     static func botId(_ i: Int) -> String { "bot_b\(i)" }
     static func threadId(_ i: Int) -> String { "thr_b\(i)" }
 
-    /// Events of the live connection, given on the main thread.
     @MainActor static var onEvent: ((ServerEvent) -> Void)?
 
     private let lock = NSLock()
@@ -49,12 +43,9 @@ nonisolated final class BenchHome: HTTPTransport, @unchecked Sendable {
         }
     }
 
-    // MARK: What happens there
-
     func items(_ thread: String) -> [Item] { lock.withLock { threads[thread] ?? [] } }
     func append(_ item: Item) { lock.withLock { threads[item.threadId, default: []].append(item) } }
 
-    /// A bot asks for permission: the request and its card in the thread.
     func ask(bot i: Int, _ n: Int) -> (ApprovalRequest, Item) {
         let thread = Self.threadId(i), id = "apr_\(i)_\(n)"
         let seq = (items(thread).last?.seq ?? 0) + 1
@@ -73,8 +64,6 @@ nonisolated final class BenchHome: HTTPTransport, @unchecked Sendable {
     }
 
     private func tell(_ event: ServerEvent) async { await MainActor.run { Self.onEvent?(event) } }
-
-    // MARK: Requests
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await Task.sleep(for: .milliseconds(Self.latency))

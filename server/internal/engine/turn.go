@@ -21,20 +21,16 @@ import (
 	"acorn/internal/usage"
 )
 
-// turnEnd says how a turn ended.
 type turnEnd int
 
 const (
-	turnNotRun    turnEnd = iota // it never began
-	turnCompleted                // the brain came to its end
-	turnFailed                   // an error ended it
-	turnStopped                  // the user or the brain broke it off
-	// turnCut: the stop of the server ended it. It stays a running turn in the
-	// store, so that the next start goes on with it (restart.go).
+	turnNotRun turnEnd = iota
+	turnCompleted
+	turnFailed
+	turnStopped
 	turnCut
 )
 
-// status is the word that the store and the clients have for the end.
 func (e turnEnd) status() domain.TurnStatus {
 	switch e {
 	case turnCompleted:
@@ -45,11 +41,8 @@ func (e turnEnd) status() domain.TurnStatus {
 	return domain.TurnCancelled
 }
 
-// errNoRecord: a turn that the store does not know is not found by a restart,
-// so no brain works in it.
 var errNoRecord = errors.New("the turn could not be saved, so the bot did not start")
 
-// runTurn runs one input to completion.
 func (a *actor) runTurn(in *input) {
 	var out turnOutcome
 	defer func() { in.finish(out) }()
@@ -62,7 +55,7 @@ func (a *actor) runTurn(in *input) {
 	start := a.e.cfg.Now()
 	t, err := a.openTurn(ctx, stop, &bot, in, start)
 	if a.isChat() && a.e.cfg.FreeAfter > 0 {
-		defer time.AfterFunc(a.e.cfg.FreeAfter, a.publishStatus).Stop() // BotStatus.Free
+		defer time.AfterFunc(a.e.cfg.FreeAfter, a.publishStatus).Stop()
 	}
 	var res runtime.TurnResult
 	if err == nil {
@@ -73,52 +66,45 @@ func (a *actor) runTurn(in *input) {
 	a.afterTurn(bot, in, t, out)
 }
 
-// botFor is the bot as this session runs it for the input: with the thread it
-// writes into and the brain that works. It is false when there is nothing to
-// run (any more).
 func (a *actor) botFor(in *input) (domain.Bot, bool) {
 	e, ctx := a.e, a.ctx
 	bot, err := e.Store.Bot(ctx, a.BotID)
 	if err != nil {
-		return bot, false // bot deleted
+		return bot, false
 	}
 	if a.GroupID() != "" {
-		// A session in a group writes into the group's thread.
 		g, err := e.Store.Group(ctx, a.GroupID())
 		if err != nil || !g.Has(bot.ID) {
-			return bot, false // group deleted or bot no longer in it
+			return bot, false
 		}
 		bot.ThreadID = g.ThreadID
 	}
 	if a.Kind == domain.SessionSide {
 		s, err := e.Store.Side(ctx, a.ID)
 		if err != nil {
-			return bot, false // closed
+			return bot, false
 		}
 		bot.ThreadID = s.ThreadID
 	}
 	if !a.takeUp(ctx, in) {
 		e.endUnstartedRun(in)
-		return bot, false // it was taken back
+		return bot, false
 	}
 	bot.Brain = a.brainFor(bot, in)
 	if a.TaskID() != "" {
 		if bot, err = e.taskBot(ctx, bot, a.TaskID()); err != nil {
-			return bot, false // task deleted
+			return bot, false
 		}
 	}
-	// Results that are tried again count, also when they were read before.
 	if in.kind == domain.TurnByTaskResults && (in.again == nil || len(in.results) == 0) {
 		if in.results = e.collectResults(ctx, bot, in); len(in.results) == 0 && !e.openWork(ctx, in, "") {
 			e.dropWake(ctx, in)
-			return bot, false // an earlier turn read them already
+			return bot, false
 		}
 	}
 	return bot, true
 }
 
-// openTurn books the turn and shows it. promptCtx ends when the turn is stopped.
-// The turn is open also when there is an error: then it only has to end.
 func (a *actor) openTurn(promptCtx context.Context, stop context.CancelFunc, bot *domain.Bot, in *input, start time.Time) (*turnState, error) {
 	e, ctx := a.e, a.ctx
 	turnID := in.turnID
@@ -142,7 +128,6 @@ func (a *actor) openTurn(promptCtx context.Context, stop context.CancelFunc, bot
 	permCtx, permStop := context.WithCancel(promptCtx)
 	host := &turnHost{a: a, bot: *bot, turnID: turnID, ctx: permCtx, tools: map[string]*toolCall{}}
 	if in.runID != "" {
-		// A routine may answer with the sentinel; it must never reach the user.
 		host.filter = &sentinelFilter{}
 		host.kept = e.isKept(in.routine)
 		if r := in.routine; r != nil {
@@ -160,20 +145,18 @@ func (a *actor) openTurn(promptCtx context.Context, stop context.CancelFunc, bot
 	a.state, a.detail, a.doing = domain.StateThinking, nil, ""
 	a.mu.Unlock()
 	if l, _ := e.tasks.peek(a.TaskID()); l.stopBy != "" {
-		a.cancelTurn() // StopTask came before there was a turn to stop
+		a.cancelTurn()
 	}
 	a.publishStatus()
 	e.logTurnStart(*bot, turnID, in)
 	e.Bus.Publish(events.TypeTurnStarted, map[string]any{"threadId": bot.ThreadID, "botId": bot.ID, "turnId": turnID, "trigger": in.kind,
 		"inputItemId": in.itemID, "forUser": !in.origin.Owes()})
 	a.sayTakeUp(ctx, *bot, turnID, in)
-	go a.keepFree() // messages can wait behind it already
+	go a.keepFree()
 	a.markInput(ctx, *bot, in, turnID)
 	return t, unsaved
 }
 
-// startItem takes the message that starts the turn out of the queue of the
-// thread. In a group several turns answer one message; the first one starts it.
 func (a *actor) startItem(ctx context.Context, in *input, turnID string) {
 	if in.itemID == "" {
 		return
@@ -188,9 +171,8 @@ func (a *actor) startItem(ctx context.Context, in *input, turnID string) {
 		it.Data, it.Text = domain.MustJSON(d), domain.Ptr(resultsLine(d))
 	}
 	if in.kind == domain.TurnByUser || in.kind == domain.TurnByGroup || in.kind == domain.TurnByTaskResults {
-		// A message that waited shows where its turn starts.
 		if moved, _ := a.e.Store.MoveItemToEnd(ctx, &it); moved {
-			in.seq = it.Seq // the handoff takes everything before it
+			in.seq = it.Seq
 		}
 	}
 	if err := a.e.Writer.Update(ctx, &it); err != nil {
@@ -198,7 +180,6 @@ func (a *actor) startItem(ctx context.Context, in *input, turnID string) {
 	}
 }
 
-// endOf says how the turn ended.
 func (a *actor) endOf(t *turnState, res runtime.TurnResult, err error) turnOutcome {
 	byHand := a.stopped(t)
 	down := a.ctx.Err() != nil
@@ -218,21 +199,17 @@ func (a *actor) endOf(t *turnState, res runtime.TurnResult, err error) turnOutco
 	return out
 }
 
-// closeTurn writes the end of the turn, books what it read and shows the bot
-// as idle. It completes the answer of the outcome.
 func (a *actor) closeTurn(bot domain.Bot, in *input, t *turnState, stopReason string, out *turnOutcome, start time.Time) {
 	e, host := a.e, t.host
 	ctx := a.ctx
 	if out.end != turnCut {
-		ctx = context.WithoutCancel(ctx) // it did end; a stop of the server now changes nothing
+		ctx = context.WithoutCancel(ctx)
 	}
 	host.finish(out.end == turnStopped || out.end == turnCut)
 	if a.isFront() {
-		// The chat goes on with what was said here.
 		e.Approvals.PassMarks(ctx, a.Session, domain.ChatSession(bot.ID), bot.ID)
 	}
 	if u := host.turnUsage(); u != nil {
-		// Also for failed turns: the calls before the failure were paid for.
 		a.recordUsage(ctx, bot, t.id, in.routine, *u)
 	}
 
@@ -241,7 +218,7 @@ func (a *actor) closeTurn(bot domain.Bot, in *input, t *turnState, stopReason st
 	case turnFailed:
 		errText = out.err.Error()
 		a.turnFailed(ctx, bot, t, in, out.err)
-		a.closeRuntime() // it may be broken; the next turn starts fresh
+		a.closeRuntime()
 	case turnStopped:
 		a.writeSystem(ctx, bot, t.id, "info", "cancelled", "Stopped.")
 		host.writeSummary(ctx, e.cfg.Now().Sub(start), domain.ItemCancelled)
@@ -265,7 +242,6 @@ func (a *actor) closeTurn(bot domain.Bot, in *input, t *turnState, stopReason st
 
 	last := strings.TrimSpace(host.lastAssistantText())
 	if a.TaskID() != "" {
-		// The result is the last message, without remarks made on the way.
 		out.final = cmp.Or(last, out.final)
 	} else {
 		out.final = cmp.Or(out.final, last)
@@ -274,20 +250,26 @@ func (a *actor) closeTurn(bot domain.Bot, in *input, t *turnState, stopReason st
 			nothing, out.final = true, routines.NothingToReport
 		}
 		if out.end == turnCompleted && host.quiet && in.routine.Notify == domain.NotifyOnFindings && out.final != "" && !nothing {
-			// The run found something: its answer now counts as a new message.
 			host.unquietLast(ctx)
 		}
 	}
 
-	// Results count as read before the bot shows as idle. A turn that a stop
-	// of the server broke off has not read them.
+	a.settleResultsThenShowIdle(ctx, in, *out)
+	close(t.over)
+	a.publishStatus()
+	e.logTurnEnd(bot, t.id, out.end.status(), e.cfg.Now().Sub(start), out.err)
+	e.Bus.Publish(events.TypeTurnCompleted, map[string]any{"threadId": bot.ThreadID, "botId": bot.ID, "turnId": t.id,
+		"trigger": in.kind, "status": out.end.status(), "inputItemId": in.itemID})
+}
+
+func (a *actor) settleResultsThenShowIdle(ctx context.Context, in *input, out turnOutcome) {
 	down := a.ctx.Err() != nil
 	read := out.end == turnCompleted || out.end == turnStopped && !down
 	if in.kind == domain.TurnByTaskResults && (read || out.end == turnFailed && !down && in.origin.Owes()) {
-		e.markDelivered(context.WithoutCancel(ctx), in.results)
+		a.e.markDelivered(context.WithoutCancel(ctx), in.results)
 	}
 	if read {
-		e.markDelivered(context.WithoutCancel(ctx), in.told)
+		a.e.markDelivered(context.WithoutCancel(ctx), in.told)
 	}
 
 	a.mu.Lock()
@@ -298,15 +280,8 @@ func (a *actor) closeTurn(bot domain.Bot, in *input, t *turnState, stopReason st
 		a.state, a.detail = domain.StateError, domain.Ptr(humanError(out.err))
 	}
 	a.mu.Unlock()
-	close(t.over)
-	a.publishStatus()
-	e.logTurnEnd(bot, t.id, out.end.status(), e.cfg.Now().Sub(start), out.err)
-	e.Bus.Publish(events.TypeTurnCompleted, map[string]any{"threadId": bot.ThreadID, "botId": bot.ID, "turnId": t.id,
-		"trigger": in.kind, "status": out.end.status(), "inputItemId": in.itemID})
 }
 
-// afterTurn hands the outcome to whoever waits for it: the owner of the task,
-// the routine, or the bot that asked.
 func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutcome) {
 	e, ctx := a.e, a.ctx
 	if a.isChat() || a.isFront() {
@@ -325,7 +300,7 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 	final, reason, sorry := out.final, "", ""
 	switch out.end {
 	case turnCut:
-		return // the next start goes on with it
+		return
 	case turnFailed:
 		reason = humanError(out.err)
 		sorry = "(I could not answer: " + reason + ")"
@@ -333,7 +308,7 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 		sorry = "(My turn was stopped before I could answer.)"
 	case turnCompleted:
 		if e.openWork(ctx, in, t.id) {
-			return // background tasks still work on it: the turn with their results answers
+			return
 		}
 		if a.RoutineID() != "" {
 			final = e.noteBeside(ctx, bot, in, t.host, final)
@@ -357,8 +332,6 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 	}
 }
 
-// stopReasonText tells the user why a turn that completed says no more ("" =
-// it came to its own end).
 func stopReasonText(r string) string {
 	switch r {
 	case runtime.StopMaxTokens:
@@ -371,7 +344,6 @@ func stopReasonText(r string) string {
 	return ""
 }
 
-// prompt makes sure a runtime runs and sends the turn.
 func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnState) (runtime.TurnResult, error) {
 	if err := a.ensureRuntime(ctx, bot); err != nil {
 		return runtime.TurnResult{}, &brainError{err: err, brain: bot.Brain}
@@ -380,12 +352,12 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 	t.rt = a.rt
 	cancelled := t.cancelled
 	a.mu.Unlock()
-	a.publishStatus() // canSteer is known now
+	a.publishStatus()
 	if cancelled {
 		return runtime.TurnResult{StopReason: runtime.StopCancelled}, nil
 	}
 	if in.kind == domain.TurnByGroup {
-		in.groupFresh = !a.rtHolds // a new session gets the longer stretch of the group
+		in.groupFresh = !a.rtHolds
 	}
 	in.taskFresh = !a.rtHolds
 	if a.isChat() && !isSlashCommand(bot, in) {
@@ -409,7 +381,7 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 	}
 	upTo := in.seq
 	if in.again != nil {
-		upTo = 0 // what happened since the message came belongs to it
+		upTo = 0
 	}
 	switch {
 	case a.rtHolds:
@@ -423,12 +395,8 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 	case a.Kind == domain.SessionSide:
 		req.Handoff = a.e.sideHandoff(ctx, bot, upTo)
 	case a.RoutineID() != "":
-		// A run beside the chat starts from its prompt alone.
 	case a.GroupID() != "":
-		// A group turn carries the group's recent messages itself.
 	case isSlashCommand(bot, in):
-		// A slash command must reach the agent unchanged; the handoff waits
-		// for the next turn.
 		t.noHandoff = true
 	default:
 		a.markTranscript(ctx, bot)
@@ -437,8 +405,6 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 			req.Content[0].Text = a.e.freshNote(ctx, bot) + req.Content[0].Text
 		}
 	}
-	// Known from the start of the turn: a message that joins it must not tell the
-	// same reactions again.
 	a.e.setReactionsTold(ctx, told.key, told.upTo)
 	res, err := a.rt.Prompt(ctx, req)
 	if err != nil {
@@ -458,12 +424,11 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 	return res, err
 }
 
-// maxDenialFollowUps bounds the follow-up prompts of one turn.
 const maxDenialFollowUps = 3
 
 type denialNote struct {
 	title, note string
-	check       bool // the safety check said no, not the user
+	check       bool
 }
 
 func denialFollowUp(notes []denialNote) string {
@@ -502,7 +467,7 @@ func humanError(err error) string {
 	text := err.Error()
 	var re *acp.RPCError
 	if errors.As(err, &re) {
-		text = re.Text() // without codes and raw data
+		text = re.Text()
 	}
 	var be *brainError
 	if errors.As(err, &be) {
@@ -523,62 +488,53 @@ func (a *actor) writeSystem(ctx context.Context, bot domain.Bot, turnID, level, 
 	_ = a.e.Writer.Create(ctx, &it)
 }
 
-// --- turnHost: runtime events -> items ---
-
 const flushEvery = 750 * time.Millisecond
 
 type turnHost struct {
 	a      *actor
 	bot    domain.Bot
 	turnID string
-	ctx    context.Context // permission waits
+	ctx    context.Context
 
 	mu        sync.Mutex
-	cur       *domain.Item // streaming assistant/thinking item
+	cur       *domain.Item
 	curText   strings.Builder
 	lastFlush time.Time
-	lastText  string // text of the last assistant message
+	lastText  string
 	tools     map[string]*toolCall
 	toolOrder []string
 	plan      *domain.Item
 	usage     *domain.UsageTotal
-	rusage    *runtime.Usage // all the runtime reported, for the usage records
+	rusage    *runtime.Usage
 	toolCalls int
 
-	// Routine turns: filter removes the NOTHING_TO_REPORT sentinel from the
-	// answer; held is answer text that does not say anything yet (no item is
-	// made for it); quiet marks the answers so that they do not count as
-	// unread until the run turns out to have a finding.
 	filter   *sentinelFilter
 	held     string
 	quiet    bool
-	kept     bool                  // a run Acorn keeps itself (kept.go): nobody is asked
-	lastItem *domain.Item          // the last assistant message with text
-	routine  *domain.AnswerRoutine // set for a run beside the chat
+	kept     bool
+	lastItem *domain.Item
+	routine  *domain.AnswerRoutine
 
-	compacting *domain.Item // the compaction that runs now
+	compacting *domain.Item
 
-	writeFailed bool // logged already (wrote)
+	writeFailed bool
 
-	denials []denialNote                   // notes of denials the model has not seen yet
-	marked  map[string]bool                // outside sources noted in this turn (safety.go)
-	refused map[string]bool                // tool calls that were not allowed: they read nothing
-	steps   map[string]domain.ToolCallData // calls of subagents, which have no item (stopwork.go)
+	denials []denialNote
+	marked  map[string]bool
+	refused map[string]bool
+	steps   map[string]domain.ToolCallData
 }
 
-// toolCall is a call of a tool with its item in the thread.
 type toolCall struct {
 	item *domain.Item
 	data domain.ToolCallData
 }
 
-// save writes the state of a call into its item. Call with h.mu held.
-func (h *turnHost) save(c *toolCall) {
+func (h *turnHost) saveLocked(c *toolCall) {
 	c.item.Data = domain.MustJSON(c.data)
-	h.wrote(h.a.e.Writer.Update(h.bg(), c.item))
+	h.wroteLocked(h.a.e.Writer.Update(h.bg(), c.item))
 }
 
-// toolSucceeded reports whether a call of the tool completed in this turn.
 func (h *turnHost) toolSucceeded(server, tool string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -604,7 +560,6 @@ func (h *turnHost) takeDenialNotes() []denialNote {
 	return n
 }
 
-// unquietLast makes the last answer of a quiet turn a normal message.
 func (h *turnHost) unquietLast(ctx context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -612,10 +567,9 @@ func (h *turnHost) unquietLast(ctx context.Context) {
 		return
 	}
 	h.lastItem.Data = h.answerData(false)
-	h.wrote(h.a.e.Writer.Promote(context.WithoutCancel(ctx), h.lastItem))
+	h.wroteLocked(h.a.e.Writer.Promote(context.WithoutCancel(ctx), h.lastItem))
 }
 
-// rewriteLast changes the text of the last answer.
 func (h *turnHost) rewriteLast(ctx context.Context, text string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -623,12 +577,10 @@ func (h *turnHost) rewriteLast(ctx context.Context, text string) {
 		return
 	}
 	h.lastText, h.lastItem.Text = text, &text
-	h.wrote(h.a.e.Writer.Update(context.WithoutCancel(ctx), h.lastItem))
+	h.wroteLocked(h.a.e.Writer.Update(context.WithoutCancel(ctx), h.lastItem))
 }
 
-// wrote reports whether a write to the thread worked, and logs the first one of
-// the turn that did not. Call with h.mu held.
-func (h *turnHost) wrote(err error) bool {
+func (h *turnHost) wroteLocked(err error) bool {
 	if err != nil && !h.writeFailed {
 		h.writeFailed = true
 		h.a.e.Log.Error("engine: the thread misses a part of a turn", "turn", h.turnID, "err", err)
@@ -638,9 +590,6 @@ func (h *turnHost) wrote(err error) bool {
 
 func (h *turnHost) bg() context.Context { return context.WithoutCancel(h.ctx) }
 
-// breakText ends the text item that streams now, so that what the bot
-// writes next shows as a new item (below a message steered into the turn).
-// then runs while no item can be written.
 func (h *turnHost) breakText(then func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -650,7 +599,6 @@ func (h *turnHost) breakText(then func()) {
 	}
 }
 
-// Emit implements runtime.Host.
 func (h *turnHost) Emit(ev runtime.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -662,12 +610,11 @@ func (h *turnHost) Emit(ev runtime.Event) {
 		h.closeText(ctx, domain.ItemDone)
 		h.tool(ctx, ev)
 	case runtime.SubagentCall:
-		h.subagentCall(ctx, ev.Call)
+		h.subagentCallLocked(ctx, ev.Call)
 	case runtime.Plan:
 		h.setPlan(ctx, ev)
 	case runtime.Usage:
 		if ev.Source != "" {
-			// Not part of the turn (a summary for a handoff).
 			h.a.recordUsage(ctx, h.bot, "", nil, ev)
 			return
 		}
@@ -675,7 +622,7 @@ func (h *turnHost) Emit(ev runtime.Event) {
 			h.rusage = &runtime.Usage{}
 		}
 		h.rusage.Add(ev)
-		h.usage = &domain.UsageTotal{InputTokens: h.rusage.InputTokens, OutputTokens: h.rusage.OutputTokens}
+		h.usage = &domain.UsageTotal{InputTokens: h.rusage.InputTokensWithCache, OutputTokens: h.rusage.OutputTokens}
 	case runtime.Compaction:
 		h.closeText(ctx, domain.ItemDone)
 		h.compaction(ctx, ev)
@@ -687,7 +634,7 @@ func (h *turnHost) Emit(ev runtime.Event) {
 		}
 		it := domain.Item{ThreadID: h.bot.ThreadID, TurnID: &h.turnID, Kind: domain.KindSystem, Author: threads.SystemAuthor(),
 			Status: domain.ItemDone, Text: domain.Ptr(ev.Text), Data: domain.MustJSON(domain.SystemData{Level: level})}
-		h.wrote(h.a.e.Writer.Create(ctx, &it))
+		h.wroteLocked(h.a.e.Writer.Create(ctx, &it))
 	}
 }
 
@@ -700,7 +647,7 @@ func (h *turnHost) text(ctx context.Context, ev runtime.TextDelta) {
 		kind = domain.KindThinking
 	}
 	if kind != domain.KindAssistantMessage {
-		h.flushHeld(ctx) // may start an answer item, which is closed next
+		h.flushHeld(ctx)
 	}
 	if h.cur != nil && h.cur.Kind != kind {
 		h.closeText(ctx, domain.ItemDone)
@@ -708,8 +655,6 @@ func (h *turnHost) text(ctx context.Context, ev runtime.TextDelta) {
 	h.write(ctx, kind, ev.Text)
 }
 
-// flushHeld ends a stretch of filtered answer text: what the filter held
-// back is shown if it says something, and dropped otherwise.
 func (h *turnHost) flushHeld(ctx context.Context) {
 	if h.filter == nil {
 		return
@@ -729,14 +674,10 @@ func (h *turnHost) flushHeld(ctx context.Context) {
 	h.held = ""
 }
 
-// write adds text of one kind to the thread. In a routine turn the answer
-// goes through the sentinel filter first.
 func (h *turnHost) write(ctx context.Context, kind domain.ItemKind, text string) {
 	if kind == domain.KindAssistantMessage && h.filter != nil {
 		text = h.filter.Write(text)
 		if h.cur == nil {
-			// No item yet: wait until the answer says something, so that a
-			// bare sentinel (with quotes or a full stop) leaves no message.
 			h.held += text
 			if !hasContent(h.held) {
 				return
@@ -755,7 +696,7 @@ func (h *turnHost) write(ctx context.Context, kind domain.ItemKind, text string)
 		}
 		it := &domain.Item{ThreadID: h.bot.ThreadID, TurnID: &h.turnID, Kind: kind, Author: author,
 			Status: domain.ItemStreaming, Text: domain.Ptr(text), Data: data}
-		if !h.wrote(h.a.e.Writer.Create(ctx, it)) {
+		if !h.wroteLocked(h.a.e.Writer.Create(ctx, it)) {
 			return
 		}
 		h.cur = it
@@ -773,11 +714,10 @@ func (h *turnHost) write(ctx context.Context, kind domain.ItemKind, text string)
 	h.append(ctx, text)
 }
 
-// append adds text to the streaming item (or starts an answer with it).
 func (h *turnHost) append(ctx context.Context, text string) {
 	if h.cur == nil {
 		f := h.filter
-		h.filter = nil // text is already filtered
+		h.filter = nil
 		h.write(ctx, domain.KindAssistantMessage, text)
 		h.filter = f
 		return
@@ -787,12 +727,11 @@ func (h *turnHost) append(ctx context.Context, text string) {
 	if time.Since(h.lastFlush) > flushEvery {
 		h.cur.Text = domain.Ptr(h.curText.String())
 		h.cur.UpdatedAt = domain.Now()
-		h.wrote(h.a.e.Store.SaveItem(ctx, h.cur)) // no event: clients have the deltas
+		h.wroteLocked(h.a.e.Store.SaveItem(ctx, h.cur))
 		h.lastFlush = time.Now()
 	}
 }
 
-// closeText ends the streaming text item.
 func (h *turnHost) closeText(ctx context.Context, status domain.ItemStatus) {
 	h.flushHeld(ctx)
 	if h.cur == nil {
@@ -800,7 +739,7 @@ func (h *turnHost) closeText(ctx context.Context, status domain.ItemStatus) {
 	}
 	text := h.curText.String()
 	if h.filter != nil && h.cur.Kind == domain.KindAssistantMessage {
-		text = strings.TrimRight(text, " \t\r\n") // what stood before a removed sentinel
+		text = strings.TrimRight(text, " \t\r\n")
 	}
 	h.cur.Text = domain.Ptr(text)
 	h.cur.Status = status
@@ -808,7 +747,7 @@ func (h *turnHost) closeText(ctx context.Context, status domain.ItemStatus) {
 		h.lastText = text
 		h.lastItem = h.cur
 	}
-	h.wrote(h.a.e.Writer.Update(ctx, h.cur))
+	h.wroteLocked(h.a.e.Writer.Update(ctx, h.cur))
 	h.cur = nil
 	h.curText.Reset()
 }
@@ -840,7 +779,6 @@ func normalizeToolKind(tc runtime.ToolCall) string {
 	return k
 }
 
-// tool creates or updates a tool_call item (zero fields = unchanged).
 func (h *turnHost) tool(ctx context.Context, tc runtime.ToolCall) {
 	c, ok := h.tools[tc.ID]
 	if !ok {
@@ -877,12 +815,12 @@ func (h *turnHost) tool(ctx context.Context, tc runtime.ToolCall) {
 	if d.Title == "" {
 		d.Title = domain.Deref(d.Tool)
 	}
-	h.timing(d, tc)
+	h.timingLocked(d, tc)
 	h.markTool(*d, false)
 	if !ok {
 		c.item = &domain.Item{ThreadID: h.bot.ThreadID, TurnID: &h.turnID, Kind: domain.KindToolCall, Author: threads.BotAuthor(h.bot),
 			Status: callItemStatus(*d), Text: domain.Ptr(d.Title), Data: domain.MustJSON(d)}
-		if !h.wrote(h.a.e.Writer.Create(ctx, c.item)) {
+		if !h.wroteLocked(h.a.e.Writer.Create(ctx, c.item)) {
 			return
 		}
 		h.tools[tc.ID] = c
@@ -900,11 +838,9 @@ func (h *turnHost) tool(ctx context.Context, tc runtime.ToolCall) {
 	open := c.item.Status == domain.ItemStreaming
 	c.item.Status, c.item.Text = callItemStatus(*d), domain.Ptr(d.Title)
 	if open && tc.Status == "failed" && h.ctx.Err() != nil {
-		// The stop of the turn killed it: nobody knows how far it came
-		// (see workDone.add).
 		c.item.Status = domain.ItemCancelled
 	}
-	h.save(c)
+	h.saveLocked(c)
 }
 
 func (h *turnHost) setPlan(ctx context.Context, p runtime.Plan) {
@@ -916,16 +852,15 @@ func (h *turnHost) setPlan(ctx context.Context, p runtime.Plan) {
 	if h.plan == nil {
 		h.plan = &domain.Item{ThreadID: h.bot.ThreadID, TurnID: &h.turnID, Kind: domain.KindPlan, Author: threads.BotAuthor(h.bot),
 			Status: domain.ItemStreaming, Data: data}
-		if !h.wrote(h.a.e.Writer.Create(ctx, h.plan)) {
+		if !h.wroteLocked(h.a.e.Writer.Create(ctx, h.plan)) {
 			h.plan = nil
 		}
 		return
 	}
 	h.plan.Data = data
-	h.wrote(h.a.e.Writer.Update(ctx, h.plan))
+	h.wroteLocked(h.a.e.Writer.Update(ctx, h.plan))
 }
 
-// finish closes everything still streaming at the end of the turn.
 func (h *turnHost) finish(cancelled bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -946,26 +881,24 @@ func (h *turnHost) finish(cancelled bool) {
 			c.data.Status, c.item.Status = "failed", domain.ItemCancelled
 		}
 		closeWork(&c.data, cancelled)
-		h.save(c)
+		h.saveLocked(c)
 	}
 	for _, d := range h.steps {
 		h.markTool(d, true)
 	}
 	if h.plan != nil {
 		h.plan.Status = domain.ItemDone
-		h.wrote(h.a.e.Writer.Update(ctx, h.plan))
+		h.wroteLocked(h.a.e.Writer.Update(ctx, h.plan))
 	}
 }
 
-// writeSummary closes a turn in the thread. A turn the user stopped has the
-// status cancelled, so that clients do not show it as finished.
 func (h *turnHost) writeSummary(ctx context.Context, d time.Duration, status domain.ItemStatus) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	data := domain.TurnSummaryData{DurationMs: d.Milliseconds(), ToolCalls: h.toolCalls, Brain: h.bot.Brain, Usage: h.usage}
 	it := domain.Item{ThreadID: h.bot.ThreadID, TurnID: &h.turnID, Kind: domain.KindTurnSummary, Author: threads.SystemAuthor(),
 		Status: status, Data: domain.MustJSON(data)}
-	h.wrote(h.a.e.Writer.Create(ctx, &it))
+	h.wroteLocked(h.a.e.Writer.Create(ctx, &it))
 }
 
 func (h *turnHost) turnUsage() *runtime.Usage {
@@ -978,7 +911,6 @@ func (h *turnHost) turnUsage() *runtime.Usage {
 	return &u
 }
 
-// recordUsage stores token use of the bot's brain.
 func (a *actor) recordUsage(ctx context.Context, bot domain.Bot, turnID string, r *domain.Routine, u runtime.Usage) {
 	if u.SessionCostUSD > 0 && a.resumes() {
 		_ = a.e.Store.SetSessionCost(context.WithoutCancel(ctx), bot.ID, a.storedAs(a.rtBrain), u.SessionCostUSD)
@@ -996,12 +928,10 @@ func (h *turnHost) lastAssistantText() string {
 	return h.lastText
 }
 
-// RequestPermission implements runtime.Host: the approvals engine decides.
 func (h *turnHost) RequestPermission(ctx context.Context, req runtime.PermissionRequest) runtime.PermissionDecision {
 	tc := req.ToolCall
 	h.mu.Lock()
 	if req.Subagent != "" {
-		// A step of a subagent: it shows there, not as an item of its own.
 		h.closeText(h.bg(), domain.ItemDone)
 	} else if _, ok := h.tools[tc.ID]; !ok || tc.ID == "" {
 		if tc.ID == "" {
@@ -1027,8 +957,6 @@ func (h *turnHost) RequestPermission(ctx context.Context, req runtime.Permission
 	return h.permit(ctx, d, req.Options, false)
 }
 
-// permit decides about a tool call of this turn. told: the agent reads the
-// note of a denial itself, so it needs no message about it.
 func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []runtime.PermissionOption, told bool) (out runtime.PermissionDecision) {
 	allowed := false
 	defer func() {
@@ -1042,19 +970,14 @@ func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []
 		}
 	}()
 
-	// Acorn's own tools and the connection gateway check approvals
-	// themselves; asking here too would ask the user twice.
 	server := domain.Deref(d.Server)
 	if server == "acorn" || h.a.e.isGatewayServer(h.bg(), h.bot, server) {
 		allowed = true
 		return pickOption(options, true)
 	}
-	// A run that Acorn keeps has only Acorn's tools; nobody is there to ask.
 	if h.kept {
 		return pickOption(options, false)
 	}
-	// Bot permissions come before rules. They are read anew: what the user turns
-	// off during a turn is off for the rest of it.
 	bot, err := h.a.e.Store.Bot(h.bg(), h.bot.ID)
 	if err != nil {
 		h.a.e.Log.Error("engine: read what a bot may do", "bot", h.bot.ID, "err", err)
@@ -1095,7 +1018,7 @@ func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []
 		dec = h.a.e.checkAction(merged, h.bot, h.a.Session, d, areq)
 	}
 	if dec.Allowed && h.a.e.cfg.Now().Sub(asked) > time.Second {
-		h.restart(d.ToolCallID) // the time it waited for an answer is not run time
+		h.restart(d.ToolCallID)
 	}
 	if !dec.Allowed && (dec.Outcome == approvals.OutcomeCancelled || merged.Err() != nil) {
 		return runtime.PermissionDecision{Cancelled: true}
@@ -1110,7 +1033,6 @@ func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []
 		return h.refuse(out, firstOf(d.Title, areq.Preview, "the action"), text, told, true)
 	}
 	if note := strings.TrimSpace(dec.Answer); !dec.Allowed && note != "" && dec.RequestID != "" {
-		// The user wrote something with the denial: the model must see it.
 		if told {
 			note = "The user denied this and wrote: " + note
 		}
@@ -1119,8 +1041,6 @@ func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []
 	return out
 }
 
-// refuse gives a denial its note. told: the agent reads it by itself. check:
-// the words are Acorn's and not the user's.
 func (h *turnHost) refuse(out runtime.PermissionDecision, title, note string, told, check bool) runtime.PermissionDecision {
 	out.Note, out.FromAcorn = note, check
 	if !told {
@@ -1131,10 +1051,6 @@ func (h *turnHost) refuse(out runtime.PermissionDecision, title, note string, to
 	return out
 }
 
-// checkAction asks the approvals about an action of a session. What the files
-// hold that a command starts is part of the question, because the command runs
-// them at once. While the check or the user thinks, another call of the bot can
-// write into one of them, so a yes counts only for files that are still the same.
 func (e *Engine) checkAction(ctx context.Context, bot domain.Bot, session domain.Session, d domain.ToolCallData, req approvals.Request) approvals.Decision {
 	bg := context.WithoutCancel(ctx)
 	starts := d.Kind == "execute" && !approvals.OnlyReads(req.Preview)
@@ -1172,7 +1088,6 @@ func firstOf(vs ...string) string {
 	return ""
 }
 
-// pickOption maps an allow/deny decision to one of the runtime's options.
 func pickOption(opts []runtime.PermissionOption, allow bool) runtime.PermissionDecision {
 	want := []string{"reject_once", "reject_always"}
 	if allow {
@@ -1194,14 +1109,12 @@ func pickOption(opts []runtime.PermissionOption, allow bool) runtime.PermissionD
 	return runtime.PermissionDecision{}
 }
 
-// mergeCtx is cancelled when either context ends.
 func mergeCtx(a, b context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(a)
 	stop := context.AfterFunc(b, cancel)
 	return ctx, func() { stop(); cancel() }
 }
 
-// setStateAsync changes the state without blocking the caller on events.
 func (a *actor) setStateAsync(state domain.BotState, doing string) {
 	a.mu.Lock()
 	changed := a.state != state || a.doing != doing
@@ -1212,7 +1125,6 @@ func (a *actor) setStateAsync(state domain.BotState, doing string) {
 	}
 }
 
-// setDoing changes what a busy bot does and leaves its state alone.
 func (a *actor) setDoing(doing string) {
 	a.mu.Lock()
 	changed := a.doing != doing
@@ -1223,7 +1135,6 @@ func (a *actor) setDoing(doing string) {
 	}
 }
 
-// doingOf is the picture for a tool call of that kind.
 func doingOf(kind string) string {
 	switch kind {
 	case "read", "search", "fetch":

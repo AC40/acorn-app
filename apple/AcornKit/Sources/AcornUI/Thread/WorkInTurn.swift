@@ -1,10 +1,5 @@
 import SwiftUI
 
-// A long command and an agent's own subagent inside a turn: how long they
-// have been at it, what they did, and a button to stop just them. (Acorn's
-// background tasks are something else, see Tasks/.)
-
-/// Counts while the work runs, then stays at what it took.
 struct WorkClock: View {
     var call: ToolCallData
 
@@ -18,7 +13,6 @@ struct WorkClock: View {
         }
     }
 
-    /// Short work needs no clock: only what takes a few seconds shows one.
     @ViewBuilder private func text(_ seconds: TimeInterval) -> some View {
         if seconds >= 3 {
             Text(TaskClock.format(seconds)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).monospacedDigit().fixedSize()
@@ -29,11 +23,9 @@ struct WorkClock: View {
 extension ToolCallData {
     var isRunning: Bool { status == .inProgress || status == .pending }
     var wasStopped: Bool { stopped == true || agent?.state == .stopped }
-    /// Failed by itself; what the user stopped did not fail.
     var hasFailed: Bool { status == .failed && !wasStopped }
 }
 
-/// Stops one command or subagent; the bot goes on with its turn.
 struct StopWorkButton: View {
     var item: Item
     var isAgent: Bool
@@ -47,7 +39,6 @@ struct StopWorkButton: View {
                 do {
                     try await store.api.stopWork(item: item.id)
                 } catch {
-                    // It ended by itself in the meantime: that is what was wanted.
                     if AcornError.from(error).code != "not_running" { store.report(error) }
                     asked = false
                 }
@@ -67,7 +58,6 @@ struct StopWorkButton: View {
     }
 }
 
-/// A subagent, opened: what it was asked, its steps and its answer.
 struct SubagentDetail: View {
     var agent: Subagent
     @State private var wholePrompt = false
@@ -116,7 +106,6 @@ struct SubagentDetail: View {
     }
 }
 
-/// A part of an opened step: a small title and what it is.
 struct LabeledSection<Content: View>: View {
     private let title: String
     private let content: Content
@@ -135,7 +124,6 @@ struct LabeledSection<Content: View>: View {
 }
 
 extension Subagent {
-    /// The second line of its row.
     var line: String {
         let count = stepCount == 0 ? nil : stepCount == 1 ? String(localized: "1 step") : String(localized: "\(stepCount) steps")
         let state: String? = switch self.state {
@@ -149,7 +137,6 @@ extension Subagent {
     }
 }
 
-/// The sign at the end of a step.
 struct ToolStatusIcon: View {
     var status: ToolCallStatus
     var stopped = false

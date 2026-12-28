@@ -18,65 +18,48 @@ import (
 	"acorn/internal/skills"
 )
 
-// offer is a file the user looks at. It stays here in between, so that what
-// was shown is what gets saved.
 type offer struct {
 	Import
 	contents contents
 }
 
-// Import is what a file holds, for the user to look at.
 type Import struct {
-	ID           string        `json:"id"`
-	Name         string        `json:"name"`
-	Role         string        `json:"role"`
-	Instructions string        `json:"instructions"`
-	Avatar       domain.Avatar `json:"avatar"`
-	// Brain is what the bot ran on; BrainReady says it is set up here too.
-	Brain      *domain.Brain `json:"brain"`
-	BrainReady bool          `json:"brainReady"`
-	// ApprovalPreset is what the bot gets: never looser than balanced.
-	ApprovalPreset domain.Preset `json:"approvalPreset"`
-	Loosened       bool          `json:"loosened"` // the file asked for a looser one
-	// Permissions are what the file asks for. The bot has only what the user turns on.
-	Permissions domain.BotPermissions `json:"permissions"`
-	Routines    []ImportRoutine       `json:"routines"`
-	Connections []Need                `json:"connections"`
-	Secrets     []Need                `json:"secrets"`
-	Pages       []ImportPage          `json:"pages"`
-	// Skills is an open skill import: its files are read with it.
-	Skills *skills.Import `json:"skills"`
-	// Notes are sentences about what was changed or cannot be used.
-	Notes []string `json:"notes"`
-	// Source says where the bot comes from.
-	Source Source `json:"source"`
-	// Memories are what the bot knew where it was. They are saved only when
-	// the user says so.
-	Memories []string `json:"memories"`
+	ID             string                `json:"id"`
+	Name           string                `json:"name"`
+	Role           string                `json:"role"`
+	Instructions   string                `json:"instructions"`
+	Avatar         domain.Avatar         `json:"avatar"`
+	Brain          *domain.Brain         `json:"brain"`
+	BrainReady     bool                  `json:"brainReady"`
+	ApprovalPreset domain.Preset         `json:"approvalPreset"`
+	Loosened       bool                  `json:"loosened"`
+	Permissions    domain.BotPermissions `json:"permissions"`
+	Routines       []ImportRoutine       `json:"routines"`
+	Connections    []Need                `json:"connections"`
+	Secrets        []Need                `json:"secrets"`
+	Pages          []ImportPage          `json:"pages"`
+	Skills         *skills.Import        `json:"skills"`
+	Notes          []string              `json:"notes"`
+	Source         Source                `json:"source"`
+	Memories       []string              `json:"memories"`
 }
 
-// ImportRoutine is a routine of the file. It is saved turned off.
 type ImportRoutine struct {
-	Name   string `json:"name"`
-	Prompt string `json:"prompt"`
-	When   string `json:"when"`
-	// Problem says why it cannot be saved ("" = it can).
+	Name    string `json:"name"`
+	Prompt  string `json:"prompt"`
+	When    string `json:"when"`
 	Problem string `json:"problem,omitempty"`
 
 	input domain.RoutineInput
 }
 
-// Need is a connection or a secret the bot works with.
 type Need struct {
-	Name string `json:"name"`
-	// ID is the one of this name that is here; nil = there is none yet.
-	ID *string `json:"id"`
-	// Asked: the file names it. Else it is one that every bot here may use.
-	Asked    bool `json:"asked"`
-	EveryBot bool `json:"everyBot"`
+	Name     string  `json:"name"`
+	ID       *string `json:"id"`
+	Asked    bool    `json:"asked"`
+	EveryBot bool    `json:"everyBot"`
 }
 
-// ImportPage is a page of the file.
 type ImportPage struct {
 	Name   string `json:"name"`
 	Title  string `json:"title"`
@@ -84,28 +67,23 @@ type ImportPage struct {
 	Size   int    `json:"size"`
 }
 
-// Install is what the user said yes to.
 type Install struct {
-	Name        string                `json:"name"` // "" = as in the file
+	Name        string                `json:"name"`
 	Brain       *domain.Brain         `json:"brain"`
 	Permissions domain.BotPermissions `json:"permissions"`
-	Connections []string              `json:"connections"` // ids
-	Secrets     []string              `json:"secrets"`     // ids
-	Skills      []string              `json:"skills"`      // names
-	Replace     []string              `json:"replace"`     // skills that may replace installed ones
+	Connections []string              `json:"connections"`
+	Secrets     []string              `json:"secrets"`
+	Skills      []string              `json:"skills"`
+	Replace     []string              `json:"replace"`
 	Routines    bool                  `json:"routines"`
 	Pages       bool                  `json:"pages"`
 	Memories    bool                  `json:"memories"`
 }
 
-// ErrNoImport: the file is not open any more.
 var ErrNoImport = errors.New("this import is no longer open")
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
-// Offer reads a file and says what is in it. Nothing is saved. The file is a
-// bot file of Acorn, the export of a Hermes agent, or a text with what a bot
-// said about itself.
 func (s *Service) Offer(ctx context.Context, data []byte) (Import, error) {
 	c, err := read(ctx, data)
 	if err != nil {
@@ -114,7 +92,6 @@ func (s *Service) Offer(ctx context.Context, data []byte) (Import, error) {
 	return s.offer(ctx, c)
 }
 
-// offer says what a bot from anywhere holds, and keeps it until the user decides.
 func (s *Service) offer(ctx context.Context, c contents) (Import, error) {
 	var err error
 	in := Import{ID: domain.NewID(), Notes: []string{}, Routines: []ImportRoutine{}, Connections: []Need{}, Secrets: []Need{}, Pages: []ImportPage{},
@@ -222,11 +199,8 @@ func (s *Service) offer(ctx context.Context, c contents) (Import, error) {
 	return in, nil
 }
 
-// maxMemories is how many things a bot brings along at most.
 const maxMemories = 200
 
-// known cleans what a bot knew: one line each, none twice, and nothing that
-// looks like a password or a key.
 func known(all []string, line func(string) string, notes *[]string) []string {
 	out, secrets, over := []string{}, 0, 0
 	for _, m := range all {
@@ -257,11 +231,8 @@ func plural(n int, one, more string) string {
 	return more
 }
 
-// count is "1 thing" or "3 things".
 func count(n int, what string) string { return fmt.Sprintf("%d %s", n, plural(n, what, what+"s")) }
 
-// hiddenInSkills names files with characters that do not show. They are
-// installed as they are, so the user must know.
 func hiddenInSkills(list []skills.FoundSkill) (notes []string) {
 	for _, sk := range list {
 		hiding := slices.DeleteFunc(slices.Clone(sk.Files), func(f skills.File) bool { return !f.Hides() })
@@ -306,9 +277,6 @@ func (s *Service) offerRoutine(ctx context.Context, r routine, text func(string)
 	return out, nil
 }
 
-// inFull says what a routine does beside its prompt. The few words of the
-// routines cut an address short, and what runs or is read by itself is not
-// hidden.
 func inFull(in domain.RoutineInput) (lines []string) {
 	add := func(when bool, line string) {
 		if when {
@@ -337,8 +305,6 @@ func inFull(in domain.RoutineInput) (lines []string) {
 	return lines
 }
 
-// offerNeeds matches names of the file with what is here, and adds the
-// connections that every bot may use: a new bot would have them at once.
 func (s *Service) offerNeeds(ctx context.Context, in *Import, c contents, line func(string) string) error {
 	conns, err := s.deps.Store.Connections(ctx)
 	if err != nil {
@@ -370,10 +336,8 @@ func (s *Service) offerNeeds(ctx context.Context, in *Import, c contents, line f
 	return nil
 }
 
-// Forget drops a file that the user does not want.
 func (s *Service) Forget(id string) { s.open.Drop(id) }
 
-// PageText is the content of a page of the file, to read before.
 func (s *Service) PageText(id, name string) (string, error) {
 	o, open := s.open.Get(id)
 	if !open {
@@ -385,9 +349,6 @@ func (s *Service) PageText(id, name string) (string, error) {
 	return o.contents.texts[name], nil
 }
 
-// Install makes the bot of a file, with what the user turned on and nothing
-// else. When a part fails there is no bot, and the file stays open: the user
-// can correct what was wrong and try again.
 func (s *Service) Install(ctx context.Context, id string, yes Install) (domain.Bot, error) {
 	o, open := s.open.Get(id)
 	if !open {
@@ -400,10 +361,8 @@ func (s *Service) Install(ctx context.Context, id string, yes Install) (domain.B
 	name := cmp.Or(strings.TrimSpace(yes.Name), o.Name)
 	in := domain.BotInput{Name: &name, Role: &o.Role, Instructions: &o.Instructions, Avatar: &o.Avatar, Brain: yes.Brain,
 		Permissions: &may, ApprovalPreset: &o.ApprovalPreset,
-		// An empty list, not nil: nil is every secret.
 		SecretIDs: domain.Some([]string{})}
 	return s.deps.Bots.CreateWith(ctx, in, func(botID string) error {
-		// Bots are made one after the other: a second press waited for the first.
 		if _, open := s.open.Get(id); !open {
 			return ErrNoImport
 		}
@@ -415,7 +374,6 @@ func (s *Service) Install(ctx context.Context, id string, yes Install) (domain.B
 	})
 }
 
-// check refuses before anything is written.
 func (s *Service) check(ctx context.Context, o *offer, yes Install) error {
 	if yes.Brain == nil {
 		return invalid("choose a brain for the bot")
@@ -450,8 +408,6 @@ func (s *Service) check(ctx context.Context, o *offer, yes Install) error {
 	return s.deps.Skills.CanInstall(o.Skills.ID, yes.Skills, yes.Replace)
 }
 
-// allowed is what the user said yes to. A client that knows only one switch
-// for the internet means what the file asks for.
 func allowed(asked, yes domain.BotPermissions) domain.BotPermissions {
 	switch {
 	case yes.Internet != "":
@@ -459,15 +415,12 @@ func allowed(asked, yes domain.BotPermissions) domain.BotPermissions {
 		yes.Internet, yes.Sites = asked.Internet, asked.Sites
 	case yes.Network:
 		yes.Internet = domain.InternetAll
-	default: // no, also for its commands
+	default:
 		yes.Internet = domain.InternetOff
 	}
 	return yes
 }
 
-// fill gives a new bot what the user turned on. What others have a part in
-// comes last: the skills, which stay when a later step fails, and then who may
-// use what.
 func (s *Service) fill(ctx context.Context, botID string, o *offer, yes Install) error {
 	if yes.Pages {
 		for _, p := range o.Pages {
@@ -479,7 +432,6 @@ func (s *Service) fill(ctx context.Context, botID string, o *offer, yes Install)
 	if yes.Memories && len(o.Memories) > 0 {
 		items := make([]memory.ImportItem, len(o.Memories))
 		for i, m := range o.Memories {
-			// It had them at hand in every chat where it was.
 			items[i] = memory.ImportItem{Text: m, Kind: domain.MemoryCore}
 		}
 		if _, err := s.deps.Memory.SaveImport(ctx, botID, items); err != nil {

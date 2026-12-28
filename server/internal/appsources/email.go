@@ -31,7 +31,7 @@ func (e email) read(ctx context.Context, _ string, c domain.EventConfig, old *me
 	}
 	return func(m *memory, now time.Time) []appevents.Event {
 		l := m.list("")
-		if l.Since.IsZero() { // the cursor already leaves out old mail
+		if l.Since.IsZero() {
 			l.Since = now
 		}
 		// The date in a mail can be anything: it must not decide what is old.

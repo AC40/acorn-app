@@ -1,14 +1,10 @@
 #if os(macOS)
 import Foundation
 
-/// Reads the Messages app's database (Messages has no script command to read);
-/// sends with AppleScript and then looks in the database whether it went out.
 public struct MessagesDatabase: MessageSource {
     let file: URL
     let scripts: any ScriptRunner
-    /// The name of a number or address, when the user shares contacts too.
     let name: @Sendable (String) async -> String?
-    /// How long to look for the result of a sent message.
     let watch: Duration
 
     public static var standardFile: URL { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Messages/chat.db") }
@@ -20,23 +16,18 @@ public struct MessagesDatabase: MessageSource {
         self.name = name
     }
 
-    /// Nanoseconds since 2001.
     private static func date(_ n: Int64) -> Date { Date(timeIntervalSinceReferenceDate: Double(n) / 1e9) }
-    /// The time comes from the model: a far year does not fit in 64 bits.
     private static func stamp(_ d: Date) -> Int64 {
         let n = d.timeIntervalSinceReferenceDate * 1e9
         return Int64(exactly: n.rounded()) ?? (n < 0 ? .min : .max)
     }
 
-    /// Real messages: no reactions, no "X named the group", nothing taken back.
     private static let real = "coalesce(m.item_type, 0) = 0 AND coalesce(m.associated_message_type, 0) NOT BETWEEN 1000 AND 3999 AND coalesce(m.date_retracted, 0) = 0"
 
     private static func body(_ r: Database.Row, text: Int32, attributed: Int32) -> String {
         let t = r.isNull(text) ? "" : r.text(text)
         return (t.isEmpty ? r.data(attributed).flatMap(TypedStream.string) ?? "" : t).replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
-
-    // MARK: Chats
 
     private struct Chat { var row: Int64; var last: Int64; var record: ChatRecord }
 
@@ -91,8 +82,6 @@ public struct MessagesDatabase: MessageSource {
 
     public func name(of address: String) async -> String { await name(address) ?? "" }
 
-    // MARK: Messages
-
     public func messages(chat: String, query: String, since: Date?, before: Date?, limit: Int, cursor: String) async throws -> (items: [MessageRecord], next: String) {
         let db = try Database(file), words = Words(query)
         var conditions = [Self.real], values: [Database.Value] = []
@@ -110,7 +99,7 @@ public struct MessagesDatabase: MessageSource {
             var m = MessageRecord(id: r.text(1), date: Self.date(r.int(2)))
             m.text = Self.body(r, text: 3, attributed: 4)
             if !words.isEmpty, !words.match([m.text]) { return true }
-            if found.last?.row == r.int(0) { return true } // the same message in two chats
+            if found.last?.row == r.int(0) { return true }
             m.fromUser = r.int(5) != 0
             if !m.fromUser { m.from.address = r.text(6) }
             m.chat = r.text(7)
@@ -135,8 +124,6 @@ public struct MessagesDatabase: MessageSource {
         return (found.map(\.message), more ? found.last.map { "\($0.date)-\($0.row)" } ?? "" : "")
     }
 
-    // MARK: Sending
-
     public func send(_ text: String, to recipient: MessageRecipient) async throws {
         let last = try Database(file).all("SELECT coalesce(max(ROWID), 0) FROM message") { $0.int(0) }.first ?? 0
         let target = switch recipient { case .chat(let id): [id, ""]; case .address(let address): ["", address] }
@@ -150,7 +137,6 @@ public struct MessagesDatabase: MessageSource {
             SELECT m.error, m.is_sent, c.guid, c.chat_identifier FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id
             WHERE m.ROWID > ? AND m.is_from_me = 1 ORDER BY m.ROWID DESC
             """, [.int(last)]) { (error: $0.int(0), sent: $0.int(1), chat: $0.text(2), address: $0.text(3)) }
-                // The user may write to somebody else at this moment.
                 .first { m in
                     switch recipient {
                     case .chat(let id): m.chat == id
@@ -166,13 +152,10 @@ public struct MessagesDatabase: MessageSource {
     }
 }
 
-/// The text of an archived attributed string (`attributedBody`), in the old
-/// "typedstream" format that Messages still writes.
 enum TypedStream {
     static func string(_ data: Data) -> String? {
         let b = [UInt8](data)
         guard let name = find("NSString", in: b) ?? find("NSMutableString", in: b) else { return nil }
-        // After the class comes "+" (a byte string), its length and its bytes.
         guard var i = b[name...].firstIndex(of: 0x2B) else { return nil }
         i += 1
         guard i < b.count else { return nil }

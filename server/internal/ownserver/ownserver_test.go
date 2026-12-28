@@ -22,7 +22,7 @@ func TestCheck(t *testing.T) {
 		{"93.184.216.34:443", false, nil},
 		{"93.184.216.34:80", true, ErrPlain},
 		{"192.168.1.5:80", true, nil},
-		{"100.101.1.2:8080", true, nil}, // a tailnet
+		{"100.101.1.2:8080", true, nil},
 		{"127.0.0.1:2586", true, nil},
 		{"169.254.169.254:80", true, ErrBlocked},
 		{"169.254.169.254:443", false, ErrBlocked},

@@ -16,7 +16,6 @@ public final class LockCover {
         self.lock = lock
     }
 
-    /// Follows the lock's state: registers itself again on each change.
     private func track() {
         withObservationTracking {
             _ = (lock.isLocked, lock.isCovered)
@@ -33,9 +32,7 @@ public final class LockCover {
 
     #if os(iOS)
     private var windows: [ObjectIdentifier: UIWindow] = [:]
-    /// A cover that stands for the lock screen, not only for the app switcher.
     private var showsLock = false
-    /// The windows behind the cover, whose contents no reader gets.
     private let silenced = NSHashTable<UIWindow>.weakObjects()
 
     public func start() {
@@ -50,7 +47,6 @@ public final class LockCover {
         }
         on(UIScene.willConnectNotification) { [weak self] in self?.update() }
         on(UIScene.didActivateNotification) { [weak self] in self?.update() }
-        // A window that opens behind the cover.
         on(UIWindow.didBecomeVisibleNotification) { [weak self] in self?.silence() }
         track()
     }
@@ -59,7 +55,6 @@ public final class LockCover {
         let covers = lock.isLocked || lock.isCovered
         guard covers else {
             for w in windows.values {
-                // Fades: the content was only covered, never gone.
                 UIView.animate(withDuration: 0.18) { w.alpha = 0 } completion: { _ in w.isHidden = true }
             }
             windows = [:]
@@ -84,7 +79,6 @@ public final class LockCover {
             w.isHidden = false
         }
         silence()
-        // VoiceOver goes on in the lock screen.
         if lock.isLocked, !showsLock { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         showsLock = lock.isLocked
     }
@@ -103,7 +97,6 @@ public final class LockCover {
         weak var window: NSWindow?
         var view: NSView
         var title: String
-        /// What was visible behind it.
         var hidden: [NSView] = []
     }
     private var covers: [ObjectIdentifier: Covered] = [:]
@@ -115,7 +108,6 @@ public final class LockCover {
             lock.returned()
             Task { await lock.unlockIfWanted() }
         }
-        // The screen went off or the Mac was locked while Acorn was in front.
         let workspace = NSWorkspace.shared.notificationCenter
         on(NSWorkspace.screensDidSleepNotification, workspace) { lock.left() }
         on(NSWorkspace.sessionDidResignActiveNotification, workspace) { lock.left() }
@@ -124,7 +116,6 @@ public final class LockCover {
                                (Notification.Name("com.apple.screenIsUnlocked"), DistributedNotificationCenter.default())] {
             on(name, center) { if NSApp.isActive { lock.returned() } }
         }
-        // A window that opens while Acorn is locked.
         on(NSWindow.didBecomeKeyNotification) { [weak self] in self?.update() }
         on(NSWindow.didUpdateNotification) { [weak self] in
             guard let self, self.lock.isLocked else { return }
@@ -148,13 +139,9 @@ public final class LockCover {
         for id in covers.keys { hideBehind(id) }
     }
 
-    /// Hides the window's content and its bars: the toolbar has the bot's name.
-    /// Again on each change, as the system and SwiftUI add views and set the
-    /// title. ⌘W and ⌘M work without the bars.
     private func hideBehind(_ id: ObjectIdentifier) {
         guard var c = covers[id], let window = c.window, let frame = c.view.superview else { return }
         var behind = frame.subviews.filter { $0 !== c.view }
-        // Popovers have a window of their own, over this one. (Sheets are covered themselves.)
         behind += (window.childWindows ?? []).filter { !$0.styleMask.contains(.titled) }.compactMap(\.contentView)
         for v in behind where !v.isHidden {
             v.isHidden = true
@@ -169,17 +156,13 @@ public final class LockCover {
 
     private static let title = "Acorn"
 
-    /// Covers one window, its title bar with the bot's name included.
     func cover(_ window: NSWindow) {
-        // The menu bar's small window locks itself (`MenuBarContent`), and
-        // the system's own panels show nothing of Acorn.
         guard window.styleMask.contains(.titled) || window.isSheet, !(window is NSOpenPanel), !(window is NSSavePanel),
               let frame = window.contentView?.superview else { return }
         let sheet = window.isSheet
         let host = NSHostingView(rootView: AppLockScreen(lock: lock, isCover: sheet).acornThemed().modifier(AppearanceFollower()))
         host.frame = frame.bounds
         host.autoresizingMask = [.width, .height]
-        // Its content takes no keys, no clicks and no VoiceOver, and keeps its state.
         window.makeFirstResponder(nil)
         covers[ObjectIdentifier(window)] = Covered(window: window, view: host, title: window.title)
         frame.addSubview(host, positioned: .above, relativeTo: nil)
@@ -188,7 +171,6 @@ public final class LockCover {
     #endif
 }
 
-/// The light or dark side chosen in Acorn's settings.
 struct AppearanceFollower: ViewModifier {
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     func body(content: Content) -> some View { content.preferredColorScheme(appearance.colorScheme) }

@@ -9,8 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The check hears of each started file that Acorn cannot look at. A script
-// that it does see cannot talk that away.
 func TestScriptCannotHideAnotherOne(t *testing.T) {
 	t.Parallel()
 	gone := "/tmp/" + domain.NewID() + ".sh"

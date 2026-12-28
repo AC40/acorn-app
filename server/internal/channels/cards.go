@@ -19,24 +19,15 @@ import (
 	"acorn/internal/usertz"
 )
 
-// --- what a card says ---
-
-// cardLimit is how long a card may be. It leaves room below the 4096 of
-// Telegram for what is added later: the task and the result.
 const cardLimit = 3400
 
-// cardTail is the room for the last lines: what "always" covers or where the
-// rest is, and the time.
 const cardTail = 400
 
-// card is an approval card. Each messenger writes it in its own format; what
-// people and bots wrote stays text in all of them.
 type card struct {
-	spans []span
-	// buttons are the answers; the last one says no.
+	spans   []span
 	buttons []button
-	room    int  // that is left for add
-	cut     bool // the card does not show all that the user must see
+	room    int
+	cut     bool
 }
 
 type span struct {
@@ -44,7 +35,6 @@ type span struct {
 	text string
 }
 
-// look is how a piece of a card looks.
 type look int
 
 const (
@@ -52,17 +42,16 @@ const (
 	bold
 	italic
 	code
-	// These stand on lines of their own.
 	block
 	quote
-	longQuote // folded where the messenger can do that
+	longQuote
 )
 
 func (l look) ownLines() bool { return l >= block }
 
 type button struct {
 	text string
-	data string // "ap:<approval>:<answer>"
+	data string
 	main bool
 }
 
@@ -70,7 +59,6 @@ func answerButton(r domain.ApprovalRequest, text, answer string) button {
 	return button{text: text, data: "ap:" + r.ID + ":" + answer}
 }
 
-// write puts text on the card, whatever its length.
 func (c *card) write(l look, text string) *card {
 	if n := len(c.spans); n > 0 && c.spans[n-1].look == l && !l.ownLines() {
 		c.spans[n-1].text += text
@@ -80,7 +68,6 @@ func (c *card) write(l look, text string) *card {
 	return c
 }
 
-// add puts text between two marks, as much of it as there is room for.
 func (c *card) add(l look, before, text, after string) *card {
 	left := c.room - units(before) - units(after)
 	if left < 2 {
@@ -93,7 +80,6 @@ func (c *card) add(l look, before, text, after string) *card {
 	return c.write(l, before+text+after)
 }
 
-// text is the card without its looks.
 func (c *card) text() string {
 	var b strings.Builder
 	for _, s := range c.spans {
@@ -105,18 +91,20 @@ func (c *card) text() string {
 	return b.String()
 }
 
-// closed is the card with a last line, and without the buttons.
 func (c *card) closed(line string) *card {
 	end := &card{spans: slices.Clone(c.spans)}
 	return end.write(plain, "\n\n"+line)
 }
 
-// cutTo shortens s to at most n units and reports whether it had to.
+func (c *card) ofTask(title string) {
+	c.write(plain, "\n").write(italic, "Background task: "+domain.Truncate(title, 60))
+}
+
 func cutTo(s string, n int) (string, bool) {
 	if units(s) <= n {
 		return s, false
 	}
-	n-- // for the "…"
+	n--
 	for i, r := range s {
 		if n -= utf16.RuneLen(r); n < 0 {
 			return s[:i] + "…", true
@@ -125,7 +113,6 @@ func cutTo(s string, n int) (string, bool) {
 	return s, false
 }
 
-// approvalCard is the card of a request, in the words of a messenger.
 func approvalCard(bot string, r domain.ApprovalRequest, loc *time.Location, w chatWords) *card {
 	var c *card
 	switch r.Kind {
@@ -140,7 +127,7 @@ func approvalCard(bot string, r domain.ApprovalRequest, loc *time.Location, w ch
 		if r.Reason != "" {
 			c.write(plain, "\n").write(italic, "“"+domain.Truncate(r.Reason, maxReason)+"”")
 		}
-		c.write(plain, "\n\nOpen Acorn to enter it. "+w.noSecrets())
+		c.write(plain, "\n\nOpen Acorn to enter it. "+w.secretCardMarker())
 		c.buttons = []button{answerButton(r, "Not now", "d")}
 	default:
 		c = actionCard(bot, r)
@@ -151,11 +138,8 @@ func approvalCard(bot string, r domain.ApprovalRequest, loc *time.Location, w ch
 	return c
 }
 
-// maxReason is how much of the bot's own words a card shows.
 const maxReason = 500
 
-// actionCard asks whether a bot may do something. What does not fit on the card
-// can only be allowed in Acorn, where all of it is shown.
 func actionCard(bot string, r domain.ApprovalRequest) *card {
 	c := (&card{room: cardLimit - cardTail - units(bot)}).write(plain, "🔐 ").write(bold, bot)
 	preview := domain.Deref(r.Preview)
@@ -168,10 +152,9 @@ func actionCard(bot string, r domain.ApprovalRequest) *card {
 		}
 	}
 	if r.Class.SendsAsUser() {
-		// A mail or message in the user's name needs a person each time.
 		always = false
 		c.add(plain, " wants to: ", r.Title, "")
-		warn() // first, so that a long mail does not push them off the card
+		warn()
 		c.add(quote, "", preview, "")
 	} else {
 		what := r.Summary
@@ -192,25 +175,22 @@ func actionCard(bot string, r domain.ApprovalRequest) *card {
 	}
 	deny := answerButton(r, "Deny", "d")
 	if c.cut {
-		// Nobody can allow what they have not seen.
 		c.write(plain, "\n\nThis is longer than what fits here. Open Acorn to read all of it and to allow it.")
 		c.buttons = []button{deny}
 		return c
 	}
 	if files {
-		// Their names do not say what is in them.
 		c.write(plain, "\n\nOpen Acorn to look at the files and to allow it.")
 		c.buttons = []button{deny}
 		return c
 	}
 	once := answerButton(r, "Allow once", "o")
 	if r.Kind == approvals.KindSite {
-		once.text = "Allow" // it goes on the bot's list
+		once.text = "Allow"
 	}
 	once.main = true
 	c.buttons = []button{once}
 	if always {
-		// "Always" only with what the rule covers, all of it.
 		covers := "“Always allow” covers: " + r.RuleChoices[0].Title + ", for " + bot + "."
 		if units(covers) <= cardTail-expiryRoom {
 			c.write(plain, "\n\n").write(italic, covers)
@@ -221,8 +201,6 @@ func actionCard(bot string, r domain.ApprovalRequest) *card {
 	return c
 }
 
-// emailPreview is the mail that a tool of an email channel wants to send;
-// the recipients are the preview of the request.
 func emailPreview(r domain.ApprovalRequest) string {
 	var m approvals.Email
 	if !r.Class.SendsEmail() || json.Unmarshal(r.Input, &m) != nil {
@@ -231,7 +209,6 @@ func emailPreview(r domain.ApprovalRequest) string {
 	return "Subject: " + m.Subject + "\n\n" + m.Text
 }
 
-// expiryRoom is more than expiryText and the lines around it need.
 const expiryRoom = 40
 
 func expiryText(r domain.ApprovalRequest, loc *time.Location) string {
@@ -245,8 +222,6 @@ func expiryText(r domain.ApprovalRequest, loc *time.Location) string {
 	return "Open until " + r.ExpiresAt.In(loc).Format(format) + "."
 }
 
-// questionCard asks a question. Texts that are too long for a card are cut,
-// and the card says so.
 func questionCard(bot string, r domain.ApprovalRequest, w chatWords) *card {
 	for _, limit := range []int{0, 600, 150, 40} {
 		if c := questionText(bot, r, w, limit); units(c.text()) <= cardLimit {
@@ -258,8 +233,6 @@ func questionCard(bot string, r domain.ApprovalRequest, w chatWords) *card {
 	return c
 }
 
-// questionText is the card of a question. limit cuts each text in it, 0 cuts
-// none.
 func questionText(bot string, r domain.ApprovalRequest, w chatWords, limit int) *card {
 	short := func(s string) string {
 		if limit > 0 {
@@ -270,7 +243,6 @@ func questionText(bot string, r domain.ApprovalRequest, w chatWords, limit int) 
 	c := (&card{}).write(plain, "❓ ").write(bold, bot).write(plain, " asks:")
 	hint := ""
 	if len(r.Questions) > 0 {
-		// Buttons answer one question with one option; the rest is a reply.
 		many := len(r.Questions) > 1
 		for i, q := range r.Questions {
 			c.write(plain, "\n")
@@ -309,7 +281,6 @@ func questionText(bot string, r domain.ApprovalRequest, w chatWords, limit int) 
 	return c
 }
 
-// resultLine says how an approval ended.
 func resultLine(r domain.ApprovalRequest) string {
 	answer, _ := cutTo(domain.Deref(r.Answer), 500)
 	switch r.State {
@@ -357,18 +328,14 @@ func resultLine(r domain.ApprovalRequest) string {
 	return ""
 }
 
-// --- cards that were sent ---
-
-// sentCard is a card in a chat, stored as "chanappr:<approvalId>".
 type sentCard struct {
 	ChannelID string `json:"channelId"`
 	Chat      string `json:"chat"`
 	Message   string `json:"message"`
 	Question  bool   `json:"question,omitempty"`
-	Secret    bool   `json:"secret,omitempty"` // asks for a secret: never answered here
-	// Where cards of an earlier version stand, in Telegram.
-	ChatID    int64 `json:"chatId,omitempty"`
-	MessageID int64 `json:"messageId,omitempty"`
+	Secret    bool   `json:"secret,omitempty"`
+	ChatID    int64  `json:"chatId,omitempty"`
+	MessageID int64  `json:"messageId,omitempty"`
 }
 
 func (c sentCard) at() place {
@@ -378,15 +345,12 @@ func (c sentCard) at() place {
 	return place{Chat: c.Chat, Message: c.Message}
 }
 
-// is reports whether this is the card at a place of a channel.
 func (c sentCard) is(channelID string, at place) bool {
 	return c.ChannelID == channelID && c.at() == place{Chat: at.Chat, Message: at.Message}
 }
 
 const cardPrefix = "chanappr:"
 
-// cardLock is held from the sending of a card until it is remembered, so that
-// a quick reply or press can wait for it. A reply can be a secret.
 func (s *Service) cardLock(channelID string) *sync.Mutex {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -398,24 +362,20 @@ func (s *Service) cardLock(channelID string) *sync.Mutex {
 	return l
 }
 
-// awaitCard returns when a card that is on its way to a channel is remembered.
 func (s *Service) awaitCard(channelID string) {
 	l := s.cardLock(channelID)
 	l.Lock()
 	defer l.Unlock()
 }
 
-// cardOf writes the card of a request for a messenger.
 func (s *Service) cardOf(ctx context.Context, ar domain.ApprovalRequest, w chatWords) *card {
 	c := approvalCard(s.botName(ctx, ar.BotID), ar, usertz.Location(ctx, s.Store), w)
 	if task, err := s.Store.TaskByThread(ctx, ar.ThreadID); err == nil {
-		c.write(plain, "\n").write(italic, "Background task: "+domain.Truncate(task.Title, 60))
+		c.ofTask(task.Title)
 	}
 	return c
 }
 
-// sendCard posts a card to every linked chat of a channel, never into a
-// thread: the thread of a card is where its answer goes.
 func (s *Service) sendCard(ctx context.Context, r record, ar domain.ApprovalRequest) {
 	m := r.chat()
 	c, err := m.open(ctx, s, s.AppOnline(ctx))
@@ -435,30 +395,34 @@ func (s *Service) sendCard(ctx context.Context, r record, ar domain.ApprovalRequ
 			continue
 		}
 		secret := ar.Kind == approvals.KindSecretRequest
-		err = s.keepCard(ctx, ar.ID, sentCard{ChannelID: r.ID, Chat: at.Chat, Message: at.Message, Question: ar.Kind == approvals.KindQuestion, Secret: secret})
+		err = s.cards.keep(ctx, ar.ID, sentCard{ChannelID: r.ID, Chat: at.Chat, Message: at.Message, Question: ar.Kind == approvals.KindQuestion, Secret: secret})
 		if err == nil && secret {
 			_, err = s.update(ctx, r.ID, false, func(r *record) bool { return r.chat().noteSecret(at) })
 		}
 		if err != nil {
-			// Acorn would not know the card when somebody answers it.
 			s.Log.Error("channels: approval card not stored", "channel", r.ID, "err", err)
 			_ = c.closeCard(ctx, at, card.closed("Open Acorn to answer this."))
 		}
 	}
 }
 
-func (s *Service) keepCard(ctx context.Context, approvalID string, c sentCard) error {
-	s.cardsMu.Lock()
-	defer s.cardsMu.Unlock()
-	all, err := s.loadCards(ctx, approvalID)
+type cardStore struct {
+	mu       sync.Mutex
+	settings *store.Store
+}
+
+func (c *cardStore) keep(ctx context.Context, approvalID string, sent sentCard) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	all, err := c.load(ctx, approvalID)
 	if err != nil {
 		return err
 	}
-	return s.Store.SetSetting(ctx, cardPrefix+approvalID, string(domain.MustJSON(append(all, c))))
+	return c.settings.SetSetting(ctx, cardPrefix+approvalID, string(domain.MustJSON(append(all, sent))))
 }
 
-func (s *Service) loadCards(ctx context.Context, approvalID string) (cards []sentCard, err error) {
-	v, err := s.Store.Setting(ctx, cardPrefix+approvalID)
+func (c *cardStore) load(ctx context.Context, approvalID string) (cards []sentCard, err error) {
+	v, err := c.settings.Setting(ctx, cardPrefix+approvalID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && v == "" {
 		return nil, nil
 	}
@@ -468,23 +432,22 @@ func (s *Service) loadCards(ctx context.Context, approvalID string) (cards []sen
 	return cards, err
 }
 
-// takeCards returns the cards of a request that is over, and forgets them.
-func (s *Service) takeCards(ctx context.Context, approvalID string) []sentCard {
-	s.cardsMu.Lock()
-	defer s.cardsMu.Unlock()
-	cards, err := s.loadCards(ctx, approvalID)
+func (c *cardStore) take(ctx context.Context, approvalID string) ([]sentCard, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cards, err := c.load(ctx, approvalID)
 	if err == nil && len(cards) > 0 {
-		err = s.Store.DeleteSetting(ctx, cardPrefix+approvalID)
+		err = c.settings.DeleteSetting(ctx, cardPrefix+approvalID)
 	}
-	if err != nil {
-		s.Log.Error("channels: approval cards not read", "approval", approvalID, "err", err)
-	}
-	return cards
+	return cards, err
 }
 
-// finishCards edits the cards of a decided approval to show the result.
 func (s *Service) finishCards(ctx context.Context, ar domain.ApprovalRequest) {
-	for _, sent := range s.takeCards(ctx, ar.ID) {
+	cards, err := s.cards.take(ctx, ar.ID)
+	if err != nil {
+		s.Log.Error("channels: approval cards not read", "approval", ar.ID, "err", err)
+	}
+	for _, sent := range cards {
 		r, ok := s.get(sent.ChannelID)
 		if !ok || r.chat() == nil {
 			continue
@@ -499,19 +462,17 @@ func (s *Service) finishCards(ctx context.Context, ar domain.ApprovalRequest) {
 	}
 }
 
-// sweepApprovalCards ends the cards of approvals that were decided or
-// expired while nobody was looking.
 func (s *Service) sweepApprovalCards() {
-	all, err := s.Store.SettingsWithPrefix(s.ctx, cardPrefix)
+	all, err := s.Store.SettingsWithPrefix(s.accepting, cardPrefix)
 	if err != nil {
 		s.Log.Error("channels: approval cards not read", "err", err)
 		return
 	}
 	for k := range all {
-		ar, err := s.Store.ApprovalRequest(s.ctx, strings.TrimPrefix(k, cardPrefix))
+		ar, err := s.Store.ApprovalRequest(s.accepting, strings.TrimPrefix(k, cardPrefix))
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			_ = s.Store.DeleteSetting(s.ctx, k)
+			_ = s.Store.DeleteSetting(s.accepting, k)
 		case err == nil && ar.State != domain.ApprovalPending:
 			s.inOrder(ar.ID, func(ctx context.Context) { s.finishCards(ctx, ar) })
 		}
@@ -520,10 +481,6 @@ func (s *Service) sweepApprovalCards() {
 
 const pressDone = "Done"
 
-// pressed decides an approval after a press on a button of its card: data is
-// what the button carries, w are the words of the messenger, at is the card in
-// the channel id that the press came from. It returns what to tell the user (""
-// for nothing).
 func (s *Service) pressed(ctx context.Context, id string, at place, data string, w chatWords) string {
 	parts := strings.Split(data, ":")
 	if len(parts) != 3 || parts[0] != "ap" {
@@ -537,8 +494,7 @@ func (s *Service) pressed(ctx context.Context, id string, at place, data string,
 		}
 		return "This request is no longer open."
 	}
-	// Only cards this channel sent to this chat can be answered from it.
-	cards, err := s.loadCards(ctx, apID)
+	cards, err := s.cards.load(ctx, apID)
 	if err != nil || !slices.ContainsFunc(cards, func(c sentCard) bool { return c.is(id, at) }) {
 		return "Acorn does not know this card yet. Press again, or answer in Acorn."
 	}
@@ -561,21 +517,15 @@ func (s *Service) pressed(ctx context.Context, id string, at place, data string,
 	}
 	if _, err := s.Approvals.Decide(ctx, apID, decision, "", w.name); err != nil {
 		if errors.Is(err, approvals.ErrNotPending) {
-			// approval.resolved is on its way and closes the card.
 			return "This request was already answered."
 		}
 		return "Could not answer: " + err.Error()
 	}
-	return pressDone // the card is edited when approval.resolved arrives
+	return pressDone
 }
-
-// --- replies ---
 
 const notPassedOn = "I did not pass that on. Enter the secret in Acorn, not here. If your message held the secret, delete it from this chat."
 
-// repliedToCard takes a reply to the card at a place of the channel id; w are
-// the words of the messenger, files brings in what came with it. It reports
-// whether the message was for the card, and so must not go to the bot.
 func (s *Service) repliedToCard(ctx context.Context, id string, at place, text string, files func() ([]domain.AttachmentRef, []string), say func(string), w chatWords) bool {
 	apID, card, err := s.findCard(ctx, id, at)
 	if err != nil {
@@ -583,7 +533,7 @@ func (s *Service) repliedToCard(ctx context.Context, id string, at place, text s
 		return true
 	}
 	if card.Secret {
-		say(notPassedOn) // most likely it is the secret
+		say(notPassedOn)
 		return true
 	}
 	if !card.Question {
@@ -613,8 +563,6 @@ func (s *Service) repliedToCard(ctx context.Context, id string, at place, text s
 	return true
 }
 
-// findCard returns the open card at a place of a channel, and the id of its
-// request. No such card is no error.
 func (s *Service) findCard(ctx context.Context, channelID string, at place) (id string, card sentCard, err error) {
 	all, err := s.Store.SettingsWithPrefix(ctx, cardPrefix)
 	if err != nil {
@@ -638,8 +586,6 @@ var (
 	number      = regexp.MustCompile(`\d+`)
 )
 
-// replyAnswers reads a reply as answers to the questions of a card. nil
-// means that it does not fit the questions; it then counts as free text.
 func replyAnswers(qs []domain.Question, text string) []domain.QuestionAnswer {
 	if len(qs) == 0 {
 		return nil
@@ -653,7 +599,6 @@ func replyAnswers(qs []domain.Question, text string) []domain.QuestionAnswer {
 			lines = append(lines, l)
 		}
 	}
-	// Every line has its question's number, or there is a line for each.
 	numbered := map[int]string{}
 	for _, l := range lines {
 		if m := lineNumber.FindStringSubmatch(l); m != nil {

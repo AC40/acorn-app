@@ -12,7 +12,6 @@ import (
 )
 
 func TestTheFrontOfADomain(t *testing.T) {
-	// No authority answers here: a request for a certificate stays on this machine.
 	authority := httptest.NewServer(http.NotFoundHandler())
 	defer authority.Close()
 	t.Setenv("ACORN_ACME_URL", authority.URL)
@@ -44,8 +43,6 @@ func TestTheFrontOfADomain(t *testing.T) {
 	}
 }
 
-// When one port is taken, the other one is free again. Not parallel: another
-// test could get the port that must be free.
 func TestTheFrontNeedsBothPorts(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

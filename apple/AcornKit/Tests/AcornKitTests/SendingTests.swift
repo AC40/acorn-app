@@ -11,7 +11,7 @@ struct ThreadStoreTests {
         await Fixtures.load(store, threadsFor: ["scout"])
         let bot = store.bot("scout")!
         let thread = store.thread(for: bot)
-        #expect(thread.items.count == 6)  // includes the queued message
+        #expect(thread.items.count == 6)
         #expect(thread.queued.count == 1)
         let streaming = thread.items.last!
         store.apply(.itemDelta(ItemDelta(itemId: streaming.id, threadId: bot.threadId, seq: streaming.seq, textDelta: " and more")))
@@ -22,8 +22,6 @@ struct ThreadStoreTests {
 @Suite("Sending")
 @MainActor
 struct SendingTests {
-    /// A message to a free bot stays one row in the thread from the tap to
-    /// its turn: it never visits the queue (that made the thread jump).
     @Test func messageToAFreeBotNeverShowsAsQueued() async throws {
         let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport())
         await store.refreshAll()
@@ -36,7 +34,6 @@ struct SendingTests {
         await store.outbox.flush()
         #expect(thread.queued.count == queuedBefore)
         #expect(thread.items.filter { $0.clientId == id }.map(\.id) == ["srv-1"])
-        // The live event of the same item, still queued, changes nothing.
         var echoed = try #require(thread.item("srv-1"))
         echoed.status = .queued
         store.apply(.itemCreated(echoed))

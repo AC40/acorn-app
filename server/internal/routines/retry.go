@@ -8,10 +8,7 @@ import (
 	"acorn/internal/domain"
 )
 
-// RetryRun runs a routine again for a run that failed: with the same cause
-// and context (the webhook's request, the change that was seen). prepare
-// gets the id of the new run before the bot does.
-func (s *Service) RetryRun(ctx context.Context, runID string, prepare func(newRunID string)) (domain.RoutineRun, error) {
+func (s *Service) RetryRun(ctx context.Context, runID string, beforeEnqueue func(newRunID string)) (domain.RoutineRun, error) {
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
 	old, err := s.store.RoutineRun(ctx, runID)
@@ -24,7 +21,6 @@ func (s *Service) RetryRun(ctx context.Context, runID string, prepare func(newRu
 	}
 	run := domain.RoutineRun{Trigger: old.Trigger, Detail: old.Detail, ScheduledFor: old.ScheduledFor, Senders: old.Senders}
 	if old.ItemID != nil {
-		// Without its cause the bot would get only the prompt, and work on nothing.
 		it, err := s.store.Item(ctx, *old.ItemID)
 		if err != nil {
 			return old, fmt.Errorf("the cause of the run cannot be read: %w", err)
@@ -36,6 +32,6 @@ func (s *Service) RetryRun(ctx context.Context, runID string, prepare func(newRu
 		run.Context = domain.Deref(d.Context)
 	}
 	run.ID = domain.NewID()
-	prepare(run.ID)
-	return s.fire(ctx, r, run, nil, effects{})
+	beforeEnqueue(run.ID)
+	return s.fireLocked(ctx, r, run, nil, effects{})
 }

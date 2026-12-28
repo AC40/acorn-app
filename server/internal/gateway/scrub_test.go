@@ -46,7 +46,6 @@ func TestScrubCoversTheWholeResult(t *testing.T) {
 	}
 }
 
-// Base64 of a picture holds every short text by chance.
 func TestShortSecretDoesNotDamageAPicture(t *testing.T) {
 	data := []byte{0, 1, 2, 3, 4, 5, 6, 7, 8}
 	b64, _ := json.Marshal(data)

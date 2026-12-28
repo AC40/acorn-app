@@ -7,18 +7,12 @@ import (
 	"acorn/internal/store"
 )
 
-// waitedForUser reports whether a task stood at a request for approval when
-// the server stopped: the request is the last thing in its thread.
 func (e *Engine) waitedForUser(ctx context.Context, t domain.Task) bool {
 	items, err := e.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindApproval, domain.KindToolCall, domain.KindAssistantMessage}, 0, 1)
 	return err == nil && len(items) == 1 && items[0].Kind == domain.KindApproval && items[0].Status == domain.ItemCancelled
 }
 
-// restoreTasks goes on with the tasks of the last run of the server. A task
-// that waited for the user did nothing when the server stopped: the restart
-// does not count against it, and a command there never started and asks again.
 func (e *Engine) restoreTasks(ctx context.Context) error {
-	// Wake-ups that waited are made again from the tasks.
 	if old, err := e.Store.ItemsWithStatus(ctx, domain.KindTaskResults, domain.ItemQueued); err == nil {
 		for _, it := range old {
 			it.Status = domain.ItemCancelled
@@ -29,7 +23,7 @@ func (e *Engine) restoreTasks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	for _, t := range running {
 		t.UpdatedAt = e.cfg.Now()
 		waited := e.waitedForUser(ctx, t)
@@ -51,7 +45,7 @@ func (e *Engine) restoreTasks(ctx context.Context) error {
 			t.FinishedAt = &now
 		}
 		if err := e.Store.UpdateTask(ctx, t); err != nil {
-			e.tasks.mu.Unlock()
+			e.tasks.beforeActorMu.Unlock()
 			return err
 		}
 	}
@@ -65,7 +59,7 @@ func (e *Engine) restoreTasks(ctx context.Context) error {
 			}
 		}
 	}
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	e.dispatchTasks()
 	return err
 }

@@ -9,7 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The settings of a bot stay while it is in the trash, and go with it.
 func TestPurgedBotLeavesNoSettings(t *testing.T) {
 	s, ctx := openTest(t), t.Context()
 	ada, bob := newBot(t, s, "ada"), newBot(t, s, "bob")

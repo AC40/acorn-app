@@ -1,18 +1,3 @@
-// Renders the logos of agents, model providers and services to PNG files in
-// AcornKit/Sources/AcornUI/Resources/Logos.
-//
-// Sources (download them first, see the usage line):
-//   registry/      icons of the ACP agent registry, cdn.agentclientprotocol.com (one colour)
-//   lobe/icons/    @lobehub/icons-static-svg (MIT), AI brands; files named *-color.svg are full colour
-//   simple/        simple-icons (CC0), services; drawn in each brand's own colour
-//   sites/         the own icon of a service that is in no set (its apple-touch-icon or
-//                  favicon.svg), saved as <name>.png or <name>.svg
-//
-// Usage: node make-logos.mjs <registry dir> <lobe package dir> <simple-icons package dir> <sites dir> <resvg module dir> <out dir>
-//
-// Names in the output: "acp-<agent id>", "<brand>", "si-<service>" and "site-<name>". A file
-// name that ends in ".t.png" is a one-colour mark: the app tints it with the
-// text colour, so it reads in light and in dark.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -32,7 +17,6 @@ whatsapp airtable zapier hubspot shopify docker kubernetes postgresql mysql sqli
 obsidian todoist spotify youtube reddit x neon upstash atlassian intercom zendesk paypal stripe raycast homeassistant apple
 proton icloud duckduckgo wikipedia googlemaps openstreetmap puppeteer selenium`.split(/\s+/);
 
-// Draws the SVG centred in a square, whatever its own size and proportions.
 function square(svg, fill) {
   const open = svg.match(/<svg\b[^>]*>/i);
   if (!open) throw new Error("no <svg>");
@@ -41,7 +25,6 @@ function square(svg, fill) {
   const w = parseFloat(attr("width")), h = parseFloat(attr("height"));
   if (!attr("viewBox") && w && h) tag = tag.replace(/<svg/i, `<svg viewBox="0 0 ${w} ${h}"`);
   tag = tag.replace(/\s(width|height)="[^"]*"/gi, "").replace(/<svg/i, `<svg width="${SIZE}" height="${SIZE}"${fill ? ` fill="${fill}"` : ""}`);
-  // Only the <svg> element: a prolog, doctype or comment before it cannot be nested.
   const body = svg.slice(svg.indexOf(open[0]) + open[0].length, svg.lastIndexOf("</svg>") + 6);
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">${tag}${body}</svg>`;
 }

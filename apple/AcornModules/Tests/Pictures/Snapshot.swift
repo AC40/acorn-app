@@ -1,12 +1,9 @@
-#if os(macOS) // The pictures are made with AppKit.
+#if os(macOS)
 import Accelerate
 import AppKit
 import SwiftUI
 
-/// What a view looks like, for tests that compare two views. With
-/// `ACORN_RENDER_DIR` it is also written there as a PNG, to look at.
 public struct Snapshot {
-    /// Red, green, blue and alpha of each point, 0 to 255.
     private let points: [Float]
 
     @MainActor
@@ -31,8 +28,6 @@ public struct Snapshot {
         }
     }
 
-    /// Whether a person sees the same. The system draws gradients and shadows
-    /// a little differently each time, by up to 3 of 255.
     public func looksLike(_ other: Snapshot) -> Bool {
         points.count == other.points.count && vDSP.maximumMagnitude(vDSP.subtract(points, other.points)) <= 8
     }

@@ -1,7 +1,6 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Changes a mail account: its password, names and servers, and which bots may use it.
 struct EditMailAccountSheet: View {
     var account: MailAccount
 
@@ -10,7 +9,6 @@ struct EditMailAccountSheet: View {
     @Environment(\.webAuthenticationSession) private var webAuth
 
     @State private var form: MailAccountForm
-    /// Where the provider explains passwords, and the link for an administrator.
     @State private var lookup: MailLookup?
     @State private var showsServer = false
     @State private var checking = false
@@ -23,7 +21,6 @@ struct EditMailAccountSheet: View {
         _form = State(initialValue: MailAccountForm(account))
     }
 
-    /// The account as it is now: its state goes on changing under the sheet.
     private var current: MailAccount { store.mail?.account(account.id) ?? account }
 
     var body: some View {
@@ -35,7 +32,6 @@ struct EditMailAccountSheet: View {
             }
         }
         .task {
-            // Only the help for the sign-in is missing without it.
             lookup = try? await store.api.mailLookup(address: account.address)
         }
         .interactiveDismissDisabled(work.isRunning)
@@ -65,7 +61,6 @@ struct EditMailAccountSheet: View {
         }
         .formStyle(.grouped)
         .disabled(work.isRunning)
-        // Return in any field is the main button.
         .onSubmit { if !confirm.disabled { confirm.action() } }
     }
 
@@ -109,8 +104,6 @@ struct EditMailAccountSheet: View {
             TextField("Your name", text: $form.fromName, prompt: Text("Anna Muster")).phoneLabel(String(localized: "Your name"))
         } footer: { Text("“Name” labels this account in Acorn. “Your name” appears as the sender name.") }
     }
-
-    // MARK: Work
 
     private func save() {
         work.run {

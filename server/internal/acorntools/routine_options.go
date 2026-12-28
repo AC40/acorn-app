@@ -9,7 +9,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// optionArgs are the optional settings of a routine as a bot writes them.
 type optionArgs struct {
 	Beside   *bool   `json:"beside"`
 	Missed   *string `json:"missed"`
@@ -29,8 +28,6 @@ func withOptions(props map[string]any) map[string]any {
 	return props
 }
 
-// endTime reads an end date in the user's zone; a bare date means the end
-// of that day.
 func endTime(s string, loc *time.Location) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if d, err := time.ParseInLocation("2006-01-02", s, loc); err == nil {

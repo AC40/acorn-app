@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// VerifyGitHub checks the X-Hub-Signature-256 header of a webhook.
 func VerifyGitHub(secret, header string, body []byte) bool {
 	got, err := hex.DecodeString(strings.TrimPrefix(header, "sha256="))
 	return secret != "" && err == nil && strings.HasPrefix(header, "sha256=") && hmac.Equal(got, mac(secret, body))
@@ -37,7 +36,6 @@ type ghRef struct {
 	SHA string `json:"sha"`
 }
 
-// ghThing is an issue or a pull request.
 type ghThing struct {
 	Number      int             `json:"number"`
 	Title       string          `json:"title"`
@@ -102,8 +100,6 @@ type ghPayload struct {
 	Sender ghUser `json:"sender"`
 }
 
-// FromGitHubWebhook reads a delivery; kind is the X-GitHub-Event header. ok
-// is false for deliveries that are no event of the catalog.
 func FromGitHubWebhook(kind string, body []byte) (e Event, ok bool, err error) {
 	var p ghPayload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -113,21 +109,14 @@ func FromGitHubWebhook(kind string, body []byte) (e Event, ok bool, err error) {
 	return e, ok, nil
 }
 
-// GitHubAnswers are what a check of a repository asked GitHub for. A part
-// that is not needed may be nil.
 type GitHubAnswers struct {
-	Repo   string
-	Events []byte // GET /repos/{repo}/events
-	Pulls  []byte // GET /repos/{repo}/pulls?state=all&sort=updated&direction=desc
-	// Changes tells who got a label, a person or a review request, and when.
-	Changes []byte // GET /repos/{repo}/issues/events
-	Runs    []byte // GET /repos/{repo}/actions/runs?status=completed
+	Repo    string
+	Events  []byte
+	Pulls   []byte
+	Changes []byte
+	Runs    []byte
 }
 
-// Read returns the events in the answers, oldest first. Pull requests come
-// from their own list: the event list has them without title, text, address
-// and times. That list shows states, not happenings, so most of its events
-// were there at the check before; the caller drops keys it has seen.
 func (a GitHubAnswers) Read() ([]Event, error) {
 	var pulls []*ghThing
 	if a.Pulls != nil {
@@ -149,7 +138,6 @@ func (a GitHubAnswers) Read() ([]Event, error) {
 		out = append(out, more...)
 	}
 	if a.Changes != nil {
-		// The event list has some of these, too, with other times.
 		out = slices.DeleteFunc(out, func(e Event) bool { return e.Name == "issue.labeled" || e.Name == "issue.assigned" })
 		more, err := changeList(a.Repo, a.Changes, byNumber)
 		if err != nil {
@@ -172,7 +160,6 @@ func unreadable(err error) error {
 	return fmt.Errorf("GitHub sent an answer Acorn cannot read: %w", err)
 }
 
-// pullEvents are the events that led to the state of a pull request.
 func pullEvents(repo string, t *ghThing) []Event {
 	var out []Event
 	add := func(p ghPayload, actor string) *Event {
@@ -186,7 +173,6 @@ func pullEvents(repo string, t *ghThing) []Event {
 	}
 	opened := add(ghPayload{Action: "opened"}, t.User.Login).Key
 	if t.Head.SHA != "" {
-		// The first commit belongs to the opening, not to an update.
 		add(ghPayload{Action: "synchronize"}, "").After = opened
 	}
 	if t.ClosedAt != nil || t.MergedAt != nil {
@@ -214,7 +200,7 @@ func eventList(body []byte, pulls map[int]*ghThing) ([]Event, error) {
 	for _, it := range list {
 		p := it.Payload
 		if it.Type == "PullRequestReviewEvent" && p.Action == "created" {
-			p.Action = "submitted" // the list and the webhook name it differently
+			p.Action = "submitted"
 		}
 		if p.PullRequest != nil {
 			if full := pulls[p.PullRequest.Number]; full != nil {
@@ -228,7 +214,6 @@ func eventList(body []byte, pulls map[int]*ghThing) ([]Event, error) {
 	return out, nil
 }
 
-// changeList reads labels, assignments and review requests.
 func changeList(repo string, body []byte, pulls map[int]*ghThing) ([]Event, error) {
 	var list []struct {
 		Event     string    `json:"event"`
@@ -263,7 +248,7 @@ func changeList(repo string, body []byte, pulls map[int]*ghThing) ([]Event, erro
 		default:
 			continue
 		}
-		t.UpdatedAt = it.CreatedAt // when this happened
+		t.UpdatedAt = it.CreatedAt
 		if e, ok := githubEvent(kind, p, repo, it.Actor.Login, it.CreatedAt); ok {
 			out = append(out, e)
 		}
@@ -307,16 +292,13 @@ func checksName(conclusion string) string {
 	case "failure", "timed_out", "startup_failure":
 		return "checks.failed"
 	}
-	return "" // cancelled, skipped, neutral, or still running
+	return ""
 }
 
-// checksKey has the time: a suite that runs again is a new event.
 func checksKey(repo string, suite int64, at time.Time) string {
 	return fmt.Sprintf("github:%s:checks:%d:%d", repo, suite, at.Unix())
 }
 
-// githubEvent reads one happening. at is when it was, for payloads that do
-// not say it themselves. ok is false when it is no event of the catalog.
 func githubEvent(kind string, p ghPayload, repo, actor string, at time.Time) (e Event, ok bool) {
 	switch {
 	case kind == "issues" && p.Issue != nil:
@@ -335,8 +317,6 @@ func githubEvent(kind string, p ghPayload, repo, actor string, at time.Time) (e 
 	return Event{}, false
 }
 
-// thingEvent is an event of an issue or a pull request. The key names it
-// within the repository.
 func thingEvent(name, repo, actor string, t *ghThing, at time.Time, key string, a ...any) Event {
 	e := Event{Source: GitHub, Name: name, Key: "github:" + repo + ":" + fmt.Sprintf(key, a...), At: at, Actor: actor,
 		Title: fmt.Sprintf("%s#%d %s", repo, t.Number, t.Title), URL: t.HTMLURL, Text: t.Body,
@@ -364,7 +344,6 @@ func issueEvent(p ghPayload, repo, actor string, at time.Time) (Event, bool) {
 		return thingEvent("issue.closed", repo, actor, t, at, "issue:%d:closed:%d", t.Number, at.Unix()), true
 	case p.Action == "labeled" && p.Label != nil:
 		e := thingEvent("issue.labeled", repo, actor, t, at, "issue:%d:labeled:%s:%d", t.Number, p.Label.Name, at.Unix())
-		// Only the new label counts, or every label would match again.
 		e.Fields["label"] = []string{p.Label.Name}
 		return e, true
 	case p.Action == "assigned" && p.Assignee != nil:
@@ -440,7 +419,6 @@ func timeOr(t *time.Time, or time.Time) time.Time {
 	return cmp.Or(*t, or)
 }
 
-// fields makes single-valued fields and leaves out empty ones.
 func fields(kv ...string) map[string][]string {
 	m := map[string][]string{}
 	for i := 0; i+1 < len(kv); i += 2 {

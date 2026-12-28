@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings › Storage › Recently Deleted: what can still come back, newest first.
 struct DeletedView: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -8,7 +7,6 @@ struct DeletedView: View {
     @State private var loading = false
     @State private var working: Set<String> = []
     @State private var removing: DeletedThing?
-    /// What the last restore changed or said.
     @State private var note: String?
 
     var body: some View {

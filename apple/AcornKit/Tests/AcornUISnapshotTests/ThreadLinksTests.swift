@@ -4,7 +4,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// Answers questions about files with `files`, or refuses them.
 nonisolated private struct FilesTransport: HTTPTransport {
     var fails = false
 
@@ -16,7 +15,6 @@ nonisolated private struct FilesTransport: HTTPTransport {
     }
 }
 
-/// The server's copy of the message, with the thumb up.
 nonisolated private struct ReactionsTransport: HTTPTransport {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard request.url!.path == "/api/items/a1/reactions" else { return try await FixtureTransport().send(request) }
@@ -28,7 +26,17 @@ nonisolated private struct ReactionsTransport: HTTPTransport {
     }
 }
 
-/// What a click on a link in a thread does.
+nonisolated private final class MissingFiles: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _asked = 0
+    var asked: Int { lock.withLock { _asked } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lock.withLock { _asked += 1 }
+        return try await FilesTransport().send(request)
+    }
+}
+
 @MainActor
 struct ThreadLinksTests {
     private func opener(fails: Bool = false) async -> (LinkOpener, AppModel, AcornStore) {
@@ -55,7 +63,6 @@ struct ThreadLinksTests {
         #expect(app.selection == .bot(bot.id))
     }
 
-    /// A bot's text may not pair the app with a server.
     @Test func aPairingLinkInATextDoesNothing() async throws {
         let (opener, app, store) = await opener()
         app.selection = .inbox
@@ -67,6 +74,20 @@ struct ThreadLinksTests {
         withExtendedLifetime(store) {}
     }
 
+    @Test(arguments: ["file:///etc/hosts", "FILE:///etc/hosts", "file://localhost/etc/hosts", "/etc/hosts"])
+    func aPathInATextNeverOpensAFileOfThisDevice(_ link: String) async throws {
+        let (opener, app, store) = await opener()
+        #expect(opener.open(URL(string: link)!, of: "bot_scout"))
+        withExtendedLifetime((app, store)) {}
+    }
+
+    @Test func aMissingFileIsLookedForAgain() async throws {
+        let server = MissingFiles(), path = "later-\(UUID().uuidString).md"
+        let api = APIClient(baseURL: Fixtures.account.serverURL, transport: server)
+        for _ in 0..<2 { #expect(try await FileLinks.find([path], bot: "bot_scout", api: api).isEmpty) }
+        #expect(server.asked == 2, "the bot may make the file later")
+    }
+
     @Test func aFileThatIsNotThereIsSaid() async throws {
         let (opener, app, store) = await opener()
         #expect(opener.open(URL(string: "gone-\(UUID().uuidString).md")!, of: "bot_scout"))
@@ -75,7 +96,6 @@ struct ThreadLinksTests {
         #expect(store.lastError == nil)
     }
 
-    /// Not to know is not the same as "not there".
     @Test func aFailedLookupIsAnError() async throws {
         let (opener, app, store) = await opener(fails: true)
         #expect(opener.open(URL(string: "notes-\(UUID().uuidString).md")!, of: "bot_scout"))
@@ -83,7 +103,6 @@ struct ThreadLinksTests {
         #expect(app.notice == nil)
     }
 
-    /// The files API knows bots only, not the ids of tasks, side questions and groups.
     @Test func filesBelongToTheBotAtWork() throws {
         let bot = Fixtures.bot("scout")
         #expect(ThreadKind.chat.filesOwner(bot) == bot.id)
@@ -96,8 +115,6 @@ struct ThreadLinksTests {
         #expect(ThreadKind.side(SideChat(id: "s", botId: "bot_pip", threadId: "side-1")).filesOwner(standIn) == "bot_pip")
     }
 
-    /// The row's bot is the member that wrote the message, and its own chat
-    /// does not have it.
     @Test func aReactionInAGroupIsInTheGroupsThread() async throws {
         let store = AcornStore(account: Fixtures.account, transport: ReactionsTransport())
         let thread = ThreadStore(threadId: "thr_grp", botId: "grp", store: store)
@@ -108,7 +125,6 @@ struct ThreadLinksTests {
         focus.thread = thread
         try await focus.toggleReaction("👍", on: item)
         #expect(thread.item("a1")?.hasUserReaction("👍") == true)
-        // Not silently nothing for a message that is not there.
         var other = item
         other.id = "a2"
         await #expect(throws: AcornError.self) { try await focus.toggleReaction("👍", on: other) }

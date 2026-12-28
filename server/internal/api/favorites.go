@@ -12,9 +12,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Favorite models (docs/PROTOCOL.md, "Brains, agents, providers"). They are
-// kept on the server, so that all devices show the same ones.
-
 const (
 	favoritesKey = "favorite_models"
 	maxFavorites = 200
@@ -28,8 +25,6 @@ func (s *Server) favoriteModels(ctx context.Context) []domain.FavoriteModel {
 	return domain.NonNil(list)
 }
 
-// putFavoriteModel marks one model or takes the mark away. One at a time: two
-// devices that change different models do not undo each other's change.
 func (s *Server) putFavoriteModel(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		domain.FavoriteModel

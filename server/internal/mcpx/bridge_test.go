@@ -18,8 +18,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// bridgeTo starts a bridge as an agent does. When in is closed the bridge
-// ends; done has its error.
 func bridgeTo(ctx context.Context, url, token string) (in io.WriteCloser, out io.Reader, done <-chan error) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -77,7 +75,7 @@ func TestBridge(t *testing.T) {
 	if err := echoes(ctx, cs, "bot7", 5); err != nil {
 		t.Fatal(err)
 	}
-	cs.Close() // ends the input of the bridge
+	cs.Close()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -103,8 +101,6 @@ func TestBridgeBadToken(t *testing.T) {
 
 const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}` + "\n"
 
-// The server forgets a session that is idle, and all of them when it starts
-// again. The agent must not notice.
 func TestBridgeRenewsALostSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -140,7 +136,6 @@ func TestBridgeRenewsALostSession(t *testing.T) {
 	}
 }
 
-// fakeServer is an MCP server that answers initialize; the rest is for the test.
 func fakeServer(t *testing.T, rest http.HandlerFunc) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" {
@@ -206,8 +201,38 @@ func TestBridgePausesWhenTheServerEndsTheStreamAtOnce(t *testing.T) {
 	go io.Copy(io.Discard, out)
 	go io.WriteString(in, initialize)
 	<-first
-	time.Sleep(200 * time.Millisecond) // time enough for hundreds of requests
+	time.Sleep(200 * time.Millisecond)
 	if n := gets.Load(); n > 1 {
 		t.Fatalf("%d requests without a pause", n)
+	}
+}
+
+func TestBridgeSendsNothingBeforeInitializeIsAnswered(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	sessions := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(body), `"initialize"`) {
+			time.Sleep(50 * time.Millisecond)
+			w.Header().Set("Mcp-Session-Id", "s1")
+			fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`)
+			return
+		}
+		sessions <- r.Header.Get("Mcp-Session-Id")
+		fmt.Fprint(w, `{"jsonrpc":"2.0","id":2,"result":{}}`)
+	}))
+	defer srv.Close()
+	in := strings.NewReader(initialize + `{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n")
+	if err := RunBridge(ctx, srv.URL, "t", nil, in, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-sessions; s != "s1" {
+		t.Fatalf("the second message went out with the session %q", s)
 	}
 }

@@ -30,10 +30,8 @@ func TestWhoMayReplaceItself(t *testing.T) {
 		service string
 		command string
 	}{
-		"user service": {func(*around) {}, true, "acorn.service", ""},
-		"another unit": {func(a *around) { a.cgroup = strings.Replace(userUnit, "acorn", "mine", 1) }, true, "mine.service", ""},
-		// A terminal or a tool that is a service itself started the server:
-		// its service must not be restarted.
+		"user service":           {func(*around) {}, true, "acorn.service", ""},
+		"another unit":           {func(a *around) { a.cgroup = strings.Replace(userUnit, "acorn", "mine", 1) }, true, "mine.service", ""},
 		"inside another service": {func(a *around) { a.mainPID = func(string, bool) int { return 3 } }, false, "", "acorn update"},
 		"in a terminal":          {func(a *around) { a.cgroup = "0::/user.slice/user-1000.slice/session-3.scope" }, false, "", "acorn update"},
 		"whole machine":          {func(a *around) { a.cgroup = "0::/system.slice/acorn.service" }, false, "", "sudo acorn update"},
@@ -57,9 +55,9 @@ func TestWhoMayReplaceItself(t *testing.T) {
 type rig struct {
 	*Service
 	latest   string
-	night    string // the newest nightly version
+	night    string
 	busy     []string
-	blind    error // why nobody can say what works
+	blind    error
 	launched int
 	fails    error
 	told     []string
@@ -120,7 +118,7 @@ func TestAnUpdateFromTheApp(t *testing.T) {
 	if err := r.Check(ctx); err != nil || !r.Status(ctx).Newer {
 		t.Fatalf("check: %v %+v", err, r.Status(ctx))
 	}
-	r.busy = []string{"Pip"} // the user saw it and does not want to wait
+	r.busy = []string{"Pip"}
 	if err := r.Start(ctx, false); err != nil || r.launched != 1 {
 		t.Fatalf("start: %v, %d", err, r.launched)
 	}
@@ -130,7 +128,6 @@ func TestAnUpdateFromTheApp(t *testing.T) {
 	if err := r.Cancel(ctx); code(err) != "update_running" {
 		t.Fatalf("cancel: %v", err)
 	}
-	// What "acorn update" does.
 	p := Reporter{Path: ReportPath(r.DataDir)}
 	p.Begin("0.3.0")
 	p.Found("0.4.0")
@@ -179,7 +176,7 @@ func TestAnUpdateWaitsForTheBots(t *testing.T) {
 	}
 	r.Tick(ctx)
 	r.busy = nil
-	r.Tick(ctx) // a short break between two steps
+	r.Tick(ctx)
 	r.busy = []string{"Pip"}
 	r.Tick(ctx)
 	r.busy = nil
@@ -195,7 +192,7 @@ func TestAnUpdateWaitsForTheBots(t *testing.T) {
 	}
 	r.blind = nil
 	r.Tick(ctx)
-	r.latest = "" // no internet: it tries again
+	r.latest = ""
 	r.Tick(ctx)
 	if r.launched != 0 || r.Status(ctx).State != Waiting {
 		t.Fatalf("%+v", r.Status(ctx))
@@ -216,7 +213,6 @@ func TestAnUpdateWaitsForTheBots(t *testing.T) {
 		t.Fatalf("told: %v", r.told)
 	}
 	r.told = nil
-	// An update that cannot start is told, once. One that is not needed is not.
 	for what, c := range map[string]struct {
 		change func()
 		told   string
@@ -240,7 +236,6 @@ func TestAnUpdateWaitsForTheBots(t *testing.T) {
 		}
 		r.Source, r.fails, r.latest, r.told = source, nil, "0.4.0", nil
 	}
-	// The wish can be taken back.
 	r.busy = []string{"Pip"}
 	if err := errors.Join(r.Start(ctx, true), r.Cancel(ctx)); err != nil || r.Status(ctx).State != Idle {
 		t.Fatalf("%v %+v", err, r.Status(ctx))
@@ -260,16 +255,15 @@ func TestAnUpdateThatBrokeOff(t *testing.T) {
 	if st := r.Status(ctx); st.State != Running {
 		t.Fatalf("it works on it: %+v", st)
 	}
-	const gone = 1<<22 + 1 // above the highest process id
+	const gone = 1<<22 + 1
 	write(Report{Progress: Progress{State: Running, To: "0.4.0"}, PID: gone, Started: now})
 	if st := r.Status(ctx); st.State != Failed || st.Message == "" {
 		t.Fatalf("%+v", st)
 	}
-	write(Report{Progress: Progress{State: Running, To: "0.3.0"}, PID: gone, Started: now}) // the new one runs already
+	write(Report{Progress: Progress{State: Running, To: "0.3.0"}, PID: gone, Started: now})
 	if st := r.Status(ctx); st.State != Done {
 		t.Fatalf("%+v", st)
 	}
-	// The server began, and "acorn update" is not there yet.
 	for ago, broke := range map[time.Duration]bool{59 * time.Second: false, 61 * time.Second: true} {
 		rep := Report{Progress: Progress{State: Running}, Started: now.Add(-ago), At: now.Add(-ago)}
 		if rep.brokeOff(now) != broke {
@@ -284,7 +278,7 @@ func TestAnUpdateThatBrokeOff(t *testing.T) {
 
 func TestAReleaseWithoutASignatureIsNotOffered(t *testing.T) {
 	r := newRig(t)
-	r.Source = release.From(r.Source.URL, "") // the key of Acorn
+	r.Source = release.From(r.Source.URL, "")
 	err := r.Start(t.Context(), false)
 	if p, ok := err.(*runtime.Problem); !ok || p.Code != "bad_release" || p.Hint == "" {
 		t.Fatalf("%v", err)
@@ -294,8 +288,6 @@ func TestAReleaseWithoutASignatureIsNotOffered(t *testing.T) {
 	}
 }
 
-// Everybody on the machine sees the arguments of a program and can ask systemd
-// for the environment of a unit.
 func TestTheUpdateGetsTheSettingsWithoutShowingThem(t *testing.T) {
 	if goruntime.GOOS != "linux" {
 		t.Skip("systemd")
@@ -315,7 +307,6 @@ for a; do case "$a" in --property=EnvironmentFile=*) cp -p "${a#--property=Envir
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(filepath.Join(seen, "args"))
-	// Without Type=exec the file can be gone before systemd reads it.
 	if got := string(args); strings.Contains(got, "SECRET") || !strings.Contains(got, "\n--property=Type=exec\n") || !strings.HasPrefix(got, "--user\n") || !strings.Contains(got, "\n--\n/bin/acorn\nupdate\n--data\n"+dataDir+"\n") {
 		t.Errorf("arguments:\n%s", got)
 	}

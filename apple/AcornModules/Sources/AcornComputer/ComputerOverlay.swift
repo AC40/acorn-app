@@ -4,15 +4,11 @@ import AcornTangram
 import AppKit
 import SwiftUI
 
-/// Window numbers of our overlay windows, kept out of screenshots.
 @MainActor
 enum OverlayWindows {
     static var ids: Set<CGWindowID> = []
 }
 
-/// The on-screen indicator while a bot uses the Mac: a floating, non-activating panel at
-/// the top of the main screen ("Nova is using your Mac", last action, Stop) and a soft
-/// glow around the edges of every screen. Both are excluded from bot screenshots.
 @MainActor
 final class ComputerIndicator {
     private weak var safety: ComputerSafety?
@@ -54,13 +50,11 @@ final class ComputerIndicator {
         glowWindows = []
     }
 
-    /// Follows the size of the card. The panel stays where it is: the user may have moved it.
     func fit() {
         guard let panel else { return }
         layOut(top: NSPoint(x: panel.frame.midX, y: panel.frame.maxY))
     }
 
-    /// At the top of the main screen.
     private func place() {
         guard let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
         layOut(top: NSPoint(x: visible.midX, y: visible.maxY - 10))
@@ -126,12 +120,8 @@ private final class IndicatorPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-// MARK: - Views
-
-/// The floating "<bot> is using your Mac" card.
 struct ComputerOverlayView: View {
     let safety: ComputerSafety
-    /// Nothing moves: for pictures.
     var isStill = false
     let onStop: () -> Void
 
@@ -226,7 +216,7 @@ struct ComputerOverlayView: View {
             .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
             .shadow(color: colors[0].opacity(0.25), radius: 24)
         )
-        .padding(24) // room for the shadow inside the panel
+        .padding(24)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
     }
@@ -251,10 +241,8 @@ private struct EscHint: View {
     }
 }
 
-/// A soft glowing border around a whole screen in the bot's colors.
 struct ScreenGlowView: View {
     let safety: ComputerSafety
-    /// One moment of the animation: for pictures.
     var frozenTime: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -273,7 +261,6 @@ struct ScreenGlowView: View {
     }
 }
 
-/// One moment of the glow. `MovingGlow` plays the same with layers.
 struct GlowBorder: View {
     static let cornerRadius: CGFloat = 12
     static let degreesPerSecond = 24.0

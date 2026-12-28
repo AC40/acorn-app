@@ -1,6 +1,3 @@
-// Package fakeruntime is a scripted runtime.Runtime for tests. A Script
-// decides what each turn does: stream text, emit tool calls, ask for
-// permission, or wait to be cancelled.
 package fakeruntime
 
 import (
@@ -16,45 +13,25 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Script runs one turn.
 type Script func(ctx context.Context, r *Runtime, req runtime.PromptRequest) (runtime.TurnResult, error)
 
-// Factory makes fake runtimes for brains with Kind/AgentID (or Provider).
 type Factory struct {
-	Kind    runtime.BrainKind // empty = any
-	AgentID string            // empty = any
-	// Script is used for every turn. Default: Echo.
-	Script Script
-	// SetModelOK makes SetModel succeed (else ErrUnsupported).
-	SetModelOK bool
-	// SummaryText is returned by Summarize ("" = ErrUnsupported).
-	SummaryText string
-	// SummaryUsage, when set, is emitted by Summarize (Source "summary").
+	Kind         runtime.BrainKind
+	AgentID      string
+	Script       Script
+	SetModelOK   bool
+	SummaryText  string
 	SummaryUsage *runtime.Usage
-	// Resume makes Open report resumed=true when a ResumeID is given.
-	Resume bool
-	// OpenDelay makes Open take this long (a slow agent start); ctx ends it early.
-	OpenDelay time.Duration
-	// Commands, when set, are sent to the host as the session's slash
-	// commands when it opens (like an ACP agent's available_commands_update).
-	Commands []runtime.Command
-	// Steerable makes the runtimes take messages during a turn
-	// (runtime.Steerer); scripts read them with SteerCh.
-	Steerable bool
-	// SteerTooLate makes Steer answer ErrNoTurn, as when the turn ended
-	// just before the message came.
+	Resume       bool
+	OpenDelay    time.Duration
+	Commands     []runtime.Command
+	Steerable    bool
 	SteerTooLate bool
-	// SteerAnswer is how long Steer takes to answer once the turn has the
-	// message, as with an agent that answers late.
-	SteerAnswer time.Duration
-	// OnStop, when set, makes commands and subagents stoppable by themselves.
-	OnStop func(toolCallID string) error
+	SteerAnswer  time.Duration
+	OnSteer      func()
+	OnStop       func(toolCallID string) error
 
-	// Review answers the safety check: it gets the prompt and returns the
-	// JSON of the reviewer. nil = "ask". These sessions are not in Runtimes.
-	Review func(prompt string) string
-	// ReviewTool is a tool the reviewer uses without asking, as some agents
-	// do for reading and searching.
+	Review     func(prompt string) string
 	ReviewTool string
 
 	mu       sync.Mutex
@@ -62,7 +39,6 @@ type Factory struct {
 	reviews  []string
 }
 
-// Reviews returns the prompts of the safety checks so far.
 func (f *Factory) Reviews() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -80,7 +56,6 @@ func (f *Factory) review(prompt string) string {
 	return fn(prompt)
 }
 
-// Supports implements runtime.Factory.
 func (f *Factory) Supports(b runtime.Brain) bool {
 	if f.Kind != "" && b.Kind != f.Kind {
 		return false
@@ -91,19 +66,16 @@ func (f *Factory) Supports(b runtime.Brain) bool {
 	return true
 }
 
-// New implements runtime.Factory.
 func (f *Factory) New(b runtime.Brain) (runtime.Runtime, error) {
 	return &Runtime{f: f, Brain: b, cancelCh: make(chan struct{}), steerCh: make(chan []runtime.ContentBlock, 8)}, nil
 }
 
-// Runtimes returns every session opened so far, without those of the reviewer.
 func (f *Factory) Runtimes() []*Runtime {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]*Runtime(nil), f.runtimes...)
 }
 
-// Last returns the newest runtime (nil if none).
 func (f *Factory) Last() *Runtime {
 	rs := f.Runtimes()
 	if len(rs) == 0 {
@@ -112,7 +84,6 @@ func (f *Factory) Last() *Runtime {
 	return rs[len(rs)-1]
 }
 
-// Runtime is one fake session.
 type Runtime struct {
 	f     *Factory
 	Brain runtime.Brain
@@ -130,14 +101,14 @@ type Runtime struct {
 	steerCh   chan []runtime.ContentBlock
 }
 
-// CanSteer implements runtime.Steerer.
 func (r *Runtime) CanSteer() bool { return r.f.Steerable }
 
-// Steer implements runtime.Steerer: the content goes to SteerCh while a turn
-// runs, else ErrNoTurn.
 func (r *Runtime) Steer(ctx context.Context, content []runtime.ContentBlock) (err error) {
 	if !r.f.Steerable {
 		return runtime.ErrUnsupported
+	}
+	if r.f.OnSteer != nil {
+		r.f.OnSteer()
 	}
 	defer func() {
 		if err == nil {
@@ -157,17 +128,14 @@ func (r *Runtime) Steer(ctx context.Context, content []runtime.ContentBlock) (er
 	return nil
 }
 
-// SteerCh receives the messages steered into the running turn.
 func (r *Runtime) SteerCh() <-chan []runtime.ContentBlock { return r.steerCh }
 
-// Steered returns every message steered so far.
 func (r *Runtime) Steered() [][]runtime.ContentBlock {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([][]runtime.ContentBlock(nil), r.steered...)
 }
 
-// Open implements runtime.Runtime.
 func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runtime.Host) (string, bool, error) {
 	if d := r.f.OpenDelay; d > 0 {
 		select {
@@ -199,7 +167,6 @@ func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runt
 	return fmt.Sprintf("fake-%p", r), false, nil
 }
 
-// Prompt implements runtime.Runtime.
 func (r *Runtime) Prompt(ctx context.Context, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	r.mu.Lock()
 	if r.cfg.Bare {
@@ -227,7 +194,6 @@ func (r *Runtime) Prompt(ctx context.Context, req runtime.PromptRequest) (runtim
 	return script(ctx, r, req)
 }
 
-// Cancel implements runtime.Runtime.
 func (r *Runtime) Cancel(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -238,7 +204,6 @@ func (r *Runtime) Cancel(ctx context.Context) error {
 	return nil
 }
 
-// SetModel implements runtime.Runtime.
 func (r *Runtime) SetModel(ctx context.Context, model string, options map[string]string) error {
 	if !r.f.SetModelOK {
 		return runtime.ErrUnsupported
@@ -250,7 +215,6 @@ func (r *Runtime) SetModel(ctx context.Context, model string, options map[string
 	return nil
 }
 
-// Summarize implements runtime.Runtime.
 func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, error) {
 	if r.f.SummaryText == "" {
 		return "", runtime.ErrUnsupported
@@ -265,7 +229,6 @@ func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, e
 	return r.f.SummaryText, nil
 }
 
-// Close implements runtime.Runtime.
 func (r *Runtime) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -273,51 +236,42 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
-// --- helpers for scripts and assertions ---
-
-// Host returns the host given to Open.
 func (r *Runtime) Host() runtime.Host {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.host
 }
 
-// Config returns the session config given to Open.
 func (r *Runtime) Config() runtime.SessionConfig {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cfg
 }
 
-// Prompts returns all prompts so far.
 func (r *Runtime) Prompts() []runtime.PromptRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]runtime.PromptRequest(nil), r.prompts...)
 }
 
-// Models returns the models set with SetModel.
 func (r *Runtime) Models() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.models...)
 }
 
-// Closed reports whether Close was called.
 func (r *Runtime) Closed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.closed
 }
 
-// CancelCh is closed when Cancel is called during the current turn.
 func (r *Runtime) CancelCh() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cancelCh
 }
 
-// Say streams text in a few deltas.
 func (r *Runtime) Say(text string) {
 	h := r.Host()
 	words := strings.SplitAfter(text, " ")
@@ -326,7 +280,6 @@ func (r *Runtime) Say(text string) {
 	}
 }
 
-// PromptText returns the text of the prompt's blocks.
 func PromptText(req runtime.PromptRequest) string {
 	var b strings.Builder
 	for _, c := range req.Content {
@@ -337,14 +290,12 @@ func PromptText(req runtime.PromptRequest) string {
 	return b.String()
 }
 
-// Echo answers "echo: <prompt text>".
 func Echo(ctx context.Context, r *Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	text := "echo: " + PromptText(req)
 	r.Say(text)
 	return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: text}, nil
 }
 
-// WaitForCancel blocks until Cancel or ctx ends, then reports cancelled.
 func WaitForCancel(ctx context.Context, r *Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	r.Say("working on it")
 	select {
@@ -354,8 +305,6 @@ func WaitForCancel(ctx context.Context, r *Runtime, req runtime.PromptRequest) (
 	return runtime.TurnResult{StopReason: runtime.StopCancelled}, nil
 }
 
-// WaitForSteer says "working", waits for a steered message (or a cancel),
-// then answers "steered: <its text>".
 func WaitForSteer(ctx context.Context, r *Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	r.Say("working")
 	select {
@@ -369,8 +318,6 @@ func WaitForSteer(ctx context.Context, r *Runtime, req runtime.PromptRequest) (r
 	return runtime.TurnResult{StopReason: runtime.StopCancelled}, nil
 }
 
-// Gate returns a script that blocks each turn until release receives a
-// value, then echoes.
 func Gate(release <-chan struct{}) Script {
 	return func(ctx context.Context, r *Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		select {
@@ -384,8 +331,6 @@ func Gate(release <-chan struct{}) Script {
 	}
 }
 
-// ToolWithPermission emits a tool call, asks for permission, and reports
-// the outcome as text: "allowed:<optionId>" or "denied:<optionId>".
 func ToolWithPermission(tc runtime.ToolCall) Script {
 	return func(ctx context.Context, r *Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		h := r.Host()
@@ -410,12 +355,10 @@ func ToolWithPermission(tc runtime.ToolCall) Script {
 	}
 }
 
-// CanStop implements runtime.WorkStopper: shell commands and subagents.
 func (r *Runtime) CanStop(tc runtime.ToolCall) bool {
-	return r.f.OnStop != nil && (tc.Kind == "execute" || tc.Agent != nil)
+	return r.f.OnStop != nil && (tc.Kind == "execute" || tc.WholeAgent != nil)
 }
 
-// StopWork implements runtime.WorkStopper with the factory's OnStop.
 func (r *Runtime) StopWork(_ context.Context, id string) error {
 	if r.f.OnStop == nil {
 		return runtime.ErrUnsupported
@@ -423,10 +366,8 @@ func (r *Runtime) StopWork(_ context.Context, id string) error {
 	return r.f.OnStop(id)
 }
 
-// SessionOf is the session that a runtime was opened for. The bot's token
-// names it.
 func SessionOf(cfg runtime.SessionConfig) domain.Session {
-	parts := strings.Split(cfg.Env["ACORN_BOT_TOKEN"], "_") // acb_<bot>_<gen>_<session>_<mac>
+	parts := strings.Split(cfg.Env["ACORN_BOT_TOKEN"], "_")
 	if len(parts) < 5 {
 		return domain.Session{}
 	}

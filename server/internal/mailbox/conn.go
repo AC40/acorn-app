@@ -27,27 +27,19 @@ import (
 func init() { imap.CharsetReader = charset.Reader }
 
 var (
-	// ErrUnreachable: no working connection to the mail server.
 	ErrUnreachable = errors.New("the mail server cannot be reached")
-	// ErrBusy: the server is there but does not let us in right now.
-	ErrBusy = errors.New("the mail server is busy")
-	// ErrNoFolder: the folder is not there (any more).
-	ErrNoFolder = errors.New("this folder is not in the mailbox")
+	ErrBusy        = errors.New("the mail server is busy")
+	ErrNoFolder    = errors.New("this folder is not in the mailbox")
 )
 
 const (
-	// silence is how long a server may say nothing while it owes an answer.
-	// A slow server that keeps sending is never cut off.
 	silence = 60 * time.Second
 	// idleRound is how long one IDLE lasts; many servers and routers drop a
 	// connection that is quiet for longer.
 	idleRound = 9 * time.Minute
-	// maxFetch is the most bytes one mail may bring in one answer.
-	maxFetch = 40 << 20
+	maxFetch  = 40 << 20
 )
 
-// guard closes a connection that stays silent for too long. The time counts
-// from the last byte, not from the start of a command.
 type guard struct {
 	net.Conn
 	mu    sync.Mutex
@@ -94,12 +86,10 @@ func (g *guard) SetDeadline(time.Time) error      { return nil }
 func (g *guard) SetReadDeadline(time.Time) error  { return nil }
 func (g *guard) SetWriteDeadline(time.Time) error { return nil }
 
-// tlsFor checks the certificate of a server; roots nil = those of the system.
 func tlsFor(host string, roots *x509.CertPool) *tls.Config {
 	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots}
 }
 
-// connect opens the line to a server. With STARTTLS the caller upgrades.
 func connect(ctx context.Context, host string, port int, security string, roots *x509.CertPool) (net.Conn, *guard, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	raw, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
@@ -119,7 +109,6 @@ func connect(ctx context.Context, host string, port int, security string, roots 
 	return tc, g, nil
 }
 
-// plainNet shortens network errors to what a person can use.
 func plainNet(err error) error {
 	var dns *net.DNSError
 	var op *net.OpError
@@ -139,22 +128,19 @@ func plainNet(err error) error {
 	return err
 }
 
-// Conn is an open, signed-in IMAP connection. It is used by one goroutine at
-// a time.
 type Conn struct {
 	c     *client.Client
 	g     *guard
 	caps  map[string]bool
 	stop  func() bool
-	news  chan struct{} // the server told about a change in the open folder
+	news  chan struct{}
 	bye   chan string
-	marks chan client.Update // the way into listen
+	marks chan client.Update
 	done  chan struct{}
-	open  string // the folder that is open
+	open  string
 	write bool
 }
 
-// Dial connects and signs in. ctx covers the whole life of the connection.
 func Dial(ctx context.Context, a Account) (*Conn, error) {
 	host, port, sec := a.server()
 	if host == "" {
@@ -177,7 +163,7 @@ func Dial(ctx context.Context, a Account) (*Conn, error) {
 	if err != nil {
 		return fail(fmt.Errorf("%w: %s does not answer like a mail server", ErrUnreachable, host))
 	}
-	cl.ErrorLog = log.New(io.Discard, "", 0) // may hold mail text; errors come back to the caller, too
+	cl.ErrorLog = discardMailText
 	c := &Conn{c: cl, g: g, stop: stop, news: make(chan struct{}, 1), bye: make(chan string, 1)}
 	updates := make(chan client.Update, 64)
 	cl.Updates = updates
@@ -199,10 +185,10 @@ func Dial(ctx context.Context, a Account) (*Conn, error) {
 	return c, nil
 }
 
-// settled marks the point up to which news is old.
+var discardMailText = log.New(io.Discard, "", 0)
+
 var settled client.Update = &client.StatusUpdate{}
 
-// settle forgets the news so far: the answer to opening a folder is none.
 func (c *Conn) settle() {
 	select {
 	case c.marks <- settled:
@@ -215,8 +201,6 @@ func (c *Conn) settle() {
 	}
 }
 
-// listen drains what the server says on its own; a full channel would block
-// the connection.
 func (c *Conn) listen(updates <-chan client.Update) {
 	for {
 		select {
@@ -252,8 +236,6 @@ func (c *Conn) listen(updates <-chan client.Update) {
 	}
 }
 
-// lost explains an error of the line, with the goodbye of the server if it
-// said one.
 func (c *Conn) lost(err error) error {
 	if err == nil {
 		return nil
@@ -277,7 +259,6 @@ func clipLine(s string) string {
 	return s
 }
 
-// StatusError is a "no" of the server to a command.
 type StatusError struct {
 	Code string
 	Info string
@@ -285,8 +266,6 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return "the mail server says: " + e.Info }
 
-// run executes a command. A "no" is a *StatusError, a broken line is
-// ErrUnreachable or ErrBusy.
 func (c *Conn) run(cmd imap.Commander, h responses.Handler) (*imap.StatusResp, error) {
 	c.g.expect(silence)
 	defer c.g.expect(0)
@@ -360,7 +339,6 @@ func (c *Conn) signIn(a Account) error {
 	return nil
 }
 
-// temporary tells a refusal that passes by itself from a wrong password.
 func temporary(e *StatusError) bool {
 	switch e.Code {
 	case "AUTHENTICATIONFAILED", "AUTHORIZATIONFAILED", "EXPIRED":
@@ -377,14 +355,12 @@ func temporary(e *StatusError) bool {
 	return false
 }
 
-// identify tells the server who we are; some want it before a folder opens.
 func (c *Conn) identify() {
 	if c.caps["ID"] {
 		_, _ = c.run(&imap.Command{Name: "ID", Arguments: []any{[]any{"name", "Acorn"}}}, nil)
 	}
 }
 
-// Close signs out.
 func (c *Conn) Close() {
 	if !c.dead() {
 		c.g.expect(5 * time.Second)
@@ -394,14 +370,11 @@ func (c *Conn) Close() {
 	c.g.Conn.Close()
 }
 
-// Noop asks for news on servers without IDLE and keeps the line open.
 func (c *Conn) Noop() error {
 	_, err := c.run(&commands.Noop{}, nil)
 	return err
 }
 
-// Idle waits until the server has news, stop is closed or the round is over
-// (then it returns nil and the caller goes on). It needs an open folder.
 func (c *Conn) Idle(stop <-chan struct{}) error {
 	if !c.caps["IDLE"] {
 		t := time.NewTimer(time.Minute)
@@ -450,9 +423,6 @@ func (c *Conn) Idle(stop <-chan struct{}) error {
 	return nil
 }
 
-// --- folders ---
-
-// Roles of folders.
 const (
 	RoleInbox   = "inbox"
 	RoleSent    = "sent"
@@ -463,18 +433,15 @@ const (
 	RoleAll     = "all"
 )
 
-// Folder is a folder of a mailbox.
 type Folder struct {
-	Name  string
-	Delim string
-	Role  string
-	// Virtual folders show mail of other folders again (Gmail: Starred).
+	Name    string
+	Delim   string
+	Role    string
 	Virtual bool
 }
 
 var roleAttrs = map[string]string{"\\sent": RoleSent, "\\drafts": RoleDrafts, "\\archive": RoleArchive, "\\junk": RoleJunk, "\\trash": RoleTrash, "\\all": RoleAll}
 
-// roleNames are the names providers use when they do not say what a folder is.
 var roleNames = map[string]string{
 	"sent": RoleSent, "sent items": RoleSent, "sent messages": RoleSent, "sent mail": RoleSent, "gesendet": RoleSent, "gesendete objekte": RoleSent,
 	"gesendete elemente": RoleSent, "gesendete nachrichten": RoleSent, "envoyés": RoleSent, "messages envoyés": RoleSent, "enviados": RoleSent, "inviata": RoleSent, "posta inviata": RoleSent,
@@ -484,7 +451,6 @@ var roleNames = map[string]string{
 	"trash": RoleTrash, "deleted": RoleTrash, "deleted items": RoleTrash, "deleted messages": RoleTrash, "papierkorb": RoleTrash, "gelöscht": RoleTrash, "gelöschte objekte": RoleTrash, "gelöschte elemente": RoleTrash, "corbeille": RoleTrash, "papelera": RoleTrash, "cestino": RoleTrash,
 }
 
-// Folders lists the folders that can be opened, the inbox first.
 func (c *Conn) Folders() ([]Folder, error) {
 	var list []*imap.MailboxInfo
 	ch := make(chan *imap.MailboxInfo, 64)
@@ -527,8 +493,6 @@ func (c *Conn) Folders() ([]Folder, error) {
 		}
 		out = append(out, f)
 	}
-	// Names only count where the server gave no attribute, and first the
-	// folders at the top.
 	depth := func(f Folder) int {
 		n := f.Name
 		if f.Delim != "" {
@@ -563,7 +527,6 @@ func (c *Conn) Folders() ([]Folder, error) {
 	return out, nil
 }
 
-// Create makes a folder. A folder that is already there is fine.
 func (c *Conn) Create(name string) error {
 	_, err := c.run(&commands.Create{Mailbox: name}, nil)
 	var no *StatusError
@@ -576,14 +539,12 @@ func (c *Conn) Create(name string) error {
 	return err
 }
 
-// Status is the state of a folder.
 type Status struct {
 	Validity uint32
-	UIDNext  uint32 // 0 when the server does not tell
+	UIDNext  uint32
 	Messages uint32
 }
 
-// folderErr tells a folder that is not there from a refusal that passes.
 func folderErr(folder string, err error) error {
 	var no *StatusError
 	if errors.As(err, &no) && !temporary(no) {
@@ -592,15 +553,13 @@ func folderErr(folder string, err error) error {
 	return err
 }
 
-// Open opens a folder, for writing only when something is to be changed.
-// It asks again also when the folder is open, to get its present state.
 func (c *Conn) Open(folder string, write bool) (Status, error) {
 	if folder == "" {
 		folder = "INBOX"
 	}
 	c.open = ""
 	st := &imap.MailboxStatus{Name: folder, Items: map[imap.StatusItem]any{}}
-	c.c.SetState(imap.AuthenticatedState, st) // the client counts the mails there
+	c.c.SetState(imap.AuthenticatedState, st)
 	sel := &selectRes{Select: responses.Select{Mailbox: st}}
 	done, err := c.run(&commands.Select{Mailbox: folder, ReadOnly: !write}, sel)
 	if err != nil {
@@ -613,10 +572,8 @@ func (c *Conn) Open(folder string, write bool) (Status, error) {
 	return Status{Validity: st.UidValidity, UIDNext: st.UidNext, Messages: sel.count}, nil
 }
 
-// Current is the folder that is open.
 func (c *Conn) Current() string { return c.open }
 
-// Writable reports whether the open folder can be changed.
 func (c *Conn) Writable() bool { return c.write }
 
 // selectRes also counts the mails. The client goes on to change its own count
@@ -631,7 +588,7 @@ func (r *selectRes) Handle(resp imap.Resp) error {
 		if n, err := imap.ParseNumber(fields[0]); err == nil {
 			r.count = n
 		}
-		return responses.ErrUnhandled // the client counts, too
+		return responses.ErrUnhandled
 	}
 	return r.Select.Handle(resp)
 }
@@ -643,7 +600,7 @@ func (r *searchRes) Handle(resp imap.Resp) error {
 	if !ok || name != "SEARCH" {
 		return responses.ErrUnhandled
 	}
-	for _, f := range fields { // several answers add up
+	for _, f := range fields {
 		if id, err := imap.ParseNumber(f); err == nil {
 			r.ids = append(r.ids, id)
 		}
@@ -651,7 +608,6 @@ func (r *searchRes) Handle(resp imap.Resp) error {
 	return nil
 }
 
-// Search returns the uids that match, in order.
 func (c *Conn) Search(crit *imap.SearchCriteria) ([]uint32, error) {
 	try := func(charset string) ([]uint32, error) {
 		r := &searchRes{}
@@ -671,7 +627,7 @@ func (c *Conn) Search(crit *imap.SearchCriteria) ([]uint32, error) {
 		}
 	}
 	if ascii {
-		return try("") // every server can do this
+		return try("")
 	}
 	ids, err := try("UTF-8")
 	var no *StatusError
@@ -698,8 +654,6 @@ func uidSet(uids []uint32) *imap.SeqSet {
 	return set
 }
 
-// fetch runs a FETCH and hands every answer to f. An answer that cannot be
-// read ends it with an error, but the connection stays usable.
 func (c *Conn) fetch(set *imap.SeqSet, items []imap.FetchItem, f func(*imap.Message)) error {
 	ch := make(chan *imap.Message, 16)
 	done := make(chan struct{})
@@ -715,22 +669,18 @@ func (c *Conn) fetch(set *imap.SeqSet, items []imap.FetchItem, f func(*imap.Mess
 	return err
 }
 
-// Flags returns the flags of the mails from uid on.
 func (c *Conn) Flags(from uint32) (map[uint32][]string, error) {
 	set := new(imap.SeqSet)
 	set.AddRange(max(from, 1), 0)
 	out := map[uint32][]string{}
 	err := c.fetch(set, []imap.FetchItem{imap.FetchUid, imap.FetchFlags}, func(m *imap.Message) {
-		if m.Uid >= from { // "n:*" always holds the last mail
+		if m.Uid >= from {
 			out[m.Uid] = m.Flags
 		}
 	})
 	return out, err
 }
 
-// --- changes ---
-
-// Append puts a mail into a folder and returns its uid when the server tells.
 func (c *Conn) Append(folder string, flags []string, at time.Time, raw []byte) (uint32, error) {
 	st, err := c.run(&commands.Append{Mailbox: folder, Flags: flags, Date: at, Message: bytes.NewReader(raw)}, nil)
 	if err != nil {
@@ -747,7 +697,6 @@ func (c *Conn) Append(folder string, flags []string, at time.Time, raw []byte) (
 	return 0, nil
 }
 
-// SetFlag adds or removes a flag in the open folder.
 func (c *Conn) SetFlag(uids []uint32, flag string, on bool) error {
 	op := imap.FlagsOp(imap.AddFlags)
 	if !on {
@@ -757,12 +706,8 @@ func (c *Conn) SetFlag(uids []uint32, flag string, on bool) error {
 	return err
 }
 
-// ErrLeftBehind: the mails are in the new folder, but the server gives no
-// safe way to take only them out of the old one. They are marked there.
 var ErrLeftBehind = errors.New("the mails were copied, and the old ones are only marked as deleted")
 
-// Move moves mails of the open folder. It never removes a mail that has no
-// copy in the new folder, and no other mail.
 func (c *Conn) Move(uids []uint32, dst string) error {
 	set := uidSet(uids)
 	if c.caps["MOVE"] {
@@ -811,7 +756,6 @@ func moveErr(dst string, err error) error {
 	return err
 }
 
-// xoauth2 is the sign-in with a token (Microsoft).
 type xoauth2 struct{ user, token string }
 
 func (x *xoauth2) Start() (string, []byte, error) {

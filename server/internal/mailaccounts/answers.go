@@ -20,17 +20,16 @@ type fileRow struct {
 }
 
 type mailRow struct {
-	ID      string   `json:"id"`
-	Account string   `json:"account,omitempty"`
-	Folder  string   `json:"folder,omitempty"`
-	Date    string   `json:"date"`
-	From    []string `json:"from"`
-	To      []string `json:"to,omitempty"`
-	Cc      []string `json:"cc,omitempty"`
-	Bcc     []string `json:"bcc,omitempty"`
-	ReplyTo []string `json:"replyTo,omitempty"`
-	Subject string   `json:"subject"`
-	// Draft: the bot can have written it (approvals/evidence/links.go).
+	ID          string    `json:"id"`
+	Account     string    `json:"account,omitempty"`
+	Folder      string    `json:"folder,omitempty"`
+	Date        string    `json:"date"`
+	From        []string  `json:"from"`
+	To          []string  `json:"to,omitempty"`
+	Cc          []string  `json:"cc,omitempty"`
+	Bcc         []string  `json:"bcc,omitempty"`
+	ReplyTo     []string  `json:"replyTo,omitempty"`
+	Subject     string    `json:"subject"`
 	Draft       bool      `json:"draft,omitempty"`
 	Unread      bool      `json:"unread,omitempty"`
 	Flagged     bool      `json:"flagged,omitempty"`
@@ -70,7 +69,6 @@ func firstFew(l []string, n int) []string {
 	return append(slices.Clone(l[:n]), fmt.Sprintf("and %d more", len(l)-n))
 }
 
-// snippet is the part of a text around the first word that was looked for.
 func snippet(text, words string) string {
 	const size = 220
 	rs := []rune(strings.Join(strings.Fields(text), " "))
@@ -112,8 +110,6 @@ func addressesOf(l []domain.MailAccount) map[string]string {
 	return m
 }
 
-// freshness says what a bot must know about an account whose copy is not up
-// to date, "" when it is.
 func (s *Service) freshness(ctx context.Context, a domain.MailAccount) string {
 	st := s.status(a.ID)
 	cs := s.copy.state(ctx, a.ID)

@@ -1,11 +1,7 @@
 import SwiftUI
 
-/// One page: Markdown drawn natively, HTML in a sandboxed web view. It
-/// reloads when the bot changes the page. History with Restore, export
-/// (Markdown or HTML file, PDF), delete.
 public struct PageView: View {
     var pageId: String
-    /// Shown in a window of its own (Mac) or full screen (iPhone): no Back.
     var standalone: Bool
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -46,7 +42,6 @@ public struct PageView: View {
         }
         .background(AcornColor.canvas)
         .task(id: data?.data.pageId) { await data?.data.start() }
-        // A new version (page.updated) loads at once; the place is kept.
         .task(id: live?.version ?? -1) { await load() }
         .onChange(of: store.deletedPages.contains(pageId)) { _, now in if now { gone = true } }
         .sheet(isPresented: $showsHistory) {
@@ -71,8 +66,6 @@ public struct PageView: View {
         #endif
         .accessibilityIdentifier("page.view")
     }
-
-    // MARK: Header (Mac)
 
     #if os(macOS)
     private var header: some View {
@@ -175,8 +168,6 @@ public struct PageView: View {
         #endif
     }
 
-    // MARK: Content
-
     @ViewBuilder private var content: some View {
         if gone {
             EmptyStateView(symbol: "doc.badge.ellipsis", title: String(localized: "This page was deleted"), message: String(localized: "Its bot or you deleted it. The bot can make it again."))
@@ -185,8 +176,7 @@ public struct PageView: View {
             switch page.format {
             case .html:
                 PageWebView(html: text, handle: handle, bridge: data?.bridge) { decision in ask(decision) }
-                    // One web view for one page: its scripts keep the bridge they began with.
-                    .id(pageId)
+                    .ownWebView(perPage: pageId)
                     .accessibilityLabel("Page \(page.title)")
             default:
                 ScrollView {
@@ -215,8 +205,6 @@ public struct PageView: View {
         }
     }
 
-    /// Over the version from before, when the newest one did not come. It has a
-    /// place of its own: a notice there may hold a change that was not saved.
     @ViewBuilder private var staleNote: some View {
         if let error, page?.content != nil, !gone {
             ErrorMessageView(AcornError(code: error.code, message: String(localized: "The newest version of this page could not be loaded."), hint: error.message),
@@ -226,10 +214,7 @@ public struct PageView: View {
         }
     }
 
-    // MARK: Actions
-
     private func load() async {
-        // Never the data of the page that was shown here before.
         if data?.data.pageId != pageId { data = PageDataContext(pageId: pageId, store: store) }
         do {
             page = try await store.loadPage(pageId)
@@ -238,7 +223,6 @@ public struct PageView: View {
             gone = true
         } catch {
             let e = AcornError.from(error)
-            // The list says a newer version came, and this is read again.
             if e.code != "cancelled" { self.error = e }
         }
     }
@@ -268,8 +252,7 @@ public struct PageView: View {
             openURL(url)
         case .send(let text):
             guard let bot else { return }
-            // Through the outbox, so that a lost connection loses nothing.
-            do { try store.thread(for: bot).post(MessageDraft(text: text)) } catch { return store.report(error) }
+            do { try store.thread(for: bot).post(MessageDraft(text: text, writtenByPage: pageId)) } catch { return store.report(error) }
             Haptics.tap()
             data?.data.notice = PageDataNotice(.info, String(localized: "On its way to \(bot.name)"))
         default:
@@ -314,7 +297,6 @@ public struct PageView: View {
     }
 }
 
-/// A Markdown page as a PDF: one long page at the width of a letter page.
 @MainActor
 enum PagePDF {
     static func markdown(_ text: String, data: PageDataContext? = nil) throws -> Data {
@@ -345,7 +327,6 @@ enum PagePDF {
     }
 }
 
-/// The kept versions of a page, newest first, with Restore.
 struct PageHistorySheet: View {
     var pageId: String
     var current: Int
@@ -432,7 +413,10 @@ struct PageHistorySheet: View {
     }
 }
 
-/// One earlier version, read only.
+private extension View {
+    func ownWebView(perPage pageId: String) -> some View { id(pageId) }
+}
+
 struct PageVersionPreview: View {
     var pageId: String
     var version: PageVersion
@@ -469,13 +453,15 @@ struct PageVersionPreview: View {
 
     private func load() async {
         error = nil
-        // The tables show what is in them now; nothing can be changed here.
-        // Kept before it starts, so that a sheet closed early stops it too.
         let context = data ?? PageDataContext(pageId: pageId, store: store, readOnly: true)
-        data = context
-        await context.data.start()
+        await keepThenStart(context)
         if version.format == .html { await context.loadAll() }
         do { full = try await store.api.pageVersion(pageId, version: version.version) } catch { self.error = AcornError.from(error) }
+    }
+
+    private func keepThenStart(_ context: PageDataContext) async {
+        data = context
+        await context.data.start()
     }
 
     private func preview(_ html: String) -> String {

@@ -9,7 +9,6 @@ import Testing
         return a.runs.filter { $0.foregroundColor == AcornColor.inkTertiary }.map { String(a[$0.range].characters) }
     }
 
-    /// A command on an approval card must not look half commented out.
     @Test func shellAddressesAreNotComments() {
         #expect(comments("curl https://example.com/a#b -o x", "sh").isEmpty)
         #expect(comments("ls # all files", "sh") == ["# all files"])
@@ -20,7 +19,6 @@ import Testing
         #expect(comments("select 1 -- one", "SQL") == ["-- one"])
     }
 
-    /// An apostrophe in a log is no string, and a word of a sentence no keyword.
     @Test(arguments: ["text", "log", "diff", "", "no-such-language"])
     func wordsAreNotColored(_ language: String) {
         let words = "Don't do it in 3 // steps"

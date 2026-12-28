@@ -4,11 +4,9 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// What bots may do on this device reaches the server, on a real WebSocket.
 @Suite("Computer status")
 @MainActor
 struct ComputerStatusTests {
-    /// A server that says hello and hands on every `computer.status` it gets.
     nonisolated final class StatusServer: Sendable {
         let statuses: AsyncStream<ComputerCapabilities>
         private let found: AsyncStream<ComputerCapabilities>.Continuation

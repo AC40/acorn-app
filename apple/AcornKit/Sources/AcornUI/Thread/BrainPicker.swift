@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// Brain label for chips: logo, "Opus 5.5", and the effort as bars. The logo
-/// says whose model it is; the name of the agent shows only without a model.
 struct BrainChipLabel: View {
     var brain: Brain
-    /// As high as the round buttons beside it (nil = as high as its text).
     var height: CGFloat?
     @Environment(AcornStore.self) private var store
 
@@ -22,13 +19,10 @@ struct BrainChipLabel: View {
     }
 }
 
-/// A brain of its own, or none: then `automatic` says in words what is used.
 struct OptionalBrainPicker: View {
     @Binding var brain: Brain?
-    /// Where the picker opens while there is none.
     var start: Brain?
     var automatic: String
-    /// The button that takes the own brain away.
     var reset: String
     var switchNote: String
     @State private var showsPicker = false
@@ -74,7 +68,6 @@ private extension View {
     }
 }
 
-/// A level as rising bars, like signal strength.
 struct LevelBars: View {
     var level: Int
     var count: Int
@@ -91,16 +84,13 @@ struct LevelBars: View {
     }
 }
 
-/// A slider with one stop for each step of a scale and the names under it.
 struct LevelSlider: View {
     var values: [String]
-    /// The chosen step; nil draws the scale without a thumb (automatic).
     var index: Int?
     var onChange: (String) -> Void
     @State private var dragIndex: Int?
     @FocusState private var focused: Bool
 
-    /// How wide the name of a step is, in the font it is drawn in (`acornMicro`).
     private static func width(_ value: String, chosen: Bool) -> CGFloat {
         #if os(macOS)
         let font = NSFont.systemFont(ofSize: textScaled(10.5), weight: chosen ? .semibold : .regular)
@@ -110,15 +100,11 @@ struct LevelSlider: View {
         return (ModelOption.label(value) as NSString).size(withAttributes: [.font: font]).width
     }
 
-    /// Room at both ends for the names of the first and last stop.
     private static let inset: CGFloat = 24
     private var inset: CGFloat { Self.inset }
 
     private static func step(_ count: Int, in width: CGFloat) -> CGFloat { count > 1 ? (width - inset * 2) / CGFloat(count - 1) : 0 }
 
-    /// The middles of the names that show, by step. A name stands under its
-    /// stop, but never outside the slider. When two would run into each other,
-    /// only the chosen step and the ends have one, and an end gives way.
     static func names(_ widths: [CGFloat], chosen: Int?, in width: CGFloat) -> [Int: CGFloat] {
         let step = step(widths.count, in: width)
         let middles = widths.enumerated().map { i, w in max(min(inset + CGFloat(i) * step, width - w / 2), w / 2) }
@@ -196,8 +182,6 @@ struct LevelSlider: View {
     }
 }
 
-/// The mark of an agent or a model provider: its real logo when Acorn has
-/// it, else a symbol on a tinted tile.
 struct BrainSourceIcon: View {
     var brain: Brain
     var size: CGFloat
@@ -228,43 +212,27 @@ struct BrainSourceIcon: View {
     }
 }
 
-/// The brain picker, after T3 Code's: a rail with the logo of every agent
-/// and API provider, the models of the chosen one, and the options of the
-/// chosen model. A scale such as effort is a slider, a switch is a switch.
-/// Typing searches the models of all sources; the arrow keys and Return
-/// choose without the mouse.
 public struct BrainPicker: View {
     public var current: Brain
     public var onSelect: (Brain) -> Void
     public var onClose: (() -> Void)?
-    /// In a settings page the picker fills the width and shows the whole list.
     public var embedded = false
-    /// What happens when another agent or provider is chosen.
     var switchNote = String(localized: "Switching agents hands the conversation over with a summary.")
-    /// The bot whose brain this is: a switch that loses part of its session
-    /// is then asked about first. Nil where nothing runs yet.
     var botId: String?
-    /// A brain chosen elsewhere (`/model x`) that waits for the answer.
     var proposed: Brain?
 
     @Environment(AcornStore.self) private var store
     @State private var query = ""
     @State private var draft: Brain
-    /// The source whose models the list shows (`Source.key`).
     @State private var rail: String
-    /// The row the arrow keys are on (`Row.id`).
     @State private var highlighted: String?
-    /// The switch that waits for the user's answer, and what it loses.
     @State private var pending: (brain: Brain, preview: SwitchPreview)?
     @State private var previewError: AcornError?
     @FocusState private var searchFocused: Bool
-    /// The favorites as they were when this list opened (`Row.id`). They stand
-    /// first; a new star does not move the row away from under the pointer.
     @State private var leading: Set<String> = []
     @State private var hovered: String?
     @Namespace private var railSpace
 
-    /// The rail's entry for the favorites of all sources.
     private static let favorites = "favorites"
 
     init(current: Brain, switchNote: String, onSelect: @escaping (Brain) -> Void) {
@@ -327,14 +295,12 @@ public struct BrainPicker: View {
         }
     }
 
-    /// The favorites before the others.
     private func arranged(_ rows: [Row]) -> [Row] {
         rows.filter { leading.contains($0.id) } + rows.filter { !leading.contains($0.id) }
     }
 
     private func readFavorites() { leading = Set(favoriteGroups(sources).flatMap(\.rows).map(\.id)) }
 
-    /// The sources in the list with their rows: the chosen source, the ones with favorites, or every source with a match while searching.
     var groups: [(source: Source, rows: [Row])] {
         let all = sources
         if showsFavorites { return favoriteGroups(all) }
@@ -371,7 +337,6 @@ public struct BrainPicker: View {
                 }
             }
             #if os(iOS)
-            // A search field as in a system sheet, below the grabber.
             .padding(.horizontal, 12).frame(height: textScaled(40))
             .background(AcornColor.sunken, in: Capsule())
             .padding(.horizontal, 16).padding(.top, embedded ? 12 : 22).padding(.bottom, 10)
@@ -414,7 +379,6 @@ public struct BrainPicker: View {
                     }
                     .onChange(of: highlighted) { _, id in if let id { proxy.scrollTo(id) } }
                     #if os(iOS)
-                    // In a half-height sheet the bot's model can be below the fold.
                     .onAppear {
                         if let row = rows.first(where: isCurrent) { proxy.scrollTo(row.id, anchor: .center) }
                     }
@@ -422,9 +386,6 @@ public struct BrainPicker: View {
                 }
             }
             #if os(iOS)
-            // In a sheet the list takes the height the sheet has (half the
-            // screen or all of it), and the options stay in view below it.
-            // The question before a switch needs room, so the list gives some up.
             .frame(minHeight: asksInSheet ? 60 : 150, maxHeight: embedded ? 300 : .infinity)
             .frame(height: embedded ? 300 : nil)
             #else
@@ -468,29 +429,22 @@ public struct BrainPicker: View {
         .animation(Motion.fade, value: pending?.brain)
         .onAppear {
             readFavorites()
-            // As in T3 Code, the favorites open first. A settings page shows what the bot runs on.
             if !embedded, proposed == nil, !leading.isEmpty { rail = Self.favorites }
         }
         .onChange(of: rail) { readFavorites() }
         .task { if let proposed { rail = Source.key(proposed.kind, proposed.sourceId ?? ""); propose(proposed) } }
         #if os(iOS)
-        // As wide as the phone. Search is a tap away: the keyboard would
-        // cover half of a half-height sheet.
         .frame(maxWidth: .infinity, maxHeight: embedded ? nil : .infinity, alignment: .top)
-        // In a sheet of half height the system's glass shows.
         .background(embedded ? AcornColor.surface : .clear)
         .presentationDragIndicator(.visible)
         #else
         .frame(width: embedded ? nil : 460)
         .frame(maxWidth: embedded ? .infinity : nil)
-        // In a popover the system's own material shows.
         .background(embedded ? AcornColor.surface : .clear)
         .onAppear { if !embedded { searchFocused = true } }
         #endif
     }
 
-    /// The question before a switch shows in a sheet that may be half high:
-    /// the model's options make room for it, they can be set afterwards.
     private var asksInSheet: Bool {
         #if os(iOS)
         pending != nil && !embedded
@@ -498,8 +452,6 @@ public struct BrainPicker: View {
         false
         #endif
     }
-
-    // MARK: Rail
 
     private var railView: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -538,7 +490,6 @@ public struct BrainPicker: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    // The source the bot uses now.
                     if key == Source.key(current.kind, current.sourceId ?? "") {
                         Circle().fill(AcornColor.moss).frame(width: 6, height: 6)
                             .overlay(Circle().strokeBorder(AcornColor.raised, lineWidth: 1)).offset(x: -4, y: -4)
@@ -553,8 +504,6 @@ public struct BrainPicker: View {
         .accessibilityIdentifier("brain.source.\(key.split(separator: ":", maxSplits: 1).last ?? "")")
     }
 
-    // MARK: Rows
-
     private func move(_ delta: Int, in rows: [Row]) -> KeyPress.Result {
         guard !rows.isEmpty else { return .ignored }
         let from = rows.firstIndex { $0.id == highlighted } ?? rows.firstIndex { isCurrent($0) } ?? (delta > 0 ? -1 : rows.count)
@@ -566,7 +515,6 @@ public struct BrainPicker: View {
         current.kind == row.source.kind && current.sourceId == row.source.id && current.model == row.model?.id
     }
 
-    /// Switches, or asks first when the bot would lose part of its session.
     private func propose(_ brain: Brain, closes: Bool = false) {
         draft = brain
         previewError = nil
@@ -578,9 +526,9 @@ public struct BrainPicker: View {
         }
         Task {
             do {
-                let preview = try await store.previewSwitch(botId: botId, to: brain)
-                guard draft == brain else { return }   // another one was picked meanwhile
-                if preview.losesContext { pending = (brain, preview); return }
+                let preview = try await store.previewIfContextIsLost(botId: botId, to: brain)
+                guard draft == brain else { return }
+                if let preview { pending = (brain, preview); return }
                 pending = nil
                 onSelect(brain)
                 if closes { onClose?() }
@@ -623,7 +571,6 @@ public struct BrainPicker: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .overlay(alignment: .trailing) {
             if canMark {
-                // In the favorites every row has the star: there it shows only under the pointer.
                 let shows = PlatformTouch.isTouch || hovered == row.id || !showsFavorites
                 Button { mark(row, !isFavorite) } label: {
                     Image(systemName: isFavorite ? "star.fill" : "star").foregroundStyle(isFavorite ? AcornColor.amber : AcornColor.inkTertiary)
@@ -656,8 +603,6 @@ public struct BrainPicker: View {
         Task { do { try await store.setFavorite(row.brain, on) } catch { previewError = AcornError.from(error) } }
     }
 
-    // MARK: Options
-
     var optionsForDraft: [ModelOption] {
         guard let model = draft.model else { return [] }
         return store.models(for: draft).first { $0.id == model }?.options ?? []
@@ -673,8 +618,6 @@ public struct BrainPicker: View {
         let value = draft.options?[option.id] ?? option.default
         if let level = BrainLevel(option: option, value: draft.options?[option.id]) {
             #if os(iOS)
-            // The name and "Default" above, the slider across the whole
-            // width: beside a label column the end names ran off the screen.
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)

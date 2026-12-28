@@ -137,6 +137,12 @@ struct PhoneInstallerTests {
         #expect(!i.isDue(version: "0.3.0", now: start + 6.9 * day))
     }
 
+    @Test func theLogDoesNotHoldThePairingLink() {
+        let link = DeepLink.pair(server: URL(string: "http://box:7777")!, code: "123456").url.absoluteString
+        let shown = PhoneInstaller.hidingLinks(of: ["--payload-url", link, "app.acorn"], in: "$ xcrun --payload-url \(link) app.acorn\nopened \(link)\n")
+        #expect(shown == "$ xcrun --payload-url … app.acorn\nopened …\n")
+    }
+
     @Test func aBundleGetsTheIdsOfTheUser() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-patch-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -153,7 +159,6 @@ struct PhoneInstallerTests {
         #expect(info["Other"] as? String == "stays")
     }
 
-    /// Xcode reads the project; a typo in it shows here and not at a user's.
     @Test func theStubProjectIsAPropertyList() throws {
         let plist = try PropertyListSerialization.propertyList(from: Data(PhoneInstaller.stubProject(id: "app.acorn.abc", team: "ABC").utf8), format: nil) as? [String: Any]
         #expect((plist?["objects"] as? [String: Any])?.count == 12)

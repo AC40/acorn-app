@@ -27,50 +27,41 @@ import (
 	"acorn/internal/store"
 )
 
-// The voice worker (Python, LiveKit Agents). It is written to
-// <data>/voice/agent at every start.
-//
 //go:embed agent/*.py agent/requirements.txt
 var agentFiles embed.FS
 
-// Supervisor runs livekit-server and the voice worker for the server.
 type Supervisor struct {
-	dir     string // <data>/voice
-	acorn   string // how the worker reaches Acorn (http://127.0.0.1:7777)
-	domain  string // https name of the server, or ""
-	secret  string // worker secret
+	dir     string
+	acorn   string
+	domain  string
+	secret  string
 	lk      LiveKit
 	nodeIP  string
-	lkBin   string // livekit-server, found by setup
-	ownLK   bool   // false: LiveKit runs elsewhere (ACORN_LIVEKIT_URL)
+	lkBin   string
+	ownLK   bool
 	log     *slog.Logger
 	lkPorts lkPorts
 	store   *store.Store
-	retry   time.Duration // how long a setup that failed waits before the next try
+	retry   time.Duration
 
 	mu     sync.Mutex
-	step   string // setup step in progress
-	err    string // setup failed
-	ready  bool   // setup done
+	step   string
+	err    string
+	ready  bool
 	lkProc *process
 	wProc  *process
 }
 
 type lkPorts struct{ http, tcp, udp int }
 
-// SupervisorOptions configure the supervisor.
 type SupervisorOptions struct {
 	Store    *store.Store
 	DataDir  string
 	AcornURL string
-	// Domain is the https name of the server ("" without one). Apps then join
-	// calls through it, and LiveKit's own port stays on this machine.
-	Domain string
-	Log    *slog.Logger
+	Domain   string
+	Log      *slog.Logger
 }
 
-// NewSupervisor prepares (but does not start) voice mode's processes and
-// returns the LiveKit settings and worker secret the Service needs.
 func NewSupervisor(o SupervisorOptions) (*Supervisor, LiveKit, string, error) {
 	deps.Check("voice supervisor", o, "Log")
 	dir := filepath.Join(o.DataDir, "voice")
@@ -80,8 +71,6 @@ func NewSupervisor(o SupervisorOptions) (*Supervisor, LiveKit, string, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	// ACORN_VOICE_PORT moves all four ports: LiveKit (port), its TCP and
-	// UDP media ports (port+1, port+2) and the worker's health page (port+3).
 	base := 7880
 	if p, err := strconv.Atoi(os.Getenv("ACORN_VOICE_PORT")); err == nil && p > 0 && p < 65530 {
 		base = p
@@ -112,7 +101,6 @@ func NewSupervisor(o SupervisorOptions) (*Supervisor, LiveKit, string, error) {
 	return s, s.lk, s.secret, nil
 }
 
-// LocalURL is LiveKit's address on this machine.
 func (s *Supervisor) LocalURL() string { return s.lk.URL }
 
 type lkKeys struct {
@@ -120,7 +108,6 @@ type lkKeys struct {
 	Secret string `json:"secret"`
 }
 
-// keys returns the LiveKit API key pair, made once and kept in the data folder.
 func (s *Supervisor) keys() (lkKeys, error) {
 	path := filepath.Join(s.dir, "livekit-keys.json")
 	var k lkKeys
@@ -132,7 +119,6 @@ func (s *Supervisor) keys() (lkKeys, error) {
 	return k, os.WriteFile(path, raw, 0o600)
 }
 
-// Status is voice mode's state for the apps.
 func (s *Supervisor) Status() Status {
 	s.mu.Lock()
 	step, errText, ready := s.step, s.err, s.ready
@@ -196,16 +182,11 @@ func (s *Supervisor) fail(err error) {
 	s.log.Warn("voice: setup failed", "err", err)
 }
 
-// wanted reports whether anybody can use calls: the chosen providers of speech
-// are set up, and voice is on.
 func wanted(ctx context.Context, st *store.Store) bool {
 	set, err := readSettings(ctx, st)
 	return err == nil && missing(ctx, st, set) == nil && features.On(ctx, st, features.Voice)
 }
 
-// Run sets voice mode up (once) and keeps its processes running until ctx ends.
-// It waits until somebody wants calls: the programs need 500 MB of disk and
-// memory all the time, and calls do nothing without a provider of speech.
 func (s *Supervisor) Run(ctx context.Context) {
 	for !wanted(ctx, s.store) {
 		select {
@@ -214,7 +195,6 @@ func (s *Supervisor) Run(ctx context.Context) {
 		case <-time.After(3 * time.Second):
 		}
 	}
-	// Often it is only the internet connection: try again, less and less often.
 	for wait := s.retry; ; wait = min(2*wait, time.Hour) {
 		err := s.setup(ctx)
 		if err == nil {
@@ -263,9 +243,6 @@ func (s *Supervisor) Run(ctx context.Context) {
 	wg.Wait()
 }
 
-// setup writes the LiveKit config, finds or downloads livekit-server,
-// writes the worker and installs its Python packages (first start only,
-// or after the worker's requirements changed).
 func (s *Supervisor) setup(ctx context.Context) error {
 	if s.ownLK {
 		s.setStep("Checking the LiveKit server…")
@@ -296,7 +273,6 @@ func (s *Supervisor) setup(ctx context.Context) error {
 	venv := filepath.Join(s.dir, "venv")
 	if _, err := os.Stat(s.venvPython()); err != nil {
 		s.setStep("Making a Python environment…")
-		// uv downloads a Python when the machine has none that fits.
 		if err := s.runSetup(ctx, uv, "venv", "--python", "3.12", venv); err != nil {
 			return fmt.Errorf("making the Python environment failed: %w", err)
 		}
@@ -318,8 +294,6 @@ func (s *Supervisor) logFile(name string) *logFile {
 	return &logFile{path: filepath.Join(s.dir, name), log: s.log}
 }
 
-// runSetup runs one step of the setup. Its error ends with the last line the
-// program wrote about it.
 func (s *Supervisor) runSetup(ctx context.Context, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
@@ -337,8 +311,6 @@ func (s *Supervisor) runSetup(ctx context.Context, name string, args ...string) 
 	return nil
 }
 
-// writeAgent writes the embedded worker files and returns a stamp of the
-// requirements (a change means a new pip install).
 func (s *Supervisor) writeAgent() (string, error) {
 	dst := filepath.Join(s.dir, "agent")
 	if err := os.MkdirAll(dst, 0o700); err != nil {

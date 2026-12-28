@@ -4,7 +4,6 @@ import AppKit
 import OffscreenWindow
 import SwiftUI
 
-/// The windows, how they look, and the pictures of them.
 @MainActor extension Command {
     private static var notificationAccess = NotificationAccess(previewStatus: .allowed)
 
@@ -21,14 +20,12 @@ import SwiftUI
 
     private static func showSettings(_ section: SettingsSection?, height: Double = 600) {
         Shots.settings?.close()
-        // The window opens on the page the app showed last.
         if let section { UserDefaults.standard.set(section.rawValue, forKey: "settings.section") }
         Shots.settings = Shots.makeWindow(MacSettingsView().environment(Shots.app).environment(notificationAccess), size: CGSize(width: 940, height: height))
     }
 
     private enum SlideHow: String, CaseIterable { case button, key }
 
-    /// The split view must stay as wide as the window while the sidebar moves.
     private static func slide(_ how: SlideHow) async throws {
         guard let split = Shots.views(NSSplitView.self, in: Shots.main).first(where: { $0.arrangedSubviews.count > 1 }),
               let owner = split.delegate as? NSSplitViewController else { throw Problem("no split view") }
@@ -102,7 +99,6 @@ import SwiftUI
             },
             toggle("contrast", "Increase Contrast, for Acorn's own colors") { on in
                 AcornContrast.forced = on ? true : nil
-                // Colors are asked for again only when something is built again.
                 let theme = UserDefaults.standard.string(forKey: AcornTheme.key) ?? "acorn"
                 UserDefaults.standard.set(theme == "quiet" ? "acorn" : "quiet", forKey: AcornTheme.key)
                 try await Task.sleep(for: .milliseconds(200))

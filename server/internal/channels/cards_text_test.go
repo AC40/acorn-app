@@ -10,7 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// labels are the buttons of a card, in order.
 func (c *card) labels() string {
 	var out []string
 	for _, b := range c.buttons {
@@ -19,13 +18,10 @@ func (c *card) labels() string {
 	return strings.Join(out, ",")
 }
 
-// askedInTelegram is the card of a request there.
 func askedInTelegram(bot string, r domain.ApprovalRequest) *card {
 	return approvalCard(bot, r, time.UTC, (&tgConfig{}).words())
 }
 
-// Nobody can allow what the card does not show, and Telegram refuses a card
-// that is too long. 😀 counts twice there.
 func TestCardShowsAllOrCannotBeAllowed(t *testing.T) {
 	const tail = "THE END"
 	mail := func(text string) domain.ApprovalRequest {
@@ -88,8 +84,6 @@ func TestCardShowsAllOrCannotBeAllowed(t *testing.T) {
 	}
 }
 
-// The names of files do not say what is in them, so a mail with files is
-// allowed where they can be opened.
 func TestMailWithFilesIsNotAllowedFromTelegram(t *testing.T) {
 	m := approvals.Email{To: []string{"kim@work.test"}, Text: "Hi", Files: []approvals.EmailFile{{AttachmentRef: domain.AttachmentRef{Name: "a.pdf"}}}}
 	r := domain.ApprovalRequest{ID: "1", Kind: approvals.KindMail, Tool: "mailbox_send", Class: domain.ToolClass{Effect: domain.Sends, Asks: domain.Person}, Preview: domain.Ptr("Files: a.pdf"), Input: domain.MustJSON(m)}
@@ -103,8 +97,6 @@ func TestMailWithFilesIsNotAllowedFromTelegram(t *testing.T) {
 	}
 }
 
-// The same card in the format of each messenger. What a bot wrote stays text,
-// also when it looks like markup.
 func TestCardFormats(t *testing.T) {
 	c := (&card{}).write(plain, "🔐 ").write(bold, "Pip").write(plain, " wants to").write(block, "rm <b> ```*x*").
 		write(plain, "\n").write(italic, "“why”").write(longQuote, "one\ntwo")
@@ -124,7 +116,6 @@ func TestCardFormats(t *testing.T) {
 	}
 }
 
-// A card speaks of the messenger it stands in.
 func TestCardNamesItsMessenger(t *testing.T) {
 	secret := domain.ApprovalRequest{Kind: approvals.KindSecretRequest, SecretRequest: &domain.SecretAsk{Name: "TOKEN"}}
 	question := domain.ApprovalRequest{Kind: approvals.KindQuestion, Title: "Reply to this message in Telegram?", Options: []domain.ApprovalOption{{ID: "reply", Kind: "text"}}}
@@ -144,7 +135,6 @@ func TestCardNamesItsMessenger(t *testing.T) {
 	}
 }
 
-// A card that was sent before is still found in its chat.
 func TestCardOfAnEarlierVersion(t *testing.T) {
 	var cards []sentCard
 	if err := json.Unmarshal([]byte(`[{"channelId":"c1","chatId":-5,"messageId":12,"text":"<b>Pip</b>","question":true}]`), &cards); err != nil {
@@ -152,5 +142,35 @@ func TestCardOfAnEarlierVersion(t *testing.T) {
 	}
 	if !cards[0].is("c1", tgPlace(-5, 12)) || cards[0].is("c1", tgPlace(-5, 13)) || cards[0].is("c2", tgPlace(-5, 12)) || !cards[0].Question {
 		t.Fatalf("%+v", cards)
+	}
+}
+
+func TestSecretCardsAlreadySentAreStillKnown(t *testing.T) {
+	if got := (&tgConfig{}).words().secretCardMarker(); got != "Do not send it here: Telegram keeps your messages." {
+		t.Errorf("replies to cards that were sent with the old words reach the bot: %q", got)
+	}
+}
+
+func TestTheLongestCardCanStillBeClosed(t *testing.T) {
+	emoji := strings.Repeat("😀", 5000)
+	now := time.Now()
+	r := domain.ApprovalRequest{Kind: approvals.KindQuestion, CreatedAt: now, ExpiresAt: domain.Ptr(now.Add(20 * time.Hour)),
+		State: domain.ApprovalAllowed, Answer: &emoji, Attachments: make([]domain.AttachmentRef, 10), Questions: []domain.Question{{Text: "?"}}}
+	free := cardLimit - units(questionCard("Pip", r, (&tgConfig{}).words()).text())
+	r.Questions[0].Text += strings.Repeat("x", free)
+	longest := map[string]domain.ApprovalRequest{
+		"question": r,
+		"command": {Kind: "execute", Summary: "run a command", Preview: &emoji, CreatedAt: now, ExpiresAt: r.ExpiresAt,
+			State: domain.ApprovalDenied, RuleID: domain.Ptr("r"), Answer: &emoji},
+	}
+	if n := units(questionCard("Pip", r, (&tgConfig{}).words()).text()); n != cardLimit {
+		t.Fatalf("the longest question has %d", n)
+	}
+	for name, r := range longest {
+		c := askedInTelegram("Pip", r)
+		c.ofTask(emoji)
+		if n := units(c.closed(resultLine(r)).text()); n > tgMaxLen {
+			t.Errorf("%s: %d", name, n)
+		}
 	}
 }

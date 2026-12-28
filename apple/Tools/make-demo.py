@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "AcornKit", "Sources")
 FIX = os.path.join(ROOT, "AcornFixtures", "Fixtures")
 OUT = os.path.join(ROOT, "AcornUI", "Resources", "Demo")
-# The time the fixtures were written for; the app moves all times to now.
 NOW = datetime(2026, 12, 17, 9, 41, 0, tzinfo=timezone.utc)
 
 
@@ -26,7 +25,6 @@ def t(minutes=0):
 
 get, replies, decided, plans = {}, {}, {}, {}
 
-# Bots: nobody works for ever, and what a script cannot answer is not promised.
 bots = fix("bots")
 by = {b["handle"]: b for b in bots}
 idle = {"state": "idle", "detail": None, "queueLength": 0, "currentTurnId": None, "queue": [], "canSteer": False}
@@ -59,8 +57,6 @@ def tool(bot, seq, title, kind, minutes, output=None, server=None):
 def thread(bot, items):
     get[f"/api/threads/thr_{bot}/items"] = {"items": items, "hasMore": False}
 
-
-# Pages.
 heat = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
 body{font:15px/1.5 -apple-system,sans-serif;margin:0;padding:28px;color:#2b2622;background:#fbf8f3;max-width:720px}
 h1{font-size:26px;margin:0 0 4px}p.sub{color:#7a7068;margin:0 0 22px}
@@ -131,8 +127,6 @@ def page(bot, seq, id, minutes):
     p = next(p for p in pages if p["id"] == id)
     return item(bot, seq, "page", None, {"pageId": id, "name": p["name"], "title": p["title"], "format": p["format"], "version": 1, "excerpt": p["excerpt"], "action": "created"}, minutes)
 
-
-# Chats. Pip's comes from the fixtures, without the change of its brain.
 def plain(text):
     return text.replace(" — ", ", ") if text else text
 
@@ -162,7 +156,6 @@ thread("mabel", [
     item("mabel", 2, "assistant_message", "Here is a tighter version of the intro:\n\n> Could we move our meeting?\n\nSame request, 5 words instead of 20. If you want it softer: \"Would another day work for our meeting?\"", None, 180),
 ])
 
-# Approvals.
 send, question = [copy.deepcopy(a) for a in fix("approvals") if a["id"] in ("apr_send", "apr_question")]
 send["preview"] = plain(send["preview"])
 for i in pip:
@@ -189,8 +182,6 @@ replies.update({
     "": ["That is all this demo can say. Set up your server, and I answer for real, with the brain you choose."],
 })
 
-# Routines: `plans` says when they run (minutes of the day, weekdays with
-# 1 = Sunday); the app works out the times in the zone of the device.
 routines = []
 for r in fix("routines"):
     r["triggers"] = [x for x in r["triggers"] if x["type"] == "schedule"]
@@ -209,7 +200,6 @@ plans.update({
     "rtn_papers": {"minutes": [1080], "days": [6]},
 })
 
-# Meetings that are over, with their transcript, and what comes up.
 kitchen = next(m for m in fix("meetings")["meetings"] if m["id"] == "mtg_kitchen")
 for k in ("audio", "url", "cardItemId"):
     kitchen.pop(k, None)
@@ -232,7 +222,6 @@ coming["events"] = [{k: v for k, v in e.items() if k not in ("url", "why")} | {"
 get["/api/meetings/upcoming"] = coming
 get["/api/meetings/setup"] = fix("meeting-setup")
 
-# The rest, as in the fixtures.
 notes = fix("notifications")
 notes[1]["body"] = "The **design tool** (€ 15) on Friday and the **password manager** (€ 36) on Sunday."
 get["/api/notifications"] = notes
@@ -266,7 +255,6 @@ get["/api/files?path=/&root=bot:bot_pip"] = [
 get["/api/files?path=/notes&root=bot:bot_pip"] = [
     {"name": "copenhagen.md", "path": "/notes/copenhagen.md", "isDir": False, "size": len(trip.encode()), "modifiedAt": t(60 * 22), "mimeType": "text/markdown"}]
 get["/api/files"] = []
-# Parts nobody has set up or changed yet.
 get["/api/apple"] = {"devices": [], "bots": {}}
 get["/api/turn-settings"] = {"fallback": None, "autoResume": False}
 get["/api/agent-settings"] = {"autoUpdate": False}
@@ -286,7 +274,6 @@ for b in bots:
     get[f"/api/chief/{b['id']}"] = {"botId": b["id"], "on": False}
     get[f"/api/chief/{b['id']}/work"] = {"open": [], "closed": []}
     get[f"/api/chief/{b['id']}/told"] = {"told": []}
-# Words are not looked for in the demo beyond what the app holds itself.
 get["/api/search"] = {"hits": [], "hasMore": False}
 get["/api/meetings?q"] = {"hits": [], "more": False}
 get["/api/files/search"] = {"hits": [], "truncated": False}

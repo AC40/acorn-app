@@ -1,21 +1,18 @@
 import SwiftUI
 
-/// The next message the bot's last answer suggests. It is asked for only
-/// when the answer is done, the thread is open and the field is empty; the
-/// server makes it with a small model and keeps one per answer.
 @MainActor
 @Observable
 final class SuggestedMessage {
-    /// Key for `@AppStorage`: shown at all (on until turned off).
     static let key = "suggestNextMessage"
-    /// Older answers get none: the talk has moved on.
     static let maxAge: TimeInterval = 30 * 60
 
-    private var suggestion: MessageSuggestion?
-    /// Kept while the app runs, so going back to a bot does not ask again.
-    @ObservationIgnored private static var known: [String: MessageSuggestion] = [:]
+    private static let pauseBeforePaidRequest: Duration = .seconds(0.8)
 
-    /// The answer that could get a suggestion: the last word in the thread.
+    private enum Known { case dismissed, suggested(MessageSuggestion) }
+
+    private var suggestion: MessageSuggestion?
+    @ObservationIgnored private static var known: [String: Known] = [:]
+
     static func answer(in thread: ThreadStore) -> Item? {
         for item in thread.items.reversed() {
             switch item.kind {
@@ -32,22 +29,23 @@ final class SuggestedMessage {
         return s.text
     }
 
-    /// The user does not want this one.
     func dismiss() {
         guard let id = suggestion?.itemId else { return }
         suggestion = nil
-        Self.known[id] = MessageSuggestion(itemId: id, text: "")
+        Self.known[id] = .dismissed
     }
 
-    func ask(_ answer: Item, thread: ThreadStore, store: AcornStore, isWanted: () -> Bool) async {
-        if let known = Self.known[answer.id] { suggestion = known; return }
+    func requestPaidSuggestion(_ answer: Item, thread: ThreadStore, store: AcornStore, isWanted: () -> Bool) async {
+        switch Self.known[answer.id] {
+        case .dismissed: suggestion = nil; return
+        case .suggested(let s): suggestion = s; return
+        case nil: break
+        }
         guard answer.createdAt.timeIntervalSinceNow > -Self.maxAge else { return }
-        // Someone who types right away, or only looks in, costs nothing.
-        try? await Task.sleep(for: .seconds(0.8))
+        try? await Task.sleep(for: Self.pauseBeforePaidRequest)
         guard !Task.isCancelled, isWanted() else { return }
-        // No suggestion is no error: the field just stays as it is.
         guard let s = try? await store.api.suggestion(thread: thread.threadId) else { return }
-        Self.known[s.itemId] = s
+        Self.known[s.itemId] = .suggested(s)
         suggestion = s
     }
 }

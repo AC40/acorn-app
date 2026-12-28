@@ -1,4 +1,4 @@
-#if os(macOS) // AcornComputer is macOS-only; on iOS it is an empty shell.
+#if os(macOS)
 import CoreGraphics
 import Foundation
 import Testing
@@ -15,14 +15,12 @@ struct ProtocolTests {
         #expect(back["b"]?.arrayValue?.count == 4)
     }
 
-    /// Models write numbers as text, and a pid as a number.
     @Test func paramsInAnotherType() throws {
         #expect(try ComputerCommand(.click, ["x": "12.6", "y": " 3 ", "count": "1.6"]) == .click(.init(x: 12.6, y: 3), button: .left, count: 2))
         #expect(try ComputerCommand(.shell, ["command": 42, "timeoutSeconds": "5"]) == .shell("42", timeout: 5))
         #expect(try ComputerCommand(.uiTree, ["app": 713]) == .uiTree(app: "713", window: nil, maxDepth: 25, maxNodes: 400))
     }
 
-    /// A bot can send any number; none may end the app.
     @Test func hugeNumbersAreNoCrash() throws {
         #expect(try ComputerCommand(.click, ["x": 1, "y": 1, "count": "1e300"]) == .click(.init(x: 1, y: 1), button: .left, count: 3))
         #expect(try ComputerCommand(.click, ["x": 1, "y": 1, "count": "nan"]) == .click(.init(x: 1, y: 1), button: .left, count: 1))
@@ -80,7 +78,6 @@ struct KeyComboTests {
     }
 
     @Test func usesTheKeyboardLayoutWhenGiven() throws {
-        // A German layout has Z where US has Y (key code 16).
         let combo = try KeyCombo.parse("cmd+z")
         let r = try #require(combo.resolved(layout: { $0 == "z" ? (16, false) : nil }))
         #expect(r.keyCode == 16)
@@ -95,10 +92,8 @@ struct GeometryTests {
         #expect(g.nativePixelSize == (3024, 1964))
         #expect(g.imageSize == (1568, 1018))
         #expect(abs(g.imagePixelsPerPoint - 1568.0 / 1512.0) < 1e-9)
-        // Center of the screenshot is the center of the screen.
         let c = g.screenPoint(imageX: 783.5, imageY: 508.5)
         #expect(abs(c.x - 756) < 1 && abs(c.y - 491) < 1)
-        // Corners stay on screen.
         let tl = g.screenPoint(imageX: 0, imageY: 0)
         #expect(tl.x >= 0 && tl.x < 1 && tl.y >= 0 && tl.y < 1)
         let br = g.screenPoint(imageX: 1567, imageY: 1017)
@@ -106,12 +101,10 @@ struct GeometryTests {
     }
 
     @Test func roundTripsAndRespectsDisplayOrigin() {
-        // A 1440p external display left of and above the main one (as on the test Mac).
         let g = ScreenGeometry(displayBounds: CGRect(x: -2560, y: -129, width: 2560, height: 1440), backingScale: 1)
         #expect(g.imageSize == (1568, 882))
         let p = g.screenPoint(imageX: 100, imageY: 50)
         #expect(p.x < 0 && p.y < 0)
-        // The middle of the pixel, 2560 / 1568 points for each.
         #expect(abs(p.x - (-2560 + 100.5 * 2560 / 1568)) < 0.01 && abs(p.y - (-129 + 50.5 * 2560 / 1568)) < 0.01)
         #expect(g.contains(imageX: 1567, imageY: 881))
         #expect(!g.contains(imageX: 1600, imageY: 10))

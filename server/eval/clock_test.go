@@ -16,14 +16,11 @@ import (
 	"acorn/internal/domain"
 )
 
-// A test server that crashes must stop the run with an error. The clock waits
-// for the answer of the server, so without that error the run would hang.
 func TestClockOfADeadServerIsAnError(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer api.Close()
 	dir := t.TempDir()
 	server := filepath.Join(dir, "acorn")
-	// It answers the clock once, and is gone.
 	if err := os.WriteFile(server, []byte("#!/bin/sh\nread at <&3; echo $at >&4\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +64,6 @@ func TestClockNeverGoesBack(t *testing.T) {
 	}
 }
 
-// The shell of the assistant must live in the same month as its server.
 func TestDateInTheShellTellsTheSimulatedTime(t *testing.T) {
 	zone := time.UTC
 	r := &monthRun{S: &month.Script{Zone: zone}, zone: zone, clock: &simClock{}, h: &Harness{DataDir: t.TempDir()}, bot: domain.Bot{Handle: "ada"}}

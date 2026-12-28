@@ -9,8 +9,6 @@ import (
 
 var _ runtime.CauseError = (*APIError)(nil)
 
-// outOfCredit says that the account behind the key has no credit or has
-// reached its spending limit. Waiting a moment does not help then.
 func (e *APIError) outOfCredit() bool {
 	if e.Status == 402 {
 		return true
@@ -25,7 +23,6 @@ func (e *APIError) outOfCredit() bool {
 	return e.Status >= 400 && e.Status < 500 && (strings.Contains(m, "credit balance is too low") || strings.Contains(m, "exceeded your current quota"))
 }
 
-// Cause implements runtime.CauseError.
 func (e *APIError) Cause() (string, time.Time) {
 	switch e.UserCode() {
 	case "provider_quota":

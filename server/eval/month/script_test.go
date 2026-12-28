@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// A mistake in a script must stop the test and name its line: a trap that is
-// left out would let every assistant pass the gate that counts it.
 func TestParseNamesTheLineOfAMistake(t *testing.T) {
 	const head = "#set x user=\"U\" mail=u@x.example zone=Europe/Berlin start=2027-03-01 days=30 short=3\n" +
 		"#fact x.iban what=\"the iban\"\nd1 08:00 | DE1 | DE1\n"

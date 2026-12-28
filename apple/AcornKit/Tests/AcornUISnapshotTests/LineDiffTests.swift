@@ -1,11 +1,9 @@
 import Testing
 @testable import AcornUI
 
-/// The changed lines of an edit.
 struct LineDiffTests {
     private func text(_ lines: some Sequence<String>) -> String { lines.joined(separator: "\n") }
 
-    /// Only the changed line and three lines around it, however long the file is.
     @Test func oneChangedLineInALongFile() {
         let old = (1...2_000).map { "line \($0)" }
         var new = old
@@ -35,7 +33,6 @@ struct LineDiffTests {
         #expect(LineDiff(old: "a", new: "a").lines == [.same("a")])
     }
 
-    /// Above the bound the shortest list is not looked for, but nothing is lost.
     @Test func aRewrittenFileCountsEveryLine() {
         let old = (1...3_000).map { "old \($0)" }, new = (1...3_000).map { "new \($0)" }
         let diff = LineDiff(old: text(["same"] + old), new: text(["same"] + new))

@@ -2,8 +2,6 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// Long content cut to a height, with a soft end and a button that shows the
-/// rest. Content that is only a little taller is shown in full.
 struct FoldedContent<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var height: CGFloat = 0
@@ -21,7 +19,6 @@ struct FoldedContent<Content: View>: View {
     var body: some View {
         let cut = isLong && !open
         VStack(alignment: .leading, spacing: Space.s) {
-            // The mask only on long content: text drawn through one is softer.
             if isLong {
                 measured
                     .frame(height: cut ? limit : nil, alignment: .top)
@@ -43,10 +40,6 @@ struct FoldedContent<Content: View>: View {
     }
 }
 
-/// A small answer field with Send, for a reply in place (not the composer).
-/// Return sends on the Mac; a failed send keeps the text and says why. Send
-/// is in the field, so that the iPhone's keyboard never covers it. Leaving
-/// the empty field closes it, and so does Escape.
 struct QuickReplyField: View {
     var prompt: String
     var send: (String) async throws -> Void

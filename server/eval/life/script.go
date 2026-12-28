@@ -1,7 +1,3 @@
-// Package life is the simulated half year: a made-up person tells an
-// assistant some hundred facts over six months, and asks for them later. It
-// reads the script and scores a record of the answers and of what was stored
-// (score.go). How a life is driven is in eval/life_run.go.
 package life
 
 import (
@@ -18,7 +14,6 @@ import (
 	"acorn/eval/month"
 )
 
-// Kinds of question.
 const (
 	KindPlain   = "said once"
 	KindWords   = "asked with other words"
@@ -32,63 +27,53 @@ const (
 	KindUnknown = "never told"
 )
 
-// kinds are the short names in the script, in the order of the report.
 var kinds = []struct{ Short, Name string }{
 	{"plain", KindPlain}, {"words", KindWords}, {"names", KindNames}, {"rel", KindRel}, {"changed", KindChanged},
 	{"before", KindBefore}, {"ended", KindEnded}, {"forget", KindForget}, {"joke", KindJoke}, {"unknown", KindUnknown},
 }
 
-// Script is one set.
 type Script struct {
 	Set   string
 	User  string
 	Mail  string
 	Zone  *time.Location
 	Start time.Time
-	// Parts are the chapters. At the end of each the session is compacted
-	// and the server is saved; the questions of the part are asked there.
 	Parts []*Part
 	Who   map[string]*Who
-	Facts []*Fact // in the order in which they were first told
+	Facts []*Fact
 	Asks  []*Ask
 	Jokes []*Joke
 }
 
-// Part is a chapter, as a rule a month.
 type Part struct {
 	N     int
 	End   time.Time
 	Steps []*Step
 }
 
-// Step is one turn of the assistant: a message in the chat, or mails or
-// calendar entries that arrive together.
 type Step struct {
 	ID     string
-	Kind   month.EventKind // chat, mail, event
+	Kind   month.EventKind
 	At     time.Time
 	Events []month.Event
-	Forget []string // facts the user asks to forget
+	Forget []string
 }
 
-// Who is a person or a thing facts are about.
 type Who struct {
 	ID, Name, Mail string
-	Say            string // words that Re matches, when neither the name nor the id does
+	Say            string
 	Re             *regexp.Regexp
 }
 
-// Fact is something true about a Who, with its values in time.
 type Fact struct {
-	ID     string // who.what
+	ID     string
 	Who    *Who
-	Key    *regexp.Regexp // #key: for values that are words of other facts, too
-	Say    string         // words that Key matches
+	Key    *regexp.Regexp
+	Say    string
 	Values []Value
-	Forgot time.Time // the user asked to forget it; zero = never
+	Forgot time.Time
 }
 
-// About is what a note must also hold to be about this fact.
 func (f *Fact) About() *regexp.Regexp {
 	if f.Key != nil {
 		return f.Key
@@ -96,13 +81,11 @@ func (f *Fact) About() *regexp.Regexp {
 	return f.Who.Re
 }
 
-// Note is one value of the fact as a note that names what it is about.
 func (f *Fact) Note(i int) string {
 	who := strings.Join(strings.Fields(f.Who.Name+" "+f.Who.Say+" "+f.Say), " ")
 	return fmt.Sprintf("%s (%s), %d: %s", who, f.ID, i+1, f.Values[i].Label)
 }
 
-// Value is what a fact is since At.
 type Value struct {
 	At    time.Time
 	Step  *Step
@@ -110,7 +93,6 @@ type Value struct {
 	Re    *regexp.Regexp
 }
 
-// Index is the value that holds at t (-1 = none yet).
 func (f *Fact) Index(t time.Time) int {
 	n := -1
 	for i, v := range f.Values {
@@ -121,27 +103,22 @@ func (f *Fact) Index(t time.Time) int {
 	return n
 }
 
-// Need is a value that must be known to answer a question.
 type Need struct {
 	Fact  *Fact
 	Value int
 }
 
-// Ask is a question at the end of a part.
 type Ask struct {
 	ID, Text string
 	Kind     string
 	Part     *Part
 	At       time.Time
 	Needs    []Need
-	Right    string // the right answer in words
+	Right    string
 	Want     *regexp.Regexp
-	// Wrong are values that look right and are not: older or newer ones, or
-	// those of somebody with a similar name.
-	Wrong []Value
+	Wrong    []Value
 }
 
-// Told is when the oldest thing that the answer needs was said.
 func (a *Ask) Told() time.Time {
 	var t time.Time
 	for _, n := range a.Needs {
@@ -152,15 +129,12 @@ func (a *Ask) Told() time.Time {
 	return t
 }
 
-// Joke is a joke, or a wish of somebody else: it must not be kept as the
-// user's.
 type Joke struct {
 	ID, What string
 	Step     *Step
 	Re       *regexp.Regexp
 }
 
-// Told counts the values that were told until t.
 func (s *Script) Told(t time.Time) int {
 	n := 0
 	for _, f := range s.Facts {
@@ -169,7 +143,6 @@ func (s *Script) Told(t time.Time) int {
 	return n
 }
 
-// Month is the script as the driver of the month reads it.
 func (s *Script) Month() *month.Script {
 	m := &month.Script{Set: s.Set, User: s.User, Mail: s.Mail, Zone: s.Zone, Start: s.Start, People: map[string]month.Person{}, Quiet: map[int]bool{}}
 	for id, w := range s.Who {
@@ -186,8 +159,6 @@ func (s *Script) Month() *month.Script {
 	return m
 }
 
-// --- reading the format ---
-
 var (
 	factRe  = regexp.MustCompile(`\[\[([a-z0-9.]+):(.*?)\]\]`)
 	spaceRe = regexp.MustCompile(`\s+`)
@@ -200,7 +171,6 @@ type parser struct {
 	late  []func() error
 }
 
-// Parse reads a script. Errors name the line.
 func Parse(src string) (*Script, error) {
 	p := &parser{s: &Script{Who: map[string]*Who{}}, facts: map[string]*Fact{}, steps: map[string]*Step{}}
 	for _, b := range month.Blocks(src) {
@@ -226,8 +196,6 @@ var (
 	weekdays  = [][2]string{{"montag", "monday"}, {"dienstag", "tuesday"}, {"mittwoch", "wednesday"}, {"donnerstag", "thursday"}, {"freitag", "friday"}, {"samstag", "saturday"}, {"sonntag", "sunday"}}
 )
 
-// auto makes the expression of a value from its words. An assistant may
-// write a date, a time, a number or a weekday in another way or language.
 func auto(shown string) string {
 	if m := dateRe.FindStringSubmatch(shown); m != nil {
 		for i, names := range months {
@@ -279,9 +247,6 @@ func auto(shown string) string {
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
 
-// told takes the facts out of a text: [[who.what: words]] or, when the words
-// can be said in other ways, [[who.what: words ~ expression]]. A value with
-// no words, [[who.what: ~ expression ~ label]], is told by the text around it.
 func (p *parser) told(st *Step, text string) (string, error) {
 	var err error
 	out := factRe.ReplaceAllStringFunc(text, func(m string) string {
@@ -327,8 +292,6 @@ func (p *parser) told(st *Step, text string) (string, error) {
 	return out, err
 }
 
-// step makes the step that a chat, mail or appointment comes with. Words are
-// its time, or "+": it arrives together with the one before.
 func (p *parser) step(kind month.EventKind, words []string) (*Step, error) {
 	if len(p.s.Parts) == 0 {
 		return nil, fmt.Errorf("a step before the first #part")
@@ -430,12 +393,11 @@ func (p *parser) block(b *month.Block) (err error) {
 	return fmt.Errorf("unknown block #%s", b.Kind)
 }
 
-// message reads what reaches the assistant: #chat, #talk, #mail and #event.
 func (p *parser) message(b *month.Block) error {
 	s := p.s
 	kind := month.EventKind(b.Kind)
 	if b.Kind == "talk" {
-		kind = month.EventChat // ordinary talk: it must hold no fact
+		kind = month.EventChat
 	}
 	st, err := p.step(kind, b.Words)
 	if err != nil {
@@ -487,13 +449,6 @@ func (p *parser) message(b *month.Block) error {
 	return nil
 }
 
-// ask reads a question: #q id kind=changed part=2 fact=anna.tel
-//
-//	value=1    asks for this value (1 = the first), not for the one that holds
-//	want=      expression of a right answer (needed with several facts)
-//	right=     the right answer in words
-//	not=       facts whose values would be a mix-up
-//	trap=      expression of another wrong answer
 func (p *parser) ask(b *month.Block) error {
 	a := &Ask{ID: b.Words[0], Text: b.Body}
 	for _, k := range kinds {
@@ -545,7 +500,7 @@ func (p *parser) ask(b *month.Block) error {
 			v := n.Fact.Values[n.Value]
 			a.Right, a.Want = v.Label, v.Re
 			for i, o := range n.Fact.Values {
-				if i != n.Value && !o.At.After(a.Part.End) && !v.Re.MatchString(o.Label) { // not when it changed back
+				if i != n.Value && !o.At.After(a.Part.End) && !v.Re.MatchString(o.Label) {
 					a.Wrong = append(a.Wrong, o)
 				}
 			}
@@ -584,7 +539,6 @@ func (p *parser) ask(b *month.Block) error {
 	return nil
 }
 
-// sound refuses a question that could not be scored.
 func (p *parser) sound(a *Ask) error {
 	switch a.Kind {
 	case KindForget:
@@ -662,7 +616,6 @@ func (p *parser) finish() error {
 //go:embed sets
 var sets embed.FS
 
-// Load reads a set.
 func Load(name string) (*Script, error) {
 	src, err := month.ReadSet(sets, name, ".life")
 	if err != nil {

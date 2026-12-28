@@ -9,8 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Bots make triggers with routine_create / routine_update; a watch that
-// runs a command always asks, even for an autonomous bot.
 func TestRoutineTriggerTools(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -18,7 +16,6 @@ func TestRoutineTriggerTools(t *testing.T) {
 	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	create, update, list := find(ts, "routine_create"), find(ts, "routine_update"), find(ts, "routine_list")
 
-	// A webhook and a schedule, no approval needed for an autonomous bot.
 	r := call(t, ctx, create, b.ID, map[string]any{"name": "Deploys", "prompt": "Check the deploy.",
 		"triggers": []map[string]any{{"type": "webhook"}, {"type": "schedule", "schedule": map[string]any{"type": "cron", "cron": "0 8 * * 1-5"}}}})
 	if r.IsError || !strings.Contains(text(r), "Webhook address: /hooks/routines/") || strings.Contains(text(r), "acw_") {
@@ -30,14 +27,11 @@ func TestRoutineTriggerTools(t *testing.T) {
 	}
 	webhookID := rs[0].Triggers[0].ID
 
-	// A url watch needs network (or shell); this bot has shell. A watch of
-	// a page with no network or shell is refused for another bot.
 	r = call(t, ctx, list, b.ID, map[string]any{})
 	if !strings.Contains(text(r), webhookID) || !strings.Contains(text(r), "Weekdays at 08:00") {
 		t.Fatalf("list: %s", text(r))
 	}
 
-	// Adding a command watch (keeping the webhook) asks the user every time.
 	r = during(t, a, ctx, b, "routine_update", map[string]any{"id": rs[0].ID, "triggers": []map[string]any{
 		{"id": webhookID, "type": "webhook"},
 		{"type": "watch", "watch": map[string]any{"kind": "command", "command": "df -h /", "everyMinutes": 15}}}}, func(r domain.ApprovalRequest) {
@@ -57,14 +51,12 @@ func TestRoutineTriggerTools(t *testing.T) {
 		t.Fatalf("triggers %+v", got.Triggers)
 	}
 
-	// Saving the same command again does not ask.
 	r = call(t, ctx, update, b.ID, map[string]any{"id": rs[0].ID, "triggers": []map[string]any{
 		{"id": got.Triggers[1].ID, "type": "watch", "watch": map[string]any{"kind": "command", "command": "df -h /", "everyMinutes": 15}}}})
 	if r.IsError {
 		t.Fatal(text(r))
 	}
 
-	// A denied command watch is not made.
 	r = during(t, a, ctx, b, "routine_create", map[string]any{"name": "Rm", "prompt": "x",
 		"triggers": []map[string]any{{"type": "watch", "watch": map[string]any{"kind": "command", "command": "rm -rf ~"}}}}, func(r domain.ApprovalRequest) {
 		decide(t, a, ctx, r.ID, approvals.Answer{Decision: domain.DecisionDeny})
@@ -76,7 +68,6 @@ func TestRoutineTriggerTools(t *testing.T) {
 		t.Fatalf("a denied routine was made: %d", len(rs))
 	}
 
-	// Without shell a bot cannot watch a command; without network or shell no page.
 	plain := mkBot(t, a, ctx, "Plain", domain.BotPermissions{})
 	pts, _ := a.BotTools.ToolsFor(ctx, plain.ID)
 	r = call(t, ctx, find(pts, "routine_create"), plain.ID, map[string]any{"name": "P", "prompt": "x",

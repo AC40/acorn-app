@@ -13,7 +13,6 @@ import (
 // emoji is two. HTML tags do not count there; counting them here is safe.
 const tgMaxLen = 4096
 
-// units is the length of s as Telegram counts it.
 func units(s string) int {
 	n := 0
 	for _, r := range s {
@@ -22,15 +21,11 @@ func units(s string) int {
 	return n
 }
 
-// tgPart is one message of a split answer.
 type tgPart struct {
-	html  string // Telegram HTML
-	plain string // fallback when Telegram cannot parse the HTML
+	html  string
+	plain string
 }
 
-// splitForTelegram turns Markdown into Telegram messages, each under 4096
-// characters, split at paragraph or line ends and never inside a code
-// block without closing and reopening it.
 func splitForTelegram(md string) []tgPart {
 	md = strings.TrimSpace(strings.ReplaceAll(md, "\r\n", "\n"))
 	if md == "" {
@@ -54,8 +49,6 @@ func splitForTelegram(md string) []tgPart {
 
 var fenceRe = regexp.MustCompile("^\\s*(```+|~~~+)(.*)$")
 
-// openFence reads the line that starts a code block: its marker and the
-// language. ```ls -la``` in one line is no block, only words as code.
 func openFence(line string) (mark, lang string, ok bool) {
 	m := fenceRe.FindStringSubmatch(line)
 	if m == nil || m[1][0] == '`' && strings.Contains(m[2], "`") {
@@ -64,15 +57,11 @@ func openFence(line string) (mark, lang string, ok bool) {
 	return m[1], strings.TrimSpace(m[2]), true
 }
 
-// closesFence reports whether line ends the block that mark has started.
 func closesFence(line, mark string) bool {
 	m, rest, ok := openFence(line)
 	return ok && rest == "" && strings.HasPrefix(m, mark)
 }
 
-// splitMarkdown cuts Markdown into chunks of at most limit runes. It cuts
-// at blank lines where it can, then at line ends, then at spaces. A code
-// block that is cut is closed and reopened.
 func splitMarkdown(md string, limit int) []string {
 	if utf8.RuneCountInString(md) <= limit {
 		return []string{md}
@@ -99,7 +88,6 @@ func splitMarkdown(md string, limit int) []string {
 			curLen = utf8.RuneCountInString(fenceOpen) + 1
 		}
 	}
-	// lastBlank is the index in cur after the last blank line outside code.
 	lastBlank := -1
 	for _, line := range lines {
 		n := utf8.RuneCountInString(line) + 1
@@ -122,7 +110,6 @@ func splitMarkdown(md string, limit int) []string {
 			}
 			lastBlank = -1
 		}
-		// A single line longer than the limit is cut at spaces.
 		for utf8.RuneCountInString(line)+reserve+curLen+1 > limit && utf8.RuneCountInString(line) > limit/2 {
 			room := limit - curLen - reserve - 1
 			if room < limit/4 {
@@ -148,13 +135,11 @@ func splitMarkdown(md string, limit int) []string {
 			lastBlank = len(cur)
 		}
 	}
-	fence = "" // the text ends here; an unclosed block stays as written
+	fence = ""
 	flush()
 	return chunks
 }
 
-// cutAt splits s after at most n runes, at the last space if there is one
-// in the second half.
 func cutAt(s string, n int) (string, string) {
 	if n < 1 {
 		n = 1
@@ -182,8 +167,6 @@ var (
 	taskRe    = regexp.MustCompile(`^\[([ xX])\]\s+(.*)$`)
 )
 
-// markdownToTelegram converts Markdown to the HTML subset Telegram takes:
-// b, i, s, code, pre, a, blockquote. Everything else is escaped text.
 func markdownToTelegram(md string) string {
 	lines := strings.Split(md, "\n")
 	var b strings.Builder
@@ -263,9 +246,6 @@ func safeLang(s string) bool {
 	return s != ""
 }
 
-// inlineToTelegram converts inline Markdown: `code`, **bold**, __bold__,
-// *italic*, _italic_, ~~strike~~ and [text](url). Unclosed markers stay as
-// text.
 func inlineToTelegram(s string) string {
 	r := []rune(s)
 	var b strings.Builder
@@ -288,7 +268,7 @@ func inlineToTelegram(s string) string {
 				if urlEnd := indexRune(r, txtEnd+2, ')'); urlEnd > 0 {
 					url := strings.TrimSpace(string(r[txtEnd+2 : urlEnd]))
 					if sp := strings.IndexAny(url, " \t"); sp > 0 {
-						url = url[:sp] // drop a "title"
+						url = url[:sp]
 					}
 					if safeURL(url) {
 						b.WriteString(`<a href="` + html.EscapeString(url) + `">` + inlineToTelegram(string(r[i+1:txtEnd])) + "</a>")
@@ -340,7 +320,6 @@ func run(r []rune, i int, c rune) int {
 	return n
 }
 
-// findRun finds the next run of exactly n c's at or after i.
 func findRun(r []rune, i int, c rune, n int) int {
 	for j := i; j < len(r); j++ {
 		if r[j] == c {
@@ -383,7 +362,7 @@ func findSingle(r []rune, i int, c rune) int {
 		if r[j] != c {
 			continue
 		}
-		if j+1 < len(r) && r[j+1] == c { // part of a double marker
+		if j+1 < len(r) && r[j+1] == c {
 			j++
 			continue
 		}

@@ -1,4 +1,3 @@
-// Package mailtext makes readable text of mail bodies.
 package mailtext
 
 import (
@@ -10,9 +9,6 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// FromHTML turns an HTML mail body into plain text without quoted history
-// (blockquotes, the quote blocks of common mail apps). A mail that is nothing
-// but a quote is kept whole.
 func FromHTML(h string) string {
 	if !strings.Contains(h, "<") {
 		return TrimQuoted(h)
@@ -23,8 +19,6 @@ func FromHTML(h string) string {
 	return Whole(h)
 }
 
-// Whole turns an HTML mail body into plain text with everything in it, also
-// quoted history ("> " in front) and forwarded mails.
 func Whole(h string) string {
 	if !strings.Contains(h, "<") {
 		return strings.TrimSpace(h)
@@ -32,7 +26,6 @@ func Whole(h string) string {
 	return join(render(h, false))
 }
 
-// render returns the lines of an HTML mail that a reader sees.
 func render(h string, boxes bool) []string {
 	w := &writer{boxes: boxes}
 	doc, err := parse(h)
@@ -50,25 +43,19 @@ func render(h string, boxes bool) []string {
 	return w.lines
 }
 
-// parse reads a mail as mail programs do: they run no scripts.
 func parse(h string) (*html.Node, error) {
 	return html.ParseWithOptions(strings.NewReader(h), html.ParseOptionEnableScripting(false))
 }
 
-// notShown are elements whose content is no text for the reader.
 var notShown = map[atom.Atom]bool{atom.Head: true, atom.Title: true, atom.Script: true, atom.Style: true, atom.Template: true, atom.Iframe: true, atom.Noembed: true, atom.Noframes: true}
 
-// blocks start and end with a new line.
 var blocks = map[atom.Atom]bool{atom.P: true, atom.Div: true, atom.Tr: true, atom.Table: true, atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true,
 	atom.Ul: true, atom.Ol: true, atom.Pre: true, atom.Section: true, atom.Article: true, atom.Header: true, atom.Footer: true}
 
-// writer collects the text of an HTML tree in lines.
 type writer struct {
 	lines []string
-	line  strings.Builder // the line that is being written
-	depth int             // how many quotes are open
-	// boxes: the parts that mail programs put around a quote ("On … wrote:")
-	// count as quoted, too.
+	line  strings.Builder
+	depth int
 	boxes bool
 }
 
@@ -133,9 +120,6 @@ func (w *writer) quote(f func()) {
 	w.depth--
 }
 
-// box writes the block of a mail program with a quote in it. What stands in
-// front of the quote names its writer; what stands after or between quotes is
-// an answer. A box without a quote is a forwarded mail.
 func (w *writer) box(n *html.Node) {
 	c := n.FirstChild
 	w.quote(func() {

@@ -2,13 +2,8 @@ package approvals
 
 import "acorn/internal/domain"
 
-// KindMail is the kind of a request for one of the user's mail accounts
-// (internal/mailaccounts).
 const KindMail = "mail"
 
-// mailPreset decides a request for a mail account when no rule matches. The
-// user has given the bot this account, so reading is allowed. Balanced also
-// allows what only sorts mail; the bin asks.
 func mailPreset(preset domain.Preset, req Request) domain.RuleAction {
 	switch {
 	case req.Class.Effect == domain.Hides, req.destructive():

@@ -12,10 +12,8 @@ import (
 	"time"
 )
 
-// offsiteStall ends a transfer that does not move.
 const offsiteStall = 10 * time.Minute
 
-// CopyNow copies the newest backup in the background.
 func (s *Service) CopyNow(ctx context.Context) error {
 	o, err := s.offsite(ctx)
 	if err != nil {
@@ -53,7 +51,6 @@ func (s *Service) beginCopy(parent context.Context) (context.Context, error) {
 	return ctx, err
 }
 
-// cancelCopy stops a copy that runs.
 func (s *Service) cancelCopy() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -62,7 +59,6 @@ func (s *Service) cancelCopy() {
 	}
 }
 
-// wantCopy remembers that a new automatic backup has to be copied.
 func (s *Service) wantCopy(ctx context.Context, id string) {
 	o, err := s.offsite(ctx)
 	if err == nil && o.On {
@@ -73,8 +69,6 @@ func (s *Service) wantCopy(ctx context.Context, id string) {
 	}
 }
 
-// copyDue copies the backup that still has no copy: at once after it was made,
-// then every hour until it works.
 func (s *Service) copyDue(ctx context.Context) {
 	id, err := s.dueCopy(ctx)
 	if err != nil {
@@ -85,14 +79,12 @@ func (s *Service) copyDue(ctx context.Context) {
 	}
 	jctx, err := s.beginCopy(ctx)
 	if err != nil {
-		return // busy: the next minute tries again
+		return
 	}
 	defer s.end()
 	s.copyOut(jctx, id)
 }
 
-// dueCopy is the backup to copy now ("" for none). It tells the user when
-// there was no copy for days.
 func (s *Service) dueCopy(ctx context.Context) (string, error) {
 	o, st, err := s.offsiteNow(ctx)
 	if err != nil || !o.On {
@@ -103,7 +95,6 @@ func (s *Service) dueCopy(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !st.ToldLate && s.late(st, c.Every) {
-		// Without this note the user would hear of it every minute.
 		if err := s.setOffsiteState(ctx, o, func(st *offsiteState) { st.ToldLate = true }); err != nil {
 			return "", err
 		}
@@ -116,7 +107,7 @@ func (s *Service) dueCopy(ctx context.Context) (string, error) {
 	if _, err := s.Path(st.Pending); err == nil {
 		return st.Pending, nil
 	}
-	bs, err := s.List() // it was removed meanwhile: then the newest one
+	bs, err := s.List()
 	if err != nil {
 		return "", err
 	}
@@ -126,11 +117,9 @@ func (s *Service) dueCopy(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// copyOut copies one backup and keeps how it went. The caller has the job.
 func (s *Service) copyOut(ctx context.Context, id string) {
 	to, err := s.offsiteTarget(ctx)
 	if err == nil {
-		// Without this note the next minute would try again.
 		err = s.setOffsiteState(ctx, to.Offsite, func(st *offsiteState) { st.LastTry = s.Now() })
 	}
 	warning := ""
@@ -148,11 +137,11 @@ func (s *Service) copyOut(ctx context.Context, id string) {
 		}
 	case errors.Is(context.Cause(ctx), errCancelled):
 		keep = func(st *offsiteState) { st.Pending = "" }
-	case ctx.Err() != nil: // the server stops: not the wish of the user
+	case ctx.Err() != nil:
 		keep = func(st *offsiteState) { st.Pending = id }
 	default:
 		p := problemOf(err)
-		s.Log.Warn("backup: copy to the other place", "id", id, "code", p.Code)
+		s.Log.Warn("backup: copy to the other place", "id", id, "code", problemCode(p))
 		keep = func(st *offsiteState) {
 			if !st.Told {
 				tell = p
@@ -167,11 +156,8 @@ func (s *Service) copyOut(ctx context.Context, id string) {
 	}
 }
 
-// watch knows when a transfer moved last.
 type watch struct{ last atomic.Int64 }
 
-// watchTransfer returns a context that ends when nothing was read through the
-// watch for offsiteStall.
 func watchTransfer(ctx context.Context) (*watch, context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	w := &watch{}
@@ -194,7 +180,6 @@ func watchTransfer(ctx context.Context) (*watch, context.Context, context.Cancel
 	return w, ctx, func() { cancel(nil) }
 }
 
-// reader is r under the watch. tell hears how much was read; nil: nobody.
 func (w *watch) reader(r io.Reader, tell func(n int64)) io.Reader {
 	n := int64(0)
 	return readerFunc(func(p []byte) (int, error) {
@@ -211,9 +196,6 @@ type readerFunc func(p []byte) (int, error)
 
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
-// copyTo brings a backup there, unless a good copy of it is there already.
-// Every copy is read back, opened with the password and compared. Then the
-// oldest copies of this server go.
 func (s *Service) copyTo(ctx context.Context, to offsiteTarget, id string) (warning string, err error) {
 	path, err := s.Path(id)
 	if err != nil {
@@ -223,7 +205,7 @@ func (s *Service) copyTo(ctx context.Context, to offsiteTarget, id string) (warn
 	if err != nil {
 		return "", err
 	}
-	f, err := os.Open(path) // once: it may be deleted meanwhile
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
@@ -247,7 +229,6 @@ func (s *Service) copyTo(ctx context.Context, to offsiteTarget, id string) (warn
 			return w.reader(r, func(n int64) { s.step("Reading the copy back", from+share*float64(n)/total) })
 		})
 	}
-	// Without the list, the copy is sent again: that is only slower.
 	cs, _ := copies(ctx, place, to.state.ID)
 	good := false
 	if slices.ContainsFunc(cs, func(c Copy) bool { return c.Name == name }) {
@@ -268,8 +249,8 @@ func (s *Service) copyTo(ctx context.Context, to offsiteTarget, id string) (warn
 	}
 	if !good {
 		s.Log.Warn("backup: a copy did not come back as it was sent", "id", id)
-		if err := place.Delete(ctx, name); err != nil { // it must not look like a good one
-			s.Log.Warn("backup: remove a damaged copy", "id", id, "err", err)
+		if err := place.Delete(ctx, name); err != nil {
+			s.Log.Warn("backup: remove a damaged copy", "id", id, "code", problemCode(err))
 		}
 		return "", &Problem{"damaged", "The copy did not come back as it was sent.", "Check the storage there for errors and room."}
 	}
@@ -279,7 +260,6 @@ func (s *Service) copyTo(ctx context.Context, to offsiteTarget, id string) (warn
 	return "", nil
 }
 
-// send locks a backup on its way out.
 func send(ctx context.Context, place offsitePlace, name, password string, r io.Reader) error {
 	pr, pw := io.Pipe()
 	defer pr.Close()
@@ -287,16 +267,13 @@ func send(ctx context.Context, place offsitePlace, name, password string, r io.R
 	return place.Put(ctx, name, pr)
 }
 
-// isCopy reads a copy back and says whether it is the backup with the checksum
-// want. An error means that the copy could not be read, which says nothing
-// about the copy.
 func isCopy(ctx context.Context, place offsitePlace, name, password string, want []byte, watched func(io.Reader) io.Reader) (bool, error) {
 	r, err := place.Get(ctx, name)
 	if err != nil {
 		return false, err
 	}
 	defer r.Close()
-	var broken error // of the way here, not of the file
+	var broken error
 	in := watched(readerFunc(func(p []byte) (int, error) {
 		n, err := r.Read(p)
 		if err != nil && err != io.EOF {
@@ -315,7 +292,6 @@ func isCopy(ctx context.Context, place offsitePlace, name, password string, want
 	return err == nil && bytes.Equal(sum.Sum(nil), want), nil
 }
 
-// removeOld removes the oldest copies of this server, but never name.
 func removeOld(ctx context.Context, place offsitePlace, to offsiteTarget, name string) error {
 	cs, err := copies(ctx, place, to.state.ID)
 	if err != nil {
@@ -331,7 +307,6 @@ func removeOld(ctx context.Context, place offsitePlace, to offsiteTarget, name s
 	return errors.Join(errs...)
 }
 
-// Fetch brings a copy back into the list of backups, in the background.
 func (s *Service) Fetch(ctx context.Context, name string) error {
 	if !copyName.MatchString(name) {
 		return ErrNotFound
@@ -357,8 +332,7 @@ func (s *Service) Fetch(ctx context.Context, name string) error {
 		o := &Outcome{Kind: JobFetch, At: s.Now(), OK: err == nil, BackupID: b.ID, Message: "The backup is in the list. Choose Restore in its menu to put it back."}
 		if err != nil {
 			o.Message = offsiteProblem(err).Error()
-			// The message can name the server, and this goes into the diagnostics.
-			s.Log.Warn("backup: fetch a copy", "code", problemOf(err).Code)
+			s.Log.Warn("backup: fetch a copy", "code", problemCode(err))
 		} else if b.Locked {
 			o.Message = "The backup is in the list. It needs the password of the server that made it."
 		}
@@ -383,7 +357,7 @@ func (s *Service) fetch(ctx context.Context, c Settings, name string) (_ Backup,
 	}
 	defer there.Close()
 	size := 1.0
-	cs, _ := copies(ctx, there, from.state.ID) // only for the progress
+	cs, _ := copies(ctx, there, from.state.ID)
 	for _, c := range cs {
 		if c.Name == name {
 			size = float64(max(c.Size, 1))
@@ -410,7 +384,6 @@ func (s *Service) fetch(ctx context.Context, c Settings, name string) (_ Backup,
 		return b, err
 	}
 	if from.secrets.Password != "" {
-		// A copy of another server has another password: then it stays locked.
 		if b, err := get(true); !errors.Is(err, ErrPassword) {
 			return b, err
 		}

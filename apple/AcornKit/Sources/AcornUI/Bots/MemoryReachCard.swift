@@ -1,8 +1,6 @@
 import SwiftUI
 
 extension Memory {
-    /// Whose words it holds: "added by you", "saved by Pip", "says Anna Berg".
-    /// Without a name (the bot is gone) it is "saved by a bot".
     func savedBy(_ bot: String?) -> String {
         switch source {
         case .user: return String(localized: "added by you")
@@ -13,12 +11,9 @@ extension Memory {
     }
 }
 
-/// Memories that should always be in front of the bot but have no room there:
-/// how many, why, and what helps. Nothing shows while all of them fit.
 struct MemoryReachCard: View {
     var botName: String
     var reach: MemoryReach
-    /// The bot's memories, for what takes the most room.
     var memories: [Memory]
     var onPin: (Memory) -> Void
     var onEdit: (Memory) -> Void
@@ -30,7 +25,6 @@ struct MemoryReachCard: View {
 
     private static let first = 3
 
-    /// The largest of those that are always there: shortening one makes room.
     private var largest: [Memory] {
         let always = Set(reach.always)
         return Array(memories.filter { always.contains($0.id) }.sorted { $0.content.utf8.count > $1.content.utf8.count }.prefix(3))
@@ -130,7 +124,6 @@ struct MemoryReachCard: View {
 
     private static func count(_ n: Int) -> String { n.formatted(.number) }
 
-    /// What the bot is asked to do; the user sees it and sends it.
     static func request(_ n: Int) -> String {
         String(localized: "Your key memories no longer all fit in front of you (\(n) left out). Please look through your key and pinned memories, merge the ones that belong together and shorten long ones, without losing a fact. Then tell me in a few lines what you changed.")
     }

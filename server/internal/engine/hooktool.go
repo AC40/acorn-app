@@ -11,14 +11,8 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Some agents do not ask the client before they use a tool: Codex has its own
-// sandbox and its own reviewer. Acorn makes it run "acorn hook" before each
-// tool instead (agents.codexHooks), and that call ends here, so rules, presets
-// and the safety check count for every agent alike.
-
-// ToolCheck is a tool call an agent asks about.
 type ToolCheck struct {
-	Tool  string          `json:"tool"` // Bash, apply_patch, mcp__server__tool, …
+	Tool  string          `json:"tool"`
 	Input json.RawMessage `json:"input"`
 	ID    string          `json:"id"`
 	Cwd   string          `json:"cwd"`
@@ -26,8 +20,6 @@ type ToolCheck struct {
 
 var hookOptions = []runtime.PermissionOption{{ID: "allow", Name: "Allow", Kind: "allow_once"}, {ID: "deny", Name: "Deny", Kind: "reject_once"}}
 
-// CheckTool decides about a tool call of the turn that runs in a session. It
-// waits when a person has to decide.
 func (e *Engine) CheckTool(ctx context.Context, s domain.Session, c ToolCheck) (allowed bool, reason string) {
 	a := e.existingActor(s)
 	if a == nil {
@@ -91,7 +83,7 @@ func (h *turnHost) stopped(d domain.ToolCallData) {
 	}
 	h.refused[d.ToolCallID] = true
 	if _, step := h.steps[d.ToolCallID]; step {
-		return // it shows at its subagent
+		return
 	}
 	h.tool(h.bg(), hookCall(d, "failed"))
 }
@@ -116,8 +108,6 @@ var harmlessTools = map[string]bool{
 	"wait": true, "wait_agent": true, "close_agent": true, "list_agents": true, "list_agent_models": true,
 }
 
-// hookCalls turns a call into what Acorn decides about: a patch into one
-// entry for each file. No entry means there is nothing to decide.
 func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 	base := domain.ToolCallData{ToolCallID: c.ID, Status: "pending", Input: c.Input, Locations: []runtime.Location{}}
 	var in struct {
@@ -140,7 +130,7 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 			d.Input = domain.MustJSON(map[string]string{"path": f.path, "patch": in.Command})
 			out = append(out, d)
 		}
-		if out == nil { // not a patch Acorn can read
+		if out == nil {
 			base.Kind, base.Title = "edit", "Change files"
 			out = []domain.ToolCallData{base}
 		}
@@ -148,7 +138,7 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 	}
 	rest, isMCP := strings.CutPrefix(c.Tool, "mcp__")
 	if !isMCP {
-		if harmlessTools[c.Tool] || c.Tool == "write_stdin" && in.Chars == "" { // it only looks at the output
+		if harmlessTools[c.Tool] || c.Tool == "write_stdin" && in.Chars == "" {
 			return nil
 		}
 		if _, known := h.a.e.newTools.LoadOrStore(c.Tool, true); !known {
@@ -159,7 +149,7 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 	}
 	server, tool, _ := strings.Cut(rest, "__")
 	if server == "acorn" || h.a.e.isGatewayServer(h.bg(), h.bot, server) || h.a.e.isGatewayServer(h.bg(), h.bot, strings.ReplaceAll(server, "_", "-")) {
-		return nil // these ask for themselves
+		return nil
 	}
 	base.Kind, base.Title, base.Server, base.Tool = "mcp", tool, domain.Ptr(server), domain.Ptr(tool)
 	return []domain.ToolCallData{base}
@@ -167,7 +157,6 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 
 type patchFile struct{ kind, verb, path string }
 
-// patchFiles lists the files a Codex patch touches.
 func patchFiles(patch string) []patchFile {
 	var out []patchFile
 	for _, line := range strings.Split(patch, "\n") {
@@ -183,8 +172,6 @@ func patchFiles(patch string) []patchFile {
 	return out
 }
 
-// opensShell stops a command that would open a shell to type into: Codex does
-// not ask again for what is typed.
 func opensShell(d domain.ToolCallData) string {
 	if d.Kind == "execute" && approvals.OpensShell(d.Subject()) {
 		return "Do not open an interactive shell or interpreter. Run each command on its own."

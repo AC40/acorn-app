@@ -1,18 +1,11 @@
 import SwiftUI
 
-// What a page on the iPhone needs to move and answer as the system's own
-// apps do. The rules are in docs/DESIGN.md, "iPhone: with the system".
-
 extension EnvironmentValues {
-    /// Where the text of a row starts in the group around it.
     @Entry var groupInset: CGFloat = Space.m
-    /// In a sheet that stands at half height now (`acornPartSheet`).
     @Entry var isPartSheet = false
 }
 
 extension Binding {
-    /// True while the question is about this one: for a `confirmationDialog`
-    /// on the row itself. On the iPhone it points at what it hangs on.
     func holds<Item: Identifiable & Sendable>(_ item: Item) -> Binding<Bool> where Value == Item?, Item.ID: Sendable {
         let id = item.id
         return Binding<Bool>(get: { wrappedValue?.id == id }, set: { if !$0, wrappedValue?.id == id { wrappedValue = nil } })
@@ -20,8 +13,6 @@ extension Binding {
 }
 
 #if os(iOS)
-/// The ground of a sheet: the system's glass in one of half height, else the
-/// page colour that groups stand out from.
 struct SheetGround: ViewModifier {
     @Environment(\.isPartSheet) private var isPart
     func body(content: Content) -> some View {
@@ -53,9 +44,6 @@ private struct GroupRowInset: ViewModifier {
 }
 
 extension View {
-    /// A group of rows on a page. iPhone: as the system's own grouped lists,
-    /// without a border and cut to its corners, so that a pressed row fills
-    /// it from edge to edge. Mac: a box with its hairline.
     @ViewBuilder func acornGroup() -> some View {
         #if os(iOS)
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -66,8 +54,6 @@ extension View {
         #endif
     }
 
-    /// A box to write in. iPhone: a group of one row. Mac: a box with a hairline
-    /// that shows where the cursor is.
     @ViewBuilder func acornField(isFocused: Bool = false, radius: CGFloat = Radius.m) -> some View {
         #if os(iOS)
         acornGroup()
@@ -76,8 +62,6 @@ extension View {
         #endif
     }
 
-    /// The words under a small title that say what a page is for. iPhone: in
-    /// line with the titles of the groups.
     @ViewBuilder func acornPageNote() -> some View {
         #if os(iOS)
         padding(.horizontal, PageMetrics.labelInset)
@@ -86,14 +70,8 @@ extension View {
         #endif
     }
 
-    /// The room around one row of a group. In a group its text starts where
-    /// the system's rows start (`PageMetrics.rowInset`); a row that also stands
-    /// in a card of the thread keeps the card's 12 points there.
     func groupRow(vertical: CGFloat) -> some View { modifier(GroupRowInset(vertical: vertical)) }
 
-    /// A sheet that opens at half height. iPhone: it is the system's glass
-    /// there and turns solid when it is pulled up, so its content paints no
-    /// ground of its own (`SheetScaffold` sees to it).
     @ViewBuilder func acornPartSheet(_ heights: Set<PresentationDetent> = [.medium, .large]) -> some View {
         #if os(iOS)
         modifier(PartSheet(heights: heights))
@@ -102,9 +80,6 @@ extension View {
         #endif
     }
 
-    /// A page under another one: the title stands in the bar from the start,
-    /// as in the system's Settings. Large titles are for the first page of a
-    /// tab and for the pages of the Library.
     @ViewBuilder func acornInlineTitle() -> some View {
         #if os(iOS)
         navigationBarTitleDisplayMode(.inline)
@@ -113,9 +88,6 @@ extension View {
         #endif
     }
 
-    /// The search field of a pushed page. It is there when the page arrives:
-    /// left to itself the system hides it, and the page then jumps down by
-    /// the height of the field with the first small drag.
     @ViewBuilder func acornSearch(_ text: Binding<String>, prompt: String) -> some View {
         #if os(iOS)
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
@@ -126,7 +98,6 @@ extension View {
 }
 
 #if os(iOS)
-/// The search of a page that needs one only when it is long.
 struct PageSearch: ViewModifier {
     var isOn: Bool
     @Binding var text: String
@@ -136,15 +107,12 @@ struct PageSearch: ViewModifier {
     }
 }
 
-// MARK: - Rows of a system list
-
 /// A row of a `List` that opens something. It turns gray under the finger,
 /// stays gray while its page is open and fades when the reader comes back,
 /// as the rows of the system do. (A `listRowBackground` of one's own switches
 /// the system's highlight off, and every list here has one.)
 struct ListRowButton<Label: View>: View {
     var ground: Color = AcornColor.surface
-    /// The page of this row is open over the list.
     var isOpen = false
     var insets = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
     var action: () -> Void
@@ -153,7 +121,6 @@ struct ListRowButton<Label: View>: View {
 
     var body: some View {
         Button(action: action) {
-            // The insets belong to the button: a tap at the edge counts too.
             label.padding(insets).frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(PressReport(pressed: $pressed))
@@ -169,7 +136,6 @@ struct ListRowGround: View {
     var body: some View {
         ground
             .overlay(AcornColor.hairlineStrong.opacity(isMarked ? 0.7 : 0))
-            // At once under the finger, slowly when it goes.
             .animation(isMarked ? nil : .easeOut(duration: 0.35), value: isMarked)
     }
 }
@@ -182,8 +148,6 @@ private struct PressReport: ButtonStyle {
     }
 }
 
-/// A group of rows in a `List`, with or without a title over it. Without one
-/// the list keeps no room for it.
 struct ListGroup<Rows: View>: View {
     var title: String?
     @ViewBuilder var rows: Rows
@@ -201,14 +165,12 @@ struct ListGroup<Rows: View>: View {
     }
 }
 
-/// A row that opens a page: tile, words, arrow.
 struct ListPageRow<Detail: View>: View {
     var symbol: String
     var tint: Color
     var title: String
     var text: String?
     var isOpen = false
-    /// Off for a row that opens a sheet: the arrow stands for a page.
     var showsArrow = true
     var action: () -> Void
     @ViewBuilder var detail: Detail
@@ -235,10 +197,6 @@ extension ListPageRow where Detail == EmptyView {
     }
 }
 
-// MARK: - The bar
-
-/// The middle of the bar over a thread: a picture, a name, and what goes on.
-/// A button when it has something to open; the words can open something else.
 struct ThreadTitle<Picture: View, Status: View>: View {
     var name: String
     var onPicture: (() -> Void)?
@@ -276,8 +234,6 @@ struct ThreadTitle<Picture: View, Status: View>: View {
             .accessibilityElement(children: .combine)
     }
 
-    // 32 pt in the 44 pt capsule: 6 pt all round, so the picture sits
-    // in the capsule's round end.
     private var face: some View { picture.frame(width: 32, height: 32).padding(.leading, 6) }
 
     private var words: some View {
@@ -290,9 +246,6 @@ struct ThreadTitle<Picture: View, Status: View>: View {
     }
 }
 
-/// A page that starts with a big picture and a name of its own, such as a
-/// bot's page: when the big name goes under the bar, it fades and the one in
-/// the bar comes, so that the two are never read through each other.
 private struct TitleUnderHero: ViewModifier {
     var title: String
     @Environment(\.accessibilityReduceMotion) private var still
@@ -304,7 +257,6 @@ private struct TitleUnderHero: ViewModifier {
             .environment(\.heroIsGone, shows)
             .onPreferenceChange(HeroEnd.self) { [$end] in $end.wrappedValue = $0 }
             .onScrollGeometryChange(for: Bool.self) { [end] g in g.contentOffset.y + g.contentInsets.top > end } action: { _, now in shows = now }
-            // Also what the back button of the next page says.
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -341,11 +293,8 @@ private nonisolated struct HeroEnd: PreferenceKey {
 nonisolated private let heroSpace = "hero"
 
 extension View {
-    /// On the scroll view of a page whose name is marked with `heroName()`.
     func titleUnderHero(_ title: String) -> some View { modifier(TitleUnderHero(title: title)) }
-    /// On the content of that scroll view.
     func heroContent() -> some View { coordinateSpace(.named(heroSpace)) }
-    /// On the big name.
     func heroName() -> some View { modifier(HeroName()) }
 }
 #else

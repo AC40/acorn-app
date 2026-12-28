@@ -8,15 +8,12 @@ import (
 	"acorn/internal/events"
 )
 
-// followBuffer is how many events may wait before the bus gives up on us.
 const followBuffer = 4096
 
-// follow reads bus events and sends what must leave Acorn through the
-// channels. last is the number of the newest event before sub.
 func (s *Service) follow(sub *events.Sub, last int64) {
 	for {
 		select {
-		case <-s.ctx.Done():
+		case <-s.accepting.Done():
 			sub.Close()
 			return
 		case ev, ok := <-sub.C:
@@ -26,7 +23,6 @@ func (s *Service) follow(sub *events.Sub, last int64) {
 				continue
 			}
 		}
-		// The bus drops a reader that is too slow, and keeps the events for it.
 		var missed []events.Event
 		var now int64
 		var all bool
@@ -51,7 +47,7 @@ type turnEvent struct {
 	Trigger     domain.TurnTrigger `json:"trigger"`
 	Status      domain.TurnStatus  `json:"status"`
 	InputItemID string             `json:"inputItemId"`
-	ForUser     *bool              `json:"forUser"` // missing = true
+	ForUser     *bool              `json:"forUser"`
 }
 
 func (s *Service) handleEvent(ev events.Event) {
@@ -75,7 +71,7 @@ func (s *Service) handleEvent(ev events.Event) {
 		var r domain.ApprovalRequest
 		if json.Unmarshal(ev.Data, &r) == nil {
 			s.inOrder(r.ID, func(ctx context.Context) {
-				ar, err := s.Store.ApprovalRequest(ctx, r.ID) // with its class
+				ar, err := s.Store.ApprovalRequest(ctx, r.ID)
 				if err != nil {
 					s.Log.Warn("channels: approval card not sent", "approval", r.ID, "err", err)
 					return
@@ -88,7 +84,7 @@ func (s *Service) handleEvent(ev events.Event) {
 		if json.Unmarshal(ev.Data, &r) == nil {
 			s.inOrder(r.ID, func(ctx context.Context) {
 				if ar, err := s.Store.ApprovalRequest(ctx, r.ID); err == nil {
-					r = ar // with its class
+					r = ar
 				}
 				s.finishCards(ctx, r)
 			})
@@ -108,8 +104,6 @@ func (s *Service) handleEvent(ev events.Event) {
 	}
 }
 
-// botChanged stops the channels of a deleted bot, and starts them again when
-// the bot is back. A bot changes often: a channel that runs stays as it is.
 func (s *Service) botChanged(botID string, deleted bool) {
 	for _, r := range s.all() {
 		if r.BotID != botID {

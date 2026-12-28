@@ -4,22 +4,16 @@ import CoreMedia
 import Foundation
 import Speech
 
-/// Whether this device can write down a language while it records.
 package enum LiveLanguage: Sendable, Equatable {
     case ready(Locale)
-    /// Apple's model for it is not on this device.
     case needsDownload(Locale)
     case unsupported
 }
 
-/// The transcript during the recording, made on this device: one recognition
-/// for each track. When a language is missing there is none, and the recording
-/// goes on without it. The server writes a better one afterwards.
 package final class LiveTranscript: @unchecked Sendable {
     private let lock = NSLock()
     private var builder: TranscriptBuilder
     private let recognizers: [SoundOrigin: TrackRecognizer]
-    /// New and changed lines in their order. It ends when the transcript is finished.
     let lines: AsyncStream<[TranscriptSegment]>
     private let out: AsyncStream<[TranscriptSegment]>.Continuation
 
@@ -34,17 +28,14 @@ package final class LiveTranscript: @unchecked Sendable {
         }
     }
 
-    /// Gets the recognition ready. Sound that came before is kept for it.
     package func start() async throws {
         for r in recognizers.values { try await r.start() }
     }
 
-    /// 100 ms of each track; `at` in samples of the recording.
     func feed(me: [Float], others: [Float]?, at: Int) {
         let from = Double(at) / Track.rate, to = from + Double(me.count) / Track.rate
         recognizers[.me]?.feed(me, at: at)
         let speak = others.map { recognizers[.others]?.feed($0, at: at) ?? false } ?? false
-        // Behind on a busy device: the words of the others are still to come.
         let known = recognizers[.others]?.position(now: to) ?? to
         change {
             if speak { $0.othersSpeak(from: from, to: to) }
@@ -70,19 +61,15 @@ package final class LiveTranscript: @unchecked Sendable {
         }
     }
 
-    // MARK: Languages
-
     package static func language(_ wanted: Locale?) async -> LiveLanguage {
         guard SpeechTranscriber.isAvailable else { return .unsupported }
         var locales = [wanted ?? Locale.current]
-        // The caller chose a language: no other will do.
         if wanted == nil { locales.append(Locale(identifier: "en_US")) }
         var missing: Locale?
         for l in locales {
             guard let l = await SpeechTranscriber.supportedLocale(equivalentTo: l) else { continue }
             let module = TrackRecognizer.module(l)
             if await AssetInventory.status(forModules: [module]) == .installed { return .ready(l) }
-            // On this device, but this app never used it: that needs no download.
             if await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == l.identifier(.bcp47) }) {
                 _ = try? await AssetInventory.reserve(locale: l)
                 if await AssetInventory.status(forModules: [module]) == .installed { return .ready(l) }
@@ -93,11 +80,7 @@ package final class LiveTranscript: @unchecked Sendable {
     }
 }
 
-/// Apple's recognition on one track. It gets only the times when somebody
-/// speaks, each with its place in the recording: long silence costs nothing.
 final class TrackRecognizer: @unchecked Sendable {
-    /// Waiting sound, in pieces of 100 ms: five minutes. When the device cannot
-    /// keep up, the oldest is left out (the server writes it down later).
     static let limit = 3000
 
     var onHeard: (@Sendable ([HeardWord], Bool) -> Void)?
@@ -112,7 +95,6 @@ final class TrackRecognizer: @unchecked Sendable {
     /// and this tells where they are in the recording.
     private var places: [(heard: Double, at: Double)] = []
     private var given = 0.0
-    /// Pieces that were given and not worked on yet, and how far it came.
     private var waiting = 0
     private var reached = 0.0
     /// After somebody spoke it listens on for four seconds: the recognition
@@ -121,9 +103,7 @@ final class TrackRecognizer: @unchecked Sendable {
     private static let rest = 40
     private var quiet = 0
     private var listening = false
-    /// The last pieces before somebody spoke: the start of a word is quiet.
     private var before: [(at: Int, samples: [Float])] = []
-    /// Until the recognition is ready.
     private var early: [(at: Int, samples: [Float])] = []
     private var format: AVAudioFormat?
     private var converter: AVAudioConverter?
@@ -132,8 +112,6 @@ final class TrackRecognizer: @unchecked Sendable {
     private var over = false
     private var restarts = 0
 
-    /// One recognition: its two tasks end when it is over, and start the next
-    /// one first when it broke.
     private struct Run {
         var analyzer: SpeechAnalyzer
         var work: Task<Void, Never>
@@ -163,33 +141,34 @@ final class TrackRecognizer: @unchecked Sendable {
         try await analyzer.prepareToAnalyze(in: format)
         let (stream, input) = AsyncStream<Piece>.makeStream(bufferingPolicy: .bufferingNewest(Self.limit))
         lock.withLock {
-            // Under the lock: a task that breaks at once finds its run.
-            let reading = Task { [weak self] in
-                do {
-                    for try await r in module.results { self?.tell(Self.words(r.text, r.range), final: r.isFinal) }
-                } catch { await self?.broke(analyzer, error) }
-            }
-            let work = Task { [weak self] in
-                do {
-                    for await piece in stream {
-                        // One after another, so that nothing piles up inside.
-                        _ = try await analyzer.analyzeSequence(Once(AnalyzerInput(buffer: piece.sound)))
-                        self?.did(piece)
-                    }
-                    try await analyzer.finalizeAndFinishThroughEndOfInput()
-                } catch { await self?.broke(analyzer, error) }
-            }
-            run = Run(analyzer: analyzer, work: work, reading: reading)
+            run = makeRunLocked(analyzer, module, stream)
             self.format = format
             self.input = input
             (follows, places, given, waiting) = (false, [], 0, 0)
-            for e in early { send(e.at, e.samples) }
+            for e in early { sendLocked(e.at, e.samples) }
             early = []
             if over { input.finish() }
         }
     }
 
-    /// Returns whether somebody speaks.
+    private func makeRunLocked(_ analyzer: SpeechAnalyzer, _ module: SpeechTranscriber, _ stream: AsyncStream<Piece>) -> Run {
+        let reading = Task { [weak self] in
+            do {
+                for try await r in module.results { self?.tell(Self.words(r.text, r.range), final: r.isFinal) }
+            } catch { await self?.broke(analyzer, error) }
+        }
+        let work = Task { [weak self] in
+            do {
+                for await piece in stream {
+                    _ = try await analyzer.analyzeSequence(Once(AnalyzerInput(buffer: piece.sound)))
+                    self?.did(piece)
+                }
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+            } catch { await self?.broke(analyzer, error) }
+        }
+        return Run(analyzer: analyzer, work: work, reading: reading)
+    }
+
     @discardableResult
     func feed(_ samples: [Float], at: Int) -> Bool {
         lock.withLock {
@@ -197,10 +176,10 @@ final class TrackRecognizer: @unchecked Sendable {
             let open = gate.hear(samples.isEmpty ? 0 : Double(vDSP.rootMeanSquare(samples)))
             quiet = open ? 0 : quiet + 1
             if open || (listening && quiet <= Self.rest) {
-                for b in before { send(b.at, b.samples) }
+                for b in before { sendLocked(b.at, b.samples) }
                 before = []
                 listening = true
-                send(at, samples)
+                sendLocked(at, samples)
             } else {
                 if listening { listening = false; follows = false; converter?.reset() }
                 before.append((at, samples))
@@ -212,11 +191,9 @@ final class TrackRecognizer: @unchecked Sendable {
 
     private func did(_ p: Piece) { lock.withLock { waiting -= 1; reached = p.to } }
 
-    /// So far (in seconds of the recording) everything was listened to.
     func position(now: Double) -> Double { lock.withLock { waiting <= 0 ? now : min(now, reached) } }
 
-    /// Under the lock.
-    private func send(_ at: Int, _ samples: [Float]) {
+    private func sendLocked(_ at: Int, _ samples: [Float]) {
         guard let input, let format else {
             early.append((at, samples))
             if early.count > 600 { early.removeFirst() }
@@ -233,7 +210,7 @@ final class TrackRecognizer: @unchecked Sendable {
                 if !follows { places.append((heard: given, at: Double(at) / Track.rate)); follows = true }
                 given += Double(to.frameLength) / format.sampleRate
                 if case .dropped(let lost) = input.yield(Piece(sound: to, to: Double(at + samples.count) / Track.rate)) {
-                    dropped(Double(lost.sound.frameLength) / format.sampleRate)
+                    droppedLocked(Double(lost.sound.frameLength) / format.sampleRate)
                 } else { waiting += 1 }
             }
         }
@@ -241,7 +218,6 @@ final class TrackRecognizer: @unchecked Sendable {
 
     func finish() async {
         lock.withLock { over = true; input?.finish() }
-        // Not for ever: the files matter more.
         let limit = Task {
             try await Task.sleep(for: .seconds(20))
             await lock.withLock { run }?.analyzer.cancelAndFinishNow()
@@ -261,8 +237,6 @@ final class TrackRecognizer: @unchecked Sendable {
         await now?.analyzer.cancelAndFinishNow()
     }
 
-    /// The recognition stopped by itself: a new one, a few times. Both tasks of
-    /// a run can say so; only the first counts.
     private func broke(_ analyzer: SpeechAnalyzer, _ error: any Error) async {
         let again: Bool? = lock.withLock {
             guard !over, input != nil, run?.analyzer === analyzer else { return nil }
@@ -280,7 +254,6 @@ final class TrackRecognizer: @unchecked Sendable {
     private func tell(_ words: [HeardWord], final: Bool) {
         let placed = lock.withLock {
             let w = Self.place(words, places)
-            // What is final is never asked for again.
             if final, let end = words.last?.end, let i = places.lastIndex(where: { $0.heard < end - 1 }), i > 0 { places.removeFirst(i) }
             return w
         }
@@ -296,16 +269,12 @@ final class TrackRecognizer: @unchecked Sendable {
         }
     }
 
-    /// The device cannot keep up and the oldest sound was left out: the times
-    /// of what is still waiting move. Under the lock.
-    private func dropped(_ seconds: Double) {
+    private func droppedLocked(_ seconds: Double) {
         given -= seconds
         for i in places.indices.dropFirst() { places[i].heard -= seconds }
         if !places.isEmpty { places[0].at += seconds }
     }
 
-    /// The words with their times. The recognition gives a time to each piece
-    /// of the text; pieces without one belong to the word before.
     static func words(_ text: AttributedString, _ range: CMTimeRange) -> [HeardWord] {
         var out: [HeardWord] = []
         for run in text.runs {
@@ -322,7 +291,6 @@ final class TrackRecognizer: @unchecked Sendable {
     }
 }
 
-/// One thing as a sequence.
 private struct Once: AsyncSequence, Sendable {
     let input: AnalyzerInput
     init(_ input: AnalyzerInput) { self.input = input }

@@ -5,7 +5,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// Skills, bots and notes that come from somebody else.
 @MainActor
 @Suite("Things from outside", .serialized)
 struct TravelTests {
@@ -17,6 +16,14 @@ struct TravelTests {
         #expect(ImportSkillCard.notes(ImportSkill(name: "a", installed: true), updates: true).isEmpty)
         #expect(ImportSkillCard.notes(ImportSkill(name: "a", installed: true, edited: true), updates: true) == ["You changed this skill after its import. Your changes are replaced."])
         #expect(ImportSkillCard.notes(ImportSkill(name: "a", files: [run], installed: true, same: true), updates: false).isEmpty)
+    }
+
+    @Test func aProgramAmongTheFoldedFilesIsNamed() {
+        let notes = (1...15).map { SkillFile(path: "\($0).md") }
+        let folded = SkillFileRows.fold(notes + [SkillFile(path: "run.sh", program: true), SkillFile(path: "SKILL.md")], showsAll: false).folded
+        #expect(folded.map(\.path) == ["12.md", "13.md", "14.md", "15.md", "run.sh"])
+        #expect(SkillFileRows.warningAboutHiddenPrograms(in: folded) == "1 program")
+        #expect(SkillFileRows.warningAboutHiddenPrograms(in: notes) == nil)
     }
 
     @Test func onlySkillsCanBeDropped() {
@@ -32,7 +39,6 @@ struct TravelTests {
         #expect(app.importingBot == nil)
         app.handle(url: URL(fileURLWithPath: "/x/Atlas.ACORNBOT"))
         #expect(app.importingBot?.url?.lastPathComponent == "Atlas.ACORNBOT")
-        // Only a file of this device.
         #expect(!BotFile.fits(URL(string: "https://example.com/a.acornbot")!))
     }
 
@@ -64,16 +70,13 @@ struct TravelTests {
         #expect(BotFileReview.origin(offer.source) == "A Grok Bot, made by Mira Stone")
         #expect(BotFileReview.origin(.init(kind: .hermes, author: "")) == "A Hermes agent")
         #expect(BotFileReview.origin(.init(kind: .answer, author: "Ada")) == "As the bot described itself")
-        // It names no brain, and that needs no word.
         #expect(BotFileReview.brainNote(offer, name: nil) == nil)
-        // What it knew comes along unless the user says no; nothing else is on.
         let yes = BotInstall(name: offer.name)
         #expect(yes.memories && BotAbility.allCases.allSatisfy { !yes.permissions[$0] })
         let sent = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(yes)) as? [String: Any]
         #expect(sent?["memories"] as? Bool == true)
     }
 
-    /// A server from before knows neither the source nor memories.
     @Test func anOlderServerGivesAPlainFile() throws {
         let old = ##"{"id":"a","name":"Atlas","avatar":{"colors":["#5B8DEF"],"seed":1},"permissions":{}}"##
         let offer = try AcornJSON.decoder.decode(BotImport.self, from: Data(old.utf8))
@@ -91,7 +94,6 @@ struct TravelTests {
         }
     }
 
-    /// The prompt asks for what the server reads (`botfile/answer.go`).
     @Test func thePromptAsksForEveryPartTheServerReads() {
         for key in ["name", "role", "instructions", "memories", "routines", "prompt", "cron", "timezone", "skills", "description", "connections", "secrets", "abilities", "commands", "internet"] {
             #expect(BotImportText.question.contains("\"\(key)\""), "\(key)")
@@ -162,11 +164,9 @@ struct TravelPictures {
         await record("bot-choose", size(620, 680)) { ImportBotSheet(pick: BotFilePick()) }
         var yes = BotInstall(name: offer.name, brain: store.bots[0].brain)
         yes.permissions.network = true
-        // Taller than the sheet, to see all of it.
         await record("bot-import", size(620, 2000)) { BotFileReview(offer: offer, yes: .constant(yes)).background(AcornColor.canvas) }
         await record("bot-new", size(720, 700)) { NewBotSheet() }
         await record("bot-new-templates", size(720, 700)) { NewBotSheet(showsTemplates: true) }
-        // A bot from elsewhere: by its address, or as it described itself.
         await record("bot-choose-link", size(620, 680)) { ImportBotSheet(pick: BotFilePick(), source: .link) }
         await record("bot-choose-ask", size(620, 680)) { ImportBotSheet(pick: BotFilePick(), source: .ask) }
         let elsewhere = try await store.api.openBotLink("https://grok.com/marketplace/bots/desk-owl")

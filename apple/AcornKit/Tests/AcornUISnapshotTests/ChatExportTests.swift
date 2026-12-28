@@ -5,8 +5,6 @@ import PDFKit
 import Testing
 @testable import AcornUI
 
-/// Files with attachments go around the transport of the app, so this one
-/// stands in for the server below `URLSession`. It gives back what was sent.
 private nonisolated final class Zipper: URLProtocol {
     static let host = "export.example"
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }

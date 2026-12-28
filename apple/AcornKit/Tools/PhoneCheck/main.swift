@@ -1,9 +1,3 @@
-// Runs the iPhone installer of the Mac app without the app, for real-run
-// checks and for a look at what Apple's tools say.
-//
-//   swift run PhoneCheck status
-//   swift run PhoneCheck install Acorn-iOS.ipa [--fresh]
-//   swift run PhoneCheck open [acorn://…]
 import AcornKit
 import Foundation
 

@@ -11,41 +11,31 @@ import (
 	"strings"
 )
 
-// Limits of one zip.
 const (
 	MaxZipBytes = 2 << 30
 	MaxZipFiles = 20_000
 )
 
-// ErrZipTooLarge is returned before a byte is written.
 var ErrZipTooLarge = errors.New("too much for one zip")
 
-// Zip is a list of files and folders, ready to be written.
 type Zip struct {
-	// Name is a file name for the zip.
 	Name  string
 	Bytes int64
 	parts []zipPart
 }
 
-// zipPart is one chosen file or folder. It is found again when the zip is
-// written, and read through the folders of its Root (os.Root): a link that a
-// bot puts there meanwhile leads nowhere.
 type zipPart struct {
 	root  Root
 	path  string
-	as    string // the name in the zip
+	as    string
 	files []zipFile
 }
 
 type zipFile struct {
-	rel string // slash path below the part; "." is the part itself
+	rel string
 	fi  fs.FileInfo
 }
 
-// Zip collects paths of r for one zip. As in the list of files, names that
-// start with a dot are left out (an agent keeps its settings and sign-in
-// there), and links are not followed. Too much gives ErrZipTooLarge.
 func (r Root) Zip(ctx context.Context, paths []string, maxBytes int64, maxFiles int) (*Zip, error) {
 	in, err := r.open()
 	if err != nil {
@@ -79,7 +69,7 @@ func (r Root) Zip(ctx context.Context, paths []string, maxBytes int64, maxFiles 
 				if q == start {
 					return err
 				}
-				return nil // what cannot be read is left out
+				return nil
 			}
 			if q != start && strings.HasPrefix(d.Name(), ".") {
 				if d.IsDir() {
@@ -112,8 +102,6 @@ func (r Root) Zip(ctx context.Context, paths []string, maxBytes int64, maxFiles 
 	return z, nil
 }
 
-// Write streams the zip. A file that changed since is written as it is
-// now, but never longer than it was: the size limit holds.
 func (z *Zip) Write(ctx context.Context, w io.Writer) error {
 	zw := zip.NewWriter(w)
 	for _, p := range z.parts {
@@ -153,7 +141,7 @@ func (p zipPart) write(ctx context.Context, zw *zip.Writer) error {
 		if err != nil {
 			continue
 		}
-		if !fi.Mode().IsRegular() { // no longer
+		if !fi.Mode().IsRegular() {
 			src.Close()
 			continue
 		}

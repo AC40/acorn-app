@@ -1,26 +1,20 @@
 import SwiftUI
 
-/// What was just done and how to take it back.
 public struct UndoOffer: Identifiable, Equatable {
     public let id = UUID()
     public var text: String
     var symbol = "trash"
-    /// Which place shows it (a sheet, the settings window); nil: the main window.
     var host: UUID?
-    /// Nil: only a message (the undo failed).
     var run: (@MainActor () async throws -> Void)?
 
     public static func == (a: UndoOffer, b: UndoOffer) -> Bool { a.id == b.id }
 }
 
 extension EnvironmentValues {
-    /// The nearest place that shows undo toasts; pass it to `AppModel.delete`.
     @Entry var undoHost: UUID?
 }
 
 extension View {
-    /// Shows undo toasts at the bottom of this view. The main window is the
-    /// root: it also shows an offer whose own place is gone (a sheet that closed).
     func undoToasts(isRoot: Bool = false, bottom: CGFloat = 20) -> some View {
         modifier(UndoToasts(isRoot: isRoot, bottom: bottom))
     }
@@ -41,8 +35,6 @@ private struct UndoToasts: ViewModifier {
     }
 }
 
-/// The place of the toast. It watches the offer itself, so that the window or
-/// sheet around it is not built again.
 private struct UndoSlot: View {
     var host: UUID
     var isRoot: Bool
@@ -62,7 +54,6 @@ private struct UndoSlot: View {
     }
 }
 
-/// "Deleted Ada · Undo". Goes away by itself, but not under the pointer.
 struct UndoToast: View {
     var offer: UndoOffer
     @Environment(AppModel.self) private var app

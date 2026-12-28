@@ -1,23 +1,14 @@
 import Foundation
 
-/// Problems a voice session shows to the user. Every case has words for
-/// what happened (`errorDescription`) and what to do (`recoverySuggestion`).
 public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
     case microphoneDenied
     case audioEngine(String)
-    /// A voice memo had no words in it.
     case nothingHeard
-    /// The server refused or could not open voice mode (its message).
     case server(message: String, hint: String?)
-    /// The LiveKit room could not be reached.
     case connectionFailed(String)
-    /// The connection dropped during the conversation.
     case connectionLost(String?)
-    /// The server's voice worker did not join.
     case agentUnavailable
-    /// The server's voice worker left the conversation.
     case agentLeft
-    /// An action needs a running conversation.
     case notConnected
 
     public var errorDescription: String? {
@@ -70,7 +61,6 @@ public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
         }
     }
 
-    /// Where the user can fix the problem, when it is a system setting.
     public var settingsURL: URL? {
         guard case .microphoneDenied = self else { return nil }
         #if os(macOS)
@@ -80,7 +70,6 @@ public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
         #endif
     }
 
-    /// A short label for the Settings button, matching `settingsURL`.
     public var settingsButtonTitle: String? {
         guard settingsURL != nil else { return nil }
         #if os(macOS)

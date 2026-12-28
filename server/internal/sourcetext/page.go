@@ -16,11 +16,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-// maxPage is the most a page fetch reads.
 const maxPage = 4 << 20
 
-// Page gets a page as text: HTML is turned into its visible text
-// (only the part the selector picks, when set); JSON is pretty-printed.
 func Page(ctx context.Context, client *http.Client, rawURL, selector string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -63,8 +60,6 @@ var blockTags = map[string]bool{"p": true, "div": true, "li": true, "ul": true, 
 	"footer": true, "nav": true, "main": true, "aside": true, "pre": true, "blockquote": true, "dt": true, "dd": true, "dl": true,
 	"hr": true, "form": true, "fieldset": true, "figure": true, "figcaption": true, "td": true, "th": true, "body": true, "title": true}
 
-// htmlText returns the visible text of a page, or of the elements a CSS
-// selector picks.
 func htmlText(body []byte, selector string) (string, error) {
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
@@ -94,8 +89,6 @@ func nodeText(n *html.Node) string {
 	walk = func(n *html.Node) {
 		switch n.Type {
 		case html.TextNode:
-			// Whitespace only marks a gap between words; lines are
-			// tidied below.
 			b.WriteString(" " + strings.Join(strings.Fields(n.Data), " ") + " ")
 			return
 		case html.ElementNode:

@@ -1,23 +1,18 @@
 #if os(macOS)
-// The params and results are JSON values.
 @_exported import AcornWire
 import AppKit
 import CoreGraphics
 import Foundation
 import os
 
-/// Carries out computer actions from bots on this Mac (PROTOCOL.md "Computer actions").
-/// Every action goes through `ComputerSafety` (kill switch, log, Stop, indicator).
 public final class ComputerExecutor: Sendable {
-    /// Bots may not act on the process they run in. Only the check tools, which
-    /// put up a window of their own to act on, allow it.
     private let allowsOwnProcess: Bool
-    /// Max bytes kept of stdout and of stderr each.
     private let shellOutputLimit: Int
     private let readFileLimit: Int
     private let safety: ComputerSafety
-    /// The permission to click and type. Tests refuse it, so that they never do.
     private let mayInput: @Sendable () -> Bool
+    private let isOwnWindow: @MainActor @Sendable (CGPoint) -> Bool
+    private let hasOwnKeyboard: @MainActor @Sendable () -> Bool
     private let running = RunningTasks()
 
     @MainActor
@@ -27,16 +22,19 @@ public final class ComputerExecutor: Sendable {
 
     @MainActor
     init(safety: ComputerSafety, allowsOwnProcess: Bool, shellOutputLimit: Int, readFileLimit: Int,
-         mayInput: @escaping @Sendable () -> Bool = { ComputerPermissions.accessibility }) {
+         mayInput: @escaping @Sendable () -> Bool = { ComputerPermissions.accessibility },
+         isOwnWindow: @escaping @MainActor @Sendable (CGPoint) -> Bool = { AppActions.isOwnWindow(at: $0) },
+         hasOwnKeyboard: @escaping @MainActor @Sendable () -> Bool = { AppActions.hasOwnKeyboard }) {
         self.safety = safety
         self.mayInput = mayInput
+        self.isOwnWindow = isOwnWindow
+        self.hasOwnKeyboard = hasOwnKeyboard
         self.allowsOwnProcess = allowsOwnProcess
         self.shellOutputLimit = shellOutputLimit
         self.readFileLimit = readFileLimit
         safety.cancelRunning = { [running] in running.cancelAll() }
     }
 
-    /// What this Mac can do right now (send as `computer.status` / `PATCH /api/devices/me`).
     @MainActor
     public func capabilities(displayName: String = Host.current().localizedName ?? "Mac") -> ComputerCapabilities {
         ComputerCapabilities(enabled: safety.isEnabled,
@@ -47,8 +45,6 @@ public final class ComputerExecutor: Sendable {
                              displayName: displayName)
     }
 
-    /// Runs one action. Throws `ComputerError` (or `CancellationError` when cancelled).
-    /// Stop (`ComputerSafety.stopAll()`) cancels it and kills the processes it runs.
     public func perform(action: String, params: [String: JSONValue],
                         botId: String = "", botName: String = "A bot") async throws -> JSONValue {
         guard let action = ComputerAction(rawValue: action) else {
@@ -80,15 +76,13 @@ public final class ComputerExecutor: Sendable {
         }
     }
 
-    // MARK: Actions
-
     private func carryOut(_ command: ComputerCommand) async throws -> JSONValue {
         if command.needsAccessibility && !mayInput() { throw ComputerPermissions.accessibilityError() }
         switch command {
         case .screenshot: return try await screenshot()
         case .click(let at, let button, let count):
             let point = try screenPoint(at)
-            try await checkStillAllowed(at: point)
+            try await refuseOwnWindow(at: point)
             try await InputEvents.click(at: point, button: button, count: count)
             return ["ok": true]
         case .move(let to):
@@ -98,7 +92,7 @@ public final class ComputerExecutor: Sendable {
             return ["ok": true]
         case .drag(let from, let to):
             let a = try screenPoint(from), b = try screenPoint(to)
-            try await checkStillAllowed(at: a)
+            try await refuseOwnWindow(at: a)
             try await InputEvents.drag(from: a, to: b)
             return ["ok": true]
         case .scroll(let at, let dx, let dy):
@@ -108,7 +102,7 @@ public final class ComputerExecutor: Sendable {
             return ["ok": true]
         case .type(let text, let app?): return try await typeToApp(text, app: app)
         case .type(let text, nil):
-            try await checkKeyboard()
+            try await refuseOwnKeyboard()
             try await InputEvents.type(text)
             return ["ok": true, "typed": .int(text.count)]
         case .key(let combos, let app): return try await press(combos, app: app)
@@ -141,34 +135,27 @@ public final class ComputerExecutor: Sendable {
         }
     }
 
-    // MARK: What may be touched
-
-    /// The app of a background action.
     func target(_ app: String) async throws -> TargetApp {
         try await MainActor.run { try TargetApp.resolve(app, allowsOwnProcess: allowsOwnProcess) }
     }
 
-    /// Right before something is done to the Mac: the user may have pressed Stop meanwhile.
     func checkStillAllowed() async throws {
         try Task.checkCancellation()
         guard await MainActor.run(body: { safety.isEnabled && !safety.isStopped }) else { throw CancellationError() }
     }
 
-    /// Also not on a window of Acorn: a click there could be the "Allow" for this very bot.
-    private func checkStillAllowed(at point: CGPoint) async throws {
+    private func refuseOwnWindow(at point: CGPoint) async throws {
         try await checkStillAllowed()
         guard !allowsOwnProcess else { return }
-        if await AppActions.isOwnWindow(at: point) { throw TargetApp.ownAppError() }
+        if await isOwnWindow(point) { throw TargetApp.ownAppError() }
     }
 
-    /// Keys without an app go to the window that has the keyboard, which may not be one of Acorn.
-    private func checkKeyboard() async throws {
+    private func refuseOwnKeyboard() async throws {
         try await checkStillAllowed()
         guard !allowsOwnProcess else { return }
-        if await AppActions.hasOwnKeyboard { throw TargetApp.ownAppError() }
+        if await hasOwnKeyboard() { throw TargetApp.ownAppError() }
     }
 
-    /// Converts screenshot pixels to a global screen point.
     func screenPoint(_ p: ComputerCommand.ImagePoint, geometry: ScreenGeometry = ScreenCapture.mainDisplayGeometry()) throws -> CGPoint {
         guard geometry.contains(imageX: p.x, imageY: p.y) else {
             let s = geometry.imageSize
@@ -177,14 +164,17 @@ public final class ComputerExecutor: Sendable {
         return geometry.screenPoint(imageX: p.x, imageY: p.y)
     }
 
+    private func pressChecked(_ key: KeyPress, target: TargetApp?) async throws {
+        if target == nil { try await refuseOwnKeyboard() } else { try await checkStillAllowed() }
+        InputEvents.press(key, toPid: target?.pid)
+    }
+
     private func press(_ combos: [KeyCombo], app: String?) async throws -> JSONValue {
         let target = if let app { try await self.target(app) } else { TargetApp?.none }
         let keys = try await MainActor.run { try combos.map(KeyPress.init) }
         for (i, key) in keys.enumerated() {
             if i > 0 { try await Task.sleep(for: .milliseconds(60)) }
-            // Each one: "cmd+tab" can bring Acorn to the front, and its shortcut opens the quick message.
-            if target == nil { try await checkKeyboard() } else { try await checkStillAllowed() }
-            InputEvents.press(key, toPid: target?.pid)
+            try await pressChecked(key, target: target)
         }
         var result: [String: JSONValue] = ["ok": true, "pressed": .string(combos.map(\.description).joined(separator: " "))]
         if let target { result["app"] = .string(target.name) }
@@ -202,9 +192,6 @@ public final class ComputerExecutor: Sendable {
                 "displayWidth": .number(geometry.displayBounds.width), "displayHeight": .number(geometry.displayBounds.height)]
     }
 
-    // MARK: Programs
-
-    /// `-lc`, so that the user's PATH from their login profile applies.
     private func shell(_ command: String, timeout: TimeInterval) async throws -> JSONValue {
         let extra = ["PAGER": "cat", "GIT_PAGER": "cat", "TERM": "dumb", "NO_COLOR": "1", "ACORN_COMPUTER": "1"]
         let r = try await ProcessRunner.run(executable: "/bin/zsh", arguments: ["-lc", command], workingDirectory: NSHomeDirectory(),
@@ -245,9 +232,6 @@ public final class ComputerExecutor: Sendable {
         return ["output": .string(output)]
     }
 
-    // MARK: Files
-
-    /// Relative paths start at the home folder.
     func resolvePath(_ raw: String) -> String {
         let expanded = (raw as NSString).expandingTildeInPath
         return ((expanded.hasPrefix("/") ? expanded : NSHomeDirectory() + "/" + expanded) as NSString).standardizingPath
@@ -262,7 +246,6 @@ public final class ComputerExecutor: Sendable {
             switch attributes.fileType() {
             case FileAttributeType.typeRegular.rawValue: break
             case FileAttributeType.typeDirectory.rawValue: throw ComputerError.invalid("\(path) is a folder. Use shell with ls to list it.")
-            // Reading a device or a pipe may never end.
             default: throw ComputerError.invalid("\(path) is not a file.")
             }
             let bytes = Int(attributes.fileSize())
@@ -296,7 +279,6 @@ public final class ComputerExecutor: Sendable {
     }
 }
 
-/// The actions that run now, for Stop.
 private final class RunningTasks: Sendable {
     private let tasks = OSAllocatedUnfairLock(initialState: [UUID: Task<JSONValue, any Error>]())
 

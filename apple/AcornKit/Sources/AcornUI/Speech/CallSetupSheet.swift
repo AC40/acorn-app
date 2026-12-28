@@ -1,11 +1,7 @@
 import SwiftUI
 
-/// What stands between the user and a call with a bot: no key yet, or the
-/// server still gets ready. Says what a call is and what it costs, takes the
-/// key, shows the progress and starts the call when all is there.
 struct CallSetupSheet: View {
     var bot: Bot
-    /// Nil: there is nothing to start from here (the first setup), so it only closes.
     var start: (() -> Void)?
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -13,18 +9,15 @@ struct CallSetupSheet: View {
     @State private var waited = false
     private let center = SpeechCenter.shared
 
-    /// A key (or the address of the user's speech server) that a call can use.
     struct Need: Identifiable, Equatable {
         var id: String
         var kind: ProviderKind
         static let openRouter = Need(id: "openrouter", kind: .openrouter)
-        /// What the chosen speech provider needs.
         static func speech(_ provider: String) -> Need {
             Need(id: provider, kind: provider == VoiceProvider.ownServer ? .voiceServer : provider == VoiceProvider.openAI ? .openai : .elevenlabs)
         }
     }
 
-    /// Who hears and speaks, each once.
     private var makers: [String] {
         let s = center.info?.settings
         let hears = s?.hears ?? VoiceProvider.elevenLabs, speaks = s?.speaks ?? VoiceProvider.elevenLabs
@@ -85,7 +78,6 @@ struct CallSetupSheet: View {
                 .environment(\.isPartSheet, false)
         }
         .task(id: key) {
-            // Again after a key sheet closes, and until the server is ready.
             guard key == nil else { return }
             repeat {
                 await center.loadInfo(store)
@@ -101,7 +93,6 @@ struct CallSetupSheet: View {
 
     private func name(_ provider: String) -> String { VoiceProvider.inSentence(provider) }
 
-    /// Where it stands.
     @ViewBuilder private var now: some View {
         switch state {
         case .needsKey:
@@ -136,9 +127,7 @@ struct CallSetupSheet: View {
     }
 }
 
-/// What a call lacks without an OpenRouter key.
 struct FasterCallsHint: View {
-    /// A fast model talks already (with an OpenAI key).
     var quick: Bool
     var add: () -> Void
 

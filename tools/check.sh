@@ -11,6 +11,7 @@
 #            the relay for feedback (it needs Node.js)
 #   lint     golangci-lint, gofmt, ruff, shellcheck, actionlint, and that
 #            every text of the apps has its translations (apple/Tools/texts.py)
+#            and that nobody added a comment to the code (tools/comments.py)
 #   secrets  gitleaks: keys and passwords in the files of the repository
 #   swift    build and tests of AcornKit and AcornModules
 #
@@ -45,6 +46,7 @@ golangci() { local t; t="$(tool golangci-lint)" && (cd server && "$t" run --time
 format() { local bad; bad="$(gofmt -l server)" && [ -z "$bad" ] || { echo "Run gofmt -w on:"; echo "$bad"; return 1; }; }
 python() { local t; t="$(tool ruff)" && "$t" check --output-format concise .; }
 texts() { python3 apple/Tools/texts.py; }
+comments() { python3 tools/comments.py; }
 shell() { # zsh scripts are out: shellcheck cannot read them
   local t files; t="$(tool shellcheck)" || return 1
   files="$(git ls-files '*.sh' | while read -r f; do head -n 1 "$f" | grep -E '^#!.*[ /](ba)?sh' >/dev/null && echo "$f"; done)"
@@ -68,7 +70,7 @@ for p in "$@"; do
   case "$p" in
     go) parts+=(go_tests) ;;
     scripts) parts+=(installer hosting relay) ;;
-    lint) parts+=(golangci format python texts shell workflows) ;;
+    lint) parts+=(golangci format python texts comments shell workflows) ;;
     secrets) parts+=(secrets) ;;
     swift) parts+=(swift_tests) ;;
     *) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;
@@ -77,9 +79,7 @@ done
 pids=()
 for p in "${parts[@]}"; do ("$p") > "$tmp/$p.log" 2>&1 & pids+=($!); done
 bad=0
-# The tests that failed, and why: the end of a long log can be without them.
 names() { grep -E -A 3 '^ *--- FAIL|^panic: |^FAIL	|^✘ Test .* recorded an issue' "$1" | grep -v ' INFO ' | head -n 60 | sed 's/^/  ! /' || true; }
-# Of a check that failed: what is not the line of a test that passed.
 for i in "${!parts[@]}"; do
   if wait "${pids[$i]}"; then echo "✓ ${parts[$i]}"; else bad=1; echo "✗ ${parts[$i]}"; names "$tmp/${parts[$i]}.log"; grep -vE '^(ok  |\?   |[◇✔➜] )' "$tmp/${parts[$i]}.log" | tail -n 200 | sed 's/^/    /'; fi
 done

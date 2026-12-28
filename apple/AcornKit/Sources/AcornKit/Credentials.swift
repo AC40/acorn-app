@@ -1,14 +1,12 @@
 import Foundation
 import Security
 
-/// A server this device is paired with.
 public struct ServerAccount: Codable, Hashable, Identifiable, Sendable {
     public var serverURL: URL
     public var token: String
     public var deviceId: String
     public var serverName: String
     public var addedAt: Date
-    /// Its other addresses. Nil: only `serverURL`, which stays the name of the account.
     public var addresses: ServerAddresses?
 
     public var id: String { serverURL.absoluteString + "#" + deviceId }
@@ -22,19 +20,15 @@ public struct ServerAccount: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Where server URLs and device tokens are kept.
 public protocol CredentialStore: Sendable {
-    /// Empty when there is no sign-in; throws when it can't be read now.
     func readAccounts() throws -> [ServerAccount]
     func saveAccounts(_ accounts: [ServerAccount]) throws
 }
 
 extension CredentialStore {
-    /// For readers to whom "not signed in" and "can't be read now" are the same.
     public func loadAccounts() -> [ServerAccount] { (try? readAccounts()) ?? [] }
 }
 
-/// What both keychain stores share.
 enum Keychain {
     static func accounts(_ item: [String: Any]) throws -> [ServerAccount] {
         var query = item
@@ -52,7 +46,6 @@ enum Keychain {
     }
 }
 
-/// Keychain storage (generic password item holding the account list as JSON).
 public struct KeychainCredentialStore: CredentialStore {
     public let service: String
     public let account: String
@@ -85,7 +78,6 @@ public struct KeychainCredentialStore: CredentialStore {
     }
 }
 
-/// In-memory storage for tests and previews.
 public final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable {
     private let lock = NSLock()
     private var accounts: [ServerAccount]

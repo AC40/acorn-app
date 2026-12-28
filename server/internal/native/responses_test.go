@@ -16,8 +16,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// openAIFake is an OpenAI with both APIs: it answers each request from a
-// list and records what it got.
 type openAIFake struct {
 	paths   []string
 	bodies  []map[string]any
@@ -100,7 +98,6 @@ func TestResponsesKeepReasoningBetweenSteps(t *testing.T) {
 	if tool := b0["tools"].([]any)[0].(map[string]any); tool["strict"] != false || tool["name"] == nil {
 		t.Errorf("tool %v", tool)
 	}
-	// The items go back as they came, in every later request, before the result.
 	var want []any
 	json.Unmarshal([]byte("["+aThought+","+aWord+","+aCall+"]"), &want)
 	for _, n := range []int{1, 2} {
@@ -122,12 +119,11 @@ func TestResponsesKeepReasoningBetweenSteps(t *testing.T) {
 			break
 		}
 	}
-	if u.InputTokens != 240 || u.CacheReadTokens != 200 || u.CacheWriteTokens != 30 || u.OutputTokens != 18 {
+	if u.InputTokensWithCache != 240 || u.CacheReadTokens != 200 || u.CacheWriteTokens != 30 || u.OutputTokens != 18 {
 		t.Errorf("usage of the first turn %+v", u)
 	}
 }
 
-// chatOK is an answer of chat completions.
 var chatOK = sse(`{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}`, "[DONE]")
 
 func TestResponsesFallBackToChat(t *testing.T) {
@@ -140,12 +136,10 @@ func TestResponsesFallBackToChat(t *testing.T) {
 		r, _ := openAIRuntime(t, f, &host{}, "gpt-4.1")
 		runTurn(t, r, "one")
 		runTurn(t, r, "two")
-		// It asks once and then knows.
 		if got := strings.Join(f.paths, " "); got != "/v1/responses /v1/chat/completions /v1/chat/completions" {
 			t.Errorf("%s: %s", name, got)
 		}
 	}
-	// Any other error stays what it is.
 	f := &openAIFake{replies: []func(http.ResponseWriter){refuse(401, `{"error":{"message":"bad key"}}`), chatOK}}
 	r, _ := openAIRuntime(t, f, &host{}, "gpt-4.1")
 	if _, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: steerText("one")}); err == nil || !strings.Contains(err.Error(), "bad key") || len(f.paths) != 1 {
@@ -190,8 +184,6 @@ func TestResponsesEnds(t *testing.T) {
 	}
 }
 
-// A history from chat completions works with the Responses API and the
-// other way round, also after it was stored as JSON.
 func TestHistoriesFitBothAPIs(t *testing.T) {
 	result := Message{Role: "user", Parts: []Part{{Type: "tool_result", ToolID: "call_1", Text: "ok", Images: []Part{{MimeType: "image/png", Data: "AA"}}}, {Type: "text", Text: "go on"}}}
 	fromChat := []Message{{Role: "assistant", Parts: []Part{{Type: "thinking", Text: "hm"}, {Type: "text", Text: "I write it."}, {Type: "tool_use", ToolID: "call_1", ToolName: "write_file", Input: json.RawMessage(`{"path":"b"}`)}}}, result}
@@ -216,8 +208,6 @@ func TestHistoriesFitBothAPIs(t *testing.T) {
 	if got := mustJSON(toResponses(stored)[:3]); got != "["+mustJSON(json.RawMessage(aThought))+","+aWord+","+aCall+"]" {
 		t.Errorf("Responses to Responses: %s", got)
 	}
-	// Reasoning goes only with what it led to: not alone, and nothing of it
-	// after the start of the history was replaced by a summary.
 	if got := toResponses([]Message{{Role: "assistant", Parts: parts[:1]}}); len(got) != 0 {
 		t.Errorf("lonely reasoning: %s", mustJSON(got))
 	}

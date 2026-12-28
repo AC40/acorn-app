@@ -11,8 +11,6 @@ import (
 	"acorn/internal/store"
 )
 
-// kindOf says where a speaker is known from. Meetings of version 0.3.0 and
-// older have only the label.
 func kindOf(sp domain.MeetingSpeaker) string {
 	switch {
 	case sp.Kind != "":
@@ -27,8 +25,6 @@ func kindOf(sp domain.MeetingSpeaker) string {
 	return domain.SpeakerPerson
 }
 
-// speakerFor finds the speaker that has a label at a source, or adds one. me
-// are the names the user goes by.
 func speakerFor(r *store.MeetingRecord, kind, label string, me []string) *domain.MeetingSpeaker {
 	if sp := r.Speaker(r.Work.Merged[mergeKey(kind, label)]); sp != nil {
 		return sp
@@ -59,7 +55,6 @@ func speakerFor(r *store.MeetingRecord, kind, label string, me []string) *domain
 	return &r.Speakers[len(r.Speakers)-1]
 }
 
-// freeName is the name for one more voice.
 func freeName(m domain.Meeting) string {
 	n := 1
 	for _, sp := range m.Speakers {
@@ -75,9 +70,6 @@ func freeName(m domain.Meeting) string {
 
 func mergeKey(kind, label string) string { return kind + ":" + label }
 
-// merge takes a speaker out who is the same person as another one. The source
-// goes on to send its label, so the meeting remembers where it belongs. Voices
-// are the exception: each new transcript counts them anew.
 func merge(r *store.MeetingRecord, from, into string) {
 	sp := *r.Speaker(from)
 	if r.Work.Merged == nil {
@@ -94,8 +86,6 @@ func merge(r *store.MeetingRecord, from, into string) {
 	r.Speakers = slices.DeleteFunc(r.Speakers, func(x domain.MeetingSpeaker) bool { return x.ID == from })
 }
 
-// dropSpeakers removes speakers without a line who were not people of the
-// call, but only voices.
 func dropSpeakers(r *store.MeetingRecord, segs []domain.MeetingSegment) {
 	has := map[string]bool{}
 	for _, g := range segs {
@@ -108,15 +98,12 @@ func dropSpeakers(r *store.MeetingRecord, segs []domain.MeetingSegment) {
 
 func cleanName(n string) string { return domain.Truncate(oneLine(n), 80) }
 
-// numbered is a name that says only which voice it is.
 var numbered = regexp.MustCompile(`^Speaker \d+$`)
 
-// unnamed reports whether it is not known who a speaker is.
 func unnamed(sp domain.MeetingSpeaker) bool {
 	return !sp.Named && (kindOf(sp) != domain.SpeakerPerson || numbered.MatchString(sp.Name))
 }
 
-// speakerName is what a transcript calls a speaker.
 func speakerName(m domain.Meeting, id string) string {
 	sp := m.Speaker(id)
 	switch {
@@ -128,15 +115,12 @@ func speakerName(m domain.Meeting, id string) string {
 	return sp.Name
 }
 
-// nameSpeaker gives a speaker a name, in the notes too.
 func nameSpeaker(r *store.MeetingRecord, sp *domain.MeetingSpeaker, name string) {
 	old := sp.Name
 	sp.Name, sp.Named = name, true
 	renameIn(&r.Notes, old, name)
 }
 
-// renameIn puts a new name into notes. In the texts only a made-up one
-// ("Speaker 2") is replaced: a real name could also be a part of other words.
 func renameIn(n *domain.MeetingNotes, old, name string) {
 	if n.Edited {
 		return
@@ -158,7 +142,6 @@ func renameIn(n *domain.MeetingNotes, old, name string) {
 	}
 }
 
-// replaceWhole replaces "Speaker 1" but not the start of "Speaker 12".
 func replaceWhole(t, old, name string) string {
 	var b strings.Builder
 	for {
@@ -177,7 +160,6 @@ func replaceWhole(t, old, name string) string {
 	}
 }
 
-// markMine finds the actions that the user does, whatever the notes call them.
 func markMine(m *domain.Meeting) {
 	me := ""
 	for _, sp := range m.Speakers {

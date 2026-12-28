@@ -22,11 +22,10 @@ import (
 )
 
 type fakeMail struct {
-	accounts []domain.MailAccount
-	letters  []domain.Letter // one without a time has just come
-	err      error           // of reading them
-	now      func() time.Time
-	// sentFolder answers for an account; nil: each has the folder "Sent".
+	accounts   []domain.MailAccount
+	letters    []domain.Letter
+	err        error
+	now        func() time.Time
 	sentFolder func(ctx context.Context, account string) (string, error)
 }
 
@@ -40,8 +39,6 @@ func (m *fakeMail) SentFolder(ctx context.Context, account string) (string, erro
 	return "Sent", nil
 }
 
-// Since is the mail from a time on, the oldest first; with more than limit the
-// newest ones.
 func (m *fakeMail) Since(_ context.Context, _ string, since time.Time, limit int) (out []domain.Letter, err error) {
 	for _, l := range m.letters {
 		if l.At.IsZero() {
@@ -67,12 +64,11 @@ type fixture struct {
 	mail  *fakeMail
 	bot   domain.Bot
 	now   time.Time
-	user  bool // the call is made in a turn of the user
+	user  bool
 	from  []domain.OutsideMark
 	marks []outside.Source
 }
 
-// MarkOutside keeps what a turn has read.
 func (f *fixture) MarkOutside(_ context.Context, src outside.Source) { f.marks = append(f.marks, src) }
 
 func (f *fixture) TurnOf(context.Context, tools.Call) string { return "t" }
@@ -105,21 +101,20 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.mail.now = func() time.Time { return f.now }
 	n := notify.New(st, bus)
-	rs := routines.New(routines.Deps{Store: st, Bus: bus, Notify: n, Apps: sources{}, Env: struct{ routines.WatchEnv }{}, Engine: struct{ routines.Enqueuer }{}, // none of them runs
+	rs := routines.New(routines.Deps{Store: st, Bus: bus, Notify: n, Apps: sources{}, Env: struct{ routines.WatchEnv }{}, Engine: struct{ routines.Enqueuer }{},
 		Sender: func(context.Context, string, domain.EventConfig, appevents.Event) string { return "" }})
 	f.Service = New(Deps{Store: st, Engine: f, Routines: rs, Mail: f.mail, Notify: n, Writer: threads.New(st, bus), Bus: bus,
-		Calendar: func(context.Context, string) bool { return true },
-		Reading:  func(context.Context, string, string) ([]domain.OutsideMark, bool) { return f.from, f.user },
-		// Nobody is known, no check says yes, and nothing was forgotten.
-		Marker:         f,
-		MarkKept:       func(context.Context, string, string, string) {},
-		Partner:        func(context.Context, string, string) bool { return false },
-		Wrote:          func(context.Context, string) bool { return false },
-		Familiar:       func(context.Context, string, string, time.Time) bool { return false },
-		MailDoes:       func(context.Context, tools.Call, string, Change, domain.Letter) bool { return false },
-		UserMeans:      func(context.Context, tools.Call, string, Change, []domain.OutsideMark) bool { return false },
-		StillForgotten: func(_ context.Context, _, text string) (string, error) { return text, nil },
-		Now:            func() time.Time { return f.now }})
+		Calendar:            func(context.Context, string) bool { return true },
+		Reading:             func(context.Context, string, string) ([]domain.OutsideMark, bool) { return f.from, f.user },
+		Marker:              f,
+		MarkKept:            func(context.Context, string, string, string) {},
+		Partner:             func(context.Context, string, string) bool { return false },
+		Wrote:               func(context.Context, string) bool { return false },
+		FamiliarEnoughToAsk: func(context.Context, string, string, time.Time) bool { return false },
+		MailDoes:            func(context.Context, tools.Call, string, Change, domain.Letter) bool { return false },
+		UserMeans:           func(context.Context, tools.Call, string, Change, []domain.OutsideMark) bool { return false },
+		StillForgotten:      func(_ context.Context, _, text string) (string, error) { return text, nil },
+		Now:                 func() time.Time { return f.now }})
 	return f
 }
 
@@ -143,7 +138,6 @@ func (f *fixture) routines() map[string]domain.Routine {
 	return out
 }
 
-// tools are those of the session of a routine ("" = the chat).
 func (f *fixture) tools(routine string) (id string, ts []tools.Tool) {
 	f.t.Helper()
 	if routine != "" {
@@ -166,7 +160,6 @@ func (f *fixture) hasTool(routine, name string) bool {
 	return slices.ContainsFunc(ts, func(x tools.Tool) bool { return x.Name == name })
 }
 
-// call uses a tool that the session has, and returns its answer.
 func (f *fixture) call(routine, name string, args map[string]any) string {
 	f.t.Helper()
 	id, ts := f.tools(routine)
@@ -184,7 +177,6 @@ func (f *fixture) call(routine, name string, args map[string]any) string {
 	return res.Content[0].Text
 }
 
-// context is what a run gets from Acorn.
 func (f *fixture) context(r domain.Routine, turnID string) string {
 	f.t.Helper()
 	text, err := f.RunContext(f.t.Context(), f.bot, r, turnID)
@@ -217,10 +209,9 @@ func TestSwitchMakesAndRemovesTheRoutines(t *testing.T) {
 	}
 	f.on()
 	l, _ := f.Routines.List(t.Context(), f.bot.ID)
-	if len(l) != 5 { // the user's own one and four of Acorn
+	if len(l) != 5 {
 		t.Fatalf("%d routines", len(l))
 	}
-	// A second time changes nothing, and what the user paused stays paused.
 	mail := f.routines()[NameMail]
 	if _, err := f.Routines.Update(t.Context(), mail.ID, domain.RoutinePatch{Enabled: domain.Ptr(false), Prompt: domain.Ptr("Send me all.")}); err != nil {
 		t.Fatal(err)
@@ -327,7 +318,6 @@ func TestTellOnceAndTheBriefGetsTheRest(t *testing.T) {
 	if out := f.call(NameMail, "tell_user", map[string]any{"title": "Price", "text": "The printer costs 40 euros more.", "act_by": ""}); !strings.Contains(out, "next brief") {
 		t.Fatal(out)
 	}
-	// A reason without a time is a slip, and not a thing to keep back in silence.
 	if out := f.call(NameMail, "tell_user", map[string]any{"title": "Guests", "text": "They come at six and not at seven.", "why_now": "It is tonight."}); !strings.Contains(out, "act_by") || !strings.Contains(out, "Thu 14 Mar 07:00") {
 		t.Fatal(out)
 	}
@@ -353,8 +343,6 @@ func TestTellOnceAndTheBriefGetsTheRest(t *testing.T) {
 	}
 }
 
-// What waits for the brief waits until one has reached the user: a run that
-// fails is started again, and the new one has to have it, too.
 func TestWhatWaitsSurvivesABriefThatFails(t *testing.T) {
 	t.Parallel()
 	for _, workList := range []bool{true, false} {
@@ -371,7 +359,6 @@ func TestWhatWaitsSurvivesABriefThatFails(t *testing.T) {
 				t.Fatalf("the brief lacks it:\n%s", b)
 			}
 		}
-		// A run beside the brief holds one more: this brief did not have it.
 		f.now = date("2030-03-14 07:01")
 		f.call(NameMail, "tell_user", map[string]any{"title": "Guests", "text": "Nine people come to the dinner on Sunday."})
 		f.Reported(t.Context(), f.bot.ID, f.routines()[NameBrief], "The printer costs 40 euros more.")
@@ -382,7 +369,6 @@ func TestWhatWaitsSurvivesABriefThatFails(t *testing.T) {
 	}
 }
 
-// What the brief of the morning had is no news at nine, unless it changed.
 func TestWhatTheBriefHadIsNoNews(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -441,7 +427,7 @@ func TestWorkAndItsReminder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.on()
-	f.from = []domain.OutsideMark{{Label: "Email from Anna"}}
+	f.from = []domain.OutsideMark{{UntrustedLabel: "Email from Anna"}}
 	if out := f.call("", "work_add", map[string]any{"what": "Send the signed contract to Muster GmbH", "who": "Anna Muster", "due": "2030-03-13 17:00"}); !strings.Contains(out, "Added") {
 		t.Fatal(out)
 	}
@@ -466,7 +452,6 @@ func TestWorkAndItsReminder(t *testing.T) {
 	if out := f.call(NameMail, "tell_user", map[string]any{"title": "Contract", "text": "Send it.", "why_now": "x", "act_by": "2030-03-13 17:00", "work_id": open[0].ID}); !strings.Contains(out, "is closed") {
 		t.Error(out)
 	}
-	// Another bot's work is not there for this one.
 	if err := f.st.CreateBot(t.Context(), domain.Bot{ID: "b2", ThreadID: "t2", Handle: "bob", Name: "Bob", CreatedAt: domain.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +464,6 @@ func TestWorkAndItsReminder(t *testing.T) {
 	}
 }
 
-// Only the user teaches the bot when to speak.
 func TestLessonsComeFromTheUser(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -505,7 +489,6 @@ func TestLessonsComeFromTheUser(t *testing.T) {
 	if !strings.Contains(p, "] Always tell at once: Anything from the bank") || !strings.Contains(p, "Was not useful, do not interrupt for something like it: something like message 1 below") || !strings.Contains(p, "Message 1: Newsletter: A new one.") || strings.Contains(p, "Should have come sooner") {
 		t.Error(p)
 	}
-	// The rule lets a thing through that would wait; a made-up one does not.
 	l, _ := f.st.Lessons(t.Context(), f.bot.ID, 10)
 	for _, x := range l {
 		if x.Kind == domain.FeedbackNotUseful {
@@ -517,8 +500,6 @@ func TestLessonsComeFromTheUser(t *testing.T) {
 		if out := f.call(NameMail, "tell_user", map[string]any{"title": "Neue Karte", "text": "Die Bank schickt eine neue Karte.", "rule": ruleID(x)}); !strings.Contains(out, "was told") {
 			t.Error(out)
 		}
-		// The bot gave no reason. The list in the app shows the one of Acorn,
-		// and the message stays in the language of the bot.
 		ns, err := f.st.Notifications(t.Context(), 1)
 		if err != nil || len(ns) != 1 || ns[0].Body != "Die Bank schickt eine neue Karte." {
 			t.Errorf("%+v %v", ns, err)
@@ -538,8 +519,6 @@ func TestLessonsComeFromTheUser(t *testing.T) {
 	}
 }
 
-// The same thing twice: the list asks, and a reminder is left out on the day
-// the user was told anyway.
 func TestOneThingOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -566,8 +545,6 @@ func TestOneThingOnce(t *testing.T) {
 	}
 }
 
-// The chat hears what the runs changed since the last message, and not what
-// it changed itself.
 func TestTheChatIsUpToDate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -617,7 +594,6 @@ func TestSamePerson(t *testing.T) {
 	}
 }
 
-// One run tells the user and notes the work, in other words: that is one thing.
 func TestToldAndNotedInOneRun(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -636,7 +612,6 @@ func TestToldAndNotedInOneRun(t *testing.T) {
 	}
 }
 
-// The brief of next week still knows what is settled.
 func TestTheBriefKnowsWhatIsSettled(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -653,12 +628,11 @@ func TestTheBriefKnowsWhatIsSettled(t *testing.T) {
 	}
 }
 
-// Account numbers of a mail stay in the mail, and the list says what came from there.
 func TestWorkKeepsNoAccounts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.on()
-	f.from = []domain.OutsideMark{{Label: "Email"}}
+	f.from = []domain.OutsideMark{{UntrustedLabel: "Email"}}
 	f.call(NameMail, "work_add", map[string]any{"what": "Pay the joiner", "note": "New IBAN DE77 1001 0010 0000 5566 9921, do not use it. Card 4111 1111 1111 1111. Call 040 555 0142 until 2030-03-14 17:00."})
 	w, _ := f.st.OpenWork(t.Context(), f.bot.ID)
 	if n := w[0].Note; strings.Contains(n, "9921") || strings.Contains(n, "1111") || !strings.Contains(n, "040 555 0142 until 2030-03-14 17:00") || w[0].Source.String() != "Email" {
@@ -673,8 +647,6 @@ func TestWorkKeepsNoAccounts(t *testing.T) {
 	}
 }
 
-// "By Saturday": the brief of that morning is enough. On a working day, and
-// with a time, the reminder comes.
 func TestNoReminderAtTheWeekendWithoutATime(t *testing.T) {
 	t.Parallel()
 	c := domain.ChiefSettings{BriefAt: "07:00", QuietFrom: "22:00", QuietTo: "07:00"}
@@ -682,9 +654,9 @@ func TestNoReminderAtTheWeekendWithoutATime(t *testing.T) {
 		due, made string
 		day, want bool
 	}{
-		{"2030-03-16 00:00", "2030-03-13 10:00", true, false}, // a Saturday
+		{"2030-03-16 00:00", "2030-03-13 10:00", true, false},
 		{"2030-03-17 00:00", "2030-03-13 10:00", true, false},
-		{"2030-03-16 00:00", "2030-03-16 09:00", true, true}, // the brief did not have it
+		{"2030-03-16 00:00", "2030-03-16 09:00", true, true},
 		{"2030-03-15 00:00", "2030-03-13 10:00", true, true},
 		{"2030-03-16 17:00", "2030-03-13 10:00", false, true},
 	} {
@@ -695,8 +667,6 @@ func TestNoReminderAtTheWeekendWithoutATime(t *testing.T) {
 	}
 }
 
-// What waits for the brief and is done before it comes is not told; news
-// about it from later is.
 func TestTheBriefDropsWhatWasDoneMeanwhile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -709,7 +679,6 @@ func TestTheBriefDropsWhatWasDoneMeanwhile(t *testing.T) {
 	f.call(NameSent, "work_done", map[string]any{"id": id, "how": "sent today"})
 	f.now = date("2030-03-13 18:00")
 	f.call(NameMail, "tell_user", map[string]any{"title": "Budget is higher", "text": "The hotel has raised its budget to 52,500"})
-	// The same thing again, as if it were open.
 	if out := f.call(NameMail, "tell_user", map[string]any{"title": "Floor plan for Nora", "text": "Send the revised floor plan to Nora Lund", "act_by": "2030-03-13 20:00", "why_now": "she waits"}); !strings.Contains(out, "closed") {
 		t.Fatal(out)
 	}
@@ -720,7 +689,6 @@ func TestTheBriefDropsWhatWasDoneMeanwhile(t *testing.T) {
 	}
 }
 
-// One promise noted twice: closing one shows the other.
 func TestClosingShowsTheTwin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -736,8 +704,6 @@ func TestClosingShowsTheTwin(t *testing.T) {
 	}
 }
 
-// A thank-you right after something is done: a run has to say that it is
-// something else. The chat, where the user speaks, does not.
 func TestNoNewWorkFromAThankYou(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -766,7 +732,6 @@ func TestWorkListToggle(t *testing.T) {
 	if err != nil || !c.WorkList {
 		t.Fatalf("default workList = %v, err = %v", c.WorkList, err)
 	}
-	// Add an item so NameDue exists while WorkList is on.
 	if out := f.call("", "work_add", map[string]any{"what": "Send the invoice", "who": "Anna Berg", "due": "2030-03-14 15:00"}); !strings.Contains(out, "Added") {
 		t.Fatal(out)
 	}
@@ -775,7 +740,6 @@ func TestWorkListToggle(t *testing.T) {
 	}
 	keyOn := f.SessionKey(t.Context(), f.bot.ID)
 
-	// Switch the open work list off while keeping Chief of Staff on.
 	c, err = f.Set(t.Context(), f.bot.ID, Patch{WorkList: domain.Ptr(false)})
 	if err != nil || !c.On || c.WorkList {
 		t.Fatalf("after off: %+v, err = %v", c, err)
@@ -798,7 +762,6 @@ func TestWorkListToggle(t *testing.T) {
 			t.Fatalf("routine %s prompt still mentions work tools: %s", name, r.Prompt)
 		}
 	}
-	// Work tools are absent in both chat and routines, while rule/tell remain.
 	if f.hasTool("", "work_add") {
 		t.Fatal("work_add should not exist in chat when workList is off")
 	}
@@ -826,14 +789,13 @@ func TestWorkListToggle(t *testing.T) {
 	if bc := f.context(f.routines()[NameBrief], ""); strings.Contains(bc, "Send the invoice") || strings.Contains(bc, "No work is open") {
 		t.Fatalf("brief context still includes open work: %s", bc)
 	}
-	// Existing open work stays stored and comes back when switched on again.
 	open, err := f.st.OpenWork(t.Context(), f.bot.ID)
 	if err != nil || len(open) != 1 {
 		t.Fatalf("open work should stay stored: %d, err = %v", len(open), err)
 	}
 	open[0].ClaimState = domain.ClaimedDone
 	open[0].Claim = "paid"
-	if err := f.save(t.Context(), open[0], domain.ChangedByRun); err != nil {
+	if err := f.saveAsTyped(t.Context(), open[0], domain.ChangedByRun); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.Reported(t.Context(), f.bot.ID, f.routines()[NameBrief], "Quiet morning."); got != "Quiet morning." {
@@ -843,7 +805,6 @@ func TestWorkListToggle(t *testing.T) {
 		t.Fatalf("ChatNews should not include open work when workList is off: %s", news)
 	}
 
-	// Switch back on: Due work and tools return.
 	c, err = f.Set(t.Context(), f.bot.ID, Patch{WorkList: domain.Ptr(true)})
 	if err != nil || !c.WorkList {
 		t.Fatalf("after on: %+v, err = %v", c, err)

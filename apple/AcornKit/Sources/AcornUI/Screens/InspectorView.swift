@@ -1,18 +1,14 @@
 import SwiftUI
 import QuickLook
 
-/// The bot inspector: card, brain, memory, routines, files.
 public struct BotInspector: View {
     public var bot: Bot
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-    /// Nil until they are read.
     @State private var files: [FileEntry]?
     @State private var filesError: AcornError?
     @State private var previewURL: URL?
     #if os(iOS)
-    /// On iPhone the page is pushed from the thread, so it presents the
-    /// brain picker and the files itself (the message field is not on screen).
     @State private var showsBrainPicker = false
     @State private var showsFiles = false
     #endif
@@ -23,9 +19,6 @@ public struct BotInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 #if os(macOS)
-                // The toolbar and the thread already show the face and the
-                // name; here only what they do not: what the bot is for and
-                // what it is doing.
                 InspectorSection(String(localized: "About"), action: store.setUp(String(localized: "Settings"), { app.botSettings = .init(botId: bot.id) })) {
                     if !bot.role.isEmpty {
                         Text(bot.role).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(3)
@@ -133,11 +126,8 @@ public struct BotInspector: View {
         }
         #endif
         .filePreview($previewURL)
-        // The view stays when another bot is chosen.
         .onChange(of: bot.id) { files = nil; filesError = nil }
-        // Again when the bot goes from working to idle: a turn often leaves new files.
         .task(id: "\(bot.id) \(bot.status.state.isBusy)") {
-            // Open work only adds to this page; the page of the chief says what went wrong.
             if store.chiefs[bot.id] == nil { try? await store.refreshChief(bot.id) }
             await loadFiles()
         }
@@ -146,9 +136,7 @@ public struct BotInspector: View {
     private func loadFiles() async {
         do {
             files = try await store.api.files(root: .bot(bot.id), path: "/")
-                .filter { !$0.name.hasPrefix(".") } // agent settings and caches
-                // Newest first. The instruction files the server writes for
-                // the agent before each turn are always "new": they go last.
+                .filter { !$0.name.hasPrefix(".") }
                 .sorted {
                     let a = Self.generated.contains($0.name), b = Self.generated.contains($1.name)
                     if a != b { return b }
@@ -215,7 +203,6 @@ public struct BotInspector: View {
                 StatusDot(state: bot.status.state, size: 7)
                 Text(bot.status.detail ?? bot.status.state.label).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
-            // Part of the page, so no glass: that is for what floats over it.
             if store.maySetUp {
                 Button { app.botSettings = .init(botId: bot.id) } label: { Label("Settings", systemImage: "slider.horizontal.3") }
                     .buttonStyle(.acornSecondary(small: true))

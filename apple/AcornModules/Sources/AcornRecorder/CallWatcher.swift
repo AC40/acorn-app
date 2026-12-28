@@ -2,10 +2,6 @@
 import CoreAudio
 import Foundation
 
-/// Notices when a call starts and ends on this Mac: another app begins to use
-/// the microphone. It opens no device and needs no permission. The system tells
-/// it about changes; it does not look again and again. While a call goes on it
-/// also looks every 20 seconds, in case a change was not told.
 @MainActor
 public final class CallWatcher {
     private var detector = CallDetector()
@@ -18,12 +14,10 @@ public final class CallWatcher {
     private var owners: [AudioObjectID: (app: String, name: String)] = [:]
     public private(set) var isRunning = false
 
-    /// The calls that go on now.
     public private(set) var calls: [DetectedCall] = []
 
     public init() {}
 
-    /// Starts and ends of calls. Also gives the calls that go on already.
     public func events() -> AsyncStream<CallEvent> {
         let id = UUID()
         let (stream, out) = AsyncStream<CallEvent>.makeStream(bufferingPolicy: .bufferingNewest(50))
@@ -54,7 +48,6 @@ public final class CallWatcher {
         calls = []
     }
 
-    /// Any app that opens or closes the system's microphone.
     private func watchMicrophone() {
         microphone.removeAll()
         if let d = CA.defaultDevice(input: true) {
@@ -62,7 +55,6 @@ public final class CallWatcher {
         }
     }
 
-    /// The processes with sound changed.
     private func list() {
         let now = Set(CA.ids(CA.system, kAudioHardwarePropertyProcessObjectList))
         for id in processes.keys where !now.contains(id) { processes[id] = nil; owners[id] = nil }
@@ -71,7 +63,6 @@ public final class CallWatcher {
             processes[id] = l
             guard let p = AudioProcess.read(id) else { continue }
             owners[id] = (p.app, p.name)
-            // Only apps that make calls are listened to.
             guard CallApps.call(app: p.app, name: p.name) != nil else { continue }
             for s in [kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput] {
                 l.add(id, s) { [weak self] in MainActor.assumeIsolated { self?.look() } }
@@ -95,7 +86,6 @@ public final class CallWatcher {
                              input: CA.value(id, kAudioProcessPropertyIsRunningInput, UInt32(0)) == 1,
                              output: CA.value(id, kAudioProcessPropertyIsRunningOutput, UInt32(0)) == 1)
         }
-        // This clock also runs on while the Mac sleeps.
         let now = Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9
         let (events, next) = detector.update(apps, now: now)
         calls = detector.calls

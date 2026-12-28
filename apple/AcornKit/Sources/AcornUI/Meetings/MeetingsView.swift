@@ -3,8 +3,6 @@ import AcornKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Library › Meetings: send a bot to a call, what goes on now, what comes up,
-/// and what was said before.
 struct MeetingsView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -16,7 +14,6 @@ struct MeetingsView: View {
     @State private var showsAllUpcoming = false
     @State private var picksFile = false
     @State private var dropping = false
-    /// The row that the arrow keys chose, from the search field.
     @State private var marked: String?
     @FocusState private var searchFocused: Bool
 
@@ -75,7 +72,6 @@ struct MeetingsView: View {
         .accessibilityIdentifier("meetings.page")
     }
 
-    /// What makes the page move: rows that come and go, not their words.
     private struct Shape: Equatable {
         var now: [String], states: [MeetingState], jobs: [String]
         @MainActor init(_ m: MeetingStore, _ d: RecordingDesk) {
@@ -91,11 +87,8 @@ struct MeetingsView: View {
         await meetings.loadUpcoming()
     }
 
-    // MARK: Parts
-
     @ViewBuilder private var content: some View {
         #if os(macOS)
-        // On the Mac the search is on the page; the iPhone has it in the bar.
         if !meetings.meetings.isEmpty || isSearching {
             HStack(spacing: 8) {
                 SearchField(String(localized: "Search meetings and what was said"), text: $query).focused($searchFocused).frame(maxWidth: textScaled(340))
@@ -121,7 +114,6 @@ struct MeetingsView: View {
         }
     }
 
-    /// Nothing at all yet: the page explains itself.
     private var isBlank: Bool { meetings.hasLoaded && meetings.meetings.isEmpty && meetings.upcoming.isEmpty && app.recordings.visible.isEmpty && botFilter == nil }
 
     @ViewBuilder private var nowPart: some View {
@@ -182,7 +174,6 @@ struct MeetingsView: View {
         let events = meetings.upcoming.filter { $0.end > Date() }
         let ids = Set(events.map(\.id))
         let planned = meetings.planned.filter { m in (m.eventId.map { !ids.contains($0) } ?? true) && (botFilter == nil || m.botId == botFilter) }
-        // One with a bot in it already shows under "Now".
         let now = Set(meetings.now.map(\.id))
         return (events.filter { !now.contains($0.meetingId ?? "") }.map(Coming.event) + planned.map(Coming.planned)).sorted { $0.date < $1.date }
     }
@@ -237,7 +228,6 @@ struct MeetingsView: View {
                 } else {
                     HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                         .padding(.vertical, 8)
-                        // All that was read counts: a page can have nothing of the bot that is shown.
                         .task(id: meetings.meetings.count) { await meetings.loadMore() }
                 }
             }
@@ -269,11 +259,8 @@ struct MeetingsView: View {
         }
     }
 
-    // MARK: Search
-
     private struct Search: Equatable { var text: String; var bot: String? }
 
-    /// The rows the arrow keys go through: what was found, else all meetings.
     private var keyRows: [String] { isSearching ? hits.map(\.id) : shownPast.map(\.id) }
 
     private func mark(_ by: Int) -> KeyPress.Result {
@@ -287,7 +274,6 @@ struct MeetingsView: View {
         return .handled
     }
 
-    /// Return opens the chosen row; in a search without a choice, the first.
     private func openMarked() {
         guard let id = marked ?? (isSearching ? hits.first?.id : nil) else { return }
         if isSearching, let h = hits.first(where: { $0.id == id }) { app.open(meeting: h.meeting.id, atMs: h.atMs) } else if !isSearching { app.open(meeting: id) }
@@ -307,7 +293,6 @@ struct MeetingsView: View {
             searchError = nil
         } catch {
             guard !Task.isCancelled else { return }
-            // Without a connection: what is here, by title and summary.
             hits = meetings.meetings.filter { (botFilter == nil || $0.botId == botFilter) && ($0.title + " " + $0.notes.summary).localizedCaseInsensitiveContains(text) }
                 .map { MeetingHit(meeting: $0, field: .title, snippet: $0.notes.summary) }
             searchError = AcornError.from(error)
@@ -336,8 +321,6 @@ struct MeetingsView: View {
             }
         }
     }
-
-    // MARK: Menus
 
     private var botsWithMeetings: [Bot] {
         let ids = Set(meetings.meetings.map(\.botId))
@@ -397,14 +380,12 @@ struct MeetingsView: View {
 }
 
 private extension View {
-    /// The row that return opens.
     func chosen(_ on: Bool) -> some View {
         background { if on { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(AcornColor.accentSoft).padding(4) } }
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// A row that opens a meeting, with its menu.
 private struct MeetingEntry: View {
     var meeting: Meeting
     @Environment(AppModel.self) private var app
@@ -422,7 +403,6 @@ private struct MeetingEntry: View {
     }
 }
 
-/// Where a search found something, with the words.
 private struct HitRow: View {
     var hit: MeetingHit
 
@@ -450,9 +430,6 @@ private struct HitRow: View {
     }
 }
 
-// MARK: - Now
-
-/// A call that goes on: its state, its time, and the way out.
 struct LiveMeetingCard: View {
     var given: Meeting
     @Environment(AppModel.self) private var app
@@ -462,7 +439,6 @@ struct LiveMeetingCard: View {
     private var meeting: Meeting { app.recordings.asHere(given) }
 
     var body: some View {
-        // "Take the Bot Out" is long: on a narrow page it stands below the name.
         let layout = narrow && meeting.state.isLive ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             Button { app.open(meeting: meeting.id) } label: {
@@ -492,7 +468,6 @@ struct LiveMeetingCard: View {
     }
 }
 
-/// Take the bot out, or pause and stop an own recording.
 struct LiveControls: View {
     var meeting: Meeting
     @Environment(AcornStore.self) private var store
@@ -517,7 +492,6 @@ struct LiveControls: View {
             .disabled(leaving)
             .accessibilityIdentifier("meeting.leave")
         } else if meeting.isRecordingNow, desk.job(meeting: meeting.id) == nil {
-            // Another device records it, or did until it was lost.
             Button("End Without Sound…") { ends = true }.buttonStyle(.acornSecondary(small: true)).disabled(leaving)
                 .accessibilityIdentifier("meeting.abandon")
                 .confirmationDialog("End this recording here?", isPresented: $ends, titleVisibility: .visible) {
@@ -539,9 +513,6 @@ struct LiveControls: View {
     }
 }
 
-// MARK: - Coming up
-
-/// A call from the calendar, with the choice to send a bot.
 private struct UpcomingRow: View {
     var event: UpcomingMeeting
     @Environment(AcornStore.self) private var store
@@ -577,7 +548,6 @@ private struct UpcomingRow: View {
                     .accessibilityLabel("Send a bot to \(event.title)")
             }
         }
-        // A long name of a bot gets shorter; the title and Skip stay.
         .frame(maxWidth: narrow ? .infinity : 260, alignment: narrow ? .leading : .trailing)
         .fixedSize(horizontal: !narrow && !event.willJoin, vertical: false)
     }
@@ -592,7 +562,6 @@ private struct UpcomingRow: View {
     private func plan(_ p: MeetingPlan, bot: String? = nil) { store.attempt { try await $0.meetings.plan(event, p, botId: bot) } }
 }
 
-/// A bot is sent to this link at a time.
 private struct PlannedRow: View {
     var meeting: Meeting
     @Environment(AcornStore.self) private var store
@@ -615,7 +584,6 @@ private struct PlannedRow: View {
     }
 }
 
-/// "in 12 min", "Today 15:30", "Tomorrow 09:00", "Fri 14:00", "Wed, Jan 13 14:00".
 enum UpcomingTime {
     static func words(_ d: Date, now: Date = Date()) -> String {
         let s = d.timeIntervalSince(now)
@@ -626,15 +594,11 @@ enum UpcomingTime {
         if c.isDate(d, inSameDayAs: now) { return String(localized: "Today \(clock)") }
         if let t = c.date(byAdding: .day, value: 1, to: now), c.isDate(d, inSameDayAs: t) { return String(localized: "Tomorrow \(clock)") }
         if s < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated)) + " " + clock }
-        // Further away a weekday alone would read as this week.
         let day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
         return d.formatted(c.isDate(d, equalTo: now, toGranularity: .year) ? day : day.year()) + " " + clock
     }
 }
 
-// MARK: - Empty
-
-/// The page before the first meeting: what it is for, and the ways to begin.
 private struct FirstMeeting: View {
     var record: Bool
     var addFile: () -> Void
@@ -668,7 +632,6 @@ private struct FirstMeeting: View {
     }
 }
 
-/// Over the page while an audio file is held over it.
 private struct AudioDropHint: View {
     var body: some View {
         VStack(spacing: 8) {

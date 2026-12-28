@@ -21,12 +21,12 @@ func TestUpdateGoesInOrGoesBack(t *testing.T) {
 	no := errors.New("no")
 	for _, c := range []struct {
 		name  string
-		fails map[string]error // step -> what it answers
+		fails map[string]error
 		steps string
-		exe   string // the program in place at the end
-		says  string // "" when the update is in
-		lies  string // what the message must not say
-		next  string // another name of the new program
+		exe   string
+		says  string
+		lies  string
+		next  string
 	}{
 		{name: "all good", steps: "stop save start wait-2 forget", exe: "new"},
 		{name: "the service does not stop", fails: map[string]error{"stop": no},
@@ -75,8 +75,6 @@ func TestUpdateGoesInOrGoesBack(t *testing.T) {
 	}
 }
 
-// While the server stands, only the two programs move: the new one goes in
-// before the start, the old one goes back before the second start.
 func TestEachStartFindsItsProgram(t *testing.T) {
 	exe, next := programs(t)
 	var started []string
@@ -100,7 +98,6 @@ func TestEachStartFindsItsProgram(t *testing.T) {
 	}
 }
 
-// Without the old program at hand there is no way back.
 func TestOldProgramCannotGoBack(t *testing.T) {
 	exe, next := programs(t)
 	u := updater{exe: exe, app: &selfupdate.Reporter{}, stop: func() error { return nil }, start: func() error { return nil },
@@ -129,7 +126,6 @@ func programs(t *testing.T) (exe, next string) {
 }
 
 func TestAskServer(t *testing.T) {
-	// A server that listens on one address only does not answer on 127.0.0.1.
 	for listen, ask := range map[string]string{"127.0.0.1": "", "127.0.0.2": "127.0.0.2"} {
 		ln, err := net.Listen("tcp", listen+":0")
 		if err != nil {
@@ -156,8 +152,6 @@ func TestAskServer(t *testing.T) {
 	}
 }
 
-// The server takes an update for broken off that nobody works on. On a slow
-// line it takes longer than that to find the release.
 func TestAnUpdateReportsBeforeItAsksForTheRelease(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "update.json")
 	var asked selfupdate.Report

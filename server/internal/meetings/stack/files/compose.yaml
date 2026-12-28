@@ -26,7 +26,6 @@ x-attendee: &attendee
     options: { max-size: "10m", max-file: "3" }
 
 services:
-  # Makes the tables, the project and the key of Acorn, then ends.
   prepare:
     <<: *attendee
     restart: "no"
@@ -46,7 +45,6 @@ services:
     depends_on:
       prepare: { condition: service_completed_successfully }
 
-  # Starts planned bots and cleans up after bots that died.
   scheduler:
     <<: *attendee
     entrypoint: ["/tini", "--"]
@@ -54,7 +52,6 @@ services:
     depends_on:
       prepare: { condition: service_completed_successfully }
 
-  # Ends bots that gave no sign of life for ten minutes.
   janitor:
     <<: *attendee
     entrypoint: ["/tini", "--"]
@@ -62,7 +59,6 @@ services:
     depends_on:
       prepare: { condition: service_completed_successfully }
 
-  # Everything that is not a bot: transcripts, deleting.
   jobs:
     <<: *attendee
     entrypoint: ["/tini", "--"]
@@ -78,7 +74,6 @@ services:
       - seccomp=./chrome_seccomp.json
     shm_size: 1gb
     mem_limit: ${ACORN_JOINER_SEAT_MEMORY}
-    # A bot that is in a call gets time to leave and to save the recording.
     stop_grace_period: 2m
     deploy:
       replicas: ${ACORN_JOINER_SEATS}
@@ -111,7 +106,6 @@ services:
       retries: 40
     logging: *logging
 
-  # Holds a recording from the end of a call until Acorn has fetched it.
   storage:
     image: rclone/rclone:1.76.1
     entrypoint: ["sh", "-c", 'mkdir -p /data/recordings && exec rclone serve s3 /data --addr :9000 --auth-key "$$AWS_ACCESS_KEY_ID,$$AWS_SECRET_ACCESS_KEY" --vfs-cache-mode off']

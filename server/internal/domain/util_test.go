@@ -9,7 +9,7 @@ import (
 func TestWhoMayUseASecret(t *testing.T) {
 	for _, c := range []struct {
 		name       string
-		ofBot, own []string // the secrets of the bot, the bots of the secret; nil = all
+		ofBot, own []string
 		want       bool
 	}{
 		{"open on both sides", nil, nil, true},
@@ -32,7 +32,7 @@ func TestWhoMayUseASecret(t *testing.T) {
 func TestWhoMayUseAConnection(t *testing.T) {
 	for _, c := range []struct {
 		name       string
-		ofBot, own []string // the connections of the bot, the bots of the connection; own nil = all
+		ofBot, own []string
 		want       bool
 	}{
 		{"for all bots", nil, nil, true},
@@ -50,7 +50,7 @@ func TestWhoMayUseAConnection(t *testing.T) {
 }
 
 func TestIDsRise(t *testing.T) {
-	ids := make([]string, 5000) // many of them in one millisecond
+	ids := make([]string, 5000)
 	for i := range ids {
 		ids[i] = NewID()
 	}
@@ -72,7 +72,6 @@ func TestIDText(t *testing.T) {
 	for want, b := range map[string][16]byte{
 		"00000000000000000000000000": {},
 		"7ZZZZZZZZZZZZZZZZZZZZZZZZZ": all,
-		// The example of the ULID specification.
 		"01ARZ3NDEKTSV4RRFFQ69G5FAV": {0x01, 0x56, 0x3e, 0x3a, 0xb5, 0xd3, 0xd6, 0x76, 0x4c, 0x61, 0xef, 0xb9, 0x93, 0x02, 0xbd, 0x5b},
 	} {
 		if got := encodeBase32(b); got != want {

@@ -38,13 +38,11 @@ import AcornFixtures
         #expect(a.statusLine == "Sign in again")
     }
 
-    /// PATCH changes only what is there: an empty password must not go along.
     @Test func inputHoldsOnlyWhatChanged() throws {
         let json = String(decoding: try AcornJSON.encoder.encode(MailAccountInput(botIds: ["b"])), as: UTF8.self)
         #expect(json == #"{"botIds":["b"]}"#)
     }
 
-    /// A switch for an account that is gone must not look as if it worked.
     @MainActor
     @Test func anUnknownAccountIsAnError() async {
         let store = Fixtures.store()

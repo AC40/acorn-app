@@ -4,7 +4,6 @@ public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Se
     case profile, brain, instructions, memory, access, permissions, routines, chief
     public var id: String { rawValue }
 
-    /// The groups of the list: who it is, what it may do, what it does by itself.
     static let groups: [(title: String, sections: [BotSettingsSection])] = [
         (String(localized: "Identity"), [.profile, .brain, .instructions, .memory]),
         (String(localized: "Permissions"), [.access, .permissions]),
@@ -48,7 +47,6 @@ public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Se
     }
 }
 
-/// All settings for one bot.
 public struct BotSettingsView: View {
     var botId: String
     @State var section: BotSettingsSection
@@ -57,8 +55,6 @@ public struct BotSettingsView: View {
     #if os(macOS)
     @Environment(\.macWindowSize) private var window
     #endif
-    /// iPhone: the sections pushed on the list. A request for one section
-    /// (Memory › All) opens on that section; Back leads to the list.
     @State private var path: [BotSettingsSection]
     @Environment(AppModel.self) private var app
     @State private var confirmDelete: ChatEntry?
@@ -80,10 +76,8 @@ public struct BotSettingsView: View {
             .modifier(ErrorsOnTop())
     }
 
-    /// At once, with an undo. A bot at work asks first.
     private func delete(_ bot: Bot) {
         if app.mustConfirm(.bot(bot)) { confirmDelete = .bot(bot); return }
-        // No host: this sheet closes, so the main window shows the undo.
         Task { do { try await app.delete(.bot(bot)); dismiss() } catch { store.report(error) } }
     }
 
@@ -112,9 +106,7 @@ public struct BotSettingsView: View {
                     }
                     .listStyle(.sidebar)
                     .scrollContentBackground(.hidden)
-                    // About the whole bot, so it is not on one of the pages.
                     Button(role: .destructive) { delete(bot) } label: {
-                        // Icon and name in line with the rows above.
                         HStack(spacing: 7) {
                             Image(systemName: "trash").frame(width: 20)
                             Text("Delete Bot")
@@ -195,7 +187,6 @@ public struct BotSettingsView: View {
     }
 }
 
-/// A page of a bot's settings, with the row a search hit asked for.
 private struct BotSettingsPage<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(AppModel.self) private var app
@@ -233,14 +224,10 @@ struct BotSettingsSectionView: View {
     }
 }
 
-// MARK: - Sections
-
-/// Name, role and avatar of a bot. Every change is saved by itself.
 struct BotProfileSection: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
     @State private var draft: Profile
-    /// What the server has, as far as this page knows.
     @State private var base: Profile
     @State private var saver = Autosaver()
 
@@ -257,7 +244,6 @@ struct BotProfileSection: View {
 
         init(_ bot: Bot) { (name, role, avatar) = (bot.name, bot.role, bot.avatar) }
 
-        /// Only what differs from `old`. A bot keeps its name while the field is empty.
         func patch(from old: Profile) -> BotPatch? {
             let name = name.trimmed, role = role.trimmed
             let patch = BotPatch(name: name.isEmpty || name == old.name.trimmed ? nil : name,
@@ -266,7 +252,6 @@ struct BotProfileSection: View {
             return patch.name == nil && patch.role == nil && patch.avatar == nil ? nil : patch
         }
 
-        /// Takes over what changed elsewhere, but not in a field with an edit.
         mutating func follow(_ now: Profile, from old: Profile) {
             name.follow(now.name, from: old.name)
             role.follow(now.role, from: old.role)
@@ -292,9 +277,8 @@ struct BotProfileSection: View {
             if store.has(.voice) { BotVoiceGroup(bot: bot) }
             BotNotificationsGroup(bot: bot)
         }
-        .autosaves(draft, save: save)
+        .autosaves(draft, saveIfChanged: save)
         .onChange(of: Profile(bot)) { _, now in
-            // While saving, the answer brings the newest state.
             if !saver.isSaving { follow(now) }
         }
     }
@@ -305,7 +289,6 @@ struct BotProfileSection: View {
     }
 
     private func save(closing: Bool) {
-        // A deleted bot has nothing to save.
         guard store.bot(bot.id) != nil, draft.patch(from: base) != nil else { return }
         let sent = draft
         saver.save(onError: closing ? { store.report($0) } : nil) {
@@ -314,7 +297,6 @@ struct BotProfileSection: View {
             base = sent
             do {
                 let now = Profile(try await store.updateBot(bot.id, patch))
-                // The server may write a value in its own way; an edit made meanwhile stays.
                 follow(now)
             } catch {
                 base = old
@@ -368,7 +350,6 @@ struct BotPermissionsSection: View {
                         }
                     }
                 }
-                // All three as high as the highest.
                 .fixedSize(horizontal: false, vertical: true)
             }
             RulesEditor(botId: bot.id)
@@ -386,7 +367,6 @@ struct PresetCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: icon).font(.system(size: 18)).frame(height: 22).foregroundStyle(selected ? AcornColor.accent : AcornColor.inkSecondary)
-                // Three cards side by side: a word is made smaller, never broken.
                 Text(title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)

@@ -1,14 +1,10 @@
 import SwiftUI
 
-/// An outgoing email on its card: read it, or change it before it goes out.
 struct ApprovalEmailView: View {
     var original: EmailEdit
-    /// The account it leaves from; that is fixed.
     var from: String?
-    /// Where answers go, when that is another address.
     var replyTo: String?
     var files: [AttachmentRef] = []
-    /// The changed mail; nil while it is as the bot wrote it.
     @Binding var edited: EmailEdit?
     var canEdit: Bool
 
@@ -55,8 +51,6 @@ struct ApprovalEmailView: View {
         return OutgoingText(lines: lines, people: m.to + m.cc + m.bcc, text: m.text)
     }
 
-    /// What goes out with the mail. A name does not say what is in a file, so
-    /// each one opens.
     private func fileList(_ m: EmailEdit) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             RowDivider(inset: 0)

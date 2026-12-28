@@ -3,13 +3,10 @@ import SwiftUI
 import AppKit
 #endif
 
-/// A page to push on iPhone (Library › Pages).
 struct PageRoute: Hashable, Identifiable {
     var id: String
 }
 
-/// Library › Pages: the pages of all bots, newest change first; search by
-/// title, filter by bot.
 public struct PagesLibraryView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -24,7 +21,6 @@ public struct PagesLibraryView: View {
 
     public init() {}
 
-    /// Bots that have pages, in the order of the bot list.
     private var botsWithPages: [Bot] {
         let ids = Set(store.pages.map(\.botId))
         return store.bots.filter { ids.contains($0.id) }
@@ -67,7 +63,6 @@ public struct PagesLibraryView: View {
             (loaded, error) = (true, nil)
         } catch {
             let e = AcornError.from(error)
-            // An empty list says it in its own place.
             if store.pages.isEmpty, e.code != "cancelled" { self.error = e } else { store.report(e) }
         }
     }
@@ -173,7 +168,6 @@ struct PageRow: View {
     }
 }
 
-/// The content of a page window (Mac, "Open in New Window").
 public struct PageWindowContent: View {
     var pageId: String
     @Environment(AppModel.self) private var app

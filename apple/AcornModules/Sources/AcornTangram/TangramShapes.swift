@@ -1,15 +1,8 @@
 import Foundation
 
-// The shapes and poses. Seven tiles, always all of them: that is what makes
-// it a tangram. Drawn and tried in docs/avatars/tangram.
-
-/// The seven tiles: `a` and `b` large, `c` medium, `d` and `e` small
-/// triangles, a square and a parallelogram.
 enum Tile: Int, CaseIterable, Sendable {
     case a, b, c, d, e, square, slant
 
-    /// Corners in the tile's own coordinates. A triangle's origin is its right
-    /// angle; its legs point along the angle and the angle + 90 degrees.
     static let corners: [[SIMD2<Double>]] = {
         let r = 2.0.squareRoot()
         func triangle(_ leg: Double) -> [SIMD2<Double>] { [[0, 0], [leg, 0], [0, leg]] }
@@ -18,13 +11,10 @@ enum Tile: Int, CaseIterable, Sendable {
     }()
 }
 
-/// Where a tile lies: position (y up), angle in degrees, and -1 for a tile turned over.
 struct P: Sendable {
     var x, y, angle, flip: Double
     init(_ x: Double, _ y: Double, _ angle: Double, _ flip: Double = 1) { self.x = x; self.y = y; self.angle = angle * .pi / 180; self.flip = flip }
 
-    /// Puts a point of the tile into the figure's coordinates. For several
-    /// points keep it: sine and cosine are worked out once.
     var place: (SIMD2<Double>) -> SIMD2<Double> {
         let c = cos(angle), s = sin(angle), p = self
         return { q in
@@ -33,21 +23,18 @@ struct P: Sendable {
         }
     }
 
-    /// The other way round. A tile that is just turning over counts as flat.
     func unplace(_ q: SIMD2<Double>) -> SIMD2<Double> {
         let c = cos(angle), s = sin(angle), dx = q.x - x, dy = q.y - y
         return SIMD2(dx * c + dy * s, (-dx * s + dy * c) * (flip < 0 ? -1 : 1))
     }
 }
 
-/// An eye is a hole in one tile, so it is kept in that tile's coordinates.
 struct Eye: Sendable {
     var tile: Tile
     var x, y: Double
     init(_ tile: Tile, _ x: Double, _ y: Double) { self.tile = tile; self.x = x; self.y = y }
 }
 
-/// A small motion of one tile: how far it goes and turns (degrees).
 struct Move: Sendable {
     var tile: Tile
     var x, y, turn, speed: Double
@@ -56,20 +43,15 @@ struct Move: Sendable {
 
 struct Figure: Sendable {
     var pieces: [P]
-    /// Back to front.
     var order: [Tile]
     var eyes: [Eye]
     var eyeSize = 1.0
-    /// The tiles that talk. There is no drawn mouth.
     var talk: [Move] = []
-    /// The tiles that move at rest: a tail, a sail.
     var life: [Move] = []
-    /// The whole figure rocks by so many degrees (the boat).
     var rock = 0.0
     var center = SIMD2<Double>(0, 0)
     var radius = 3.0
 
-    /// `eyes` come in the coordinates of the figure.
     init(pieces: [P], order: [Tile], eyes: [Eye], eyeSize: Double = 1, talk: [Move] = [], life: [Move] = [], rock: Double = 0, fit: Bool = true) {
         self.pieces = pieces
         self.order = order
@@ -89,30 +71,25 @@ struct Figure: Sendable {
                 high = pointwiseMax(high, v)
             }
         }
-        // A little lower and wider than the tiles: below them is their edge and shadow.
         center = (low + high) / 2 - SIMD2(0, 0.08)
         radius = max(2.1, (high.x - low.x) / 2 + 0.27, (high.y - low.y) / 2 + 0.33)
     }
 }
 
-/// What a bot looks like at rest. The raw value goes over the wire (`Avatar.shape`).
 public enum TangramShape: String, CaseIterable, Sendable, Hashable {
     case fox, owl, cat, rabbit, dog, fish, whale, bird, rocket, boat, house, acorn, mug, scholar, crown, gem
 
     public var name: String { rawValue.capitalized }
 
-    /// The shape a bot has saved. Unknown names give nil. The acorn took the
-    /// place of the boot (2026-12-24), so a bot saved as "boot" is an acorn.
+    private static let renamed = ["boot": "acorn"]
+
     public init?(named name: String?) {
         guard let name else { return nil }
-        self.init(rawValue: name == "boot" ? "acorn" : name)
+        self.init(rawValue: Self.renamed[name] ?? name)
     }
 
-    /// The shape for a bot that has none yet.
     public init(seed: Int) { self = Self.allCases[Int(seed.magnitude % UInt(Self.allCases.count))] }
 
-    /// The shapes to choose from. The boat gave its place to the user's own
-    /// shape (2026-12-26); a bot that has it keeps it.
     public static let choices = allCases.filter { $0 != .boat }
 
     var figure: Figure { Self.figures[self]! }
@@ -183,7 +160,6 @@ public enum TangramShape: String, CaseIterable, Sendable, Hashable {
             order: [.b, .c, .d, .e, .square, .slant, .a],
             eyes: [Eye(.a, -0.42, 1), Eye(.a, 0.42, 1)], eyeSize: 0.95,
             talk: [Move(.a, x: 0, y: 0.16, turn: 0)]),
-        // Under the cap: the medium triangle. The stem is the parallelogram behind the nut.
         .acorn: Figure(
             pieces: [P(-1.493, -0.1431, -59), P(1.251, -0.8272, 121), P(0.2419, 0.9703, 211), P(0.4851, -0.121, -14), P(-0.4851, 0.121, 76), P(-0.4851, 0.121, -14), P(-0.4725, -0.6551, 64)],
             order: [.c, .slant, .a, .b, .e, .square, .d],
@@ -217,39 +193,31 @@ public enum TangramShape: String, CaseIterable, Sendable, Hashable {
     ]
 }
 
-/// What the tiles become while a bot does something.
 enum Pose {
-    /// The solved puzzle: done.
     static let square = Figure(
         pieces: [P(0, 0, 135), P(0, 0, 45), P(1.4142, -1.4142, 90), P(-0.7071, -0.7071, 225), P(0, 0, 315), P(0, -1.4142, 45), P(0.7071, -0.7071, 90, -1)],
         order: [.a, .b, .c, .d, .e, .square, .slant],
         eyes: [Eye(.b, -0.5, 0.98), Eye(.b, 0.5, 0.98)], eyeSize: 0.95)
-    /// Reading.
     static let book = Figure(
         pieces: [P(-1.7724, 1.3632, 259), P(-0.1908, -0.9816, 79), P(0.9816, 0.1908, 236), P(1.9633, 0.3816, 191), P(-0.1908, 0.9816, 281), P(0.9816, 0.1908, 11), P(0.1908, -0.9816, 56)],
         order: [.a, .b, .c, .d, .e, .square, .slant],
         eyes: [Eye(.a, -1.377, 0.777), Eye(.square, 1.377, 0.777)])
-    /// Writing.
     static let pencil = Figure(
         pieces: [P(-0.1233, 2.4088, 230), P(1.4088, 1.1233, 140), P(-1.2856, -0.5321, 5), P(-0.6428, 0.234, -40), P(-0.6428, 0.234, 50), P(0.2598, 2.0874, -40), P(-2.75, -1.62, 0)],
         order: [.slant, .square, .c, .d, .e, .a, .b],
         eyes: [Eye(.a, -0.4406, 1.3306), Eye(.b, 0.402, 0.6235)], eyeSize: 1.1)
-    /// At the computer.
     static let laptop = Figure(
         pieces: [P(-1, 2, 270), P(1, 2, 180), P(0, 1, 225), P(0.35, 0, 225), P(1.06, -0.71, 45), P(1.85, -0.1, 12), P(-1.77, -0.71, 0)],
         order: [.c, .a, .b, .square, .slant, .d, .e],
         eyes: [Eye(.a, -0.55, 0.97), Eye(.b, 0.55, 0.97)])
-    /// An exclamation mark: the bot needs the user.
     static let alert = Figure(
         pieces: [P(-1, 2.3, 270), P(1, 2.3, 180), P(0, -0.7, 45), P(0, 0.3, 0), P(0, 0.3, 90), P(0, -2.45, 45), P(0.35, 0.12, 90)],
         order: [.slant, .d, .e, .c, .a, .b, .square],
         eyes: [Eye(.a, -0.55, 1.27), Eye(.b, 0.55, 1.27)])
-    /// The figure fell apart: an error.
     static let heap = Figure(
         pieces: [P(-2.3, -1, 0), P(2.2, -0.85, 95), P(-0.9, -0.8, 20), P(1.4, 0.35, 200), P(-1.75, 0.1, -25), P(-0.1, -0.45, 28), P(0.1, -1, -4)],
         order: [.c, .d, .e, .slant, .square, .a, .b],
         eyes: [Eye(.a, -1.72, -0.42), Eye(.b, 1.62, -0.27)])
-    /// Thinking: the tiles circle, without eyes. `TangramFigure` moves them.
     static let orbit = Figure(
         pieces: [P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0)],
         order: [.c, .slant, .square, .d, .e, .a, .b],

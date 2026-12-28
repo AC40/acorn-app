@@ -44,7 +44,6 @@ func TestSafetySettings(t *testing.T) {
 	}
 }
 
-// A block, the list, a rule made from it, and the user's "allow anyway".
 func TestDecisionsListRuleAndOverrule(t *testing.T) {
 	t.Parallel()
 	del := func(id, path string) runtime.ToolCall {
@@ -124,7 +123,6 @@ func TestDecisionsListRuleAndOverrule(t *testing.T) {
 		t.Fatal("the list still shows a block")
 	}
 
-	// Deleting the bot for good takes its list with it.
 	h.do("DELETE", "/api/bots/"+b.ID, nil, 204, nil)
 	h.do("DELETE", "/api/deleted/bot/"+b.ID, nil, 204, nil)
 	if n := len(h.decisions("botId=" + b.ID).Decisions); n != 0 {
@@ -132,8 +130,6 @@ func TestDecisionsListRuleAndOverrule(t *testing.T) {
 	}
 }
 
-// Without a usable answer of the reviewer a person decides, and with
-// "suggest" its opinion only stands on the card.
 func TestReviewerFailsOrSuggests(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, fakeruntime.ToolWithPermission(runtime.ToolCall{ID: "t", Title: "Delete x", Kind: "delete", Input: json.RawMessage(`{"path":"/tmp/x"}`)}))

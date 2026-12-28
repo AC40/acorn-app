@@ -1,7 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// The buttons of a block, side by side, each with its state.
 struct PageButtonsView: View {
     var buttons: [PageBlock.ButtonSpec]
     @Environment(PageDataContext.self) private var context
@@ -79,7 +78,6 @@ struct PageButtonsView: View {
     }
 }
 
-/// A coloured symbol, with the words in the colour around it.
 private struct TintedIcon: LabelStyle {
     var tint: Color
     func makeBody(configuration: Configuration) -> some View {

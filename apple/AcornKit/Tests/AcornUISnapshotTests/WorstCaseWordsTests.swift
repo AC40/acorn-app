@@ -28,7 +28,7 @@ struct WorstCaseWordsTests {
     }
 
     @Test func farMeetingsHaveADate() {
-        let now = Date(timeIntervalSince1970: 1_798_106_400) // Dec 24, 2026
+        let now = Date(timeIntervalSince1970: 1_798_106_400)
         let soon = UpcomingTime.words(now.addingTimeInterval(3 * 86400), now: now)
         let far = UpcomingTime.words(now.addingTimeInterval(20 * 86400), now: now)
         #expect(!soon.contains("Dec") && far.contains("13") && far.contains("2027"))

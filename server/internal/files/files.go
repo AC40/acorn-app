@@ -1,6 +1,3 @@
-// Package files manages bot homes (data/bots/<handle>/home, with a "shared"
-// link to data/shared) and gives the API safe list/read/write/delete inside
-// them.
 package files
 
 import (
@@ -18,34 +15,24 @@ import (
 	"acorn/internal/domain"
 )
 
-// Manager knows the data folder layout.
 type Manager struct {
 	dataDir string
 }
 
-// New returns a manager for dataDir (absolute).
 func New(dataDir string) *Manager { return &Manager{dataDir: dataDir} }
 
-// ErrOutside is returned for paths that leave their root.
 var ErrOutside = errors.New("path leaves its folder")
 
-// SharedDir is the folder all bots share.
 func (m *Manager) SharedDir() string { return filepath.Join(m.dataDir, "shared") }
 
-// BotDir is data/bots/<handle>.
 func (m *Manager) BotDir(handle string) string { return filepath.Join(m.dataDir, "bots", handle) }
 
-// HomeDir is the bot's home and working folder.
 func (m *Manager) HomeDir(handle string) string { return filepath.Join(m.BotDir(handle), "home") }
 
-// BinDir is put first on the bot's PATH.
 func (m *Manager) BinDir(handle string) string { return filepath.Join(m.BotDir(handle), "bin") }
 
-// UploadsDir holds uploaded files.
 func (m *Manager) UploadsDir() string { return filepath.Join(m.dataDir, "uploads") }
 
-// EnsureHome creates the bot's folders and the shared link. It is safe to
-// call again.
 func (m *Manager) EnsureHome(handle string) (string, error) {
 	if !ValidHandle(handle) {
 		return "", fmt.Errorf("invalid handle %q", handle)
@@ -59,26 +46,21 @@ func (m *Manager) EnsureHome(handle string) (string, error) {
 	link := filepath.Join(home, "shared")
 	if fi, err := os.Lstat(link); err == nil {
 		if fi.Mode()&os.ModeSymlink == 0 {
-			return home, nil // a real folder named shared: leave it alone
+			return home, nil
 		}
 		if to, err := os.Readlink(link); err == nil && to == m.SharedDir() {
 			return home, nil
 		}
-		// The data folder moved, or the bot changed the link.
 		if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
 	}
-	// Two sessions of a new bot can start at the same time: the link of the
-	// other one is as good.
 	if err := os.Symlink(m.SharedDir(), link); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err
 	}
 	return home, nil
 }
 
-// ValidHandle reports whether h is a safe handle: lowercase letters,
-// digits, "-" and "_", 1-32 characters, starting with a letter or digit.
 func ValidHandle(h string) bool {
 	if len(h) == 0 || len(h) > 32 {
 		return false
@@ -94,7 +76,6 @@ func ValidHandle(h string) bool {
 	return true
 }
 
-// MimeType guesses a type from the name, then from content.
 func MimeType(name string, head []byte) string {
 	if t := mime.TypeByExtension(filepath.Ext(name)); t != "" {
 		return t
@@ -105,8 +86,6 @@ func MimeType(name string, head []byte) string {
 	return "application/octet-stream"
 }
 
-// Rename moves a bot's folder when its handle changes and fixes nothing
-// else: the shared link is absolute and still valid.
 func (m *Manager) Rename(oldHandle, newHandle string) error {
 	if !ValidHandle(newHandle) {
 		return fmt.Errorf("invalid handle %q", newHandle)
@@ -122,12 +101,6 @@ func (m *Manager) Rename(oldHandle, newHandle string) error {
 	return os.Rename(src, dst)
 }
 
-// BotPath maps a path a bot names (absolute, "~/…", or relative to its
-// home) to the folder it is in: its home (root "bot:<botID>") or the shared
-// folder (root "shared", also when reached through the home's "shared"
-// link). It returns the root's name, the slash path inside it and the
-// root. Paths elsewhere, or that leave a root through ".." or a symlink,
-// give ErrOutside.
 func (m *Manager) BotPath(handle, botID, p string) (string, string, Root, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
@@ -168,9 +141,6 @@ func (m *Manager) BotPath(handle, botID, p string) (string, string, Root, error)
 	return name, rel, root, nil
 }
 
-// SaveUpload copies src into the uploads folder as a new upload (the
-// caller stores the record). At most max bytes are taken; a longer src
-// gives an error and leaves nothing behind.
 func (m *Manager) SaveUpload(name string, src io.Reader, max int64) (domain.Upload, error) {
 	id := domain.NewID()
 	name = filepath.Base(name)

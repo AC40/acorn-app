@@ -10,9 +10,6 @@ import (
 	"sync"
 )
 
-// fakeProvider is an OpenAI-compatible provider without a model: a function
-// gives the answers. A run with it goes through the whole real server, costs
-// nothing, and comes out the same way each time.
 type fakeProvider struct {
 	URL   string
 	reply func(chat) (string, []toolUse)
@@ -20,21 +17,19 @@ type fakeProvider struct {
 
 	mu     sync.Mutex
 	calls  int
-	missed []string // tools that a reply asked for and the server did not offer
+	missed []string
 }
 
-// chat is what a request holds that an answer can depend on.
 type chat struct {
-	System string
-	User   string // the last message of the user
-	// Since that message: what the tools answered, and how many were called.
+	System  string
+	User    string
 	Results string
 	Calls   int
 	Tools   []string
 }
 
 type toolUse struct {
-	Name string // without the server in front: "memory_save"
+	Name string
 	Args map[string]any
 }
 
@@ -51,14 +46,12 @@ func startFakeProvider(reply func(chat) (string, []toolUse)) (*fakeProvider, err
 
 func (p *fakeProvider) Stop() { _ = p.srv.Close() }
 
-// Missed are the tools that a reply asked for and that were not there.
 func (p *fakeProvider) Missed() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.missed)
 }
 
-// messageText is the content of a message: a text, or parts with texts.
 type messageText string
 
 func (t *messageText) UnmarshalJSON(b []byte) error {
@@ -119,7 +112,7 @@ func (p *fakeProvider) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	text, calls := p.reply(c)
 	msg, end := map[string]any{"role": "assistant", "content": text}, "stop"
-	if len(calls) > 0 && len(c.Tools) > 0 { // the safety check of the server offers none
+	if len(calls) > 0 && len(c.Tools) > 0 {
 		msg["tool_calls"], end = p.wire(calls, c.Tools), "tool_calls"
 	}
 	use := map[string]any{"prompt_tokens": 100, "completion_tokens": 10}
@@ -135,8 +128,6 @@ func (p *fakeProvider) serve(w http.ResponseWriter, req *http.Request) {
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-// wire writes the calls as the API has them, with the full names of the tools
-// ("memory_save" → "acorn__memory_save").
 func (p *fakeProvider) wire(calls []toolUse, tools []string) []map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -36,9 +36,8 @@ func TestGroupsAPI(t *testing.T) {
 		t.Fatalf("after edits %+v", g)
 	}
 	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{a.ID, b.ID}}, 200, &g)
-	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{a.ID}}, 400, nil) // a group keeps two
+	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{a.ID}}, 400, nil)
 
-	// Messages, items, search and read work on the group's thread.
 	h.do("POST", "/api/threads/"+g.ThreadID+"/messages", map[string]any{"text": "@everyone plan the trip to Lisbon",
 		"mentions": []map[string]any{{"kind": "bot", "id": "everyone", "label": "everyone"}}}, 201, nil)
 	items := h.waitItems(g.ThreadID, hasKind(domain.KindTurnSummary, 2))
@@ -84,7 +83,6 @@ func TestGroupQueueOnlyRemoves(t *testing.T) {
 	base := "/api/threads/" + g.ThreadID
 	h.do("POST", base+"/messages", map[string]any{"text": "first"}, 201, nil)
 	var it domain.Item
-	// deliver is accepted and ignored: the message waits its turn.
 	h.do("POST", base+"/messages", map[string]any{"text": "second", "deliver": "now"}, 201, &it)
 	var e apiErr
 	h.do("PATCH", base+"/queue/"+it.ID, map[string]any{"text": "changed"}, 409, &e)

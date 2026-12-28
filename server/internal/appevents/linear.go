@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// VerifyLinear checks the Linear-Signature header of a webhook. The time in
-// the body is signed too: an old delivery that is sent again is refused.
 func VerifyLinear(secret, header string, body []byte, now time.Time) bool {
 	got, err := hex.DecodeString(header)
 	if secret == "" || err != nil || !hmac.Equal(got, mac(secret, body)) {
@@ -38,7 +36,6 @@ func (n *liName) name() string {
 	return n.Name
 }
 
-// liLabels are a plain list in a webhook and {nodes: []} in the API.
 type liLabels []liName
 
 func (l *liLabels) UnmarshalJSON(b []byte) error {
@@ -95,7 +92,6 @@ func (i *liIssue) event(name, actor string, at time.Time) Event {
 		Fields: fields("project", i.Project.name(), "state", i.State.name(), "assignee", i.Assignee.name(),
 			"priority", i.PriorityLabel, "title", i.Title, "text", i.Description)}
 	if i.Team != nil {
-		// A team can be named by its key or its name.
 		for _, v := range []string{i.Team.Key, i.Team.Name} {
 			if v != "" {
 				e.Fields["team"] = append(e.Fields["team"], v)
@@ -134,8 +130,6 @@ func (c *liComment) event() Event {
 	return e
 }
 
-// FromLinearWebhook reads a delivery. One update can be several events (a
-// new state and a new assignee); none when it is nothing of the catalog.
 func FromLinearWebhook(body []byte) ([]Event, error) {
 	var p struct {
 		Action      string                     `json:"action"`
@@ -159,7 +153,7 @@ func FromLinearWebhook(body []byte) ([]Event, error) {
 			return bad(err)
 		}
 		if c.Issue == nil {
-			return nil, nil // a comment on a project or document
+			return nil, nil
 		}
 		if c.URL == "" {
 			c.URL = p.URL
@@ -191,8 +185,6 @@ func FromLinearWebhook(body []byte) ([]Event, error) {
 	return nil, nil
 }
 
-// LinearQuery asks for what changed since $since (GraphQL). One request does
-// for a check, unless more happened than fits on a page.
 const LinearQuery = `query AcornEvents($since: DateTimeOrDuration!, $issues: String, $comments: String, $moreIssues: Boolean!, $moreComments: Boolean!) {
   issues(first: 50, after: $issues, orderBy: updatedAt, filter: {updatedAt: {gte: $since}}) @include(if: $moreIssues) { pageInfo { hasNextPage endCursor } nodes { ...issue
     history(first: 20) { nodes { createdAt actor { name } toState { name } toAssignee { name } } } } }
@@ -201,14 +193,11 @@ const LinearQuery = `query AcornEvents($since: DateTimeOrDuration!, $issues: Str
 fragment issue on Issue { id identifier title description url priorityLabel createdAt updatedAt creator { name }
   team { key name } project { name } state { name } assignee { name } labels { nodes { name } } }`
 
-// liPage says whether a list goes on.
 type liPage struct {
 	HasNextPage bool   `json:"hasNextPage"`
 	EndCursor   string `json:"endCursor"`
 }
 
-// FromLinearAnswer reads the answer to LinearQuery: what happened at since
-// or later, oldest first.
 func FromLinearAnswer(body []byte, since time.Time) ([]Event, error) {
 	var res struct {
 		Data struct {
@@ -232,7 +221,6 @@ func FromLinearAnswer(body []byte, since time.Time) ([]Event, error) {
 			if h.CreatedAt.Before(since) {
 				continue
 			}
-			// The issue as it was after this change, as far as it matters.
 			if h.ToState != nil {
 				was := i
 				was.State = h.ToState

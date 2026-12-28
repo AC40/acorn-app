@@ -7,11 +7,8 @@ import (
 	"acorn/internal/domain"
 )
 
-// braveSecret is the name that the catalog gives the key of Brave Search.
 const braveSecret = "BRAVE_API_KEY"
 
-// searchKey is the key for Brave Search in the vault, for a bot that may use
-// it.
 func (a *App) searchKey(ctx context.Context, botID string, use bool) string {
 	secret, err := a.Store.Secret(ctx, braveSecret)
 	if err != nil {
@@ -21,7 +18,7 @@ func (a *App) searchKey(ctx context.Context, botID string, use bool) string {
 	if err != nil || !domain.SecretAllowed(secret, bot) {
 		return ""
 	}
-	var at time.Time // zero does not count as a use
+	var at time.Time
 	if use {
 		at = time.Now()
 	}

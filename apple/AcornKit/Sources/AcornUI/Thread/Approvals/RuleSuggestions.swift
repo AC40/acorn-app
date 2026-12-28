@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// One quiet line on a card: the user allowed this again and again.
 struct RuleSuggestionLine: View {
     var request: ApprovalRequest
-    /// Opens "Always Allow" on the card, which shows the rule before it is made.
     var makeRule: () -> Void
     @Environment(AcornStore.self) private var store
     @State private var error: AcornError?
@@ -30,7 +28,6 @@ struct RuleSuggestionLine: View {
     }
 }
 
-/// Settings › Approvals: rules Acorn suggests. Nothing while there are none.
 struct RuleSuggestionsGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var suggestions: [RuleSuggestion] = []
@@ -53,7 +50,6 @@ struct RuleSuggestionsGroup: View {
             }
         }
         .task {
-            // Only an offer: without it nothing is missing.
             if let list = try? await store.api.ruleSuggestions() { withAnimation(Motion.standard) { suggestions = list } }
         }
     }

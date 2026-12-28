@@ -17,9 +17,6 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 )
 
-// front is the public side of a server with a domain: https on port 443 with
-// a certificate from Let's Encrypt, and port 80, which proves to Let's Encrypt
-// that the domain is ours and sends everybody else to https.
 type front struct {
 	secure, plain     *http.Server
 	secureLn, plainLn net.Listener
@@ -27,12 +24,9 @@ type front struct {
 	domain            string
 }
 
-// newFront listens on the addresses for https and for plain http, ":443" and
-// ":80" outside of tests.
 func newFront(domain, dataDir, secure, plain string, h http.Handler) (*front, error) {
 	f := &front{domain: domain, certificate: &autocert.Manager{
 		Prompt: autocert.AcceptTOS, HostPolicy: autocert.HostWhitelist(domain), Cache: autocert.DirCache(filepath.Join(dataDir, "certs"))}}
-	// Another authority that speaks ACME, for a private network or a test.
 	if u := os.Getenv("ACORN_ACME_URL"); u != "" {
 		f.certificate.Client = &acme.Client{DirectoryURL: u}
 	}
@@ -57,9 +51,6 @@ func frontError(err error) error {
 func (f *front) serve(ctx context.Context, log *slog.Logger, errc chan<- error) {
 	go func() { errc <- f.secure.ServeTLS(f.secureLn, "", "") }()
 	go func() { errc <- f.plain.Serve(f.plainLn) }()
-	// Get the certificate now, not with the first visitor, and say so when
-	// it fails: the domain may not point here yet. Let's Encrypt locks a name
-	// for an hour after five failed tries, so the pauses are long.
 	go func() {
 		for wait := 90 * time.Second; ; wait = 15 * time.Minute {
 			_, err := f.certificate.GetCertificate(&tls.ClientHelloInfo{ServerName: f.domain,
@@ -78,8 +69,6 @@ func (f *front) serve(ctx context.Context, log *slog.Logger, errc chan<- error) 
 	}()
 }
 
-// callProxy lets calls come in over the same https address: LiveKit's own
-// port speaks plain http and is open to this machine only.
 func callProxy(livekit string) http.Handler {
 	u, err := url.Parse(livekit)
 	if err != nil {

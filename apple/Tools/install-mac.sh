@@ -1,24 +1,8 @@
 #!/usr/bin/env bash
-# Builds a signed Release of the committed HEAD and installs it as
-# /Applications/Acorn.app on the Mac. Uncommitted work in the checkout (also
-# other sessions' work in progress) is not part of the build.
-#
-#   apple/Tools/install-mac.sh
-#
-# The running app is quit and the new one opened in the background (no
-# window comes to the front, focus stays where it is). The app it replaces
-# is kept as ~/acorn-build/Acorn-previous.app.
-#
-# Built only for the kind of chip that Mac has: half the build and half the
-# space. ACORN_ALL_CHIPS=1 builds for Apple and Intel chips. The release for
-# other people (release-apps.sh) always has both.
-#
-# Env: ACORN_MAC (ssh name of a Mac with Xcode), ACORN_ALL_CHIPS.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
-take_install_lock "$@"
-take_slot "$@"
+take_install_lock_then_slot "$@"
 rev="$(git -C "$repo" rev-parse --short HEAD)"
 remote="acorn-build/apps-install"
 archs="$(ssh "$mac" uname -m)"
@@ -31,13 +15,11 @@ send_head "$remote"
 drop_old_modules "$remote/build/dd-rel/Build/Products/Release"
 ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH && cd ~/$remote && xcodegen generate --quiet"
 
-# Signing needs the login keychain, which only the GUI session can reach.
 ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'xcodebuild -project Acorn.xcodeproj -scheme Acorn-macOS -configuration Release \
   -derivedDataPath build/dd-rel -clonedSourcePackagesDirPath build/packages -destination generic/platform=macOS \
   \"ARCHS=$archs\" ACORN_TELEMETRY_APP=${ACORN_TELEMETRY_APP:-} ACORN_TELEMETRY_NAMESPACE=${ACORN_TELEMETRY_NAMESPACE:-} build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" \
   | tee /dev/stderr | grep "BUILD SUCCEEDED" >/dev/null
 
-# A copy without what only a debugger or a compiler needs; the build folder stays as it is.
 ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'rm -rf build/slim && mkdir -p build/slim && ditto build/dd-rel/Build/Products/Release/Acorn.app build/slim/Acorn.app \
   && Tools/slim-app.sh build/slim/Acorn.app $chip && Tools/slim-app.sh --sign \"Apple Development\" build/slim/Acorn.app'"
 

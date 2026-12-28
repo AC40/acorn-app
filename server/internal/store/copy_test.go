@@ -9,8 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// A copy may do what the bot may do for good, and must not do what the bot
-// must not do now.
 func TestCopyOfABotGetsTheRulesThatHoldForIt(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

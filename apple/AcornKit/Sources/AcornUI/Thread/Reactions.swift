@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Chips under a message: emoji and count; the user's own are marked. A
-/// tap adds or takes away the user's reaction.
 struct ReactionChips: View {
     var item: Item
     var alignment: HorizontalAlignment
@@ -41,11 +39,9 @@ struct ReactionChips: View {
     }
 }
 
-/// The full emoji picker: the quick row and more by group.
 struct EmojiPicker: View {
     var selected: (String) -> Bool
     var onPick: (String) -> Void
-    /// A cell grows with the text size, so its column does too.
     private static var cell: CGFloat { textScaled(34) }
     @Environment(\.dismiss) private var dismiss
 
@@ -59,7 +55,6 @@ struct EmojiPicker: View {
             }
             .padding(12)
         }
-        // Eight columns, seven gaps of 4, the padding.
         .frame(width: 8 * Self.cell + 7 * 4 + 24, height: 320)
         #if os(iOS)
         .frame(maxWidth: .infinity)

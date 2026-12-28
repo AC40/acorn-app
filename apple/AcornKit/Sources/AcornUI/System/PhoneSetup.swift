@@ -3,7 +3,6 @@ import AcornKit
 import AppKit
 import Observation
 
-/// Settings › Devices › Acorn for iPhone: what is there, the install, and what keeps it alive.
 @MainActor @Observable
 public final class PhoneSetup {
     public static let shared = PhoneSetup()
@@ -31,7 +30,6 @@ public final class PhoneSetup {
     }
 
     #if DEBUG
-    /// Made-up states for pictures and tests: without a file nothing is asked and nothing is kept.
     init(xcode: PhoneInstaller.Xcode?, teams: [AppleTeam] = [], phones: [ApplePhone] = [], installed: PhoneInstall? = nil, step: PhoneInstaller.Step? = nil, error: AcornError? = nil) {
         release = .current
         file = nil
@@ -54,7 +52,6 @@ public final class PhoneSetup {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try AcornJSON.encoder.encode(installed).write(to: file, options: .atomic)
         } catch {
-            // Without the record this Mac does not know which iPhone it has to sign again.
             self.error = AcornError.from(error)
         }
     }
@@ -67,8 +64,6 @@ public final class PhoneSetup {
         return phone.reachable && phone.developerMode
     }
 
-    // MARK: Look
-
     public func look() async {
         guard file != nil, !isLooking, step == nil else { return }
         isLooking = true
@@ -79,8 +74,6 @@ public final class PhoneSetup {
         if let found = try? await installer.phones() { phones = found }
     }
 
-    /// While the page is open: what the user does in Xcode or on the phone
-    /// shows up by itself.
     public func watch() async {
         while !Task.isCancelled {
             await look()
@@ -88,9 +81,6 @@ public final class PhoneSetup {
         }
     }
 
-    // MARK: Install
-
-    /// The iPhone app inside this app, or the one of the newest release.
     public func appFile() async throws -> URL {
         if let own = Bundle.main.url(forResource: "Acorn-iOS", withExtension: "ipa") { return own }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-iphone", isDirectory: true)
@@ -101,12 +91,11 @@ public final class PhoneSetup {
 
     public func install() async {
         guard let team, let phone, !isBusy else { return }
-        await install(on: phone, team: team, fresh: installed?.phone.id == phone.id)
+        await installIfStillFree(on: phone, team: team, fresh: installed?.phone.id == phone.id)
     }
 
     @discardableResult
-    private func install(on phone: ApplePhone, team: AppleTeam, fresh: Bool) async -> Bool {
-        // The looks before a renewal take minutes: the user may have started one. Two would share a folder.
+    private func installIfStillFree(on phone: ApplePhone, team: AppleTeam, fresh: Bool) async -> Bool {
         guard !isBusy else { return false }
         error = nil
         step = .unpacking
@@ -127,7 +116,6 @@ public final class PhoneSetup {
         }
     }
 
-    /// Starts Acorn on the iPhone, already connected to this server.
     public func open(with store: AcornStore) async {
         guard let current = installed, !isBusy else { return }
         isOpening = true
@@ -146,10 +134,6 @@ public final class PhoneSetup {
 
     public func setKeepsFresh(_ on: Bool) { installed?.keepsFresh = on }
 
-    // MARK: Keep it alive
-
-    /// Looks every hour. A signature of a free account ends after some days,
-    /// and iOS then does not start the app; its data stays.
     public func keepFresh() {
         guard keeper == nil else { return }
         keeper = Task { [weak self] in
@@ -163,22 +147,18 @@ public final class PhoneSetup {
 
     private func renewIfDue() async {
         guard let current = installed, !isBusy, current.isDue(version: DeviceFacts.appVersion), let (phone, team) = try? await target(current) else { return }
-        let done = await install(on: phone, team: team, fresh: true)
-        // The page shows what is wrong when the end is near; a phone that
-        // was out of reach for a moment is no news.
+        let done = await installIfStillFree(on: phone, team: team, fresh: true)
         if !done, current.expires.timeIntervalSinceNow > 86_400 { error = nil }
     }
 
-    /// The user asked for the new version on the iPhone. Nil: it is there.
     func updateNow() async -> AcornError? {
         guard let current = installed, !isBusy else { return nil }
         do {
             let (phone, team) = try await target(current)
-            return await install(on: phone, team: team, fresh: true) ? nil : error
+            return await installIfStillFree(on: phone, team: team, fresh: true) ? nil : error
         } catch { return AcornError.from(error) }
     }
 
-    /// The iPhone that this Mac set up, when it can get an app right now.
     private func target(_ current: PhoneInstall) async throws -> (ApplePhone, AppleTeam) {
         guard case .ready = await installer.xcode(), let team = installer.teams().first(where: { $0.id == current.team.id }) else {
             throw AcornError(code: "phone_xcode", message: String(localized: "Xcode on this Mac is not ready. Settings › Devices › Acorn for iPhone shows what is missing."))

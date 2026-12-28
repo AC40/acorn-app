@@ -60,6 +60,19 @@ func TestAFaultIsForTheLogAndNotForTheApp(t *testing.T) {
 	}
 }
 
+func TestTheLogNamesTheRouteAndNeverTheURL(t *testing.T) {
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(old)
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/threads/{id}", HandlerFunc(func(http.ResponseWriter, *http.Request) error { return errors.New("broken") }))
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/threads/thread-7?q=surprise+party", nil))
+	if s := log.String(); !strings.Contains(s, "/api/threads/{id}") || strings.Contains(s, "thread-7") || strings.Contains(s, "surprise") {
+		t.Errorf("the log: %s", s)
+	}
+}
+
 func TestABadBodyIsToldWithoutGoWords(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"name":3}`: `The request is not valid: "name" has the wrong type.`,

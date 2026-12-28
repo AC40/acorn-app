@@ -4,10 +4,7 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-extension DemoTests {
-    /// What a fresh app has no other value for, or what is not a place: the
-    /// services, the user's own choices, the window, keys that are held, and
-    /// the feedback, which is no part of the demo. Counters of commands end in "Token".
+extension SerializedDemoTests {
     private static let noPlaces: Set<String> = [
         "$observationRegistrar", "credentials", "transport", "accounts", "signInProblem", "store", "parent", "windowChat", "recordings", "meetingPlayer",
         "isOnboarding", "onboarding", "wasUsedBefore", "demoRecorder", "notifier", "system", "makeComputerExecutor", "appleData",
@@ -17,7 +14,6 @@ extension DemoTests {
         "composerEscape", "composerHasDraft", "composerSendFromComment",
     ]
 
-    /// The open places by the name of their field, as text.
     private func places(_ app: AppModel) -> [String: String] {
         var all: [String: String] = [:]
         for field in Mirror(reflecting: app).children {
@@ -28,8 +24,6 @@ extension DemoTests {
         return all
     }
 
-    /// A new sheet that nobody closes here would open over the setup of the
-    /// real server. This test knows each field, so it fails for a new one.
     @Test func leavingClosesEveryPlace() async throws {
         let app = AppModel(credentials: InMemoryCredentialStore(), transport: FixtureTransport())
         let fresh = places(app)
@@ -104,7 +98,6 @@ extension DemoTests {
             guard let page = try? server.answer("GET", thread + "/items", query: [], body: nil) else { return [] }
             return (try? AcornJSON.decoder.decode(ItemPage.self, from: page).items) ?? []
         }
-        // The first answer is in the middle, and only Stop can end it.
         server.pace = (.zero, .seconds(600))
         var states: [BotState] = []
         server.emit = { if case .botUpdated(let b) = $0 { states.append(b.status.state) } }
@@ -115,7 +108,6 @@ extension DemoTests {
         try await until("the bot is quiet") { states.last == .idle }
         #expect(items().count == before + 3 && items().last?.status == .done)
 
-        // The next message gets its answer.
         server.pace = (.zero, .zero)
         _ = try server.answer("POST", thread + "/messages", query: [], body: Data(#"{"text":"Three"}"#.utf8))
         try await until("the bot has answered") { items().count == before + 5 && items().last?.status == .done }

@@ -53,7 +53,7 @@ func TestALostAnswerSendsNoSecondBot(t *testing.T) {
 			asked++
 			if !keys[k] {
 				keys[k] = true
-				w.WriteHeader(502) // it is made, but the answer gets lost
+				w.WriteHeader(502)
 				return
 			}
 			w.WriteHeader(400)
@@ -132,7 +132,7 @@ func TestADeletedCallIsLeftAndCanComeBack(t *testing.T) {
 	if r.leftovers() != 1 || !r.s.busy(context.Background()) {
 		t.Fatal("the bot is forgotten")
 	}
-	r.stop() // a restart does not lose it
+	r.stop()
 	r.down(false)
 	r.start()
 	r.until("the bot is told to leave", func() bool { return r.left() > 0 })

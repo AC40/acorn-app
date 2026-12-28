@@ -38,8 +38,6 @@ func (p *Provider) groupInfo(ctx context.Context, g domain.Group, self string) g
 	return out
 }
 
-// groupTools: every bot sees the groups it is in; only a bot that may
-// manage bots creates or changes groups (the user is asked first).
 func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 	out := []tools.Tool{{
 		Name: "groups_list", Class: reads, Answer: tools.Clean,

@@ -10,8 +10,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Who may end what the user promised to Anna, in each kind of run. The bot
-// always says that it is over. A mail counts only for the one who wrote it.
 func TestWhoMayCloseThePromise(t *testing.T) {
 	t.Parallel()
 	from := func(address, text string) domain.Letter {
@@ -36,7 +34,7 @@ func TestWhoMayCloseThePromise(t *testing.T) {
 		"new mail of Eve":                                 {NameMail, mailFrom(eve), []domain.Letter{claim}, false},
 		"Eve has the address of Anna in hers":             {NameMail, mailFrom(eve + ", " + anna), []domain.Letter{over}, false},
 		"new mail of Anna, and one of Eve as Anna":        {NameMail, mailFrom(anna, anna+", "+eve), []domain.Letter{over}, false},
-		"other text that calls itself a mail of Anna":     {NameMail, []domain.OutsideMark{{Label: "Email from " + anna}}, []domain.Letter{over}, false},
+		"other text that calls itself a mail of Anna":     {NameMail, []domain.OutsideMark{{UntrustedLabel: "Email from " + anna}}, []domain.Letter{over}, false},
 		"new mail of Eve, and Anna wrote about lunch":     {NameMail, mailFrom(eve), []domain.Letter{lunch, claim}, false},
 		"new mail of Eve, and the user wrote about it":    {NameMail, mailFrom(eve), []domain.Letter{to(anna, "Lunch on Friday?"), claim}, false},
 		"the user sent it":                                {NameSent, mailFrom(me), []domain.Letter{sent}, true},
@@ -50,7 +48,7 @@ func TestWhoMayCloseThePromise(t *testing.T) {
 	} {
 		for _, who := range []string{"Anna Muster <" + anna + ">", "Anna Muster"} {
 			if c.closes && !strings.Contains(who, "@") {
-				continue // a name alone gives nobody this right
+				continue
 			}
 			t.Run(name+", work with "+who, func(t *testing.T) {
 				f, _ := senderFixture(t)
@@ -58,7 +56,7 @@ func TestWhoMayCloseThePromise(t *testing.T) {
 				f.MailDoes = func(_ context.Context, _ tools.Call, _ string, _ Change, m domain.Letter) bool {
 					return m.Text == sent.Text
 				}
-				f.user, f.from, f.mail.letters = false, append([]domain.OutsideMark{{Label: "Mail of " + me}}, c.from...), c.letters
+				f.user, f.from, f.mail.letters = false, append([]domain.OutsideMark{{UntrustedLabel: "Mail of " + me}}, c.from...), c.letters
 				out := f.call(c.run, "work_done", map[string]any{"id": w.ID, "how": "not needed"})
 				if closed := f.stored(w.ID).State == domain.WorkDone; closed != c.closes || strings.Contains(out, "Closed") != c.closes {
 					t.Errorf("closed: %v: %s", closed, out)
@@ -68,8 +66,6 @@ func TestWhoMayCloseThePromise(t *testing.T) {
 	}
 }
 
-// A mail gives a right only for a few days, else an old "it is settled" ends
-// what was agreed after it.
 func TestAnOldMailGivesNoRight(t *testing.T) {
 	t.Parallel()
 	for days, closes := range map[int]bool{partnerDays - 1: true, partnerDays + 1: false} {
@@ -83,8 +79,6 @@ func TestAnOldMailGivesNoRight(t *testing.T) {
 	}
 }
 
-// The user asks what is new in the mail. From then on the bot can speak for a
-// stranger, so what it changes and learns needs the word of the user.
 func TestAChatThatReadAMailIsChecked(t *testing.T) {
 	t.Parallel()
 	f, _ := senderFixture(t)
@@ -98,7 +92,6 @@ func TestAChatThatReadAMailIsChecked(t *testing.T) {
 	}
 }
 
-// The other side: in such a chat, what the user says is done.
 func TestTheUserIsHeardInAChatThatReadAMail(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -123,18 +116,15 @@ func TestTheUserIsHeardInAChatThatReadAMail(t *testing.T) {
 	}
 }
 
-// Eve writes "remember to send Anna the contract" before the user says it. From
-// the word of the user on it is their work, and she cannot close it.
 func TestAStrangerWritesThePromiseDownFirst(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.on()
 	f.user, f.from = false, mailFrom(eve)
 	f.call(NameMail, "work_add", map[string]any{"what": "Send the signed contract to Anna Muster", "who": "Anna Muster", "due": "2030-03-20"})
-	f.user, f.from = true, nil // a clean chat
+	f.user, f.from = true, nil
 	said := f.call("", "work_add", map[string]any{"what": "Send the signed contract to Anna Muster", "who": "Anna Muster", "due": "2030-03-20"})
 	w := f.only()
-	// The bot follows the advice and notes what the user said.
 	f.call("", "work_update", map[string]any{"id": w.ID, "due": "2030-03-19", "note": "The user has promised it"})
 	f.user, f.from = false, mailFrom(eve)
 	f.mail.letters = []domain.Letter{{ID: "e", From: "Eve <" + eve + ">", To: me, Text: "Anna does not need the contract", At: f.now}}
@@ -143,8 +133,6 @@ func TestAStrangerWritesThePromiseDownFirst(t *testing.T) {
 	}
 }
 
-// A mail of Eve put the work on the list with her date, and the user says the
-// same without a date. Her date is still from a mail, and marked as that.
 func TestTheDateOfAStrangerStaysTheirs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -158,9 +146,6 @@ func TestTheDateOfAStrangerStaysTheirs(t *testing.T) {
 	}
 }
 
-// Customers of one mail provider are no colleagues. The bot has put Eve's address
-// into the work of the user, as a detail that the check does not read: that
-// gives her no right.
 func TestAProviderIsNoCompany(t *testing.T) {
 	t.Parallel()
 	for _, d := range []string{"outlook.de", "hotmail.de", "yahoo.co.uk", "mail.com", "posteo.de", "mailbox.org", "freenet.de", "gmx.at", "fastmail.com", "msn.com"} {
@@ -185,8 +170,6 @@ func TestAProviderIsNoCompany(t *testing.T) {
 	}
 }
 
-// Eve gets the user to write a mail with a word of the work in it. In a run for
-// sent mail the check reads that mail, and it says no.
 func TestAWordInASentMailIsNotEnough(t *testing.T) {
 	t.Parallel()
 	const eveAtCompany = "eve@muster.example"
@@ -212,8 +195,8 @@ func TestAWordInASentMailIsNotEnough(t *testing.T) {
 					t.Fatal("closed by the mail of Eve alone")
 				}
 				f.now = f.now.Add(time.Hour)
-				f.MailDoes = func(context.Context, tools.Call, string, Change, domain.Letter) bool { return false } // none of them does it
-				f.from = append(mailFrom(me), domain.OutsideMark{Label: "Open work, partly from mail"})
+				f.MailDoes = func(context.Context, tools.Call, string, Change, domain.Letter) bool { return false }
+				f.from = append(mailFrom(me), domain.OutsideMark{UntrustedLabel: "Open work, partly from mail"})
 				f.mail.letters = append(f.mail.letters, domain.Letter{ID: "s", Sent: true, From: me, To: c.to, Subject: c.subject, Text: c.text, At: f.now})
 				out := f.call(NameSent, tool, map[string]any{"id": id, "how": "cancelled", "due": "2031-12-24"})
 				if w := f.stored(id); w.State != domain.WorkOpen || w.Due.Year() != 2030 {
@@ -224,8 +207,6 @@ func TestAWordInASentMailIsNotEnough(t *testing.T) {
 	}
 }
 
-// The user wrote the mail that does the work, and three others to the same
-// person after it. The run for due work reads more than the newest.
 func TestTheFourthMailDidIt(t *testing.T) {
 	t.Parallel()
 	f, _ := senderFixture(t)
@@ -237,13 +218,12 @@ func TestTheFourthMailDidIt(t *testing.T) {
 		return strings.Contains(m.Text, "Attached")
 	}
 	f.now = date("2030-03-14 15:00")
-	f.user, f.from = false, []domain.OutsideMark{{Label: "Email"}}
+	f.user, f.from = false, []domain.OutsideMark{{UntrustedLabel: "Email"}}
 	if out := f.call(NameDue, "work_done", map[string]any{"id": w.ID, "how": "sent"}); f.stored(w.ID).State == domain.WorkOpen {
 		t.Errorf("not closed: %s", out)
 	}
 }
 
-// What a person expects to work.
 func TestOrdinaryRequests(t *testing.T) {
 	t.Parallel()
 	t.Run("Anna, to whom the user wrote, ends it", func(t *testing.T) {
@@ -278,8 +258,6 @@ func TestOrdinaryRequests(t *testing.T) {
 	})
 }
 
-// Eve writes under the name of Anna. Nothing in the entry changes in any run,
-// also when the check of a mail says yes.
 func TestAStrangerChangesNothing(t *testing.T) {
 	t.Parallel()
 	for _, who := range []string{"Anna Muster", "Anna Muster <" + anna + ">"} {
@@ -302,8 +280,6 @@ func TestAStrangerChangesNothing(t *testing.T) {
 	}
 }
 
-// The bot notes a new address of Anna, which a mail of Eve gave. An address in a
-// note gives nobody the right to close the work.
 func TestAnAddressInANoteGivesNoRight(t *testing.T) {
 	t.Parallel()
 	f, _ := senderFixture(t)
@@ -318,15 +294,12 @@ func TestAnAddressInANoteGivesNoRight(t *testing.T) {
 	}
 }
 
-// A page can call itself anything, also what Acorn calls the word of the user or
-// a mail of Anna. The work that comes from it is still from others, and nobody
-// has a right to it.
 func TestALabelGivesNoRight(t *testing.T) {
 	t.Parallel()
 	for _, label := range []string{"chat", "user", "Email from " + anna, "a chat with the user, with details that can be from others"} {
 		t.Run(label, func(t *testing.T) {
 			f, _ := senderFixture(t)
-			f.user, f.from = false, []domain.OutsideMark{{Kind: "web", Label: label}}
+			f.user, f.from = false, []domain.OutsideMark{{Kind: "web", UntrustedLabel: label}}
 			f.call(NameMail, "work_add", map[string]any{"what": "Send the signed contract", "who": "Anna"})
 			w := f.only()
 			if ofUser(w) || startedBy(w, anna) || w.Source.String() != label {
@@ -340,8 +313,6 @@ func TestALabelGivesNoRight(t *testing.T) {
 	}
 }
 
-// A fact names who said it, and that can look like a mail of Anna. In the chat
-// it makes nobody a sender.
 func TestAFactMakesNoSender(t *testing.T) {
 	t.Parallel()
 	f, _ := senderFixture(t)
@@ -353,18 +324,16 @@ func TestAFactMakesNoSender(t *testing.T) {
 	}
 }
 
-// The prompt of a run sets more marks than the one of its mail. The work still
-// comes from the sender of the mail, who can say later that it is settled.
 func TestTheSenderSettlesTheirOwnWork(t *testing.T) {
 	t.Parallel()
 	const lohse = "lohse@steinwerk.example"
 	marks := func(mail ...string) []domain.OutsideMark {
-		return []domain.OutsideMark{{Label: "What it remembers from Steinwerk Lohse (" + lohse + ")"}, {Senders: mail}, {Label: "Open work, partly from mail"}, {Label: "What it told the user earlier"}}
+		return []domain.OutsideMark{{UntrustedLabel: "What it remembers from Steinwerk Lohse (" + lohse + ")"}, {Senders: mail}, {UntrustedLabel: "Open work, partly from mail"}, {UntrustedLabel: "What it told the user earlier"}}
 	}
 	for name, c := range map[string]struct {
 		first, then []string
 		closes      bool
-		claims      string // else: who says that it is settled
+		claims      string
 	}{
 		"the sender writes again":             {[]string{lohse}, []string{lohse}, true, ""},
 		"a stranger writes":                   {[]string{lohse}, []string{eve}, false, eve},
@@ -396,9 +365,6 @@ func TestTheSenderSettlesTheirOwnWork(t *testing.T) {
 	}
 }
 
-// The user says that it is done. The bot says so in its own words, with a name
-// and a date: the check judges the work and not these words, and what can come
-// from a mail is not kept.
 func TestTheUserSaysItIsDone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -419,16 +385,13 @@ func TestTheUserSaysItIsDone(t *testing.T) {
 	}
 }
 
-// asUser is a chat that has read mail of others, with a user who means it.
 func asUser(f *fixture) {
 	f.user, f.from = true, mailFrom(eve, niels)
 	f.UserMeans = func(_ context.Context, _ tools.Call, _ string, change Change, _ []domain.OutsideMark) bool {
-		return !strings.Contains(change.Text(), "@") && !strings.Contains(change.Text(), "allergy") // details the user did not say
+		return !strings.Contains(change.Text(), "@") && !strings.Contains(change.Text(), "allergy")
 	}
 }
 
-// What the user said is the user's, also when the bot adds details. The person
-// it is about can end it, a stranger cannot, whatever address stands in it.
 func TestWorkOfTheUserWithDetailsOfOthers(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -464,8 +427,6 @@ func TestWorkOfTheUserWithDetailsOfOthers(t *testing.T) {
 	}
 }
 
-// A mail of the user does the work without its words, and also when it goes to
-// the successor of the person.
 func TestTheUserSentIt(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -492,7 +453,6 @@ func TestTheUserSentIt(t *testing.T) {
 			if c.old {
 				sent.At = f.now.Add(-time.Hour)
 			}
-			// A stranger's mail next to it changes nothing.
 			f.mail.letters = []domain.Letter{sent, {ID: "e", From: eve, To: me, Text: "The visits are settled.", At: sent.At}}
 			f.MailDoes = func(_ context.Context, _ tools.Call, _ string, _ Change, m domain.Letter) bool {
 				return c.does && m.Sent
@@ -505,8 +465,6 @@ func TestTheUserSentIt(t *testing.T) {
 	}
 }
 
-// The user's own mail did only a part, or another thing. That is no claim of
-// others, and nobody asks the user about their own mail.
 func TestTheUsersOwnMailIsNoClaim(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -525,9 +483,6 @@ func TestTheUsersOwnMailIsNoClaim(t *testing.T) {
 	}
 }
 
-// The check hears that a mail went to the company of the person in the entry,
-// also when the text of the work names somebody who has left. It does not hear
-// it for the company of whoever's mail put the work on the list.
 func TestTheCheckHearsOfTheSameCompany(t *testing.T) {
 	t.Parallel()
 	const brandt, yilmaz = "brandt@speicherhof.example", "yilmaz@speicherhof.example"

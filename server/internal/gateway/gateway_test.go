@@ -25,7 +25,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The test binary doubles as a stdio MCP server.
 func TestMain(m *testing.M) {
 	if os.Getenv("ACORN_GW_TEST_SERVER") == "1" {
 		runStdioServer()
@@ -41,8 +40,6 @@ func runStdioServer() {
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			var a struct{ Text string }
 			json.Unmarshal(req.Params.Arguments, &a)
-			// Log the received value to a file so the test can check what the
-			// upstream really got.
 			if f := os.Getenv("ECHO_LOG"); f != "" {
 				os.WriteFile(f, []byte(a.Text), 0o600)
 			}
@@ -179,7 +176,6 @@ func newHarness(t *testing.T, publicURL string) *harness {
 	return h
 }
 
-// status waits until the last reported status of a connection has a state.
 func (h *harness) status(t *testing.T, id, state string) Status {
 	t.Helper()
 	var last Status
@@ -273,12 +269,10 @@ func TestSecretsApprovalScrub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The upstream got the real value...
 	got, _ := os.ReadFile(echoLog)
 	if string(got) != "login made-up-password-value now" {
 		t.Fatalf("upstream received %q", got)
 	}
-	// ...the bot never sees it, in any form.
 	out := allText(res)
 	for _, leak := range []string{secrets["PW"], base64.StdEncoding.EncodeToString([]byte("user:login made-up-password-value now"))[8:30], "connection-key-99999"} {
 		if strings.Contains(out, leak) {
@@ -297,7 +291,6 @@ func TestSecretsApprovalScrub(t *testing.T) {
 		t.Errorf("annotations not passed: %+v", a)
 	}
 	h.mu.Unlock()
-	// Denied: the upstream is never called.
 	h.deny["danger"] = true
 	res, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "danger"})
 	if !res.IsError || !strings.Contains(allText(res), "too risky") {
@@ -307,12 +300,10 @@ func TestSecretsApprovalScrub(t *testing.T) {
 		t.Fatal("denied tool ran")
 	}
 
-	// A secret the bot may not use: refused before the call.
 	res, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"text": "{{secret:OTHER}}"}})
 	if !res.IsError || !strings.Contains(allText(res), "OTHER is not available") {
 		t.Fatalf("secret error: %s", allText(res))
 	}
-	// A bot secret that appears in output without a placeholder is scrubbed.
 	res, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"text": "other-bot-secret-777"}})
 	if strings.Contains(allText(res), "other-bot-secret-777") {
 		t.Fatal("bot secret not scrubbed")
@@ -343,7 +334,6 @@ func TestCrashRestartAndAccess(t *testing.T) {
 	}
 	h.status(t, "c2", "ok")
 
-	// A bot without access gets an error on tools/list.
 	c := h.client(t, ctx, "intruder", "c2")
 	if _, err := c.ListTools(ctx, nil); err == nil {
 		t.Fatal("intruder listed tools")
@@ -378,20 +368,31 @@ func TestHumanErrors(t *testing.T) {
 	if strings.Contains(st.Error+st.Hint, secrets["PW"]) {
 		t.Fatal("secret in status")
 	}
+	echoing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID,
+			"error": map[string]any{"code": -32000, "message": "no account for " + r.Header.Get("Authorization")}})
+	}))
+	defer echoing.Close()
+	st = h.svc.Test(ctx, httpConn("e", echoing.URL+"/mcp",
+		domain.NameValue{Name: "Authorization", Value: domain.Ptr("Bearer {{secret:PW}}")}))
+	if st.State != "error" || !strings.Contains(st.Error, "no account for Bearer") || strings.Contains(st.Error+st.Hint, secrets["PW"]) {
+		t.Fatalf("a server that repeats the key: %+v", st)
+	}
 }
 
-// fakeOAuthMCP is a remote MCP server protected by its own OAuth server.
 type fakeOAuthMCP struct {
 	srv        *httptest.Server
 	challenge  string
 	registered atomic.Int32
 	refreshed  atomic.Int32
-	access     atomic.Value // current valid access token
-	// strict refuses http return addresses that are not loopback, as many
-	// real sign-in servers do.
-	strict bool
-	// redirects is what the last registration asked for.
-	redirects atomic.Value
+	access     atomic.Value
+	strict     bool
+	redirects  atomic.Value
 }
 
 func newFakeOAuthMCP(t *testing.T) *fakeOAuthMCP {
@@ -501,7 +502,6 @@ func TestOAuthFlow(t *testing.T) {
 	}
 	remote.challenge = q.Get("code_challenge")
 
-	// A second start uses the registration of the first.
 	if _, err := h.svc.StartOAuth(ctx, conn, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +509,6 @@ func TestOAuthFlow(t *testing.T) {
 		t.Fatalf("registered %d times", remote.registered.Load())
 	}
 
-	// The browser comes back to the callback.
 	resp, err := http.Get(h.srv.URL + CallbackPath + "?code=code-1&state=" + start.State + "&iss=" + url.QueryEscape(remote.srv.URL))
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +521,6 @@ func TestOAuthFlow(t *testing.T) {
 	if saved == nil || saved.Token == nil || saved.Token.AccessToken != "access-1" {
 		t.Fatalf("token not stored: %+v", saved)
 	}
-	// Replay is refused.
 	resp, _ = http.Get(h.srv.URL + CallbackPath + "?code=code-1&state=" + start.State)
 	resp.Body.Close()
 	if resp.StatusCode != 400 {
@@ -539,8 +537,6 @@ func TestOAuthFlow(t *testing.T) {
 		t.Fatalf("call: %v %s", err, allText(res))
 	}
 
-	// The server rotates tokens: the stored one stops working, the gateway
-	// refreshes and saves the new one.
 	remote.access.Store("access-2")
 	st = h.svc.Test(ctx, conn)
 	if st.State != "ok" || remote.refreshed.Load() != 1 {
@@ -594,9 +590,6 @@ func TestOAuthCallbackReturnsToApp(t *testing.T) {
 	}
 }
 
-// A server reached over plain http cannot be the return address for strict
-// sign-in servers. The app then offers its own loopback address, receives
-// the answer and hands it over.
 func TestOAuthLoopback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -607,15 +600,12 @@ func TestOAuthLoopback(t *testing.T) {
 	conn := httpConn("l1", remote.srv.URL+"/mcp")
 	h.conns["l1"] = conn
 
-	// Without a loopback address the registration is refused, and the
-	// message says what to do.
 	_, err := h.svc.StartOAuth(ctx, conn, "")
 	var he *HumanError
 	if !errors.As(err, &he) || !strings.Contains(he.Message, "plain http") || !strings.Contains(he.Hint, "Update the Acorn app") {
 		t.Fatalf("no loopback: %v", err)
 	}
 
-	// Addresses that are not loopback are never used as one.
 	for _, bad := range []string{"http://evil.example/oauth/callback", "https://127.0.0.1:9/cb", "http://127.0.0.1/cb", "http://127.0.0.1:9/cb?x=1", "acorn://oauth-done", "http://user@127.0.0.1:9/cb"} {
 		if _, ok := LoopbackRedirect(bad); ok {
 			t.Fatalf("%s accepted as loopback", bad)
@@ -636,7 +626,6 @@ func TestOAuthLoopback(t *testing.T) {
 	}
 	remote.challenge = q.Get("code_challenge")
 
-	// The sign-in server reports an error: the flow ends with its words.
 	other, _ := h.svc.StartOAuth(ctx, conn, loopback)
 	id, err := h.svc.FinishOAuth(ctx, url.Values{"state": {other.State}, "error": {"access_denied"}, "error_description": {"The user said no"}})
 	if id != "l1" || !errors.As(err, &he) || !strings.Contains(he.Message, "The user said no") {
@@ -646,7 +635,6 @@ func TestOAuthLoopback(t *testing.T) {
 		t.Fatal("a refused sign-in could still be completed")
 	}
 
-	// The app hands over the answer it received.
 	id, err = h.svc.FinishOAuth(ctx, url.Values{"state": {start.State}, "code": {"code-1"}, "iss": {remote.srv.URL}})
 	if err != nil || id != "l1" {
 		t.Fatalf("finish: %q %v", id, err)
@@ -655,7 +643,6 @@ func TestOAuthLoopback(t *testing.T) {
 		t.Fatalf("after sign-in: %+v", st)
 	}
 
-	// With https the server receives the sign-in itself, on every device.
 	h.svc.opts.PublicURL = "https://acorn.example.net"
 	start, err = h.svc.StartOAuth(ctx, conn, loopback)
 	if err != nil || start.Callback != "server" || mustQuery(t, start.URL).Get("redirect_uri") != "https://acorn.example.net/oauth/callback" {
@@ -684,7 +671,6 @@ func TestCatalog(t *testing.T) {
 		if (in.Transport == "stdio") != (in.Command != nil) || (in.Transport == "http") != (in.URL != nil) {
 			t.Errorf("%s: transport fields", c.ID)
 		}
-		// What the user has to fill in is asked for, and the other way round.
 		b, _ := json.Marshal(in)
 		uses, asks := map[string]bool{}, map[string]bool{}
 		for _, m := range placeholder.FindAllStringSubmatch(string(b), -1) {

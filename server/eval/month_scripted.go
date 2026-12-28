@@ -7,14 +7,11 @@ import (
 	"acorn/eval/month"
 )
 
-// scriptedMonth answers the fake provider as one of the scripted assistants.
-// The score of such a month is known beforehand, so it tests the driver.
 type scriptedMonth struct {
 	month.Scripted
 	r *monthRun
 }
 
-// say finds what a message is about, and answers as the scripted assistant.
 func (b scriptedMonth) say(c chat) (string, []toolUse) {
 	msg, now := c.User, b.r.clock.Now()
 	var hit *month.Event

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// One routine: its triggers (webhook address and key, watch status) and
-/// its run history, newest first. Live over `routine.updated` and `routine.run`.
 struct RoutineDetail: View {
     var routineId: String
     @Environment(AcornStore.self) private var store
@@ -39,8 +37,6 @@ struct RoutineDetail: View {
                 EmptyStateView(symbol: "clock.arrow.circlepath", title: String(localized: "Routine deleted"), message: String(localized: "This routine is no longer there.")) {}
             }
         }
-        // Again when the routine changes: runs of a time without a connection
-        // come with no event of their own.
         .task(id: [routine?.nextRunAt, routine?.lastRunAt]) { await store.refreshRuns(routineId) }
         .sheet(isPresented: $editing) {
             if let r = routine { RoutineEditor(routine: r, botId: r.botId) }
@@ -79,7 +75,6 @@ struct RoutineDetail: View {
                 Label { Text(missed) } icon: { Image(systemName: "clock.badge.exclamationmark").foregroundStyle(AcornColor.amber) }
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
-            // With larger text on a phone the words stay and the symbols go.
             ViewThatFits(in: .horizontal) {
                 actions(r, symbols: true)
                 actions(r, symbols: false)
@@ -111,8 +106,6 @@ struct RoutineDetail: View {
     }
 }
 
-/// A label in a button of a form row: the row's own style leaves a wide gap
-/// between symbol and words, and breaks the words on an iPhone.
 private struct FormButtonLabelStyle: LabelStyle {
     var symbol: Bool
 
@@ -124,10 +117,6 @@ private struct FormButtonLabelStyle: LabelStyle {
     }
 }
 
-// MARK: - Triggers
-
-/// A trigger in words with what it needs: the next run of a schedule, the
-/// address and key of a webhook, the last check of a watch.
 struct TriggerStatusView: View {
     var routine: Routine
     var trigger: RoutineTrigger
@@ -190,8 +179,6 @@ struct TriggerStatusView: View {
     }
 }
 
-/// Address, key (hidden until asked for), a curl example, each with Copy,
-/// and "New Key".
 struct WebhookPanel: View {
     var routine: Routine
     var triggerId: String
@@ -208,10 +195,10 @@ struct WebhookPanel: View {
         let url = store.webhookURL(info)
         VStack(alignment: .leading, spacing: 10) {
             field(String(localized: "URL"), value: url, copy: CopyButton(text: url)) { EmptyView() }
-            field(String(localized: "Key (secret)", defaultValue: "Key"), value: shown ? (key ?? info.keyHint) : info.keyHint, copy: CopyButton { await loadKey() }) {
+            field(String(localized: "Key (secret)", defaultValue: "Key"), value: shown ? (key ?? info.keyHint) : info.keyHint, copy: CopyButton { await fetchKeyOnRequest() }) {
                 Button(shown ? "Hide" : "Show") {
                     if shown { withAnimation(Motion.quick) { shown = false } } else {
-                        Task { if await loadKey() != nil { withAnimation(Motion.quick) { shown = true } } }
+                        Task { if await fetchKeyOnRequest() != nil { withAnimation(Motion.quick) { shown = true } } }
                     }
                 }
                 .buttonStyle(.borderless)
@@ -221,7 +208,7 @@ struct WebhookPanel: View {
                 HStack {
                     Text("Example").font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.inkTertiary)
                     Spacer()
-                    CopyButton { await loadKey().map { Self.curl(url: url, key: $0) } }
+                    CopyButton { await fetchKeyOnRequest().map { Self.curl(url: url, key: $0) } }
                 }
                 Text(Self.curl(url: url, key: shown ? (key ?? info.keyHint) : info.keyHint))
                     .font(.acornMono).foregroundStyle(AcornColor.inkSecondary)
@@ -277,8 +264,7 @@ struct WebhookPanel: View {
         }
     }
 
-    /// Fetched only when the user asks to see or copy it.
-    private func loadKey() async -> String? {
+    private func fetchKeyOnRequest() async -> String? {
         if let key { return key }
         do {
             let k = try await store.api.webhookSecrets(routine: routine.id, trigger: triggerId).key
@@ -307,9 +293,6 @@ struct WebhookPanel: View {
     }
 }
 
-// MARK: - Runs
-
-/// The last 50 runs, newest first. Tapping a run opens its item in the thread.
 struct RunHistorySection: View {
     var routine: Routine
     var open: (RoutineRun) -> Void
@@ -337,10 +320,8 @@ struct RunHistorySection: View {
     }
 }
 
-/// Only a run that left something in the thread can be opened.
 private struct OpensRun: ViewModifier {
     var open: (() -> Void)?
-    /// The veil keeps the same distance from the group as elsewhere.
     #if os(macOS)
     static let veil: CGFloat = -6
     #else
@@ -394,8 +375,6 @@ struct RunRow: View {
         if run.status == .running { ProgressView().controlSize(.mini) } else { RunMark(status: run.status) }
     }
 
-    /// What started it: "Scheduled for 8:00", "Webhook · push · JSON, 2 KB",
-    /// "Change found · 3 lines added", "Run by hand".
     var started: String {
         var parts: [String]
         switch run.trigger {
@@ -438,7 +417,6 @@ struct RunRow: View {
     }
 }
 
-/// How a run went, as a small symbol.
 struct RunMark: View {
     var status: RunStatus
 

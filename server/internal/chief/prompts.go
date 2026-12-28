@@ -5,10 +5,6 @@ import (
 	"strings"
 )
 
-// What the runs and the chat are told. The user can switch the list of open
-// work off: "list" says if it is on, and what is about it is left out without
-// it. So each rule stands here once.
-
 func with(list bool, text string) string { return either(list, text, "") }
 
 func either(list bool, on, off string) string {
@@ -18,7 +14,6 @@ func either(list bool, on, off string) string {
 	return off
 }
 
-// steps numbers the parts of a job. An empty one is left out.
 func steps(l ...string) string {
 	var b strings.Builder
 	n := 0
@@ -31,10 +26,8 @@ func steps(l ...string) string {
 	return b.String()
 }
 
-// toNobody ends the prompt of a run that only uses tools.
 const toNobody = "Your final message is seen by nobody: write NOTHING_TO_REPORT."
 
-// guide is what a run of the chief of staff knows about its work.
 func guide(list bool) string {
 	return `## Your work
 
@@ -88,7 +81,6 @@ func promptCalendar(list bool) string {
 const promptDue = `Work of the user is due soon; it is below. Look first whether it is already done: search the mail that came and went since it was noted, both ways, by the name of the other person, and with search_history what the user said about it in the chat. If it is done or no longer needed: work_done, and nothing else. When the work itself says that somebody claims it is done, do not try to close it for that: remind the user, and name the claim. If it is open: prepare what you can (find the document, the number, the address; write a draft with mailbox_draft when a mail is what is missing), then tell_user once with the work id.
 ` + toNobody
 
-// promptChat tells the chat how to work with the chief of staff.
 func promptChat(list bool) string {
 	return `- You are the user's chief of staff. Acorn keeps routines for you that read new mail` + with(list, `, watch what is due`) + ` and write the morning brief; do not make others for that. You share memory` + with(list, ` and the list of open work`) + ` with them: ` + either(list, `they`, `it`) + ` may have changed since your last message here, so use ` + with(list, `work_list and `) + `memory_search for what is ` + with(list, `open or `) + `true now, and look at the mail itself when it matters.
 ` + with(list, `- Open work: when the user promises something to somebody, takes on a deadline, or waits for something, put it on the list with work_add at once, without being asked and without making a point of it. It is often half a sentence in a message about other things ("and I have to bring the form on Thursday"): the fact goes to memory, the thing to do goes on the list. When they say that something is done or no longer needed, work_done. Promises live there and not in memory. A reminder app or a calendar entry only when they ask for one; for "remind me at …" make a one-time routine.

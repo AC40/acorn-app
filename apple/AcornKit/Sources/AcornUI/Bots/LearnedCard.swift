@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// What a bot has learned in the last week, for the user to look over: who
-/// said it and what it was before. Nothing shows when nothing is new.
 struct LearnedCard: View {
     var botName: String
     var learned: [Learned]
@@ -57,8 +55,6 @@ struct LearnedCard: View {
     }
 }
 
-/// "Forget this": the exact words, in all that the bot reads. It cannot be
-/// undone, so it says first what will happen, and then what still has it.
 struct ForgetSheet: View {
     var botId: String
     var botName: String
@@ -67,7 +63,6 @@ struct ForgetSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var working = false
-    /// The words are in very many places; the user has to say it once more.
     @State private var isCommon = false
     @State private var error: AcornError?
     @State private var result: Forgotten?

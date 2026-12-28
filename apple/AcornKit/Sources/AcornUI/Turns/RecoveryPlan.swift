@@ -1,35 +1,24 @@
 import AcornKit
 import Foundation
 
-/// What a failed turn needs: the words over it, and the buttons that help
-/// against its cause. `TurnErrorCard` draws it.
 struct RecoveryPlan {
     enum Step: Hashable { case signIn, key, install, raise, fallback, brain, goOn }
 
     var recovery: Recovery
-    /// What the program or the server said.
     var message: String
-    /// The server's hint.
     var hint: String?
     var botName: String?
-    /// The brain the bot has now, when it is not the one that failed.
     var newBrain: String?
-    /// The agent or the provider that failed, once their lists are here.
     var agent: AgentInfo?
     var provider: ProviderInfo?
-    /// The fallback the spending limit offers.
     var fallback: String?
-    /// The spending limit stops the bot no longer.
     var maySpend = false
-    /// This device may change keys, brains and limits.
     var maySetUp = true
     var now = Date()
 
     var name: String { botName ?? String(localized: "The bot") }
-    /// Inside a sentence.
     var midName: String { botName?.isolated ?? String(localized: "the bot") }
 
-    /// The cause is gone: signed in, installed or allowed to spend more since.
     private var isFixed: Bool {
         switch recovery.cause {
         case .signedOut: agent?.auth == .ok
@@ -39,16 +28,12 @@ struct RecoveryPlan {
         }
     }
 
-    /// The limit has not started again yet.
     private var tooEarly: Bool { recovery.cause == .limit && newBrain == nil && (recovery.resetsAt.map { $0 > now } ?? false) }
 
-    /// Part of the work is there: it goes on, it does not start again.
     var goesOn: Bool { recovery.cause == .interrupted || recovery.ran > 0 || !recovery.unclear.isEmpty }
 
-    /// The work can wait for the limit and then go on by itself.
     var canWaitForLimit: Bool { recovery.cause == .limit && recovery.canRetry && recovery.resetsAt != nil && newBrain == nil }
 
-    /// What helps first, then the rest.
     var steps: [Step] {
         let list: [Step] = if newBrain != nil || isFixed {
             [.goOn, .brain]
@@ -87,7 +72,6 @@ struct RecoveryPlan {
         }
     }
 
-    /// Plain words over what a program answered.
     var headline: String {
         guard message.isRawError else { return message }
         let source = recovery.source.name.isEmpty ? String(localized: "The brain") : recovery.source.name
@@ -101,7 +85,6 @@ struct RecoveryPlan {
         }
     }
 
-    /// What to do, or what the brain said about it.
     var advice: String? {
         if let newBrain { return String(localized: "\(name) now runs on \(newBrain).") }
         switch recovery.cause {
@@ -117,7 +100,6 @@ struct RecoveryPlan {
         }
     }
 
-    /// The note has a line of its own on the card.
     private var hintWithoutNote: String? {
         guard var text = hint else { return nil }
         if let note = recovery.note, text.hasPrefix(note) { text = text.dropFirst(note.count).trimmingCharacters(in: .whitespaces) }

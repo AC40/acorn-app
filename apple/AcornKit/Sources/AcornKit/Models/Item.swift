@@ -14,19 +14,13 @@ public enum ItemKind: String, OpenEnum {
     case system
     case error
     case turnSummary = "turn_summary"
-    /// Files a bot sent into the thread (`attach_file`).
     case files
-    /// A card for a page a bot created or changed.
     case page
-    // Cards around routines, see RoutineOptions.swift.
     case signIn = "sign_in"
     case routineNotice = "routine_notice"
     case routineSuggestion = "routine_suggestion"
-    /// The card of background tasks that were started together.
     case tasks
-    /// The turn in which a bot reads the results of its tasks.
     case taskResults = "task_results"
-    /// A call the bot joins or writes notes for.
     case meeting
     case unknown
     public static var unknownValue: Self { .unknown }
@@ -72,7 +66,6 @@ public struct AttachmentRef: Codable, Hashable, Identifiable, Sendable {
     public var isImage: Bool { mimeType.hasPrefix("image/") }
 }
 
-/// One entry in a bot's thread.
 public struct Item: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var threadId: String
@@ -87,10 +80,8 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
     public var data: JSONValue? {
         didSet { payload = ItemPayload(kind: kind, data: data) }
     }
-    /// Emoji the user and bots put on the item, oldest first.
     public var reactions: [Reaction] = []
 
-    /// Typed view of `data`, computed when the item is decoded or changed.
     public private(set) var payload: ItemPayload
 
     public init(id: String, threadId: String, seq: Int, turnId: String? = nil, kind: ItemKind, author: Author, createdAt: Date, updatedAt: Date? = nil,
@@ -110,7 +101,6 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
         self.payload = ItemPayload(kind: kind, data: data)
     }
 
-    /// Only on this device: the message shows before the server has it.
     public var isLocal: Bool { id.hasPrefix(Self.localPrefix) }
     static func localId(_ clientId: String) -> String { localPrefix + clientId }
     private static let localPrefix = "local-"
@@ -152,8 +142,6 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
 
     public var isActive: Bool { status == .streaming || status == .queued }
 }
-
-// MARK: - Payloads
 
 public enum ItemPayload: Hashable, Sendable {
     case userMessage(UserMessageData)
@@ -217,24 +205,14 @@ public enum ItemPayload: Hashable, Sendable {
 public struct UserMessageData: Codable, Hashable, Sendable {
     @Lenient public var attachments: [AttachmentRef]
     @Lenient public var voice: Bool
-    /// What the user tagged with `@` (and skills chosen with `$`).
     @Lenient public var mentions: [Mention]
-    /// The id the sending app gave the message, so that its own copy and
-    /// the server's item are one row.
     public var clientId: String?
-    /// The message this one answers.
     public var replyTo: ReplyRef?
-    /// Passages it quotes, each with a comment.
     @Lenient public var quotes: [MessageQuote]
-    /// Set when the message came in through a channel (Telegram, Slack, email).
     public var source: MessageSource?
-    /// The user gave it to a running turn (it started no turn of its own).
     @Lenient public var steered: Bool
-    /// When the user last changed it while it waited.
     public var editedAt: Date?
-    /// The side chat it was asked in, before it moved to the bot's chat.
     public var side: String?
-    /// Only on this device: how far a message that is not sent yet has come.
     public var local: LocalSend?
     public init(attachments: [AttachmentRef] = [], voice: Bool = false, mentions: [Mention] = [], clientId: String? = nil,
                 replyTo: ReplyRef? = nil, quotes: [MessageQuote] = [], source: MessageSource? = nil, steered: Bool = false, editedAt: Date? = nil,
@@ -253,7 +231,6 @@ public struct UserMessageData: Codable, Hashable, Sendable {
 }
 
 extension Item {
-    /// The sending app's id of a user message (nil for other items).
     public var clientId: String? {
         guard kind == .userMessage, case .userMessage(let d) = payload else { return nil }
         return d.clientId
@@ -293,25 +270,17 @@ public struct ToolCallData: Codable, Hashable, Sendable {
     public var server: String?
     public var tool: String?
     public var diff: FileDiff?
-    /// Set when the call is a subagent of the agent's own.
     public var agent: Subagent?
-    /// When it began to run (after an approval) and when it ended.
     public var startedAt: Date?
     public var endedAt: Date?
-    /// It runs, and can be stopped by itself.
     public var canStop: Bool?
-    /// The user stopped it.
     public var stopped: Bool?
-    /// Why the safety check let this step pass; nil when it did not look.
     public var checked: String?
 }
 
-/// A subagent an agent started by itself inside a turn (not a background
-/// task of Acorn), with the steps it took.
 public struct Subagent: Codable, Hashable, Sendable {
     public enum State: String, OpenEnum {
         case running, done, failed, stopped
-        /// It went on after the turn; nobody tells when it ends.
         case detached
         public static var unknownValue: Self { .running }
     }
@@ -329,7 +298,6 @@ public struct Subagent: Codable, Hashable, Sendable {
     public var state: State
     public var prompt: String?
     public var result: String?
-    /// The newest steps; `stepCount` is how many there were.
     @Lenient public var steps: [Step]
     @Lenient public var stepCount: Int
 }
@@ -371,15 +339,12 @@ public struct RoutineRunData: Codable, Hashable, Sendable {
     public var runId: String?
     public var trigger: RunTrigger?
     public var detail: String?
-    /// What the run got after the prompt: the webhook request or the change.
     public var context: String?
-    /// The run has a session of its own next to the chat.
     @Lenient public var beside: Bool
 }
 
 public enum HandoffMode: String, OpenEnum {
     case native, summary, transcript
-    /// Another brain stands in for the bot's own one, and the way back.
     case fallback
     case fallbackEnd = "fallback_end"
     public static var unknownValue: Self { .summary }
@@ -389,7 +354,6 @@ public struct HandoffData: Codable, Hashable, Sendable {
     public var fromBrain: Brain
     public var toBrain: Brain
     public var mode: HandoffMode
-    /// Of a fallback: why, until when, and whether the stand-in costs money per use.
     public var cause: RecoveryCause?
     public var until: Date?
     public var paid: Bool?
@@ -414,10 +378,8 @@ public enum CompactionReason: String, OpenEnum {
 
 public struct CompactionData: Codable, Hashable, Sendable {
     public var reason: CompactionReason
-    /// Tokens of the session, when the brain said so.
     public var before: Int?
     public var after: Int?
-    /// Why it did not work.
     public var error: String?
 }
 
@@ -434,7 +396,6 @@ public struct SystemData: Codable, Hashable, Sendable {
 public struct ErrorData: Codable, Hashable, Sendable {
     public var code: String?
     public var hint: String?
-    /// What can be done about it; nil from an older server and on other errors.
     @Lenient public var recovery: Recovery?
 
     public init(code: String? = nil, hint: String? = nil, recovery: Recovery? = nil) {
@@ -468,13 +429,11 @@ public struct TurnSummaryData: Codable, Hashable, Sendable {
     }
 }
 
-/// `GET /api/threads/{id}/items` response.
 public struct ItemPage: Codable, Hashable, Sendable {
     public var items: [Item]
     @Lenient public var hasMore: Bool
 }
 
-/// `POST /api/threads/{id}/messages` body.
 public struct SendMessageRequest: Codable, Hashable, Sendable {
     public var text: String
     public var attachments: [AttachmentRef]?
@@ -483,10 +442,10 @@ public struct SendMessageRequest: Codable, Hashable, Sendable {
     public var mentions: [Mention]?
     public var replyTo: ReplyTarget?
     public var quotes: [QuoteInput]?
-    /// While the bot works: "queue" (nil), "steer" or "now".
     public var deliver: String?
+    public var pageId: String?
     public init(text: String, attachments: [AttachmentRef]? = nil, voice: Bool? = nil, clientId: String? = nil, mentions: [Mention]? = nil,
-                replyTo: ReplyTarget? = nil, quotes: [QuoteInput]? = nil, deliver: String? = nil) {
+                replyTo: ReplyTarget? = nil, quotes: [QuoteInput]? = nil, deliver: String? = nil, pageId: String? = nil) {
         self.text = text
         self.attachments = attachments
         self.voice = voice
@@ -495,21 +454,18 @@ public struct SendMessageRequest: Codable, Hashable, Sendable {
         self.replyTo = replyTo
         self.quotes = quotes
         self.deliver = deliver
+        self.pageId = pageId
     }
 }
 
-/// The answer to a steer: `steered` (the running turn took it) or `next`
-/// (no turn could take it; it runs next).
 public struct SteerAnswer: Codable, Hashable, Sendable {
     public var outcome: String
     public var item: Item
     public var steered: Bool { outcome == "steered" }
 }
 
-/// `replyTo` of a new message: the server fills in the rest.
 public struct ReplyTarget: Codable, Hashable, Sendable {
     public var itemId: String
-    /// Only this part of the message is quoted.
     public var quote: String?
     public init(itemId: String, quote: String? = nil) {
         self.itemId = itemId

@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
-# Builds a signed Release of the committed HEAD on the Mac and installs it on
-# the paired iPhone (over USB or the same network). Uncommitted work in the
-# checkout is not part of the build. The packages (LiveKit, 2.4 GB) are in
-# build/packages, which install-mac.sh uses too.
-#
-#   apple/Tools/install-iphone.sh
-#
-# Env: ACORN_MAC (ssh name of a Mac with Xcode), ACORN_IPHONE (device identifier; default:
-# the only paired iPhone).
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
-take_install_lock "$@"
-take_slot "$@"
+take_install_lock_then_slot "$@"
 rev="$(git -C "$repo" rev-parse --short HEAD)"
 remote="acorn-build/apps-install" # shared with install-mac.sh
 
@@ -28,7 +18,6 @@ echo "Building $rev for the iPhone"
 send_head "$remote"
 drop_old_modules "$remote/build/dd-ios-rel/Build/Products/Release-iphoneos"
 
-# $1: with the share sheet and the widgets (YES) or without them (NO).
 build() {
   ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH ACORN_IOS_EXTENSIONS=$1; cd ~/$remote && xcodegen generate --quiet"
   ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'xcodebuild -project Acorn.xcodeproj -scheme Acorn-iOS -configuration Release \
@@ -36,7 +25,6 @@ build() {
 }
 out="$(build YES | tee /dev/stderr)"
 if ! grep "BUILD SUCCEEDED" >/dev/null <<<"$out"; then
-  # Only a missing profile may lead to a build without them; a real error must stop here.
   grep -qE "No Accounts|No profiles for|Provisioning profile|requires a provisioning profile" <<<"$out" || exit 1
   echo
   echo "Apple does not know the share sheet and the widgets of the iPhone yet, so this build has none."
@@ -45,7 +33,6 @@ if ! grep "BUILD SUCCEEDED" >/dev/null <<<"$out"; then
   echo
   build NO | tee /dev/stderr | grep "BUILD SUCCEEDED" >/dev/null
 fi
-# A copy without what only a debugger or a compiler needs, signed again with the same rights.
 ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'rm -rf build/slim-ios && mkdir -p build/slim-ios && ditto build/dd-ios-rel/Build/Products/Release-iphoneos/Acorn.app build/slim-ios/Acorn.app \
   && Tools/slim-app.sh build/slim-ios/Acorn.app && Tools/slim-app.sh --sign \"Apple Development\" build/slim-ios/Acorn.app'"
 ssh "$mac" "set -e

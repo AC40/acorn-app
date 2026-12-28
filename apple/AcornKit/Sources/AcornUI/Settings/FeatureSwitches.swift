@@ -1,9 +1,6 @@
 import SwiftUI
 
-// Turning a part of Acorn off: the switch, and what stands where the part was.
-
 extension Feature {
-    /// Name, words, picture and tint are the ones of Settings › Features.
     var shown: AppFeature {
         switch self {
         case .routines: .routines
@@ -16,7 +13,6 @@ extension Feature {
         }
     }
 
-    /// What is gone while it is off.
     var whenOff: String {
         switch self {
         case .routines: String(localized: "Routines are paused and bots can’t create new ones. Chief of Staff keeps running.")
@@ -36,7 +32,6 @@ extension AcornStore {
     func shows(_ section: BotSettingsSection) -> Bool { section != .routines || has(.routines) }
 }
 
-/// The switch of a feature, for all devices and bots.
 struct FeatureSwitch: View {
     var feature: Feature
     @Environment(AcornStore.self) private var store
@@ -50,7 +45,6 @@ struct FeatureSwitch: View {
     }
 }
 
-/// The settings page of a feature: its switch on top, and the rest only while it is on.
 struct FeatureSettings<Content: View>: View {
     var feature: Feature
     @ViewBuilder var content: Content
@@ -70,8 +64,6 @@ struct FeatureSettings<Content: View>: View {
     }
 }
 
-/// The page of a feature that is off: a link or a shortcut can still lead
-/// here. One page or one meeting that a chat links to opens without this gate.
 struct FeatureGate<Content: View>: View {
     var page: LibraryPage
     @ViewBuilder var content: Content

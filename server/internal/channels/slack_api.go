@@ -21,22 +21,18 @@ import (
 	"acorn/internal/domain"
 )
 
-// slackClient calls the Slack Web API (https://docs.slack.dev/apis/web-api)
-// and opens Socket Mode connections. The bot token (xoxb-) does the work;
-// the app token (xapp-) only opens connections.
 type slackClient struct {
 	http     *http.Client
-	base     string // https://slack.com/api
+	base     string
 	botToken string
 	appToken string
 	log      *slog.Logger
 }
 
-// slackError is an error answer of the Web API.
 type slackError struct {
 	Method string
-	Code   string // "invalid_auth"
-	Needed string // the scope that is missing
+	Code   string
+	Needed string
 }
 
 func (e *slackError) Error() string {
@@ -51,12 +47,8 @@ func isSlackError(err error, codes ...string) bool {
 	return errors.As(err, &se) && slices.Contains(codes, se.Code)
 }
 
-// slackLimit is the longest wait after "too many requests" that a call takes.
 const slackLimit = 60 * time.Second
 
-// call posts params as a form, which every method takes, and decodes the
-// answer into out. Values that are not strings go as JSON. When Slack asks
-// Acorn to slow down, it waits and tries again.
 func (c *slackClient) call(ctx context.Context, token, method string, params map[string]any, out any) error {
 	form := url.Values{}
 	for k, v := range params {
@@ -81,7 +73,6 @@ func (c *slackClient) call(ctx context.Context, token, method string, params map
 	}
 }
 
-// post makes one request. wait is set when Slack wants a pause first.
 func (c *slackClient) post(ctx context.Context, token, method string, form url.Values, out any) (wait time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/"+method, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -119,15 +110,13 @@ func (c *slackClient) post(ctx context.Context, token, method string, form url.V
 	return 0, nil
 }
 
-// ofSlack reports whether an address that came from Slack leads to Slack.
-// Tokens and files go nowhere else.
 func (c *slackClient) ofSlack(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
 	}
 	if base, err := url.Parse(c.base); err == nil && base.Scheme == "http" {
-		return u.Host == base.Host // the server of the tests
+		return u.Host == base.Host
 	}
 	host := strings.ToLower(u.Hostname())
 	return (u.Scheme == "https" || u.Scheme == "wss") && (host == "slack.com" || strings.HasSuffix(host, ".slack.com"))
@@ -146,25 +135,30 @@ func (c *slackClient) authTest(ctx context.Context) (slackAuth, error) {
 	return a, err
 }
 
-// openSocket asks for the address of a new Socket Mode connection. It works
-// once and holds a ticket, so it stays out of logs.
-func (c *slackClient) openSocket(ctx context.Context) (string, error) {
+type ticketURL struct{ withTicket string }
+
+func (u ticketURL) String() string {
+	host, _, _ := strings.Cut(u.withTicket, "?")
+	return host
+}
+
+func (c *slackClient) openSocket(ctx context.Context) (ticketURL, error) {
 	var r struct {
 		URL string `json:"url"`
 	}
 	if err := c.call(ctx, c.appToken, "apps.connections.open", nil, &r); err != nil {
-		return "", err
+		return ticketURL{}, err
 	}
 	if !c.ofSlack(r.URL) {
-		return "", errors.New("Slack gave an address that is not its own")
+		return ticketURL{}, errors.New("Slack gave an address that is not its own")
 	}
-	return r.URL, nil
+	return ticketURL{r.URL}, nil
 }
 
-func (c *slackClient) dial(ctx context.Context, address string) (*websocket.Conn, error) {
+func (c *slackClient) dial(ctx context.Context, to ticketURL) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPClient: c.http})
+	conn, _, err := websocket.Dial(ctx, to.withTicket, &websocket.DialOptions{HTTPClient: c.http})
 	if err != nil {
 		return nil, withoutAddress(err)
 	}
@@ -172,8 +166,6 @@ func (c *slackClient) dial(ctx context.Context, address string) (*websocket.Conn
 	return conn, nil
 }
 
-// withoutAddress takes the address out of the error of a request. It can hold a
-// ticket, and errors are shown in the apps.
 func withoutAddress(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
@@ -182,7 +174,6 @@ func withoutAddress(err error) error {
 	return err
 }
 
-// slackTo are the parameters that name a chat, and the thread the user wrote in.
 func slackTo(to place) map[string]any {
 	m := map[string]any{"channel": to.Chat}
 	if to.Thread != "" {
@@ -191,7 +182,6 @@ func slackTo(to place) map[string]any {
 	return m
 }
 
-// slackEscape makes text literal: these three signs start markup in Slack.
 var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 func (c *slackClient) say(ctx context.Context, to place, text string) error {
@@ -206,8 +196,6 @@ const (
 	slackPlain    = 3500
 )
 
-// sendMarkdown sends Markdown, which Slack formats itself. A part it cannot
-// show goes out as plain text.
 func (c *slackClient) sendMarkdown(ctx context.Context, to place, md string) error {
 	for _, part := range splitMarkdown(md, slackMarkdown) {
 		_, err := c.send(ctx, to, domain.Truncate(part, slackPlain), []any{map[string]any{"type": "markdown", "text": part}})
@@ -247,14 +235,11 @@ func (c *slackClient) sendCard(ctx context.Context, to place, card *card) (place
 	return c.send(ctx, to, card.text(), append(richBlocks(card), slackButtons(card.buttons)...))
 }
 
-// closeCard puts card in place of a card, without buttons.
 func (c *slackClient) closeCard(ctx context.Context, at place, card *card) error {
 	return c.call(ctx, c.botToken, "chat.update",
 		map[string]any{"channel": at.Chat, "ts": at.Message, "text": slackEscape.Replace(card.text()), "blocks": richBlocks(card)}, nil)
 }
 
-// seen puts the eyes on a message while the bot works on it, or takes them
-// away.
 func (c *slackClient) seen(ctx context.Context, at place, on bool) error {
 	method := "reactions.remove"
 	if on {
@@ -263,19 +248,14 @@ func (c *slackClient) seen(ctx context.Context, at place, on bool) error {
 	return c.call(ctx, c.botToken, method, map[string]any{"channel": at.Chat, "timestamp": at.Message, "name": "eyes"}, nil)
 }
 
-// history returns the messages of a direct message after oldest. Slack leaves
-// out what was written in threads.
 func (c *slackClient) history(ctx context.Context, channel, oldest string) ([]slackMessage, error) {
 	return c.messages(ctx, "conversations.history", map[string]any{"channel": channel, "oldest": oldest})
 }
 
-// replies returns the messages of a thread after oldest. Slack may add the one
-// that the thread begins with.
 func (c *slackClient) replies(ctx context.Context, channel, thread, oldest string) ([]slackMessage, error) {
 	return c.messages(ctx, "conversations.replies", map[string]any{"channel": channel, "ts": thread, "oldest": oldest})
 }
 
-// messages reads all pages of a list of messages.
 func (c *slackClient) messages(ctx context.Context, method string, params map[string]any) (out []slackMessage, err error) {
 	params["limit"] = "200"
 	for {
@@ -296,10 +276,8 @@ func (c *slackClient) messages(ctx context.Context, method string, params map[st
 	}
 }
 
-// slackFileTime is how long one file may take.
 const slackFileTime = 10 * time.Minute
 
-// fileHTTP is a client for files: more time, and no way to another address.
 func (c *slackClient) fileHTTP() *http.Client {
 	h := *c.http
 	h.Timeout = slackFileTime
@@ -307,7 +285,6 @@ func (c *slackClient) fileHTTP() *http.Client {
 	return &h
 }
 
-// maxSlackFile is the largest file taken from a message, as in Telegram.
 const maxSlackFile = 20 << 20
 
 func (c *slackClient) download(ctx context.Context, address string) ([]byte, error) {
@@ -335,8 +312,6 @@ func (c *slackClient) download(ctx context.Context, address string) ([]byte, err
 	return b, err
 }
 
-// upload puts a file into Slack and returns its id. Nobody sees it before it is
-// shared.
 func (c *slackClient) upload(ctx context.Context, name, path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -382,7 +357,6 @@ type slackShared struct {
 	Title string `json:"title"`
 }
 
-// sendFiles shows files in a direct message.
 func (c *slackClient) sendFiles(ctx context.Context, to place, files []domain.Upload, comment string) (failed []string) {
 	var sent []slackShared
 	var names []string
@@ -411,22 +385,17 @@ func (c *slackClient) sendFiles(ctx context.Context, to place, files []domain.Up
 	return failed
 }
 
-// --- what comes in ---
-
-// slackEnvelope is one frame of a Socket Mode connection.
 type slackEnvelope struct {
-	Type       string          `json:"type"` // hello | events_api | interactive | disconnect
-	EnvelopeID string          `json:"envelope_id"`
-	Payload    json.RawMessage `json:"payload"`
-	Reason     string          `json:"reason"`
-	// Connections are those that the app has now, this one included.
-	Connections int `json:"num_connections"`
+	Type        string          `json:"type"`
+	EnvelopeID  string          `json:"envelope_id"`
+	Payload     json.RawMessage `json:"payload"`
+	Reason      string          `json:"reason"`
+	Connections int             `json:"num_connections"`
 	Info        struct {
 		AppID string `json:"app_id"`
 	} `json:"connection_info"`
 }
 
-// slackMessage is a message event, or a message of the history.
 type slackMessage struct {
 	Type        string      `json:"type"`
 	Subtype     string      `json:"subtype"`
@@ -437,9 +406,8 @@ type slackMessage struct {
 	Text        string      `json:"text"`
 	TS          string      `json:"ts"`
 	ThreadTS    string      `json:"thread_ts"`
-	LatestReply string      `json:"latest_reply"` // of the thread that begins here
+	LatestReply string      `json:"latest_reply"`
 	Files       []slackFile `json:"files"`
-	// Attachments are messages of others that the user shares, and previews.
 	Attachments []struct {
 		IsShare    bool   `json:"is_share"`
 		AuthorName string `json:"author_name"`
@@ -448,7 +416,6 @@ type slackMessage struct {
 	} `json:"attachments"`
 }
 
-// place is where the message stands.
 func (m slackMessage) place() place {
 	return place{Chat: m.Channel, Thread: m.ThreadTS, Message: m.TS}
 }
@@ -463,7 +430,6 @@ type slackFile struct {
 	Download   string `json:"url_private_download"`
 }
 
-// slackPress is a press on a button (a block_actions payload).
 type slackPress struct {
 	Type string `json:"type"`
 	User struct {

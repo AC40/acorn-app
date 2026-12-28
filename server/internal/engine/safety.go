@@ -12,17 +12,8 @@ import (
 	"acorn/internal/outside"
 )
 
-// The engine's half of the safety check (approvals/check.go): it knows what
-// a turn works on and whose words that are, sees the bots' own web tools, and
-// runs the reviewer.
-
-// --- what a turn works on ---
-
-// routineRunes is how much of the prompt of a routine the check gets.
 const routineRunes = 3000
 
-// TurnInfo describes a turn for the safety check. Without a turn it goes by
-// the thread: a command that runs as a background task has no turn.
 func (e *Engine) TurnInfo(ctx context.Context, botID, turnID, threadID string) approvals.TurnInfo {
 	info := approvals.TurnInfo{Session: domain.ChatSession(botID)}
 	bot, err := e.Store.Bot(ctx, botID)
@@ -72,7 +63,6 @@ func (e *Engine) TurnInfo(ctx context.Context, botID, turnID, threadID string) a
 	}
 	var before []string
 	if a.Kind == domain.SessionSide {
-		// It starts from the chat, and has a thread of its own.
 		before = e.evidence.UserSaid(ctx, thread)
 		if r, err := e.Store.Side(ctx, a.ID); err == nil {
 			thread = r.ThreadID
@@ -83,15 +73,13 @@ func (e *Engine) TurnInfo(ctx context.Context, botID, turnID, threadID string) a
 	return info
 }
 
-// describeTask fills in the job of a background task and what the user wrote
-// where it was started.
 func (e *Engine) describeTask(ctx context.Context, info *approvals.TurnInfo, t domain.Task) {
 	info.Job, info.JobFrom = t.Prompt, approvals.JobOfBot
 	e.evidence.Thread(ctx, info, t.ThreadID)
 	if t.Kind == domain.TaskCommand {
 		info.Job = "Run this command in the background: " + t.Prompt
 	}
-	if t.StartedBy == "user" {
+	if e.userWroteTask(ctx, t) {
 		info.JobFrom = approvals.JobOfUser
 	}
 	if t.Origin.RoutineID != "" {
@@ -113,9 +101,19 @@ func (e *Engine) describeTask(ctx context.Context, info *approvals.TurnInfo, t d
 	info.UserSaid = append(info.UserSaid, e.evidence.UserSaid(ctx, t.ThreadID)...)
 }
 
-// routineFrom says whose words the prompt of a routine is. One that a bot
-// made after it had read text of others is that bot's: the check or the user
-// let it pass, but an address in it is none that the user wrote.
+func (e *Engine) userWroteTask(ctx context.Context, t domain.Task) bool {
+	if t.StartedBy != "user" {
+		return false
+	}
+	if t.Kind == domain.TaskCommand {
+		return true
+	}
+	items, err := e.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, 200)
+	return err == nil && slices.ContainsFunc(items, func(it domain.Item) bool {
+		return domain.Deref(it.Text) == t.Prompt && !userData(it).Prepared
+	})
+}
+
 func (e *Engine) routineFrom(ctx context.Context, r domain.Routine) string {
 	if r.CreatedBy == domain.CreatedByBot && e.Approvals.Marked(ctx, domain.PromptSession(r.ID)) {
 		return approvals.JobOfBot
@@ -137,22 +135,17 @@ func (e *Engine) actorOfTurn(turnID string) *actor {
 	return nil
 }
 
-// --- what a session reads ---
-
-// markInput marks a session whose turn starts with text of other people, or
-// with the words of a session that has read some.
 func (a *actor) markInput(ctx context.Context, bot domain.Bot, in *input, turnID string) {
 	s := a.e.Approvals
 	mark := func(kind, label string, senders ...string) {
 		s.MarkSession(ctx, a.Session, outside.Source{Kind: kind, Label: label, Senders: senders, BotID: bot.ID, TurnID: turnID})
 	}
 	if a.RoutineID() != "" && a.rt == nil && in.kind == domain.TurnByRoutine && in.again == nil {
-		s.ClearMarks(ctx, a.Session) // the run starts with an empty memory
+		s.ClearMarksOfEmptySession(ctx, a.Session)
 	}
-	// Each turn, because a mark ends and the prompt stays.
 	by, err := a.e.Memory.Others(ctx, bot.ID)
 	if err != nil {
-		by = []string{"others"} // the safe side
+		by = []string{"others"}
 	}
 	for _, who := range by {
 		mark("memory", "What it remembers from "+who)
@@ -161,7 +154,7 @@ func (a *actor) markInput(ctx context.Context, bot domain.Bot, in *input, turnID
 		a.markAgain(ctx, bot, in.again.Turns, mark)
 	}
 	if a.isFront() && a.rt == nil {
-		s.ClearMarks(ctx, a.Session) // it starts anew; the chat has kept its marks
+		s.ClearMarksOfEmptySession(ctx, a.Session)
 	}
 	if a.Kind == domain.SessionSide || a.isFront() {
 		a.markSideQuestion(ctx, bot)
@@ -198,10 +191,9 @@ func (a *actor) markInput(ctx context.Context, bot domain.Bot, in *input, turnID
 		}
 	}
 	if a.GroupID() != "" {
-		// It reads what the other members wrote in the group.
 		g, err := a.e.Store.Group(ctx, a.GroupID())
 		if err != nil {
-			mark("other", "What the group wrote") // the safe side
+			mark("other", "What the group wrote")
 		}
 		for _, m := range g.MemberIDs {
 			s.PassMarks(ctx, domain.GroupSession(m, g.ID), a.Session, bot.ID)
@@ -209,17 +201,12 @@ func (a *actor) markInput(ctx context.Context, bot domain.Bot, in *input, turnID
 	}
 }
 
-// markRead marks a session for the message itself: a mail, a file, a text
-// that the user only passed on with a button. It also covers a message that
-// joins a running turn.
 func (a *actor) markRead(ctx context.Context, bot domain.Bot, in *input, turnID string) {
 	s := a.e.Approvals
 	mark := func(kind, label string, senders ...string) {
 		s.MarkSession(ctx, a.Session, outside.Source{Kind: kind, Label: label, Senders: senders, BotID: bot.ID, TurnID: turnID})
 	}
 	if in.source != nil && in.source.Kind == domain.SourceEmail {
-		// Without an address it is still a sender: else the others that the
-		// session has read would pass for the only ones.
 		mark("mail", "", firstOf(in.source.FromAddress, "somebody unknown"))
 	}
 	if in.others != "" {
@@ -232,9 +219,6 @@ func (a *actor) markRead(ctx context.Context, bot domain.Bot, in *input, turnID 
 	}
 }
 
-// markTranscript marks a session that starts with what stands in a thread:
-// the marks of its own come with it, but a run beside the chat that still
-// works, or one that broke off, has written there too.
 func (a *actor) markTranscript(ctx context.Context, bot domain.Bot) {
 	for _, b := range a.e.besideActors(bot.ID) {
 		a.e.Approvals.PassMarks(ctx, b.Session, a.Session, bot.ID)
@@ -260,16 +244,14 @@ func (h *turnHost) markTool(d domain.ToolCallData, turnOver bool) {
 	h.a.markOutside(d, h.turnID, h.marked)
 }
 
-// markOutside marks the session with what a call read. seen (may be nil) are
-// the sources that are noted already.
 func (a *actor) markOutside(d domain.ToolCallData, turnID string, seen map[string]bool) {
 	s := a.e.Approvals
 	if domain.Deref(d.Server) != "" {
-		return // Acorn's tools and the connections mark for themselves
+		return
 	}
 	sources := evidence.SourcesOf(d)
 	if bot, err := a.e.Store.Bot(a.ctx, a.BotID); err != nil {
-		sources = append(sources, outside.Source{Kind: "file", Label: "A file it read"}) // the safe side
+		sources = append(sources, outside.Source{Kind: "file", Label: "A file it read"})
 	} else {
 		sources = append(sources, a.e.evidence.FilesOf(a.ctx, bot, d).Sources()...)
 	}
@@ -285,7 +267,6 @@ func (a *actor) markOutside(d domain.ToolCallData, turnID string, seen map[strin
 	}
 }
 
-// ReviewAllowed notes at the step in the thread why the safety check let it pass.
 func (e *Engine) ReviewAllowed(req approvals.Request, rev domain.ApprovalReview) {
 	a := e.actorOfTurn(req.TurnID)
 	if a == nil {
@@ -311,16 +292,12 @@ func (e *Engine) ReviewAllowed(req approvals.Request, rev domain.ApprovalReview)
 		same := req.Tool != "" && domain.Deref(d.Tool) == req.Tool || req.Tool == "" && (d.Subject() == req.Preview || d.Title == req.Title)
 		if same {
 			c.data.Checked = rev.Reason
-			h.save(c)
+			h.saveLocked(c)
 			return
 		}
 	}
 }
 
-// --- what the user hears ---
-
-// ReviewBlocked tells the user that the check stopped something, when nobody may
-// be looking: in the chat they see the card.
 func (e *Engine) ReviewBlocked(r domain.ApprovalRequest) {
 	bot, err := e.Store.Bot(context.Background(), r.BotID)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,10 +25,6 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// crew is a fake brain for a bot and its tasks. The main session starts the
-// specs it finds under the word in the user's message and otherwise says
-// "main: <prompt>". A task does what its prompt says: WAIT blocks until the
-// gate opens, FAIL breaks, ASK asks for permission, else it answers.
 type crew struct {
 	eng   *engine.Engine
 	specs map[string]engine.TaskStart
@@ -36,8 +33,8 @@ type crew struct {
 	gate    chan struct{}
 	running int
 	peak    int
-	main    []string // prompts of main sessions
-	tasks   []string // prompts of task sessions
+	main    []string
+	tasks   []string
 }
 
 func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -74,7 +71,7 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 		}
 		if strings.Contains(text, "tasks have ended") {
 			if strings.Contains(text, "SLOWREAD") {
-				<-ctx.Done() // ends well at the moment the server stops
+				<-ctx.Done()
 			}
 			return say("collected")
 		}
@@ -103,7 +100,7 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 		return say("did it after the late yes")
 	case strings.Contains(text, "expired before I could answer"):
 		return say("asked once more")
-	case strings.Contains(text, "GIVEUP"): // the agent does not wait for the answer
+	case strings.Contains(text, "GIVEUP"):
 		askAndGiveUp(ctx, c.eng.Store, r)
 		return say("gave up")
 	case strings.Contains(text, "ASK"):
@@ -113,7 +110,6 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 			return runtime.TurnResult{StopReason: runtime.StopCancelled}, nil
 		}
 		return say("permission " + d.OptionID)
-	// A task that waited goes on waiting when its session is resumed.
 	case (strings.Contains(text, "WAIT") || strings.Contains(text, "server restarted while you worked")) && !strings.Contains(text, "HURRY"):
 		select {
 		case <-gate:
@@ -146,7 +142,7 @@ func (c *crew) mains() []string {
 type taskEnv struct {
 	*env
 	crew *crew
-	dir  string // of all servers after each other
+	dir  string
 	bus  *events.Bus
 }
 
@@ -160,7 +156,6 @@ func newTaskEnv(t *testing.T, specs map[string]engine.TaskStart, sink engine.Rou
 	return te
 }
 
-// start opens the server on te.dir; a second call is a restart.
 func (te *taskEnv) start(t *testing.T, sink engine.RoutineSink) {
 	t.Helper()
 	ctx := context.Background()
@@ -207,7 +202,6 @@ func (te *taskEnv) states(b domain.Bot) string {
 	return strings.Join(s, ",")
 }
 
-// woken returns the prompts in which the bot read results.
 func (te *taskEnv) woken() []string {
 	var out []string
 	for _, p := range te.crew.mains() {
@@ -218,7 +212,6 @@ func (te *taskEnv) woken() []string {
 	return out
 }
 
-// settle waits until nothing more happens by itself.
 func (te *taskEnv) settle() {
 	te.t.Helper()
 	ctx, cancel := context.WithTimeout(te.ctx, 30*time.Second)
@@ -242,7 +235,6 @@ func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
 	b := te.bot("ada", taskPerms)
 	te.say(b, "please split")
 	te.waitFor("two running, one failed", func() bool { return te.states(b) == "running,running,failed" })
-	// The bot stays free to talk, and knows what runs.
 	te.say(b, "how are you?")
 	te.waitFor("answer", func() bool { return len(te.crew.mains()) == 2 })
 	if p := te.crew.mains()[1]; !strings.Contains(p, "Your background tasks that run now") || !strings.Contains(p, "Job 1") {
@@ -263,7 +255,6 @@ func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
 			t.Errorf("results miss %q:\n%s", want, w[0])
 		}
 	}
-	// The chat has one card, one results marker, and no steps of the tasks.
 	items := te.items(b)
 	if count(items, domain.KindTasks) != 1 || count(items, domain.KindTaskResults) != 1 || count(items, domain.KindToolCall) != 0 {
 		t.Fatalf("chat %v", kinds(items))
@@ -272,7 +263,6 @@ func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
 	if ts[0].Steps == 0 || ts[0].Activity != "Look around" || domain.Deref(ts[0].Result) != "result of alpha WAIT" || ts[0].DeliveredAt == nil {
 		t.Fatalf("task %+v", ts[0])
 	}
-	// Their agent processes are closed.
 	te.waitFor("closed", func() bool {
 		for _, r := range te.fake.Runtimes() {
 			if fakeruntime.SessionOf(r.Config()).TaskID() != "" && !r.Closed() {
@@ -283,8 +273,6 @@ func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
 	})
 }
 
-// Tasks that end before the turn that started them: the marker still stands
-// where the bot reads the results, not above what it said before.
 func TestResultsMarkerStandsWhereTheyAreRead(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("alpha", "beta")}}, nil)
@@ -392,7 +380,6 @@ func TestStopTasks(t *testing.T) {
 	if len(te.crew.jobs()) != 4 {
 		t.Fatalf("a queued task ran: %d", len(te.crew.jobs()))
 	}
-	// The bot is told with the next message, once.
 	te.say(b, "hello")
 	te.waitFor("told", func() bool { m := te.crew.mains(); return strings.Contains(m[len(m)-1], `stoppedBy="user"`) })
 	te.say(b, "hello again")
@@ -439,7 +426,6 @@ func TestRedirectRunningTask(t *testing.T) {
 				t.Fatalf("%d turns", n)
 			}
 			te.waitFor("wake", func() bool { return len(te.woken()) == 1 })
-			// The bot learns why the result is not what it asked for.
 			if w := te.woken()[0]; !strings.Contains(w, "wrote to it themselves") || strings.Index(w, "> HURRY, only the first part") > strings.Index(w, "<task ") {
 				t.Fatalf("wake %q", w)
 			}
@@ -447,8 +433,6 @@ func TestRedirectRunningTask(t *testing.T) {
 	}
 }
 
-// The agent has the message and ends its turn before it answers that it has
-// it: the task must end, and the bot must learn what the user wrote.
 func TestRedirectAnsweredAfterTheTurn(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
@@ -482,7 +466,6 @@ func TestMoreWorkForAnEndedTask(t *testing.T) {
 	if w := te.woken()[1]; !strings.Contains(w, "result of and the second half") {
 		t.Fatalf("wake %q", w)
 	}
-	// When the user writes in the task, the answer is there for them: no wake.
 	te.waitFor("idle", func() bool { return te.idle(b) })
 	if _, err := te.eng.MessageTask(te.ctx, "", id, engine.MessageInput{Text: "user asks"}); err != nil {
 		t.Fatal(err)
@@ -547,7 +530,6 @@ func TestResultsThatWaitedSurviveARestart(t *testing.T) {
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
 	te.waitFor("running", func() bool { return te.crew.busy() == 1 })
-	// The task ended, but the server stopped before the bot read it.
 	task := te.all(b)[0]
 	te.eng.Stop()
 	now := domain.Now()
@@ -604,7 +586,6 @@ func TestCommandThatWaitedForApprovalAsksAgainAfterARestart(t *testing.T) {
 	te.say(b, "split")
 	te.waitFor("waiting", func() bool { return te.states(b) == "waiting" && te.idle(b) })
 	first := *te.all(b)[0].ApprovalID
-	// More restarts than a task that works survives: it did nothing wrong.
 	for range 5 {
 		te.restart(nil)
 		te.waitFor("waiting again", func() bool { return te.states(b) == "waiting" })
@@ -660,7 +641,6 @@ func TestRoutineRunWaitsForItsTasks(t *testing.T) {
 	if _, n := s.last(); n != 0 {
 		t.Fatal("the run ended before its tasks")
 	}
-	// A restart does not lose the debt.
 	te.restart(s)
 	te.waitFor("running again", func() bool { return te.crew.busy() == 2 })
 	te.crew.open()
@@ -729,7 +709,6 @@ func TestTaskForAnotherBot(t *testing.T) {
 			t.Fatalf("session of %s", c.BotID)
 		}
 	}
-	// A bot that may not message bots cannot hand out work.
 	c := te.bot("cy", domain.BotPermissions{})
 	if _, err := te.eng.StartTasks(te.ctx, engine.TaskStart{OwnerID: c.ID, Specs: []domain.TaskSpec{{Prompt: "x", Bot: "bob"}}}); !errors.Is(err, engine.ErrBadTask) {
 		t.Fatalf("err %v", err)
@@ -853,7 +832,6 @@ func TestCommandTask(t *testing.T) {
 	}
 }
 
-// The clients drop an event that is older than what they have.
 func TestTaskEventsNeverLookOlder(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "Count", Command: "for i in 1 2 3; do echo step $i; sleep 1.1; done"}}}}, nil)
@@ -932,8 +910,6 @@ func TestDeleteTask(t *testing.T) {
 	te.waitFor("wake for the other", func() bool { return len(te.woken()) == 1 })
 }
 
-// An app that got no answer sends its message again: the task gets it once,
-// with the quotes in it.
 func TestTaskMessageComesOnceWithItsQuotes(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a")}}, nil)
@@ -957,7 +933,6 @@ func TestTaskMessageComesOnceWithItsQuotes(t *testing.T) {
 	if len(jobs) != 2 || !strings.Contains(jobs[1], "walk 4 km") || !strings.Contains(jobs[1], "too far") {
 		t.Fatalf("turns %q", jobs)
 	}
-	// A comment on a quote alone is a message too; nothing at all is not.
 	if _, err := te.eng.MessageTask(te.ctx, "", task.ID, engine.MessageInput{Quotes: m.Quotes}); err != nil {
 		t.Fatal(err)
 	}
@@ -966,7 +941,6 @@ func TestTaskMessageComesOnceWithItsQuotes(t *testing.T) {
 	}
 }
 
-// A turn that failed told nobody anything: the next one hears of the task.
 func TestEndedTaskIsToldAgainAfterAFailedTurn(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, nil, nil)
@@ -996,8 +970,6 @@ func TestEndedTaskIsToldAgainAfterAFailedTurn(t *testing.T) {
 	}
 }
 
-// The user gives a task more work while the bot is in the turn that was told of
-// its first result. The second result is news for the next turn.
 func TestSecondResultDuringATurnIsToldToTheNextOne(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, nil, nil)
@@ -1032,8 +1004,6 @@ func TestAWholeResultIsNotCalledCut(t *testing.T) {
 	}
 }
 
-// What is not in the store never reaches the task, so nobody may hear that
-// it was sent.
 func TestTaskMessageThatCannotBeSavedIsAnError(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, nil, nil)
@@ -1058,8 +1028,6 @@ func TestTaskMessageThatCannotBeSavedIsAnError(t *testing.T) {
 	}
 }
 
-// A task whose messages cannot be read does not go on with a story about a
-// restart that never was.
 func TestTaskWhoseMessagesCannotBeReadFails(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, nil, nil)
@@ -1076,5 +1044,48 @@ func TestTaskWhoseMessagesCannotBeReadFails(t *testing.T) {
 	te.waitFor("ended", func() bool { return te.states(b) == "failed" || len(te.crew.jobs()) > 1 })
 	if jobs := te.crew.jobs(); len(jobs) != 1 {
 		t.Fatalf("it ran with %q", jobs[1])
+	}
+}
+
+type lockedLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func TestTheLogSaysThatWorkRunsAndNeverWhatItIs(t *testing.T) {
+	t.Parallel()
+	log := &lockedLog{}
+	script := func(_ context.Context, r *fakeruntime.Runtime, _ runtime.PromptRequest) (runtime.TurnResult, error) {
+		r.Say("XYZZY answer")
+		return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: "XYZZY answer"}, nil
+	}
+	e := newEnvWith(t, script, nil, func(_ string, d *engine.Deps) {
+		d.Log = slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
+	b := e.bot("ada", taskPerms)
+	e.talk(b, "XYZZY question")
+	if _, err := e.eng.StartTasks(e.ctx, engine.TaskStart{OwnerID: b.ID, Specs: []domain.TaskSpec{{Title: "XYZZY title", Prompt: "XYZZY prompt"}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor("the end of the task in the log", func() bool { return strings.Contains(log.String(), "engine: task ended") })
+	for _, want := range []string{"engine: turn started", "engine: turn ended", "engine: task started"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the log misses %q", want)
+		}
+	}
+	if strings.Contains(log.String(), "XYZZY") {
+		t.Errorf("the log holds what the work is about:\n%s", log)
 	}
 }

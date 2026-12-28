@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -14,18 +15,15 @@ import (
 	"acorn/internal/domain"
 )
 
-// fakePlace is another place that a test holds in its hands. Like a real
-// one, its connection ends with the context it was opened with.
 type fakePlace struct {
 	ctx   context.Context
 	files map[string][]byte
-	stop  string        // the call that never comes back: "sign in", "list", "read"
-	put   chan struct{} // closed when a file begins to come
-	held  chan struct{} // a file comes in once it is closed
+	stop  string
+	put   chan struct{}
+	held  chan struct{}
 	fails map[string]error
 }
 
-// at makes the service copy to p.
 func (p *fakePlace) at(e *env) {
 	e.connect = func(ctx context.Context, _ offsiteTarget) (offsitePlace, string, error) {
 		p.ctx = ctx
@@ -81,8 +79,6 @@ func (p *fakePlace) List(context.Context) ([]Copy, error) {
 func (p *fakePlace) Delete(_ context.Context, name string) error { delete(p.files, name); return nil }
 func (p *fakePlace) Close() error                                { return nil }
 
-// A file that could not be read back may be good. Only one that was read and
-// is something else goes.
 func TestOffsiteFaultOnTheWayDeletesNoCopy(t *testing.T) {
 	t.Parallel()
 	b := newS3Box(t)
@@ -151,7 +147,6 @@ func TestOffsiteStallEndsTheJob(t *testing.T) {
 	}
 }
 
-// fakeBox is only the settings of a place; a fakePlace answers for it.
 type fakeBox struct{ *s3Box }
 
 func newFakeBox() fakeBox { return fakeBox{} }
@@ -166,7 +161,6 @@ func heldPlace(e *env) *fakePlace {
 	return p
 }
 
-// What came of the old place says nothing about the new one.
 func TestOffsiteMoveDuringACopy(t *testing.T) {
 	t.Parallel()
 	for name, move := range map[string]OffsitePatch{
@@ -192,7 +186,6 @@ func TestOffsiteMoveDuringACopy(t *testing.T) {
 	}
 }
 
-// A copy can end in the moment between the change and its cancel.
 func TestOffsiteCopyEndsAfterTheMove(t *testing.T) {
 	t.Parallel()
 	e := offsiteEnv(t, newFakeBox())
@@ -242,8 +235,6 @@ func TestOffsiteCopyThatWasCancelled(t *testing.T) {
 	}
 }
 
-// With the defaults in place of what cannot be read, the next change would
-// lose the settings, the key of the server and the id in the names.
 func TestOffsiteUnreadableSettingsStay(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{offsiteKey, offsiteStateKey} {
@@ -269,7 +260,6 @@ func TestOffsiteUnreadableSettingsStay(t *testing.T) {
 	}
 }
 
-// With a lost key of the vault, the page is where the user puts a backup back.
 func TestOffsiteSecretsThatDoNotOpen(t *testing.T) {
 	t.Parallel()
 	e := offsiteEnv(t, newFakeBox())
@@ -299,7 +289,6 @@ func TestOffsiteTestLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-// The state as servers of today have it stored.
 func TestOffsiteStateOfAnOlderVersion(t *testing.T) {
 	t.Parallel()
 	e := offsiteEnv(t, newFakeBox())
@@ -323,7 +312,7 @@ func TestTheLastBackupIsOneThatEnded(t *testing.T) {
 		return o
 	}
 	room := e.Disk
-	e.Disk = func(dir string) (Disk, error) { e.Cancel(); return room(dir) } // while the backup is made
+	e.Disk = func(dir string) (Disk, error) { e.Cancel(); return room(dir) }
 	if _, err := e.Make(t.Context()); !errors.Is(err, context.Canceled) || last() != nil {
 		t.Fatalf("%v: %+v", err, last())
 	}
@@ -335,4 +324,49 @@ func TestTheLastBackupIsOneThatEnded(t *testing.T) {
 	if o := last(); o.Kind != JobBackup || !o.OK {
 		t.Fatalf("%+v", o)
 	}
+}
+
+type spoilingPlace struct {
+	*fakePlace
+	err error
+}
+
+func (p spoilingPlace) Get(context.Context, string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("something else")), nil
+}
+
+func (p spoilingPlace) Delete(context.Context, string) error { return p.err }
+
+func TestTheLogDoesNotNameTheServerOfTheCopies(t *testing.T) {
+	t.Parallel()
+	secret := errors.New("box.home.test refused the user kim")
+	e := offsiteEnv(t, newFakeBox())
+	var log bytes.Buffer
+	e.Log = slog.New(slog.NewTextHandler(&log, nil))
+	said := func(want string) {
+		t.Helper()
+		if s := log.String(); strings.Contains(s, "home.test") || !strings.Contains(s, want) {
+			t.Errorf("want %q in\n%s", want, s)
+		}
+		log.Reset()
+	}
+	p := &fakePlace{files: map[string][]byte{}}
+	e.connect = func(context.Context, offsiteTarget) (offsitePlace, string, error) {
+		return spoilingPlace{p, secret}, "", nil
+	}
+	e.day()
+	e.idle(t)
+	said(`remove a damaged copy" id=`)
+	p.fails = map[string]error{"sign in": secret}
+	p.at(e)
+	if err := e.CopyNow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t)
+	said("copy to the other place")
+	if err := e.Fetch(t.Context(), nameOfCopy("0a1b2c3d", e.now)); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t)
+	said("fetch a copy")
 }

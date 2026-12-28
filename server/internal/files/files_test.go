@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// ada makes a home and returns its root, its folder and a folder that the bot
-// must not reach, with a file in it.
 func ada(t *testing.T) (m *Manager, root Root, home, outside string) {
 	t.Helper()
 	m = New(t.TempDir())
@@ -57,7 +55,6 @@ func TestWriteAndOpen(t *testing.T) {
 	if b, _ := io.ReadAll(f); string(b) != "hi" {
 		t.Errorf("read %q", b)
 	}
-	// Through the shared link it lands in the folder of all bots.
 	write(t, root, "shared/report.txt", "r")
 	if got(t, filepath.Join(m.SharedDir(), "report.txt")) != "r" {
 		t.Error("not in the shared folder")
@@ -106,7 +103,6 @@ func TestPathsStayInTheHome(t *testing.T) {
 	if _, err := root.List("evil"); !errors.Is(err, ErrOutside) {
 		t.Errorf("list: %v", err)
 	}
-	// An absolute link inside the home is a link like any other.
 	write(t, root, "a/b.txt", "b")
 	link(t, filepath.Join(home, "a"), filepath.Join(home, "to-a"))
 	if f, _, err := root.Open("to-a/b.txt"); err != nil {
@@ -116,8 +112,6 @@ func TestPathsStayInTheHome(t *testing.T) {
 	}
 }
 
-// A bot can swap a file or a folder for a link while the server works on it:
-// after the path was checked and before it is used.
 func TestSwappedLinkLeadsNowhere(t *testing.T) {
 	_, root, home, outside := ada(t)
 	put(t, filepath.Join(home, "x", "secret"), "mine")
@@ -240,14 +234,12 @@ func TestDelete(t *testing.T) {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
-	// A link goes, what it leads to stays.
 	if err := root.Delete("ext"); err != nil {
 		t.Error(err)
 	}
 	if des, _ := os.ReadDir(outside); len(des) != 2 {
 		t.Errorf("outside: %v", des)
 	}
-	// Package caches have folders that cannot be written to.
 	cache := filepath.Join(home, "notes", "cache")
 	put(t, filepath.Join(cache, "x"), "x")
 	if err := os.Chmod(cache, 0o555); err != nil {
@@ -261,7 +253,6 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-// Two sessions of a new bot may start at the same moment.
 func TestEnsureHomeAtTheSameTime(t *testing.T) {
 	m := New(t.TempDir())
 	for i := range 100 {
@@ -390,7 +381,6 @@ func TestArchiveComesBackOrGoes(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(m.HomeDir("ada-2"), "notes.txt")); string(b) != "hi" {
 		t.Fatal("file did not come back")
 	}
-	// For good: read-only folders go, the shared folder behind the link stays.
 	ro := filepath.Join(m.HomeDir("ada-2"), "cache", "deep")
 	if err := os.MkdirAll(ro, 0o755); err != nil {
 		t.Fatal(err)

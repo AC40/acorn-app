@@ -12,17 +12,9 @@ import (
 	"acorn/internal/store"
 )
 
-// A leftover is a bot at the joiner that no open meeting follows any more: of
-// a call that was cancelled, deleted, or is saved here. It must leave, and
-// its data there must go. The list is stored and worked on until the joiner
-// confirms, so neither a restart nor a joiner that is away leaves a bot in a
-// call.
 type leftover struct {
-	Joiner string `json:"joiner,omitempty"` // the bot, "" while only its key is known
-	Key    string `json:"key,omitempty"`    // an answer to "make a bot" may have been lost
-	// Meeting is where it belongs. With Keep it was deleted before its
-	// recording was here: that comes first, because deleted things can be
-	// brought back.
+	Joiner  string    `json:"joiner,omitempty"`
+	Key     string    `json:"key,omitempty"`
 	Meeting string    `json:"meeting"`
 	Keep    bool      `json:"keep,omitempty"`
 	At      time.Time `json:"at"`
@@ -30,7 +22,6 @@ type leftover struct {
 
 const keyLeftovers = "meetings_leftovers"
 
-// lostFor is how long a bot that nobody answered for is looked for.
 const lostFor = 2 * time.Minute
 
 func leftoversOf(ctx context.Context, st *store.Store) ([]leftover, error) {
@@ -50,7 +41,6 @@ func (s *Service) changeLeftovers(ctx context.Context, fn func([]leftover) []lef
 	}
 }
 
-// forgetLeftovers is for the end of a joiner: the next one does not know them.
 func (s *Service) forgetLeftovers(ctx context.Context) error {
 	s.leftMu.Lock()
 	defer s.leftMu.Unlock()
@@ -61,7 +51,6 @@ func (l leftover) same(o leftover) bool {
 	return l.Joiner != "" && l.Joiner == o.Joiner || l.Joiner == "" && o.Joiner == "" && l.Key == o.Key
 }
 
-// clear takes a bot away from the joiner, now or as soon as that is possible.
 func (s *Service) clear(ctx context.Context, l leftover) {
 	if l.Joiner == "" && l.Key == "" {
 		return
@@ -101,12 +90,11 @@ func (s *Service) workOff(ctx context.Context, l leftover) {
 		case <-time.After(wait):
 		}
 		if list, err := leftoversOf(ctx, s.Store); err == nil && !slices.ContainsFunc(list, l.same) {
-			return // the joiner was removed
+			return
 		}
 	}
 }
 
-// now runs a step; one that breaks is not done.
 func (s *Service) now(step func() bool) (done bool) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -179,16 +167,15 @@ func (s *Service) clearStep(ctx context.Context, l *leftover) (done bool) {
 	return true
 }
 
-// keepRecording saves what a deleted meeting still had at the joiner.
 func (s *Service) keepRecording(ctx context.Context, l leftover, j *joiner) error {
 	r, err := s.Store.AnyMeeting(ctx, l.Meeting)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil // deleted for good meanwhile
+		return nil
 	}
 	if err != nil || r.Audio != nil {
 		return err
 	}
-	if r.Work.JoinerID == "" { // a second try began under a new bot
+	if r.Work.JoinerID == "" {
 		return nil
 	}
 	if err := s.fetch(ctx, r, j); err != nil && !errors.Is(err, attendee.ErrNoRecording) && !errors.Is(err, store.ErrNotFound) {
@@ -198,7 +185,6 @@ func (s *Service) keepRecording(ctx context.Context, l leftover, j *joiner) erro
 	return nil
 }
 
-// gone notes that the joiner holds nothing of a meeting any more.
 func (s *Service) gone(ctx context.Context, l leftover) {
 	_, _ = s.again(ctx, func() (store.MeetingRecord, error) {
 		return s.changeAny(ctx, l.Meeting, func(r *store.MeetingRecord) error {
@@ -211,9 +197,6 @@ func (s *Service) gone(ctx context.Context, l leftover) {
 	})
 }
 
-// InUse says what an end of the joiner would destroy: how many bots are on
-// their way, in a call or still saving, and how many recordings are only
-// there because fetching them failed.
 func InUse(ctx context.Context, st *store.Store) (calls, unsaved int, err error) {
 	open, err := st.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {

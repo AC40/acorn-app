@@ -42,15 +42,17 @@ struct SpeechTextTests {
         #expect(SpeechText.pieces("").isEmpty)
     }
 
-    /// The same cases as in server/internal/voice/answer_test.go.
-    @Test func termsAreTheSameAsOnTheServer() {
-        let terms = [SpokenTerm(term: "Kees", say: "Case", heard: ["kase", "case Jansen"]), SpokenTerm(term: "Nguyen", say: "Win"),
-                     SpokenTerm(term: "C++", say: "see plus plus"), SpokenTerm(term: "Case", say: "Kees")]
-        for (text, want) in ["Kees and nguyen met.": "Case and Win met.", "Keeshond, KEES's": "Keeshond, Case's", "I like C++.": "I like see plus plus.",
-                             "Kees_x stays": "Kees_x stays", "": "", "Grüße an Nguyen, ünguyen": "Grüße an Win, ünguyen"] {
-            #expect(SpeechText.pronounce(text, terms) == want)
-        }
-        #expect(SpeechText.correct("Call Kase and case jansen in this case.", terms) == "Call Kees and Kees in this case.")
+    private struct TermCases: Decodable {
+        struct Term: Decodable { var term, say: String, heard: [String] }
+        var terms: [Term], pronounced: [String: String], corrected: [String: String]
+    }
+
+    @Test func termsAreTheSameAsOnTheServer() throws {
+        let apple = (0..<4).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let cases = try JSONDecoder().decode(TermCases.self, from: Data(contentsOf: apple.appending(path: "AcornKit/Tests/Contract/spoken-terms.json")))
+        let terms = cases.terms.map { SpokenTerm(term: $0.term, say: $0.say, heard: $0.heard) }
+        for (text, want) in cases.pronounced { #expect(SpeechText.pronounce(text, terms) == want) }
+        for (text, want) in cases.corrected { #expect(SpeechText.correct(text, terms) == want) }
     }
 
     @Test func voiceFitsTheLanguage() {
@@ -61,7 +63,6 @@ struct SpeechTextTests {
         #expect(SystemVoice.choose(from: voices, language: "en", device: "de-DE", wanted: voices[3])?.id == "d")
         #expect(SystemVoice.choose(from: voices, language: nil, device: "de-DE", wanted: voices[3])?.id == "d")
         #expect(SystemVoice.choose(from: voices, language: "en", device: "en-GB", wanted: nil)?.id == "d")
-        // A better voice wins over the country of the user.
         let premium = voices + [SystemVoice(id: "z", name: "Zoe", language: "en-US", quality: 3)]
         #expect(SystemVoice.choose(from: premium, language: "en", device: "en-GB", wanted: nil)?.id == "z")
         #expect(SystemVoice.choose(from: voices, language: "ja", device: "en-GB", wanted: nil)?.id != nil)
@@ -69,7 +70,6 @@ struct SpeechTextTests {
 }
 
 struct VoiceFileTests {
-    /// What a bot said must not stay behind as a sound file.
     @Test(.timeLimit(.minutes(1))) func aStoppedVoiceLeavesNoFile() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "acorn-voice-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -80,7 +80,6 @@ struct VoiceFileTests {
         while files().isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         making.cancel()
         await #expect(throws: CancellationError.self) { try await making.value }
-        // The voice of the system may still deliver what it had begun.
         for _ in 0..<20 {
             #expect(files().isEmpty)
             try await Task.sleep(for: .milliseconds(25))
@@ -104,7 +103,6 @@ struct MeterTests {
         return b
     }
 
-    /// The microphone gives floats, a call gives whole numbers.
     @Test func bothKindsOfSoundAreAsLoud() {
         let a = Meter(), b = Meter(), quiet = Meter(curve: 1.4)
         a.hear(sine(.pcmFormatFloat32))
@@ -113,7 +111,6 @@ struct MeterTests {
         let level = a.read()
         #expect(level > 0.5 && level < 1 && abs(level - b.read()) < 0.01)
         #expect(quiet.read() < level)
-        // Without sound it sinks.
         #expect(a.read() < level)
     }
 }
@@ -142,13 +139,11 @@ struct AudioDevicesTests {
         a.choose(pods, .input)
         a.choose(podsOut, .output)
         #expect(a.usedName(.input) == "AirPods" && calls == 2)
-        // The headset is gone.
         hw.state.inputs = [mac]
         #expect(a.resolution(.input) == .missing)
         #expect(a.usedName(.input) == "Mac Microphone")
         #expect(a.notice == "AirPods is gone. Using Mac Microphone.")
         #expect(a.choice(.input) == pods && calls == 3)
-        // Another start of the app knows the choice, too.
         #expect(AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: d).choice(.input) == pods)
         hw.state.inputs = [mac, pods]
         #expect(a.notice == "AirPods is back." && a.usedName(.input) == "AirPods" && calls == 4)
@@ -177,7 +172,6 @@ struct AudioDevicesTests {
         r.stop()
     }
 
-    /// The first sound takes seconds: the headset can go in the meantime.
     @Test func headphonesThatGoWhileItLoadsKeepItSilent() async throws {
         let (a, hw, d) = make()
         a.choose(podsOut, .output)
@@ -197,7 +191,6 @@ struct AudioDevicesTests {
         r.stop()
     }
 
-    /// The headphones that the Mac uses by itself go away.
     @Test func automaticHeadphonesThatGoPauseToo() async throws {
         let (a, hw, d) = make()
         hw.state.systemOutput = "pods"
@@ -209,7 +202,6 @@ struct AudioDevicesTests {
         r.stop()
     }
 
-    /// An iPhone never lists what it plays through, so a new route is no loss.
     private final class Phone: StandInHardware {
         var route = AudioDevice(id: "built-in", name: "Speaker") { didSet { onChange?() } }
         override func current(_ direction: AudioDirection) -> AudioDevice? { route }
@@ -281,7 +273,6 @@ struct SpeechReaderTests {
         try await until { r.phase == .playing || r.problem != nil }
         #expect(r.problem == nil && r.note == nil && r.voiceName.contains("this"))
         r.stop()
-        // A sample of a voice is that voice or nothing.
         r.read("Hello.", item: "sample:x", title: "", voice: SpeechVoice(server: { _ in throw Broke() }, isExact: true))
         try await until { r.phase == .idle }
         #expect(r.problem == .voiceFailed("The ElevenLabs account has no credits left."))
@@ -329,7 +320,6 @@ struct DictationTests {
         rec.say?("Call when.", true)
         rec.say?("To", false)
         #expect(seen == ["Call", "Call Nguyen", "Call Nguyen.", "Call Nguyen. To"])
-        // Another microphone while it runs.
         hw.state.inputs = [AudioDevice(id: "x", name: "X")]
         #expect(input.restarts == 1)
         rec.last = "Tomorrow."
@@ -355,7 +345,6 @@ struct DictationTests {
         Dictation(devices: AudioDevices(hardware: StandInHardware(state), defaults: scratchDefaults()), quietLimit: quietLimit)
     }
 
-    /// The same microphone cannot start again: nobody chose another one.
     @Test func aMicrophoneThatStopsByItselfEndsIt() async throws {
         let d = dictation(), input = FakeInput(), rec = FakeRecognizer()
         await d.start(rec, input, [])
@@ -414,7 +403,6 @@ func until(_ limit: Double = 30, _ cond: () -> Bool) async throws {
 
 @MainActor
 struct VoiceRecorderTests {
-    /// Gives out sound at once: a tone, or silence.
     final class Tone: DictationInput {
         var volume: Float, stops = 0, rate = 48000.0
         private var give: (@Sendable (AVAudioPCMBuffer) -> Void)?
@@ -449,7 +437,6 @@ struct VoiceRecorderTests {
         try await until { r.phase == .done }
         let sound = try #require(r.sound)
         #expect(sound.prefix(4) == Data("RIFF".utf8) && input.stops == 1)
-        // 21 seconds, 16 kHz, 16 bits, and the 44 bytes of the header.
         #expect(abs(sound.count - 44 - 21 * 32000) < 3200)
     }
 
@@ -463,7 +450,6 @@ struct VoiceRecorderTests {
         #expect(abs(tape.seconds - 2) < 0.2)
     }
 
-    /// The headset goes: the next sound comes from another microphone.
     @Test func anotherMicrophoneGoesOnTheSameTape() throws {
         let tape = Tape(), input = Tone(volume: 0.3)
         try input.start({ tape.hear($0) }, onFailure: { _ in })
@@ -481,14 +467,12 @@ struct VoiceRecorderTests {
         #expect(r.phase == .idle && r.sound == nil && input.stops == 1)
     }
 
-    /// Nobody can teach a voice to a microphone that is gone.
     @Test func aMicrophoneThatStopsByItselfEndsIt() async {
         let r = recorder(), first = Tone(volume: 0.3), second = Tone(volume: 0.3)
         await r.start(first)
         first.fail?(SpeechProblem.microphoneFailed("busy"))
         #expect(r.phase == .idle && r.problem == .microphoneFailed("busy") && r.sound == nil && first.stops == 1)
         await r.start(second)
-        // Too late: this is another recording.
         first.fail?(SpeechProblem.microphoneFailed("busy"))
         #expect(r.phase == .recording && r.problem == nil)
         r.cancel()

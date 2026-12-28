@@ -18,15 +18,11 @@ import (
 	"acorn/internal/store"
 )
 
-// elevenLabs is the user's ElevenLabs account.
 type elevenLabs struct {
 	store *store.Store
-	url   string // without the /v1 at the end
+	url   string
 }
 
-// newElevenLabs returns the account whose key is in st. An empty url means
-// ACORN_ELEVENLABS_URL (the address the voice worker uses, which ends in
-// /v1), else the real one.
 func newElevenLabs(st *store.Store, url string) *elevenLabs {
 	if url = cmp.Or(url, os.Getenv("ACORN_ELEVENLABS_URL")); url == "" {
 		url = "https://api.elevenlabs.io"
@@ -34,7 +30,6 @@ func newElevenLabs(st *store.Store, url string) *elevenLabs {
 	return &elevenLabs{store: st, url: strings.TrimSuffix(strings.TrimRight(url, "/"), "/v1")}
 }
 
-// key returns the key ("" when there is none or it is off).
 func (e *elevenLabs) key(ctx context.Context) (string, error) {
 	p, err := e.store.Provider(ctx, domain.ProviderElevenLabs)
 	if errors.Is(err, store.ErrNotFound) {
@@ -46,7 +41,6 @@ func (e *elevenLabs) key(ctx context.Context) (string, error) {
 	return e.store.ProviderKey(ctx, domain.ProviderElevenLabs)
 }
 
-// needKey is key with an error for the user when there is none.
 func (e *elevenLabs) needKey(ctx context.Context) (string, error) {
 	key, err := e.key(ctx)
 	if err == nil && key == "" {
@@ -55,17 +49,15 @@ func (e *elevenLabs) needKey(ctx context.Context) (string, error) {
 	return key, err
 }
 
-// Voice is an ElevenLabs voice for the picker.
 type Voice struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
-	Category    string            `json:"category"` // premade, cloned, generated, professional
+	Category    string            `json:"category"`
 	Description *string           `json:"description"`
 	PreviewURL  *string           `json:"previewUrl"`
 	Labels      map[string]string `json:"labels"`
 }
 
-// ask sends one request with the user's key.
 func (e *elevenLabs) ask(ctx context.Context, limit time.Duration, method, path string, body io.Reader, contentType string) ([]byte, error) {
 	key, err := e.needKey(ctx)
 	if err != nil {
@@ -74,7 +66,6 @@ func (e *elevenLabs) ask(ctx context.Context, limit time.Duration, method, path 
 	return e.askWith(ctx, key, limit, method, path, body, contentType)
 }
 
-// askWith sends one request and turns a refusal into words.
 func (e *elevenLabs) askWith(ctx context.Context, key string, limit time.Duration, method, path string, body io.Reader, contentType string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -125,7 +116,6 @@ func (e *elevenLabs) askWith(ctx context.Context, key string, limit time.Duratio
 	return raw, nil
 }
 
-// Voices lists the voices of the ElevenLabs account (its own and premade).
 func (s *Service) Voices(ctx context.Context) ([]Voice, error) {
 	var out []Voice
 	token := ""
@@ -164,7 +154,6 @@ func (s *Service) Voices(ctx context.Context) ([]Voice, error) {
 		}
 		token = res.NextPageToken
 	}
-	// The user's own voices first, then by name.
 	rank := func(c string) int {
 		if c == "premade" {
 			return 1

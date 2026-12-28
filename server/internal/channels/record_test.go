@@ -7,8 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// What a channel stores keeps its form: a server that is updated goes on with
-// the channels it has.
 func TestStoredChannelsKeepTheirForm(t *testing.T) {
 	for _, stored := range []string{
 		`{"id":"z","kind":"email","name":"Mail","botId":"b","enabled":true,"createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T10:00:00Z","email":{"provider":"zoho",` +

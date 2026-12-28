@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Wraps children onto new lines, from the left or from the right edge.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
     var alignment = HorizontalAlignment.leading
@@ -29,8 +28,6 @@ struct FlowLayout: Layout {
         var lines: [Line] = []
         for view in subviews {
             var size = view.sizeThatFits(.unspecified)
-            // A child wider than the whole line wraps inside it instead of
-            // running over the edge.
             if size.width > width { size = view.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
             if lines.isEmpty || lines[lines.count - 1].width + spacing + size.width > width { lines.append(Line()) }
             var line = lines.removeLast()

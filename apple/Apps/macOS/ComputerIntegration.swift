@@ -4,20 +4,23 @@ import AcornUI
 import AppKit
 import SwiftUI
 
-/// "Let bots use this Mac": AcornComputer's executor and safety layer, wired
-/// to the active server's store. The switch and the allowed actions are kept
-/// in UserDefaults; the store tells the server when the capabilities change,
-/// so bots see what this Mac can do right now.
 @MainActor
 final class MacComputer {
     static let shared = MacComputer()
 
     private static let enabledKey = "letBotsUseThisMac"
 
-    /// The actions the user can forbid one by one; the raw value is their key in UserDefaults.
-    enum OptionalAction: String, CaseIterable {
-        case shell = "computerAllowsShell"
-        case appleScript = "computerAllowsAppleScript"
+    enum OptionalAction: CaseIterable {
+        case shell, appleScript
+
+        var savedKey: String {
+            switch self {
+            case .shell: "computerAllowsShell"
+            case .appleScript: "computerAllowsAppleScript"
+            }
+        }
+
+        func isAllowed(in defaults: UserDefaults) -> Bool { defaults.object(forKey: savedKey) as? Bool ?? true }
 
         var action: ComputerAction {
             switch self {
@@ -35,7 +38,7 @@ final class MacComputer {
         let defaults = UserDefaults.standard
         safety = ComputerSafety(isEnabled: defaults.bool(forKey: Self.enabledKey))
         var allowed = Set(ComputerAction.allCases)
-        for o in OptionalAction.allCases where defaults.object(forKey: o.rawValue) as? Bool == false { allowed.remove(o.action) }
+        for o in OptionalAction.allCases where !o.isAllowed(in: defaults) { allowed.remove(o.action) }
         safety.allowedActions = allowed
         executor = AcornComputer.ComputerExecutor(safety: safety)
 
@@ -43,14 +46,12 @@ final class MacComputer {
             guard let bot = self?.store?.bot(botId) else { return nil }
             return ComputerBotAppearance(name: bot.name, colors: bot.avatar.paletteColors, seed: bot.avatar.seed, shape: bot.avatar.shape, own: bot.avatar.own)
         }
-        // Stop (overlay button or Esc held): cancel the actions and the bots' work.
         safety.onStop = { [weak self] botIds in
             guard let store = self?.store else { return }
             Task { await store.stopComputerUse(by: botIds) }
         }
         safety.onCapabilitiesChanged = { [weak self] in self?.pushCapabilities() }
 
-        // Permissions can change in System Settings while Acorn runs.
         _ = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MacComputer.shared.pushCapabilities() }
         }
@@ -59,7 +60,6 @@ final class MacComputer {
         }
     }
 
-    /// Hooks a server's store up; returns the executor the store calls for `computer.request`.
     func attach(_ store: AcornStore) -> any AcornKit.ComputerExecutor {
         self.store = store
         pushCapabilities()
@@ -71,12 +71,12 @@ final class MacComputer {
         set {
             UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
             if newValue { safety.resume() }
-            safety.isEnabled = newValue // calls onCapabilitiesChanged
+            safety.isEnabled = newValue
         }
     }
 
     func setAllowed(_ optional: OptionalAction, _ on: Bool) {
-        UserDefaults.standard.set(on, forKey: optional.rawValue)
+        UserDefaults.standard.set(on, forKey: optional.savedKey)
         if on { safety.allowedActions.insert(optional.action) } else { safety.allowedActions.remove(optional.action) }
     }
 
@@ -87,8 +87,6 @@ final class MacComputer {
     }
 }
 
-/// Runs what AcornKit asks for with AcornComputer's executor, and gives its
-/// errors the form the server knows.
 struct ComputerExecutorAdapter: AcornKit.ComputerExecutor {
     let executor: AcornComputer.ComputerExecutor
 
@@ -101,16 +99,12 @@ struct ComputerExecutorAdapter: AcornKit.ComputerExecutor {
     }
 }
 
-// MARK: - Settings
-
 extension View {
-    /// Plugs AcornComputer into AcornUI's Mac settings (`computerSettingsView`).
     func acornComputerSettings() -> some View {
         environment(\.computerSettingsView) { AnyView(MacComputerSettingsView()) }
     }
 }
 
-/// Settings › Computer Use: the switch, permissions, allowed actions and the log.
 struct MacComputerSettingsView: View {
     private let safety = MacComputer.shared.safety
 

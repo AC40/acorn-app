@@ -4,7 +4,6 @@ import "acorn/internal/domain"
 
 func emoji(s string) *string { return &s }
 
-// Templates are starter roles shown when creating a bot.
 func Templates() []domain.BotTemplate {
 	perms := DefaultPermissions()
 	return []domain.BotTemplate{

@@ -29,12 +29,9 @@ CATALOGS = APPLE / "Apps/Texts"
 MAIN, PLIST, PHRASES = (CATALOGS / f"{n}.xcstrings" for n in ("Localizable", "InfoPlist", "AppShortcuts"))
 ENGLISH = APPLE / "Tools/texts-english.txt"
 
-# MARK: Reading Swift
-
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 CLOSES = {"(": ")", "[": "]", "{": "}"}
-JOIN = "\ue000"  # a line of a long literal that goes on in the next one
-
+JOIN = "\ue000"
 
 class Literal:
     """A string literal: its parts (texts, and code in interpolations) and the brackets around it."""
@@ -42,7 +39,7 @@ class Literal:
     def __init__(self, src, start, end, parts, around):
         self.src, self.start, self.end, self.parts, self.around = src, start, end, parts, around
         self.line = src.count("\n", 0, start) + 1
-        self.english = None  # the defaultValue, when the key is not the English text itself
+        self.english = None
 
     @property
     def filled(self):
@@ -160,10 +157,6 @@ def literals(src, name=""):
     code(0, None, [])
     return sorted(found, key=lambda x: x.start)
 
-
-# MARK: What a literal is for
-
-# What looks its first argument up, and the names of other arguments that are looked up.
 LOOKS_UP = {
     "Text Button Label Toggle Picker Section Menu Link LabeledContent DatePicker Stepper NavigationLink ContentUnavailableView ProgressView ColorPicker Tab TabSection Gauge "
     "Window WindowGroup GroupBox DisclosureGroup ShareLink CommandMenu ControlWidgetButton ControlWidgetToggle IntentDescription Summary LocalizedStringKey LocalizedStringResource "
@@ -181,9 +174,7 @@ LOOKS_UP = {
     ".result": "dialog",
     "String String.init AttributedString": "localized",
 }
-# An argument without a name counts by its place: 0 is the first.
 LOOKS_UP = {(f, 0 if a == "_" else a) for names, args in LOOKS_UP.items() for f in names.split() for a in args.split()}
-# Names of arguments and functions that never show their text.
 SILENT = set(
     "systemName systemImage icon symbol id identifier code forKey forHTTPHeaderField language path scheme named contentType mime hex separator of with table format anchor key withExtension ofType "
     "forInfoDictionaryKey category subsystem withName forResource fileURLWithPath mimeType using subdirectory withBundleIdentifier specifier".split())
@@ -203,7 +194,6 @@ def argument(x):
         return "{", "", ""
     called = re.search(r"([@.#]?[A-Za-z_][\w.?!]*)(<[^()<>]*>)?\s*$", x.src[max(0, at - 100):at])
     called = called[1] if called and kind == "(" else kind
-    # The commas and quotes in other literals and brackets do not count.
     spans = [(y.start, y.end) for y in x.near if at < y.start and y.around[:len(x.around)] == x.around and len(y.around) == len(x.around)]
     first, last, depth, i, before = at + 1, None, 0, at + 1, 0
     while i < len(x.src):
@@ -232,7 +222,7 @@ def argument(x):
 def branches(code):
     """The parts of `a ? "x" : "y"` that can be the value."""
     plain = list(code)
-    for x in literals(code):  # Brackets and colons in texts are no code.
+    for x in literals(code):
         plain[x.start:x.end] = '"' * (x.end - x.start)
     depth, parts, begin, marks = 0, [], 0, []
     for i, c in enumerate(plain):
@@ -252,13 +242,12 @@ def branches(code):
 def reads_like_text(x):
     """A sentence or a title, not a name in code: "Try again", "Bots"; not "bot-id", "GET"."""
     w = x.words.strip()
-    if x.filled and "“" in w:  # Every language has its own quotes.
+    if x.filled and "“" in w:
         return True
     if not re.search(r"[A-Za-z]{2}", w) or re.match(r"https?:|/|#|x-apple|<|\{|com\.|org\.", w):
         return False
     if x.filled and re.fullmatch(r"[a-z]*[a-z]( [a-z]+)*", w) or " & " in w:
         return True
-    # "1 file", "For 1 Hour", "Working · %lld steps"
     if re.search(r"(^|[\s·(,])\d+ [A-Za-z]{2,}", w) or x.filled and " " in x.key.strip() and re.search(r"(^| |[(,·])[A-Za-z][a-z]{2,}", x.words):
         return True
     return bool(re.search(r"[A-Za-z][,.!?:…’')]* +[(“‘\"]?[A-Za-z]", w) or re.fullmatch(r"(\W|\d)*[A-Z][a-z][\w’'-]*\W*", w)) and not re.fullmatch(r"([a-z]+[A-Z]\w*|[a-z._-]+)", w)
@@ -288,7 +277,6 @@ class Sources:
                     yield place if m[1] == "_" else m[1]
 
         for m in re.finditer(r"\n( *)([\w@() ]*)\bfunc\s+(\w+)(?:<[^>]*>)?\(([^{\n]*)", text):
-            # A private function, or one inside another, counts only in its own file.
             known = own if "private" in m[2] or len(m[1]) > 4 else self.looks_up
             for a in arguments(m[4]):
                 known |= {(m[3], a), ("." + m[3], a)}
@@ -341,10 +329,8 @@ class Sources:
         names = {x.call, "." + last if "." in x.call else x.call}
         if any((n, x.argument) in looks_up for n in names):
             return "looked up" if all(re.fullmatch(r'\s*(#*"[\s\S]*"#*|nil)\s*', b) for b in branches(x.whole)) else "forgotten"
-        # let title: LocalizedStringResource = "…", and the cases of such a property.
         if re.search(r":\s*(Localized(StringKey|StringResource)\??|TypeDisplayRepresentation)\s*=\s*$|: DisplayRepresentation\] = \[[^\]]*$", before) or re.match(r" as Localized(StringKey|StringResource)\b", after):
             return "looked up"
-        # .accessibilityHint(name.map { "Open \($0)" } ?? "")
         if x.call == "{" and re.search(r"\.map\s*$", x.src[:x.around[-1][1]]) and re.match(r'\s*\}\s*\?\?\s*"', after):
             outer = argument(self.at(x, x.around[:-1]))
             return "looked up" if outer[:2] in looks_up else "forgotten"
@@ -358,8 +344,6 @@ def stays_english(rule, key, kind):
     """A rule that ends with … is the start of a long text. … alone: all texts that are not looked up yet."""
     return kind == "forgotten" if rule == "…" else rule == key or len(rule) > 9 and rule.endswith("…") and key.startswith(rule[:-1])
 
-
-# What has a letter or a quote is a text; "%@ · %@" is the same in every language.
 TEXT = r"[^\W\d_]|“"
 PLACEHOLDER = r"%(?:\d+\$)?(?:@|l{0,2}[dufx]|\.\d+l?f|arg)"
 
@@ -398,9 +382,6 @@ def english():
             f, _, text = line.partition(": ")
             rules.append((f.strip(), text.strip(), n))
     return rules
-
-
-# MARK: The catalogs
 
 def load(path):
     return json.loads(path.read_text()) if path.exists() else {"sourceLanguage": "en", "strings": {}, "version": "1.0"}
@@ -501,10 +482,9 @@ def add():
         needed = {loose(k) for k in keys}
         known = {k for k in catalog["strings"]} | {loose(k) for k in catalog["strings"]}
         for k in keys:
-            # "%lld min" and "%@ min" are two keys. `compiled` finds the one that is still missing.
             if loose(k) not in known:
                 catalog["strings"][k] = {"extractionState": "manual"}
-            if keys[k][1]:  # The key is not the English text, so that must be in the catalog too.
+            if keys[k][1]:
                 for same in [e for c, e in catalog["strings"].items() if loose(c) == loose(k)]:
                     same.setdefault("localizations", {})["en"] = unit(keys[k][1])
         catalog["strings"] = {k: e for k, e in catalog["strings"].items() if loose(k) in needed}

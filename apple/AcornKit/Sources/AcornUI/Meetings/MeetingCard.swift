@@ -1,7 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// A meeting in its bot's chat: one card that goes from "Joining" to the summary.
 struct MeetingCardView: View {
     var item: Item
     var data: MeetingCardData
@@ -62,7 +61,6 @@ struct MeetingCardView: View {
                 }
             }
         }
-        // An older one is not in the list yet: its card says what the server wrote into it.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Meeting")
         .accessibilityIdentifier("meeting.card")

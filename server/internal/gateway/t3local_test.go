@@ -22,15 +22,14 @@ import (
 	"acorn/internal/domain"
 )
 
-// fakeT3 is T3 Code's sign-in and MCP server as seen from Acorn.
 type fakeT3 struct {
 	srv  *httptest.Server
 	home string
 
 	mu         sync.Mutex
-	valid      map[string]bool // keys T3 accepts
+	valid      map[string]bool
 	codes      map[string]string
-	challenges map[string]string // auth code → PKCE challenge
+	challenges map[string]string
 	pairings   atomic.Int32
 	registers  atomic.Int32
 	revoked    []string
@@ -107,7 +106,7 @@ func newFakeT3(t *testing.T) *fakeT3 {
 			w.Write([]byte(`{"message":"That pairing code cannot grant this access."}`))
 			return
 		}
-		delete(f.codes, d["code"]) // one use
+		delete(f.codes, d["code"])
 		f.lastAccess = d["access"]
 		f.n++
 		code := fmt.Sprintf("auth-%d", f.n)
@@ -149,7 +148,6 @@ func newFakeT3(t *testing.T) *fakeT3 {
 	return f
 }
 
-// pairingCode is what the fake t3 program prints.
 func (f *fakeT3) pairingCode(args string) string {
 	f.pairings.Add(1)
 	f.mu.Lock()
@@ -159,7 +157,6 @@ func (f *fakeT3) pairingCode(args string) string {
 	return code
 }
 
-// fakeT3Command writes a t3 program that asks the test for a pairing code.
 func fakeT3Command(t *testing.T, f *fakeT3) string {
 	mux := http.NewServeMux()
 	var args atomic.Value
@@ -189,7 +186,6 @@ func TestLocalT3SignIn(t *testing.T) {
 	h.svc.opts.T3Access = "full-access"
 	h.svc.t3Wait = 0
 
-	// The catalog offers T3 Code first, with the address from its runtime file.
 	tpls := h.svc.Templates()
 	if len(tpls) == 0 || tpls[0].ID != "t3code" || *tpls[0].Input.URL != f.srv.URL+"/mcp" || tpls[0].Auth != "none" {
 		t.Fatalf("catalog: %+v", tpls[0])
@@ -205,7 +201,6 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatal("a connection with its own key must be left alone")
 	}
 
-	// One click: the first test signs in by itself.
 	st := h.svc.Test(ctx, conn)
 	if st.State != "ok" || st.Auth != "header" || len(st.Tools) != 1 {
 		t.Fatalf("first test: %+v", st)
@@ -223,13 +218,10 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatalf("call: %v %s", err, allText(res))
 	}
 
-	// A usable key is kept.
 	if st := h.svc.Test(ctx, conn); st.State != "ok" || f.pairings.Load() != 1 {
 		t.Fatalf("second test: %+v pairings %d", st, f.pairings.Load())
 	}
 
-	// The key is removed in T3 Code: the next try signs in again, without
-	// asking the user, and reuses the registration.
 	f.mu.Lock()
 	delete(f.valid, "key-auth-1")
 	f.mu.Unlock()
@@ -245,7 +237,6 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatalf("after removal: %+v key %s registers %d", st, saved.Token.AccessToken, f.registers.Load())
 	}
 
-	// A day before the key ends, a new one replaces it and the old one is revoked.
 	saved.Token.Expiry = time.Now().Add(time.Hour)
 	h.tokens.SaveOAuth(ctx, "t3", saved)
 	if st := h.svc.Test(ctx, conn); st.State != "ok" {
@@ -259,7 +250,6 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatalf("renewal: key %s revoked %s", saved.Token.AccessToken, revoked)
 	}
 
-	// A key made with another access level is replaced.
 	saved.Access = "read-only"
 	h.tokens.SaveOAuth(ctx, "t3", saved)
 	if st := h.svc.Test(ctx, conn); st.State != "ok" {
@@ -273,12 +263,10 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatalf("changed access: key %s access %q revoked %s", saved.Token.AccessToken, saved.Access, revoked)
 	}
 
-	// The app's Sign in button does not open a browser for T3 Code.
 	if _, err := h.svc.StartOAuth(ctx, conn, "http://127.0.0.1:5555/cb"); err == nil || !strings.Contains(err.Error(), "by itself") {
 		t.Fatalf("start oauth: %v", err)
 	}
 
-	// Deleting the connection revokes its key in T3 Code.
 	h.svc.ReleaseLocalT3(ctx, conn)
 	f.mu.Lock()
 	revoked = fmt.Sprint(f.revoked)
@@ -291,7 +279,7 @@ func TestLocalT3SignIn(t *testing.T) {
 
 func TestLocalT3NotInstalled(t *testing.T) {
 	h := newHarness(t, "")
-	h.svc.opts.T3Home = t.TempDir() // no runtime file
+	h.svc.opts.T3Home = t.TempDir()
 	for _, tpl := range h.svc.Templates() {
 		if tpl.ID == "t3code" {
 			t.Fatal("T3 Code offered without T3 Code")

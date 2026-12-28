@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,15 +18,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// The user's voice print: 192 numbers that a small model makes of their
-// voice (agent/who.py), so that a call can tell the user from others. There
-// is none until the user teaches their voice in the settings. It is stored
-// encrypted, goes only to the voice worker on this machine, and into no log
-// and no answer of the API.
-
-// voiceModel is CAM++ from 3D-Speaker (Alibaba, Apache 2.0), as an ONNX file
-// of the sherpa-onnx project. It is downloaded when the user first teaches
-// their voice.
 const (
 	voiceModelURL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 	voiceModelSum = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
@@ -33,40 +25,39 @@ const (
 
 const printKey = "voice_print"
 
+type printNumbers []float32
+
+func (printNumbers) String() string { return "voice print" }
+
+func (printNumbers) GoString() string { return "voice print" }
+
+func (n printNumbers) LogValue() slog.Value { return slog.StringValue(n.String()) }
+
 type voicePrint struct {
-	// Model is the checksum of the model that made it: the numbers of
-	// another model mean something else.
-	Model string    `json:"model"`
-	Print []float32 `json:"print"`
-	At    time.Time `json:"at"`
+	Model string       `json:"model"`
+	Print printNumbers `json:"print"`
+	At    time.Time    `json:"at"`
 }
 
-// WorkerPrint is the voice print for the worker.
 type WorkerPrint struct {
-	Model string    `json:"model"` // the file
-	Print []float32 `json:"print"`
+	Model string       `json:"model"`
+	Print printNumbers `json:"print"`
 }
 
-// PrintInfo says whether the user has taught their voice.
 type PrintInfo struct {
 	Taught bool       `json:"taught"`
 	At     *time.Time `json:"at"`
 }
 
-// Learner makes voice prints with the worker's Python.
 type Learner interface {
-	// Model returns the file of the model, downloaded when download is set
-	// ("" = it is not there).
 	Model(ctx context.Context, download bool) (string, error)
 	Learn(ctx context.Context, model string, sound []byte) (Learned, error)
 }
 
-// Learned is a voice print, or what was wrong with the recording ("short",
-// "mixed" or "unreadable").
 type Learned struct {
-	Print   []float32 `json:"print"`
-	Seconds float64   `json:"seconds"`
-	Error   string    `json:"error"`
+	Print   printNumbers `json:"print"`
+	Seconds float64      `json:"seconds"`
+	Error   string       `json:"error"`
 }
 
 func (s *Service) print(ctx context.Context) (voicePrint, bool) {
@@ -81,7 +72,6 @@ func (s *Service) print(ctx context.Context) (voicePrint, bool) {
 	return p, p.Model == voiceModelSum && len(p.Print) > 0
 }
 
-// PrintInfo says whether the user has taught their voice, never the numbers.
 func (s *Service) PrintInfo(ctx context.Context) PrintInfo {
 	p, ok := s.print(ctx)
 	if !ok {
@@ -90,13 +80,13 @@ func (s *Service) PrintInfo(ctx context.Context) PrintInfo {
 	return PrintInfo{Taught: true, At: &p.At}
 }
 
-// TeachVoice makes the user's voice print of a recording and replaces an
-// older one. The recording is not kept.
+const TeachLimit = 5 * time.Minute
+
 func (s *Service) TeachVoice(ctx context.Context, sound []byte) (PrintInfo, error) {
 	if s.d.Learner == nil {
 		return PrintInfo{}, httpx.Err(409, "voice_print_unavailable", "This server cannot learn your voice.", "Voice mode runs somewhere else.")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, TeachLimit)
 	defer cancel()
 	model, err := s.d.Learner.Model(ctx, true)
 	if err != nil {
@@ -133,14 +123,10 @@ func printErr(err error) error {
 	return httpx.Err(500, "voice_print_failed", "Your voice could not be learned.", err.Error())
 }
 
-// ForgetVoice deletes the voice print. A call that is running keeps
-// it until it ends.
 func (s *Service) ForgetVoice(ctx context.Context) error {
 	return s.d.Store.SealSetting(ctx, printKey, "")
 }
 
-// workerPrint is the print for a call, or nil: then a call works as without
-// one. A model that is gone (a restored backup) comes back for the next call.
 func (s *Service) workerPrint(ctx context.Context) *WorkerPrint {
 	p, ok := s.print(ctx)
 	if !ok || s.d.Learner == nil {
@@ -157,7 +143,6 @@ func (s *Service) workerPrint(ctx context.Context) *WorkerPrint {
 	return &WorkerPrint{Model: model, Print: p.Print}
 }
 
-// venvLearner runs who.py with the Python of the voice worker.
 type venvLearner struct {
 	sup *Supervisor
 	mu  sync.Mutex

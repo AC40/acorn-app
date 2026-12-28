@@ -8,19 +8,11 @@ import (
 	"acorn/internal/runtime"
 )
 
-// An agent that knows the client capability "subagents" (claude-agent-acp,
-// codex-acp) runs each subagent as a session of its own: "subagent_update" on
-// the parent session tells that it is there and what state it is in, and its
-// messages, tool calls and permission requests carry its session id. Acorn
-// shows it as one tool call of the parent with the subagent's steps in it.
-
 const (
 	maxSubagentSteps = 40
 	maxSubagentText  = 8000
 )
 
-// SubagentUpdate is the subagent_update notification: absent fields are
-// unchanged.
 type SubagentUpdate struct {
 	SessionID    string  `json:"sessionId"`
 	Title        *string `json:"title"`
@@ -29,35 +21,24 @@ type SubagentUpdate struct {
 		Cancel json.RawMessage `json:"cancel"`
 	} `json:"capabilities"`
 	State *struct {
-		State      string `json:"state"` // running | idle
+		State      string `json:"state"`
 		StopReason string `json:"stopReason"`
 	} `json:"state"`
 }
 
-// SessionMessage is a message between two sessions of an agent.
 type SessionMessage struct {
 	Sender    string         `json:"senderSessionId"`
 	Recipient string         `json:"recipientSessionId"`
 	Content   []ContentBlock `json:"content"`
 }
 
-// child is one subagent. It handles what the agent sends for its session.
-// The fields are guarded by r.mu.
-//
-// Ended ones stay too: an agent can give an old subagent more work, and then
-// sends only what changed.
 type child struct {
 	r         *Runtime
 	agent     runtime.Subagent
 	canCancel bool
-	// past: known from replayed history only. The agent repeats the end of
-	// such a subagent in the next turn; it is not part of that turn unless it
-	// gets new work.
-	past bool
+	past      bool
 }
 
-// subagentUpdate handles a subagent_update on the session of parent ("" = the
-// bot's own).
 func (r *Runtime) subagentUpdate(parent string, raw json.RawMessage) {
 	var u SubagentUpdate
 	if json.Unmarshal(raw, &u) != nil || u.SessionID == "" || u.SessionID == r.sessionID {
@@ -84,7 +65,6 @@ func (r *Runtime) subagentUpdate(parent string, raw json.RawMessage) {
 			c.agent.State = endState(s.StopReason)
 		} else {
 			if c.agent.State != "" && c.agent.State != runtime.SubagentRunning {
-				// It gets more work: a new stretch, not more of the old one.
 				c.agent.Steps, c.agent.StepCount, c.agent.Prompt, c.agent.Result = nil, 0, "", ""
 			}
 			c.agent.State = runtime.SubagentRunning
@@ -98,7 +78,7 @@ func (r *Runtime) subagentUpdate(parent string, raw json.RawMessage) {
 	} else if u.State != nil && c.agent.State == runtime.SubagentRunning {
 		c.past = false
 	}
-	ev, past := c.event(), c.past
+	ev, past := c.eventLocked(), c.past
 	r.mu.Unlock()
 	if !past {
 		r.emitWork(ev)
@@ -115,8 +95,7 @@ func endState(stopReason string) string {
 	return runtime.SubagentDone
 }
 
-// event is the tool call that stands for the subagent. Call with r.mu held.
-func (c *child) event() runtime.ToolCall {
+func (c *child) eventLocked() runtime.ToolCall {
 	a := c.agent
 	a.Steps = append([]runtime.SubagentStep{}, a.Steps...)
 	status := "in_progress"
@@ -126,10 +105,9 @@ func (c *child) event() runtime.ToolCall {
 	case runtime.SubagentFailed, runtime.SubagentStopped:
 		status = "failed"
 	}
-	return runtime.ToolCall{ID: a.ID, Title: a.Name, Kind: "think", Status: status, Output: a.Result, Agent: &a}
+	return runtime.ToolCall{ID: a.ID, Title: a.Name, Kind: "think", Status: status, Output: a.Result, WholeAgent: &a}
 }
 
-// emitWork passes an event on, unless history replays or a hidden turn runs.
 func (r *Runtime) emitWork(ev runtime.Event) {
 	r.mu.Lock()
 	quiet := r.suppress || r.turn != nil && r.turn.hidden
@@ -139,8 +117,6 @@ func (r *Runtime) emitWork(ev runtime.Event) {
 	}
 }
 
-// sessionMessage keeps what a subagent was asked and what it answered. Both
-// sessions report the same message.
 func (r *Runtime) sessionMessage(raw json.RawMessage) {
 	var m SessionMessage
 	if json.Unmarshal(raw, &m) != nil {
@@ -171,14 +147,11 @@ func (r *Runtime) sessionMessage(raw json.RawMessage) {
 		r.mu.Unlock()
 		return
 	}
-	ev := c.event()
+	ev := c.eventLocked()
 	r.mu.Unlock()
 	r.emitWork(ev)
 }
 
-// OnUpdate implements SessionHandler. What a subagent writes and thinks is
-// not shown: its answer comes as a session message. Its token use is part of
-// the turn's own report.
 func (c *child) OnUpdate(kind string, raw json.RawMessage) {
 	switch kind {
 	case "subagent_update":
@@ -196,10 +169,10 @@ func (c *child) OnUpdate(kind string, raw json.RawMessage) {
 			r.mu.Unlock()
 			return
 		}
-		r.mergeTool(f, kind == "tool_call")
+		r.mergeToolLocked(f, kind == "tool_call")
 		tc, past := r.tools[f.ToolCallID].ToolCall, c.past
-		changed := c.step(tc)
-		ev := c.event()
+		changed := c.stepLocked(tc)
+		ev := c.eventLocked()
 		r.mu.Unlock()
 		if past {
 			return
@@ -211,9 +184,7 @@ func (c *child) OnUpdate(kind string, raw json.RawMessage) {
 	}
 }
 
-// step notes a tool call of the subagent and reports whether what is shown
-// changed. Call with r.mu held.
-func (c *child) step(tc runtime.ToolCall) bool {
+func (c *child) stepLocked(tc runtime.ToolCall) bool {
 	s := runtime.SubagentStep{ID: tc.ID, Title: cut(firstNonEmpty(tc.Title, tc.Tool, "Tool"), 200), Kind: tc.Kind, Status: tc.Status}
 	for i := range c.agent.Steps {
 		if c.agent.Steps[i].ID == s.ID {
@@ -230,7 +201,6 @@ func (c *child) step(tc runtime.ToolCall) bool {
 	return true
 }
 
-// RequestPermission implements SessionHandler: the same rules as for the bot.
 func (c *child) RequestPermission(ctx context.Context, req RequestPermissionRequest) RequestPermissionResponse {
 	c.r.mu.Lock()
 	name := c.agent.Name
@@ -238,27 +208,22 @@ func (c *child) RequestPermission(ctx context.Context, req RequestPermissionRequ
 	return c.r.requestPermission(ctx, req, name)
 }
 
-// FS implements SessionHandler.
 func (c *child) FS() *FSPolicy { return c.r.FS() }
 
-// Terminals implements SessionHandler.
 func (c *child) Terminals() *Terminals { return c.r.Terminals() }
 
 var _ runtime.WorkStopper = (*Runtime)(nil)
 
-// CanStop implements runtime.WorkStopper.
 func (r *Runtime) CanStop(tc runtime.ToolCall) bool {
-	if tc.Agent != nil {
+	if tc.WholeAgent != nil {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		c := r.children[tc.Agent.ID]
+		c := r.children[tc.WholeAgent.ID]
 		return c != nil && c.canCancel
 	}
 	return tc.Kind == "execute" && tc.Server == ""
 }
 
-// StopWork implements runtime.WorkStopper: a subagent gets session/cancel, a
-// command has its processes ended (the protocol has no request for that).
 func (r *Runtime) StopWork(ctx context.Context, id string) error {
 	r.mu.Lock()
 	kid := r.children[id]
@@ -294,21 +259,21 @@ func (r *Runtime) StopWork(ctx context.Context, id string) error {
 		return runtime.ErrUnsupported
 	}
 	command := commandOf(c.ToolCall)
-	// First the note, then the end: the model reads the note with the result.
 	if c.terminal != "" {
-		r.tellStopped(ctx, "command", command)
-		return r.terms.Kill(c.terminal)
+		return r.tellThenKill(ctx, command, func() error { return r.terms.Kill(c.terminal) })
 	}
 	p, err := findCommand(r.agent.cmd.Process.Pid, command, c.started)
 	if err != nil {
 		return err
 	}
-	r.tellStopped(ctx, "command", command)
-	return p.stop(ctx)
+	return r.tellThenKill(ctx, command, func() error { return p.stop(ctx) })
 }
 
-// tellStopped lets the model know that the user ended the work, so that it
-// does not take it for a failure and try again.
+func (r *Runtime) tellThenKill(ctx context.Context, command string, kill func() error) error {
+	r.tellStopped(ctx, "command", command)
+	return kill()
+}
+
 func (r *Runtime) tellStopped(ctx context.Context, what, name string) {
 	if !r.CanSteer() {
 		return
@@ -326,7 +291,6 @@ func cut(s string, max int) string {
 	return s
 }
 
-// commandOf is the command line of an execute call.
 func commandOf(tc runtime.ToolCall) string {
 	var in struct {
 		Command json.RawMessage `json:"command"`
@@ -340,7 +304,7 @@ func commandOf(tc runtime.ToolCall) string {
 		}
 		var list []string
 		if json.Unmarshal(raw, &list) == nil && len(list) > 0 {
-			return list[len(list)-1] // ["bash", "-lc", "the command"]
+			return list[len(list)-1]
 		}
 	}
 	return tc.Title

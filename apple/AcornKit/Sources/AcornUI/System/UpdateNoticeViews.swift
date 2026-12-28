@@ -1,13 +1,11 @@
 import AcornKit
 import SwiftUI
 
-/// "3 updates available": at the bottom of the Mac's sidebar and on top of the bots on the iPhone.
 struct UpdateNoticeButton: View {
     var notice = UpdateNotice.shared
     @State private var open = false
 
     var body: some View {
-        // A container that is always there: it opens and closes the room for the button.
         VStack(spacing: 0) {
             if let stage = notice.stage {
                 row(stage)
@@ -20,7 +18,6 @@ struct UpdateNoticeButton: View {
         .animation(Motion.standard, value: notice.stage.map(Self.kind))
     }
 
-    /// The words may change without a movement of the whole button.
     private static func kind(_ stage: UpdateNotice.Stage) -> String { words(stage).symbol }
 
     static func words(_ stage: UpdateNotice.Stage) -> (symbol: String, title: String, tint: Color) {
@@ -37,7 +34,6 @@ struct UpdateNoticeButton: View {
         }
     }
 
-    /// Names what is old when it is one thing.
     private static func title(_ offer: UpdateOffer) -> String {
         if offer.count > 1 { return String(localized: "\(offer.count) updates available") }
         if offer.server != nil { return String(localized: "Server update available") }
@@ -98,7 +94,6 @@ struct UpdateNoticeButton: View {
     }
 }
 
-/// What is updated, in which order, and what it interrupts.
 struct UpdateDetails: View {
     var notice: UpdateNotice
     var close: () -> Void
@@ -146,7 +141,6 @@ struct UpdateDetails: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.l)
-        // What works may have changed since the notice came.
         .task { await notice.read() }
         .accessibilityIdentifier("update.details")
     }
@@ -159,7 +153,6 @@ struct UpdateDetails: View {
         Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The server and this Mac made different choices about nightly versions.
     private func question(_ on: Bool) -> some View {
         VStack(alignment: .leading, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 4) {
@@ -184,7 +177,6 @@ struct UpdateDetails: View {
             if let server = offer.server {
                 part("server.rack", store.account.serverName, change(server.from, server.to), several && server.can ? { start(.server, whenIdle: !busy.isEmpty) } : nil) {
                     if server.can { note(String(localized: "It is away for a minute or two and makes a backup first.")) } else {
-                        // The server says it, in English.
                         if let reason = server.reason { note(reason) }
                         if let command = server.command { CommandToCopy(command) }
                     }
@@ -215,7 +207,6 @@ struct UpdateDetails: View {
                     Button(several ? "Update Server When Idle" : "Update When Idle") { start(.all, whenIdle: true) }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.whenIdle")
                     Button(several ? "Update All Now" : "Update Now") { start(.all) }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("update.now")
                 } else {
-                    // A server that needs its command is not part of it.
                     Button(offer.server.map { !$0.can } == true ? "Update This Mac" : several ? "Update All" : "Update Now") { start(.all) }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.now")
                 }
             }
@@ -249,8 +240,6 @@ struct UpdateDetails: View {
     private func start(_ part: UpdateNotice.Part, whenIdle: Bool = false) { Task { await notice.update(part, whenIdle: whenIdle) } }
 }
 
-/// At the end of the first setup. Off until the user says yes: the server then
-/// installs new code without anybody looking.
 struct AutoUpdateQuestion: View {
     @Environment(AcornStore.self) private var store
     @State private var status: ServerUpdate?
@@ -284,7 +273,6 @@ struct AutoUpdateQuestion: View {
                 .acornSurface()
                 .transition(.opacity)
             } else {
-                // One question at a time.
                 NumbersQuestion()
             }
         }

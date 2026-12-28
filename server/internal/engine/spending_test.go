@@ -16,7 +16,6 @@ import (
 	"acorn/internal/usage"
 )
 
-// purse is a spending limit for the tests.
 type purse struct{ over, fallback atomic.Bool }
 
 func (p *purse) MaySpend(context.Context, string, float64) error {
@@ -28,11 +27,8 @@ func (p *purse) MaySpend(context.Context, string, float64) error {
 func (p *purse) UsesFallback(context.Context, string) bool { return p.fallback.Load() }
 func (p *purse) Counted(b domain.Brain) bool               { return b.Kind == runtime.BrainAPI }
 
-// paid is what s.other runs.
 var paid = domain.Brain{Kind: "api", Provider: "other", Model: "claude-opus-5-6"}
 
-// spendingSrv has a bot on an API key with fallback fb (nil: the subscription
-// s.fake).
 func spendingSrv(t *testing.T, fb *domain.Brain) (*srv, *purse, domain.Bot) {
 	t.Helper()
 	s := newSrv(t, fakeruntime.Echo, nil)
@@ -53,7 +49,6 @@ func (s *srv) useBrain(b domain.Bot, brain domain.Brain, fb *domain.Fallback) do
 	return b
 }
 
-// stopped sends a message that a limit stops.
 func (s *srv) stopped(b domain.Bot, n int) (domain.Item, domain.Recovery) {
 	s.t.Helper()
 	s.say(b, "do it")
@@ -78,7 +73,6 @@ func TestSpendingLimitStopsTurnsUntilRaised(t *testing.T) {
 	if n := len(s.other.Last().Prompts()); n != asked || len(s.fake.Runtimes()) != 0 {
 		t.Fatalf("the model was asked: %d prompts, had %d; %d on the subscription", n, asked, len(s.fake.Runtimes()))
 	}
-	// Raised: the same brain goes on at once.
 	p.over.Store(false)
 	if _, err := s.eng.RetryTurn(s.ctx, it.ID); err != nil {
 		t.Fatal(err)
@@ -102,7 +96,6 @@ func TestSpendingFallbackTakesOverWhenChosen(t *testing.T) {
 	if len(data) != 1 || data[0].Cause != domain.CauseSpending || data[0].Paid || data[0].Until == nil || len(s.other.Runtimes()) != 0 {
 		t.Fatalf("%+v", data)
 	}
-	// With a higher limit the bot is back on its own brain.
 	p.over.Store(false)
 	s.talk(b, "and now")
 	if modes, _ := handoffs(t, s.items(b)); len(modes) != 2 || modes[1] != domain.HandoffFallbackEnd || len(s.other.Runtimes()) != 1 {
@@ -126,8 +119,6 @@ func TestSpendingLeavesSubscriptionsAlone(t *testing.T) {
 	s.talk(b, "hello")
 }
 
-// Helpers that only make things nicer stop at the limit. The safety check
-// goes on: a limit must not open what it guards, nor lock the bot up.
 func TestSpendingHelpers(t *testing.T) {
 	s, p, b := spendingSrv(t, nil)
 	s.talk(b, "warm up")
@@ -148,8 +139,6 @@ func TestSpendingHelpers(t *testing.T) {
 	}
 }
 
-// A run that a limit stops does not count as a failure of its routine: after
-// some of them Acorn would pause a routine that has no fault.
 func TestSpendingStopIsNoFaultOfTheRoutine(t *testing.T) {
 	s, p, b := spendingSrv(t, nil)
 	p.over.Store(true)

@@ -15,7 +15,6 @@ import (
 	"acorn/internal/voice"
 )
 
-// Voice mode (see internal/voice and docs/PROTOCOL.md "Voice").
 func (s *Server) voiceRoutes() {
 	s.device("GET /api/voice", s.voiceInfo)
 	s.device("PATCH /api/voice/settings", s.voiceSettings)
@@ -32,8 +31,6 @@ func (s *Server) voiceRoutes() {
 	s.device("DELETE /api/voice/terms/{term}", s.voiceTermDelete)
 	s.device("POST /api/threads/{id}/voice", s.voiceStart)
 
-	// The voice worker (a process the server starts) uses these with its
-	// own secret, never a device or bot token.
 	s.voiceWorker("GET /api/internal/voice/sessions/{id}", s.voiceWorkerConfig)
 	s.voiceWorker("POST /api/internal/voice/sessions/{id}/turn", s.voiceWorkerTurn)
 	s.voiceWorker("POST /api/internal/voice/sessions/{id}/cancel", s.voiceWorkerCancel)
@@ -61,8 +58,6 @@ func (s *Server) voiceService() (*voice.Service, error) {
 	return s.Voice, nil
 }
 
-// voiceInUse is voiceService for what the user does with voice; its settings
-// can be read and changed while voice is turned off.
 func (s *Server) voiceInUse(r *http.Request) (*voice.Service, error) {
 	if err := features.Check(r.Context(), s.Store, features.Voice); err != nil {
 		return nil, err
@@ -80,7 +75,7 @@ func (s *Server) voiceWorker(pattern string, h httpx.HandlerFunc) {
 		if tok == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(v.WorkerSecret())) != 1 {
 			return httpx.Err(401, "unauthorized", "Invalid voice worker secret.", "")
 		}
-		r, done := s.untilStop(r) // some of them stream for as long as the call
+		r, done := s.untilStop(r)
 		defer done()
 		return h(w, r)
 	})
@@ -130,7 +125,6 @@ func (s *Server) voiceVoices(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// voiceTranscribe takes a recording (the request body) and returns {text}.
 func (s *Server) voiceTranscribe(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.voiceInUse(r)
 	if err != nil {
@@ -146,18 +140,15 @@ func (s *Server) voiceTranscribe(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// voiceSpeech reads a piece of text aloud: {text, botId?, provider?, voiceId?}
-// → mp3 or wav.
 func (s *Server) voiceSpeech(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.voiceInUse(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
-		Text    string `json:"text"`
-		BotID   string `json:"botId"`
-		VoiceID string `json:"voiceId"`
-		// Provider is whose voice VoiceID is ("" = ElevenLabs).
+		Text     string `json:"text"`
+		BotID    string `json:"botId"`
+		VoiceID  string `json:"voiceId"`
 		Provider string `json:"provider"`
 	}
 	if err := decode(r, &in); err != nil {
@@ -165,7 +156,6 @@ func (s *Server) voiceSpeech(w http.ResponseWriter, r *http.Request) error {
 	}
 	var bot *domain.Bot
 	if in.BotID != "" {
-		// A deleted bot has no voice of its own any more; its words still read.
 		if b, err := s.Store.Bot(r.Context(), in.BotID); err == nil {
 			bot = &b
 		}
@@ -241,27 +231,20 @@ func (s *Server) voiceWorkerConfig(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// voiceWorkerTurn sends the user's words to the bot's brain and streams the
-// reply. Closing the request does not stop the turn; the worker calls cancel
-// for that.
 func (s *Server) voiceWorkerTurn(w http.ResponseWriter, r *http.Request) error {
 	return s.voiceStream(w, r, s.Voice.Turn)
 }
 
-// voiceWorkerTask hands work from a call to the bot's brain and streams it.
 func (s *Server) voiceWorkerTask(w http.ResponseWriter, r *http.Request) error {
 	return s.voiceStream(w, r, s.Voice.Task)
 }
 
-// voiceWorkerNews streams what background tasks brought during a call.
 func (s *Server) voiceWorkerNews(w http.ResponseWriter, r *http.Request) error {
 	return s.voiceStream(w, r, func(ctx context.Context, id, _ string, emit func(voice.TurnEvent) error) error {
 		return s.Voice.News(ctx, id, emit)
 	})
 }
 
-// voiceStream answers with JSON lines (one voice.TurnEvent per line) until
-// the turn ends.
 func (s *Server) voiceStream(w http.ResponseWriter, r *http.Request,
 	run func(ctx context.Context, id, text string, emit func(voice.TurnEvent) error) error) error {
 	var in struct {
@@ -301,7 +284,6 @@ func (s *Server) voiceWorkerTaskStop(w http.ResponseWriter, r *http.Request) err
 	return nil
 }
 
-// voiceWorkerLog writes a spoken line into the bot's thread.
 func (s *Server) voiceWorkerLog(w http.ResponseWriter, r *http.Request) error {
 	var in voice.Line
 	if err := decode(r, &in); err != nil {

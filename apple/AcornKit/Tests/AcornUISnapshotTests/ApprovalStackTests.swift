@@ -18,8 +18,6 @@ struct ApprovalStackTests {
         return try AcornJSON.decoder.decode(ApprovalRequest.self, from: JSONSerialization.data(withJSONObject: j))
     }
 
-    // MARK: Read first, then allow
-
     @Test func aCutPreviewIsReadBeforeItIsAllowed() throws {
         let model = ApprovalStackModel()
         let a = try Self.req("r1"), b = try Self.req("r2")
@@ -29,7 +27,6 @@ struct ApprovalStackTests {
         #expect(model.warning([a, b]) == "You have not read all of one request.")
         model.toggle(a)
         #expect(model.open == "r1" && !model.isUnread(a) && model.warning([a, b]) == nil)
-        // Closed again: it was read.
         model.toggle(a)
         #expect(model.open == nil && !model.isUnread(a))
     }
@@ -50,13 +47,10 @@ struct ApprovalStackTests {
         #expect(model.error?.code == "http_500" && model.working.isEmpty)
     }
 
-    // MARK: The keys
-
     @Test func theKeysGoToTheOpenRequestElseToTheFirst() throws {
         let list = try [Self.req("q0", ["kind": "question"]), Self.req("r1"), Self.req("r2"), Self.req("r3")]
         #expect(ApprovalKeys.holder(of: list, reading: nil) == "r1")
         #expect(ApprovalKeys.holder(of: list, reading: "r3") == "r3")
-        // The open one was decided: back to the first.
         #expect(ApprovalKeys.holder(of: list, reading: "r9") == "r1")
         #expect(ApprovalKeys.holder(of: [list[0]], reading: nil) == nil)
         let keys = ApprovalKeys(holder: "r1")
@@ -83,13 +77,11 @@ struct ApprovalStackTests {
         return window
     }
 
-    /// Presses ↩ in a window that is never on screen.
     private func press(_ modifiers: NSEvent.ModifierFlags, in window: NSWindow) throws -> Bool {
         window.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)))
     }
 
-    /// A new request comes in above the card whose "Always Allow" is open.
     @Test func theKeysStayWithTheCardTheUserIsAt() async throws {
         let server = Server(), store = AcornStore(account: Fixtures.account, transport: server)
         let old = try Self.req("r1", ["ruleChoices": [["id": "tool", "title": "Commands", "match": ["kind": "execute"]]]]), new = try Self.req("r2", ["botId": "b2"])
@@ -97,9 +89,7 @@ struct ApprovalStackTests {
             VStack { ApprovalList(approvals: list) }.approvalKeys(for: list).environment(store).frame(width: 520)
         }
         let host = NSHostingView(rootView: page([old])), window = window(host)
-        // A key that nobody takes yet does nothing, so it can be pressed again.
         try await until("the panel opens by its key") { (try? press([.command, .option], in: window)) == true }
-        // The open panel only asks what its rule would cover.
         try await until("the panel is open") { server.calls == ["preview"] }
         await Snapshot.spin(0.5)
         let height = host.fittingSize.height

@@ -17,7 +17,6 @@ func scanDevice(row scanner) (d domain.Device, err error) {
 	return d, rowErr("device", d.ID, err)
 }
 
-// CreateDevice stores a device with the hash of its token.
 func (s *Store) CreateDevice(ctx context.Context, d domain.Device, tokenHash string) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO devices (id, name, platform, token_hash, created_at, last_seen_at, rights) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -25,45 +24,37 @@ func (s *Store) CreateDevice(ctx context.Context, d domain.Device, tokenHash str
 	return err
 }
 
-// DeviceByTokenHash finds the device of a token.
 func (s *Store) DeviceByTokenHash(ctx context.Context, hash string) (domain.Device, error) {
 	return scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE token_hash = ?`, hash))
 }
 
-// DeviceTokenHash is what the server keeps of the token of a device.
 func (s *Store) DeviceTokenHash(ctx context.Context, id string) (hash string, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT token_hash FROM devices WHERE id = ?`, id).Scan(&hash)
 	return hash, rowErr("device", id, err)
 }
 
-// Device returns one device.
 func (s *Store) Device(ctx context.Context, id string) (domain.Device, error) {
 	return scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = ?`, id))
 }
 
-// Devices lists all devices, oldest first.
 func (s *Store) Devices(ctx context.Context) ([]domain.Device, error) {
 	return list(ctx, s.db, scanDevice, `SELECT `+deviceCols+` FROM devices ORDER BY created_at`)
 }
 
-// DeleteDevice revokes a device.
 func (s *Store) DeleteDevice(ctx context.Context, id string) error {
 	return checkAffected(s.db.ExecContext(ctx, `DELETE FROM devices WHERE id = ?`, id))
 }
 
-// TouchDevice updates last_seen_at.
 func (s *Store) TouchDevice(ctx context.Context, id string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE devices SET last_seen_at = ? WHERE id = ?`, ms(at), id)
 	return err
 }
 
-// DevicePatch changes a device.
 type DevicePatch struct {
 	Name     *string
 	Computer *domain.ComputerCapabilities
 }
 
-// UpdateDevice applies a patch.
 func (s *Store) UpdateDevice(ctx context.Context, id string, p DevicePatch) (domain.Device, error) {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if p.Name != nil {
@@ -84,11 +75,8 @@ func (s *Store) UpdateDevice(ctx context.Context, id string, p DevicePatch) (dom
 	return s.Device(ctx, id)
 }
 
-// ErrLastDevice: at least one device keeps every right.
 var ErrLastDevice = errors.New("store: the last device with every right")
 
-// SetDeviceRights changes what a device may do. A device that loses rights
-// also stops being a computer and a source of Apple data for bots.
 func (s *Store) SetDeviceRights(ctx context.Context, id string, rights domain.Rights) (domain.Device, error) {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if rights != domain.RightsAll {
@@ -114,10 +102,6 @@ func (s *Store) SetDeviceRights(ctx context.Context, id string, rights domain.Ri
 	return s.Device(ctx, id)
 }
 
-// DeleteIdleDevices signs out devices that were last used before a time and
-// returns their ids. online ones are in use. The device with every right that
-// was used last always stays: else nobody could get in again without the
-// server's command line.
 func (s *Store) DeleteIdleDevices(ctx context.Context, before time.Time, online []string) ([]string, error) {
 	all, err := s.Devices(ctx)
 	if err != nil {
@@ -139,7 +123,6 @@ func (s *Store) DeleteIdleDevices(ctx context.Context, before time.Time, online 
 		if d.ID == keep || !d.LastSeenAt.Before(before) || slices.Contains(online, d.ID) {
 			continue
 		}
-		// It may be used again at this very moment.
 		res, err := s.db.ExecContext(ctx, `DELETE FROM devices WHERE id = ? AND last_seen_at < ?`, d.ID, ms(before))
 		if err != nil {
 			return gone, err
@@ -151,10 +134,6 @@ func (s *Store) DeleteIdleDevices(ctx context.Context, before time.Time, online 
 	return gone, nil
 }
 
-// --- pairing codes ---
-
-// CreatePairingCode stores a code valid until expiresAt, for a device with
-// these rights.
 func (s *Store) CreatePairingCode(ctx context.Context, code string, rights domain.Rights, expiresAt time.Time) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO pairing_codes (code, created_at, expires_at, rights) VALUES (?, ?, ?, ?)`,
@@ -162,8 +141,6 @@ func (s *Store) CreatePairingCode(ctx context.Context, code string, rights domai
 	return conflict(err)
 }
 
-// UsePairingCode marks a code used and returns the rights it gives. It
-// returns ErrNotFound when the code is unknown, used, or expired.
 func (s *Store) UsePairingCode(ctx context.Context, code string, now time.Time) (rights domain.Rights, err error) {
 	err = s.db.QueryRowContext(ctx,
 		`UPDATE pairing_codes SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at > ? RETURNING rights`,
@@ -171,7 +148,6 @@ func (s *Store) UsePairingCode(ctx context.Context, code string, now time.Time) 
 	return rights, notFound(err)
 }
 
-// PrunePairingCodes deletes expired and used codes.
 func (s *Store) PrunePairingCodes(ctx context.Context, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM pairing_codes WHERE expires_at <= ? OR used_at IS NOT NULL`, ms(now))
 	return err

@@ -22,7 +22,7 @@ type recHost struct {
 	events   []runtime.Event
 	perms    []runtime.PermissionRequest
 	decide   func(runtime.PermissionRequest) string
-	asked    chan struct{} // gets one when a permission request waits
+	asked    chan struct{}
 	permDone chan runtime.PermissionDecision
 }
 
@@ -117,7 +117,6 @@ func TestPromptEchoBrainAndSystemPrompt(t *testing.T) {
 		t.Errorf("models: %+v", models)
 	}
 
-	// Switch model inside the session.
 	if err := r.SetModel(context.Background(), "sonnet", map[string]string{"effort": "low"}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,13 +157,12 @@ func TestToolCallPermissionFSAndTerminal(t *testing.T) {
 				sawDone = strings.Contains(e.Output, "out-42") && e.Diff != nil && e.Diff.NewText == "hello\nworld\n"
 			}
 			if e.ID == "t2" {
-				// Only a title names the tool: it is not trusted as an MCP call.
 				sawMCP = e.Kind == "other" && e.Server == "" && e.Tool == ""
 			}
 		case runtime.Plan:
 			sawPlan = len(e.Entries) == 1
 		case runtime.Usage:
-			sawUsage = e.ContextTokens == 1234 && e.ContextWindow == 200000 && e.InputTokens == 10
+			sawUsage = e.ContextTokens == 1234 && e.ContextWindow == 200000 && e.InputTokensWithCache == 10
 		}
 	}
 	if !sawDone || !sawMCP || !sawPlan || !sawUsage {
@@ -214,7 +212,7 @@ func TestSummarizeIsHidden(t *testing.T) {
 	h := &recHost{}
 	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
 	h.mu.Lock()
-	h.events = nil // the command list sent while the session opened
+	h.events = nil
 	h.mu.Unlock()
 	s, err := r.Summarize(context.Background(), "Summarize please")
 	if err != nil || !strings.Contains(s, "echo: Summarize please") {
@@ -243,8 +241,6 @@ func TestAuthRequired(t *testing.T) {
 	}
 }
 
-// An agent that creates sessions without credentials but reports
-// "unauthenticated" through auth/status must still count as signed out.
 func TestAuthStatusUnauthenticated(t *testing.T) {
 	r := New(runtime.Brain{Kind: "acp"}, Options{AgentID: "fake", Command: fakeCommand(t, "FAKE_AUTH_STATUS=unauthenticated")})
 	_, _, err := r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, &recHost{})
@@ -281,8 +277,6 @@ func keptCalls(r *Runtime) []string {
 	return slices.Sorted(maps.Keys(r.tools))
 }
 
-// A finished call can hold a whole file, and a session can live for months. A
-// call that still runs may end in a later turn.
 func TestFinishedCallsAreForgottenAfterTheTurn(t *testing.T) {
 	h := &recHost{decide: func(runtime.PermissionRequest) string { return "allow" }}
 	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
@@ -334,23 +328,20 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 			t.Errorf("%s: got %q %q, want %q %q", c.name, s, tl, c.server, c.tool)
 		}
 	}
-	// A title-only tool call keeps the agent's kind and gets no server, so
-	// the engine does not auto-allow it.
 	r := New(runtime.Brain{}, Options{})
-	ev := r.mergeTool(ToolCallFields{ToolCallID: "x", Title: str("mcp__acorn__memory_save"), Kind: str("execute")}, true)
+	ev := r.mergeToolLocked(ToolCallFields{ToolCallID: "x", Title: str("mcp__acorn__memory_save"), Kind: str("execute")}, true)
 	if ev.Server != "" || ev.Kind != "execute" || r.tools["x"].Server != "" {
 		t.Errorf("title-only call: %+v", ev)
 	}
 }
 
-// The messages are those of Antigravity 1.5.32.
 func TestAntigravityToolCalls(t *testing.T) {
 	str := func(s string) *string { return &s }
 	call := func(name, kind, title, in string) runtime.ToolCall {
 		r := New(runtime.Brain{}, Options{})
 		f := ToolCallFields{ToolCallID: "x", Name: str(name), Kind: str(kind), Title: str(title), RawInput: json.RawMessage(in)}
-		r.mergeTool(f, true)
-		r.mergeTool(f, false) // each update repeats all fields
+		r.mergeToolLocked(f, true)
+		r.mergeToolLocked(f, false)
 		return r.tools["x"].ToolCall
 	}
 	same := func(got json.RawMessage, want string) bool {
@@ -369,7 +360,6 @@ func TestAntigravityToolCalls(t *testing.T) {
 	if c.Kind != "mcp" || c.Server != "executor" {
 		t.Errorf("connection: %+v", c)
 	}
-	// A command cannot pass itself off as a call to Acorn.
 	c = call("run_command", "execute", "MCP Tool x", `{"CommandLine":"rm a","Arguments":{},"ServerName":"acorn","ToolName":"memory_search"}`)
 	if c.Kind != "execute" || c.Server != "" {
 		t.Errorf("command as a server call: %+v", c)
@@ -380,7 +370,6 @@ func TestAntigravityToolCalls(t *testing.T) {
 	if c = call("write_file", "edit", "File a", `{"Path":"/h/a","Content":"x"}`); !same(c.Input, `{"file_path":"/h/a","content":"x"}`) {
 		t.Errorf("write: %s", c.Input)
 	}
-	// The same names from another agent stay as they are.
 	if c = call("mcp__files__put", "other", "put", `{"Path":"/h/a"}`); !same(c.Input, `{"Path":"/h/a"}`) || c.Server != "files" {
 		t.Errorf("other agent: %+v %s", c, c.Input)
 	}
@@ -404,7 +393,6 @@ func TestAvailableCommands(t *testing.T) {
 	if ev == nil || !equalCommands(ev.List, want) {
 		t.Fatalf("event %+v", ev)
 	}
-	// A slash command reaches the agent unchanged.
 	res, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: "/review the parser"}}})
 	if err != nil || !strings.HasPrefix(res.FinalText, "echo: /review the parser [") {
 		t.Fatalf("slash prompt: %q %v", res.FinalText, err)

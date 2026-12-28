@@ -83,7 +83,6 @@ func toolCall(botID string, args any) tools.Call {
 	return tools.Call{Session: domain.ChatSession(botID), Args: raw}
 }
 
-// mkSecret stores a secret; bots nil = for every bot.
 func mkSecret(t *testing.T, a *app.App, ctx context.Context, name, value string, bots []string) {
 	t.Helper()
 	now := domain.Now()
@@ -92,7 +91,6 @@ func mkSecret(t *testing.T, a *app.App, ctx context.Context, name, value string,
 	}
 }
 
-// say sends a message of the user and waits for the end of the turn.
 func say(t *testing.T, a *app.App, ctx context.Context, b domain.Bot, s string) domain.Item {
 	t.Helper()
 	it, err := a.Engine.SendUserMessage(ctx, b.ID, engine.MessageInput{Text: s})
@@ -116,14 +114,12 @@ func until(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// userAsks makes every turn of a bot one in which the user said something.
 func userAsks(a *app.App, b domain.Bot, said string) {
 	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
 		return approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{said}}
 	})
 }
 
-// during runs a tool, hands its card to answer, and returns the result.
 func during(t *testing.T, a *app.App, ctx context.Context, bot domain.Bot, tool string, args any, answer func(domain.ApprovalRequest)) tools.Result {
 	t.Helper()
 	ts, err := a.BotTools.ToolsFor(ctx, bot.ID)

@@ -37,7 +37,6 @@ func signInApp(t *testing.T, script fakeruntime.Script) (*app.App, *connections.
 	return a, service(t, a), bot, fake
 }
 
-// service is the one of a server that has just started.
 func service(t *testing.T, a *app.App) *connections.Service {
 	t.Helper()
 	c, err := connections.New(context.Background(), connections.Deps{Store: a.Store, Bus: a.Bus, Tokens: a.Tokens, Approvals: a.Approvals,
@@ -92,7 +91,6 @@ func TestSignInCard(t *testing.T) {
 	}
 	waits := func(n int) func() bool { return func() bool { return c.Waiting() == n } }
 
-	// Two calls share one card; the sign-in lets both go on.
 	one, two := ask(), ask()
 	eventually(t, "two waiting calls", waits(2))
 	it, d := signInCard(t, a, b)
@@ -111,7 +109,6 @@ func TestSignInCard(t *testing.T) {
 		t.Fatalf("after %s %+v", it.Status, d)
 	}
 
-	// "Not now" ends the wait.
 	three := ask()
 	eventually(t, "a waiting call", waits(1))
 	it, _ = signInCard(t, a, b)
@@ -129,7 +126,6 @@ func TestSignInCard(t *testing.T) {
 	}
 }
 
-// A call that waits for a sign-in ends with its turn, also when nobody cancels it.
 func TestSignInWaitEndsWithTheTurn(t *testing.T) {
 	t.Parallel()
 	var c *connections.Service
@@ -163,9 +159,6 @@ func TestSignInWaitEndsWithTheTurn(t *testing.T) {
 	}
 }
 
-// After the wait the bot goes on without the connection; a later sign-in
-// starts the work again: the chat with a notice, a routine with a new run.
-// This also works after a restart of the server.
 func TestLateSignInStartsAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -209,7 +202,6 @@ func TestLateSignInStartsAgain(t *testing.T) {
 	if !found {
 		t.Fatalf("no notification: %+v", ns)
 	}
-	// A new process: nothing in memory.
 	c = service(t, a)
 	c.SignedIn("c1")
 	eventually(t, "second run", func() bool {
@@ -224,7 +216,6 @@ func TestLateSignInStartsAgain(t *testing.T) {
 	}
 }
 
-// A card says that the work goes on only when it does. Else the user hears it.
 func TestLateSignInThatStartsNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

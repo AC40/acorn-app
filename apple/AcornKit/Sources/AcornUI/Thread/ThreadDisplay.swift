@@ -1,15 +1,9 @@
 import SwiftUI
 
-/// What the thread shows of a bot's work, chosen in Settings › Appearance.
-/// Everything can be turned off: then the thread is only messages,
-/// approvals and errors.
 public struct ThreadDisplay: Equatable, Sendable {
     public enum ToolCalls: String, CaseIterable, Identifiable, Sendable {
-        /// A card with one row for each tool call.
         case steps
-        /// One quiet line ("Used 3 tools") that opens the card.
         case line
-        /// Nothing.
         case hidden
 
         public var id: String { rawValue }
@@ -24,7 +18,6 @@ public struct ThreadDisplay: Equatable, Sendable {
 
     public var toolCalls: ToolCalls = .steps
     public var showsThinking = true
-    /// The parts of the line after an answer: "13s · 3 tools · Sonnet 5.5 · 655 tokens".
     public var summaryTime = true
     public var summaryTools = true
     public var summaryModel = true
@@ -34,11 +27,9 @@ public struct ThreadDisplay: Equatable, Sendable {
 
     public var showsSummary: Bool { summaryTime || summaryTools || summaryModel || summaryTokens }
 
-    /// Key for `@AppStorage`.
     public static let key = "threadDisplay"
 }
 
-/// Stored as one short text, so one `@AppStorage` holds all of it.
 extension ThreadDisplay: RawRepresentable {
     public init?(rawValue: String) {
         self.init()

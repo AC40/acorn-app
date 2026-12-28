@@ -3,7 +3,6 @@ import Foundation
 import Testing
 @testable import AcornKit
 
-/// Rare moments the app must come back from by itself, and what it must not claim in them.
 @Suite("Recovery from faults", .timeLimit(.minutes(1)))
 @MainActor
 struct RecoveryFromFaultsTests {
@@ -11,9 +10,6 @@ struct RecoveryFromFaultsTests {
         AcornStore(account: ServerAccount(serverURL: URL(string: "http://\(UUID().uuidString.lowercased()).example:7777")!, token: "t", deviceId: "d", serverName: "box"), transport: server)
     }
 
-    // MARK: Addresses
-
-    /// The host of an IPv6 address has brackets in one place and none in another.
     @Test func aServerPairedByIPv6IsAlsoReachedElsewhere() async throws {
         let six = URL(string: "http://[fd7a:115c::1]:7777")!, web = ServerRouteTests.web
         let net = ServerRouteTests.Net([six: .stranger, web: .mine])
@@ -23,7 +19,6 @@ struct RecoveryFromFaultsTests {
         try await api.send(.get, "/api/x")
         #expect(net.told == [web])
 
-        // And the other way round.
         account = ServerAccount(serverURL: web, token: "acd_test", deviceId: "dev", serverName: "Oak")
         account.addresses = ServerAddresses(told: [six], proves: true)
         let back = ServerRouteTests.Net([six: .mine])
@@ -31,7 +26,6 @@ struct RecoveryFromFaultsTests {
         #expect(back.told == [six])
     }
 
-    /// A sign-in page in front of something else says 401, too.
     @Test func onlyAcornSaysThatADeviceIsSignedOut() async {
         let page = ScriptedServer()
         page.on("POST /api/prove", 401, "<html>Sign in</html>")
@@ -39,7 +33,6 @@ struct RecoveryFromFaultsTests {
         await #expect(throws: ServerRoute.stranger) { try await route.prove(Fixtures.serverURL) }
     }
 
-    /// Another Acorn said "signed out" while the user's own was away.
     @Test func aRefusedConnectionComesBack() async throws {
         let server = try EventStreamTests.SocketServer(says: [EventStreamTests.hello], answersPings: true)
         defer { server.stop() }
@@ -60,8 +53,6 @@ struct RecoveryFromFaultsTests {
         }
         #expect(seen.suffix(2) == [.unauthorized, .connected])
     }
-
-    // MARK: A store that ends
 
     @Test func aStoppedStoreKeepsNothingMore() async {
         let server = FaultTests.Uneven("/api/bots"), store = store(server)
@@ -91,7 +82,6 @@ struct RecoveryFromFaultsTests {
         #expect(next.thread(for: try #require(store.bot("scout"))).item("new") != nil)
     }
 
-    /// The folder is gone, or belongs to a new sign-in, while a file is still on its way.
     @Test func aStoppedStoreWritesNoMessageAndNoDraft() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -112,9 +102,6 @@ struct RecoveryFromFaultsTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
-    // MARK: Answers
-
-    /// The answer was made before the event came, and arrives after it.
     @Test func aLateListOfAccountsDoesNotUndoAnEvent() async throws {
         var server = FaultTests.Uneven("/api/calendars"), store = store(server)
         let calendars = try AcornJSON.decoder.decode(CalendarOverview.self, from: Data(CalendarAccountTests.overview.utf8))
@@ -125,7 +112,6 @@ struct RecoveryFromFaultsTests {
         await reading.value
         #expect(store.calendarAccounts == calendars)
 
-        // The sheet for one account reads them in its own way.
         server = FaultTests.Uneven("/api/calendars")
         store = self.store(server)
         reading = Task { [store] in try? await store.loadCalendars() }
@@ -166,7 +152,6 @@ struct RecoveryFromFaultsTests {
         #expect(await store.indexedFiles(root: .shared).map(\.name) == ["a.txt"])
     }
 
-    /// Sign-ins live in the memory of the server.
     @Test func aSignInTheServerHasForgottenHasFailed() async throws {
         let server = ScriptedServer(), store = store(server)
         server.on("POST /api/agents/a/login", 200, #"{"id":"f1","agentId":"a","state":"waiting_user"}"#)
@@ -192,7 +177,6 @@ struct RecoveryFromFaultsTests {
         server.on("GET /api/doctor", 200, #"{"checks":[{"name":"no id"},{"id":"disk","name":"Disk","state":"ok"}]}"#)
         server.on("GET /api/doctor", 200, "{}")
         #expect(try await api.checkServer().map(\.id) == ["disk"])
-        // Nothing checked is not "all is well".
         await #expect(throws: AcornError.self) { try await api.checkServer() }
     }
 

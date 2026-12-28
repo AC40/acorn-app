@@ -2,6 +2,8 @@ package routines
 
 import (
 	"context"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,12 +22,10 @@ func mustTime(s string) time.Time {
 func TestNextCronTimezone(t *testing.T) {
 	t.Parallel()
 	s := domain.Schedule{Type: domain.ScheduleCron, Cron: "0 8 * * *", Timezone: "Europe/Berlin"}
-	// 2026-12-17 10:00 UTC = 11:00 Berlin, so next 08:00 Berlin is tomorrow 07:00 UTC.
 	n := Next(s, mustTime("2026-12-17T10:00:00Z"), nil)
 	if n == nil || !n.Equal(mustTime("2026-12-18T07:00:00Z")) {
 		t.Fatalf("next %v", n)
 	}
-	// Summer time: 08:00 Berlin = 06:00 UTC.
 	n = Next(s, mustTime("2026-07-01T00:00:00Z"), nil)
 	if !n.Equal(mustTime("2026-07-01T06:00:00Z")) {
 		t.Fatalf("summer next %v", n)
@@ -38,8 +38,6 @@ func TestNextCronTimezone(t *testing.T) {
 	}
 }
 
-// The clocks in Berlin jump on 2026-03-29 (2:00 to 3:00) and on 2026-10-25
-// (3:00 back to 2:00). A daily run comes once on each of these days.
 func TestNextWhenTheClocksChange(t *testing.T) {
 	for _, c := range []struct {
 		cron, from string
@@ -80,7 +78,7 @@ func TestNextIntervalAndOnce(t *testing.T) {
 	if n := Next(iv, now, nil); !n.Equal(now.Add(time.Hour)) {
 		t.Fatalf("first %v", n)
 	}
-	last := now.Add(-150 * time.Minute) // missed two runs
+	last := now.Add(-150 * time.Minute)
 	if n := Next(iv, now, &last); !n.Equal(mustTime("2026-12-17T10:30:00Z")) {
 		t.Fatalf("skip missed %v", n)
 	}
@@ -124,7 +122,7 @@ type fakeEnq struct {
 	runs    []domain.RoutineRun
 	notes   []string
 	stopped []string
-	known   bool // StopRoutineRun answers true
+	known   bool
 	cards   []domain.RoutineNoticeData
 	cardTxt []string
 }
@@ -212,7 +210,6 @@ func TestSchedulerFiresAndNotifies(t *testing.T) {
 		f.must(t, err)
 		return run.ID
 	}
-	// The default is on_findings.
 	f.svc.FinishRun(ctx, f.enq.last().ID, RunResult{OK: true, FinalText: NothingToReport})
 	if ns := f.notes(t); len(ns) != 0 {
 		t.Fatalf("notified for nothing: %v", ns)
@@ -225,12 +222,21 @@ func TestSchedulerFiresAndNotifies(t *testing.T) {
 	if ns := f.notes(t); len(ns) != 1 {
 		t.Fatalf("notified twice: %v", ns)
 	}
-	// A failed run is always reported.
 	f.svc.FinishRun(ctx, runNow(), RunResult{FinalText: "the brain is not available", Notified: true, Reason: "the brain is not available"})
 	if ns := f.notes(t); len(ns) != 2 {
 		t.Fatalf("a failed run was not reported: %v", ns)
 	}
 	if runs := f.runs(t, r.ID); len(runs) != 4 || runs[0].Status != domain.RunError {
 		t.Fatalf("runs %+v", runs)
+	}
+}
+
+func TestTheAppHidesTheSameMarker(t *testing.T) {
+	swift, err := os.ReadFile("../../../apple/AcornKit/Sources/AcornKit/PlainText.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(swift), `quietAnswerMarker = "`+NothingToReport+`"`) {
+		t.Errorf("the app does not know %q as the answer that says nothing", NothingToReport)
 	}
 }

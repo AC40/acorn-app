@@ -17,28 +17,20 @@ import (
 	"acorn/internal/skills"
 )
 
-// A Hermes agent (github.com/NousResearch/hermes-agent) is a folder: SOUL.md
-// is what it is told, cron/jobs.json are its jobs, skills/ its skills,
-// memories/ what it knows, mcp.json the services it uses, and
-// distribution.yaml says who made it. `hermes profile export` packs the folder
-// into a tar.gz; a "distribution" is the same folder as a repository.
-
 const (
-	hermesUnpacked = 1 << 30 // what is read while looking through an archive
+	hermesUnpacked = 1 << 30
 	hermesEntries  = 60_000
-	hermesText     = 1 << 20 // one of its texts
+	hermesText     = 1 << 20
 	hermesSkills   = 40 << 20
 )
 
-// hermesFrom is what is known about an archive before it is read.
 type hermesFrom struct {
-	name       string // of the repository; "" = the top folder says it
-	folder     string // of the agent in a repository; "" = where its SOUL.md is
+	name       string
+	folder     string
 	url        string
-	repository bool // GitHub packed it: the top folder is "<name>-<branch>"
+	repository bool
 }
 
-// The files of an agent that Acorn reads, below its folder.
 const (
 	hermesSoul     = "SOUL.md"
 	hermesManifest = "distribution.yaml"
@@ -49,7 +41,6 @@ const (
 
 var hermesMemories = []string{"memories/MEMORY.md", "memories/USER.md", "MEMORY.md", "USER.md"}
 
-// fromHermes reads an agent out of a tar.gz. Nothing is written to the disk.
 func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, error) {
 	var names []string
 	err := eachInTar(ctx, data, func(name string, _ *tar.Header, _ io.Reader) error {
@@ -83,7 +74,6 @@ func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, er
 			return nil
 		}
 		below, in := strings.CutPrefix(rel, skillsFolder+"/")
-		// What starts with a dot at the top of skills/ is bookkeeping of Hermes.
 		if !in || strings.HasPrefix(below, ".") || tooMany {
 			return nil
 		}
@@ -108,7 +98,6 @@ func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, er
 	c.Bot.Role = about["description"]
 	c.from.Author = about["author"]
 	c.Bot.Instructions = strings.TrimSpace(texts[hermesSoul])
-	// It runs commands and reads the web where it comes from. Here that is asked for.
 	c.Bot.Permissions = permissions{Shell: true, Network: true}
 	for _, name := range hermesMemories {
 		c.memories = append(c.memories, memoryEntries(texts[name])...)
@@ -136,7 +125,6 @@ func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, er
 	return c, nil
 }
 
-// eachInTar goes through the files of a tar.gz. A reader is only valid during the call.
 func eachInTar(ctx context.Context, data []byte, fn func(name string, h *tar.Header, r io.Reader) error) error {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -171,8 +159,6 @@ func eachInTar(ctx context.Context, data []byte, fn func(name string, h *tar.Hea
 	}
 }
 
-// hermesRoot is the folder of the agent in an archive, with a slash at its
-// end ("" = the top). It is where the SOUL.md nearest to the top lies.
 func hermesRoot(names []string, from hermesFrom) (string, bool) {
 	if from.repository && from.folder != "" {
 		for _, n := range names {
@@ -192,11 +178,9 @@ func hermesRoot(names []string, from hermesFrom) (string, bool) {
 			best, depth = strings.TrimSuffix(n, hermesSoul), d
 		}
 	}
-	// Deeper down it belongs to something else: a skill, a copy, a session.
 	return best, depth >= 0 && depth <= 2
 }
 
-// hermesName is the name the folder gives the agent.
 func hermesName(root string, from hermesFrom) string {
 	name := path.Base(strings.TrimSuffix(root, "/"))
 	if name == "." || name == "default" || from.repository && strings.Count(root, "/") == 1 {
@@ -214,8 +198,6 @@ func cmpName(names ...string) string {
 	return ""
 }
 
-// memoryEntries are the single things in a memory file of Hermes: they stand
-// between lines with "§".
 func memoryEntries(text string) (out []string) {
 	var entry []string
 	flush := func() {
@@ -240,8 +222,6 @@ var (
 	yamlEnv    = regexp.MustCompile(`^\s+-\s*name\s*:\s*(.+)$`)
 )
 
-// bundledNames are the skills that came with Hermes itself: one in each line
-// of its list, with or without ":hash" after it.
 func bundledNames(text string) map[string]bool {
 	out := map[string]bool{}
 	for _, l := range strings.Split(text, "\n") {
@@ -252,8 +232,6 @@ func bundledNames(text string) map[string]bool {
 	return out
 }
 
-// topLevel reads the "key: value" lines at the left edge of a YAML text. It
-// is no YAML parser: lists, maps and texts of several lines are not read.
 func topLevel(text string) map[string]string {
 	out := map[string]string{}
 	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
@@ -282,7 +260,6 @@ func yamlValue(v string) string {
 	return v
 }
 
-// envNames are the names under env_requires: the keys the agent wants.
 func envNames(manifest string) (out []string) {
 	inside := false
 	for _, l := range strings.Split(strings.ReplaceAll(manifest, "\r\n", "\n"), "\n") {
@@ -299,7 +276,6 @@ func envNames(manifest string) (out []string) {
 	return out
 }
 
-// serviceNames are the MCP servers in a mcp.json.
 func serviceNames(text string) (out []string) {
 	var file struct {
 		A map[string]json.RawMessage `json:"mcpServers"`
@@ -321,7 +297,6 @@ func serviceNames(text string) (out []string) {
 	return out
 }
 
-// hermesJob is one entry of cron/jobs.json, as far as it means something here.
 type hermesJob struct {
 	Name     string          `json:"name"`
 	Prompt   string          `json:"prompt"`
@@ -332,7 +307,6 @@ type hermesJob struct {
 	Timezone string          `json:"timezone"`
 }
 
-// hermesRoutines turns jobs into routines. left is how many could not come.
 func hermesRoutines(text string) (out []routine, left int) {
 	if strings.TrimSpace(text) == "" {
 		return nil, 0
@@ -370,8 +344,6 @@ func hermesRoutines(text string) (out []routine, left int) {
 
 var fiveFields = regexp.MustCompile(`^\s*(\S+\s+){4}\S+\s*$`)
 
-// hermesStart reads {"kind": "cron", "expr": …} or {"kind": "interval",
-// "minutes": …}. A job that runs once has had its time.
 func hermesStart(raw json.RawMessage, zone string) (trigger, bool) {
 	var s struct {
 		Kind    string  `json:"kind"`

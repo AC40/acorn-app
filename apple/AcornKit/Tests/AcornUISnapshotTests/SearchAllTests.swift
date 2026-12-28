@@ -4,15 +4,12 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The search of ⌘K and of the iPhone's list.
 @MainActor
 @Suite("Search over everything")
 struct SearchAllTests {
-    /// Fixtures, with a server that finds things, or does not answer.
     struct Server: HTTPTransport {
         var offline = false
         var pages = 0
-        /// As server 0.3.0: no search over memories, and none over the files of all bots.
         var isOlder = false
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let url = request.url!
@@ -55,7 +52,6 @@ struct SearchAllTests {
     @Test func localFirstThenTheServerBelow() async {
         let (app, store, search) = await setUp(Server(pages: 20))
         search.find("budget", app: app, store: store, commands: palette(app))
-        // The page is called that; the command only has it among its other words.
         #expect(search.groups.prefix(2).map(\.kind) == [.pages, .top])
         #expect(search.groups.first?.rows.map(\.title) == ["Budget 2027"])
         let before = search.groups.flatMap { $0.rows.map(\.id) }
@@ -104,7 +100,6 @@ struct SearchAllTests {
         #expect(search.isOffline && search.groups.map(\.kind).contains(.pages))
     }
 
-    /// Nothing found and not asked are two things.
     @Test func whatTheServerCannotSearchIsSaidBesideWhatWasFound() async {
         let (app, store, search) = await setUp(Server(pages: 20, isOlder: true))
         search.find("budget", app: app, store: store, commands: nil)
@@ -131,14 +126,12 @@ struct SearchAllTests {
         #expect(index.find("  ").isEmpty)
     }
 
-    /// Each key press looks through all names again.
     @Test func eachKeyPressCostsNoMoreForEachName() {
         let names = (0..<1000).map { ("Weekly report number \($0) about sales in the north", "weekly-report-\($0)") }
         let few = NameIndex(Array(names.prefix(125))), many = NameIndex(names)
         func type(in index: NameIndex) { for q in ["s", "sa", "sal", "sale", "sales", "sales n", "sales no", "sales nor", "sales nort", "sales north"] { _ = index.find(q) } }
         #expect(many.find("sales north").count > 1)
         let short = fastest { type(in: few) }, long = fastest { type(in: many) }
-        // 8 times the names. A step that looks at every other name takes 64 times as long.
         #expect(long < short * 24, "\(short) for 125 names, \(long) for 1000")
     }
 }

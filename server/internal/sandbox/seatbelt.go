@@ -124,12 +124,6 @@ const seatbeltBase = `(version 1)
 (allow file-read* file-ioctl (literal "/dev/random") (literal "/dev/urandom"))
 `
 
-// seatbeltClosed are the places outside the system that hold what belongs to
-// people: other disks (also backups of homes), temporary files and the
-// system logs. The homes, the data folder and the hidden home come on top.
-//
-// Reading starts from "everything" like in bubblewrap, where the system is
-// one read-only mount.
 var seatbeltClosed = []string{"/Volumes", "/private/tmp", "/private/var/tmp", "/private/var/folders",
 	"/private/var/log", "/Library/Logs", "/private/var/db/diagnostics", "/private/var/db/uuidtext", "/private/var/at", "/private/var/mail",
 	"/private/var/root", "/Library/Caches", "/cores", "/.vol", "/System/Volumes/Data/.Spotlight-V100"}
@@ -162,8 +156,6 @@ func seatbeltLimited(n Net) string {
 `
 }
 
-// profile collects rules; paths travel as parameters, so no name of a folder
-// can end up as a rule.
 type profile struct {
 	b      strings.Builder
 	params []string
@@ -209,8 +201,6 @@ func realPaths(in []string) []string {
 	return out
 }
 
-// above lists the folders on the way to paths. Programs look at each of them
-// (realpath, getcwd); they learn that they exist and no more.
 func above(paths []string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -223,8 +213,6 @@ func above(paths []string) []string {
 	return out
 }
 
-// seatbeltArgs returns the arguments of sandbox-exec for a bot, without the
-// command. n is the only network when it is not nil.
 func (s *Sandbox) seatbeltArgs(botDir string, n *Net) []string {
 	p := &profile{}
 	p.b.WriteString(seatbeltBase)
@@ -250,7 +238,6 @@ func (s *Sandbox) seatbeltArgs(botDir string, n *Net) []string {
 
 	p.b.WriteString("\n(allow file-read* file-test-existence file-map-executable)\n")
 	p.rule("deny file-read* file-test-existence file-map-executable", "subpath", closed)
-	// A tool folder that is a link: the link itself must be readable too.
 	for _, l := range s.homeShown {
 		if r := realPath(l); r != filepath.Join(realPath(filepath.Dir(l)), filepath.Base(l)) {
 			readFiles = append(readFiles, filepath.Join(realPath(filepath.Dir(l)), filepath.Base(l)))
@@ -260,8 +247,6 @@ func (s *Sandbox) seatbeltArgs(botDir string, n *Net) []string {
 	p.rule("allow file-read-metadata file-test-existence", "literal", above(open))
 	p.rule("allow file-read* file-test-existence file-map-executable", "subpath", append(append([]string{}, write...), read...))
 	p.rule("allow file-write*", "subpath", write)
-	// But not these folders themselves: a bot could move one away and leave a
-	// link in its place, which the server then follows.
 	p.rule("deny file-write-unlink", "literal", write)
 	p.rule("allow file-read* file-test-existence", "literal", readFiles)
 	if len(s.userTemp) > 0 {
@@ -276,7 +261,6 @@ func (s *Sandbox) seatbeltArgs(botDir string, n *Net) []string {
 		p.b.WriteString(seatbeltLimited(*n))
 	}
 	p.b.WriteString("(allow system-socket (socket-domain AF_UNIX))\n")
-	// Sockets of others stay closed: docker.sock or an ssh-agent is a way out.
 	p.rule("allow network-bind network-outbound network-inbound", "subpath", write)
 	if s.cfg.AgentHome != "" {
 		sock := []string{realPath(KeychainSocket(s.cfg.DataDir))}
@@ -314,8 +298,6 @@ func (s *Sandbox) seatbeltCommand(botDir string, n *Net, path string, args []str
 	return sandboxExec, append(a, args...)
 }
 
-// developerBin is where macOS keeps git, python3 and the like ("" when none of
-// it is installed).
 func developerBin() string {
 	b, err := exec.Command("/usr/bin/xcode-select", "-p").Output()
 	if dir := filepath.Join(strings.TrimSpace(string(b)), "usr", "bin"); err == nil && filepath.IsAbs(dir) && isDir(dir) {
@@ -324,7 +306,6 @@ func developerBin() string {
 	return ""
 }
 
-// HelpersDir holds programs that stand in for those of macOS in the sandbox.
 func HelpersDir(dataDir string) string { return filepath.Join(dataDir, "bin", "mac") }
 
 // mktempHelper: the one of macOS makes its files in the temporary folder of
@@ -336,7 +317,6 @@ while getopts dqup:t: o; do case $o in d|q|u) f="$f -$o" ;; t) t="$OPTARG" ;; p)
 exec /usr/bin/mktemp $f "$d/$t.XXXXXXXXXX"
 `
 
-// writeHelpers puts them there. acornBin answers as "security".
 func writeHelpers(dataDir, acornBin string) error {
 	dir := HelpersDir(dataDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -352,7 +332,6 @@ func writeHelpers(dataDir, acornBin string) error {
 	return os.WriteFile(filepath.Join(dir, "mktemp"), []byte(mktempHelper), 0o755)
 }
 
-// tempDirs are the bot's own temporary and cache folder in those of the user.
 func (s *Sandbox) tempDirs(botDir string) []string {
 	sum := sha256.Sum256([]byte(realPath(botDir)))
 	name := "acorn-" + hex.EncodeToString(sum[:6])
@@ -363,7 +342,6 @@ func (s *Sandbox) tempDirs(botDir string) []string {
 	return out
 }
 
-// userTempDirs asks macOS for the user's temporary and cache folder.
 func userTempDirs() []string {
 	var out []string
 	for _, name := range []string{"DARWIN_USER_TEMP_DIR", "DARWIN_USER_CACHE_DIR"} {
@@ -378,7 +356,6 @@ func userTempDirs() []string {
 	return out
 }
 
-// prepareSeatbelt makes the bot's temporary folders and its agent folders.
 func (s *Sandbox) prepareSeatbelt(botDir string) {
 	s.emptyTemp(botDir)
 	for _, d := range s.tempDirs(botDir) {
@@ -389,10 +366,6 @@ func (s *Sandbox) prepareSeatbelt(botDir string) {
 	s.prepareAgents(botDir)
 }
 
-// emptyTemp empties the temporary folders of a new bot: what lies there is from
-// a deleted bot that had the same handle. The folder for its agent folders
-// tells a new bot from one that runs, so it is made here, also when the user
-// has no agent program. Two processes of a new bot can start at the same time.
 func (s *Sandbox) emptyTemp(botDir string) {
 	s.newBot.Lock()
 	defer s.newBot.Unlock()
@@ -410,11 +383,9 @@ func (s *Sandbox) emptyTemp(botDir string) {
 	}
 }
 
-// probeSeatbelt runs a trivial command in the sandbox.
 func probeSeatbelt(s *Sandbox) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	// No bot has this name; nothing is made.
 	args := append(s.seatbeltArgs(filepath.Join(s.cfg.DataDir, "bots", ".probe"), nil), "/usr/bin/true")
 	if out, err := exec.CommandContext(ctx, sandboxExec, args...).CombinedOutput(); err != nil {
 		msg := strings.TrimSpace(string(out))

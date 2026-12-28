@@ -16,6 +16,7 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/httpx"
+	"acorn/internal/meetings/stack"
 	"acorn/internal/store"
 	"acorn/internal/tools"
 	"acorn/internal/voice"
@@ -67,7 +68,6 @@ func TestACallFromLinkToNotes(t *testing.T) {
 		t.Fatal(txt)
 	}
 
-	// The recording began a second before the first word of the call.
 	r.at.mu.Lock()
 	r.at.audio, r.at.startMs = []byte("mp3 mp3 mp3"), start.Add(time.Second).UnixMilli()
 	r.at.mu.Unlock()
@@ -93,13 +93,11 @@ func TestACallFromLinkToNotes(t *testing.T) {
 	if !strings.Contains(r.asked[0], "outside-data") {
 		t.Fatal("the transcript is not fenced")
 	}
-	// The card in the chat went along.
 	card, err := r.st.Item(context.Background(), done.CardItemID)
 	var d domain.MeetingCardData
 	if err != nil || json.Unmarshal(card.Data, &d) != nil || d.State != "done" || d.Summary != "They set the budget." || d.Actions != 1 {
 		t.Fatalf("%v %s", err, card.Data)
 	}
-	// The sound can be played from any place.
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/meetings/"+id+"/audio", nil)
 	req.Header.Set("Range", "bytes=4-6")
@@ -121,7 +119,6 @@ func TestReasonsWhyABotGetsNotIn(t *testing.T) {
 				t.Fatalf("%+v", m.Problem)
 			}
 			r.until("the inbox", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.inbox) == 1 })
-			// Try again sends a new bot.
 			r.at.set("joining")
 			r.at.mu.Lock()
 			r.at.events = nil
@@ -206,7 +203,7 @@ func TestTheSpeechCallback(t *testing.T) {
 		f, _ := mw.CreateFormFile("audio", "audio.mp3")
 		_, _ = f.Write([]byte("x"))
 		mw.Close()
-		req := httptest.NewRequest("POST", CallbackPath, &b)
+		req := httptest.NewRequest("POST", stack.CallbackPath, &b)
 		req.Header.Set("Content-Type", mw.FormDataContentType())
 		req.Header.Set("Authorization", "Bearer "+key)
 		w := httptest.NewRecorder()
@@ -283,7 +280,6 @@ func TestAPauseIsNotPartOfTheLength(t *testing.T) {
 	if r.PausedMs != 60000 || r.DurationMs != 10000 || r.Work.PausedAt != nil {
 		t.Fatal(r.PausedMs, r.DurationMs)
 	}
-	// It ends in a second pause: the pause counts, the length is the audio's matter.
 	step(0, domain.MeetingPaused)
 	r.EndedAt, r.DurationMs = &now, 10000
 	step(5*time.Second, domain.MeetingProcessing)
@@ -393,7 +389,6 @@ func TestLeaveSaysWhenTheKeyIsRefused(t *testing.T) {
 	}
 }
 
-// A guest can be called like a name that Acorn makes up for a voice.
 func TestAGuestWithTheNameOfAVoiceIsAPerson(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)

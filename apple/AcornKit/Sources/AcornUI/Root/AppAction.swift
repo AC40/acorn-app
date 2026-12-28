@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Everything the Mac app does from the keyboard. This one list drives the
-/// key handler, the menus, the command palette and the shortcut sheet.
 public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     case palette, searchMessages, inbox, routines, meetings, tasks, files, pages, skills, usage, connections, secrets, settings, addMail
     case joinCall, recordCall
@@ -16,8 +14,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    /// The part of Acorn it belongs to: with that turned off, the action is
-    /// not in the menus and its keys do nothing.
     var feature: Feature? {
         switch self {
         case .joinCall, .recordCall: .meetings
@@ -26,14 +22,11 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The page of the Library that the action opens: it has the same name.
     var page: LibraryPage? { LibraryPage(rawValue: rawValue) }
 
     public var title: String { name.text }
-    /// As a name in a list, not as a button: without the dots.
     var plainTitle: String { title.replacingOccurrences(of: "…", with: "") }
 
-    /// The title before it is translated. Its key is English in every language.
     var name: LocalizedStringResource {
         switch self {
         case .palette: "Command Palette…"
@@ -46,7 +39,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reply: "Reply to Last Message"
         case .editQueued: "Edit Last Queued Message"
         case .steerQueued: "Steer With Next Queued Message"
-        case .sendQueuedNow: "Send Next Queued Message Now"
+        case .sendQueuedNow: "Interrupt With Next Queued Message"
         case .inbox: "Inbox"
         case .routines: LibraryPage.routines.name
         case .meetings: LibraryPage.meetings.name
@@ -117,7 +110,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The key the action has until the user picks another one.
     public var defaultCombo: KeyCombo {
         switch self {
         case .palette: KeyCombo("k", .command)
@@ -166,7 +158,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .quickMessage: KeyCombo("j", .command)
         case .focusMessage: KeyCombo("l", .command)
         case .attach: KeyCombo("a", [.command, .shift])
-        // As ⇧⌘4 and ⇧⌘5 of macOS, with the picture in the draft.
         case .captureArea: KeyCombo("4", [.command, .option])
         case .captureWindow: KeyCombo("5", [.command, .option])
         case .voice: KeyCombo("m", [.command, .shift])
@@ -204,17 +195,10 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The key the action has now: the user's choice, else the default.
-    /// Nil when the user removed the key.
     public var combo: KeyCombo? { CustomShortcuts.stored.combo(for: self) }
 
-    /// A tooltip with the action's key, as in "Stop (⌘.)"; without one when
-    /// the user removed the key.
     public func hint(_ text: String) -> String { CustomShortcuts.stored.hint(text, for: self) }
 
-    /// Other keys for the same action: tab keys for the bots as in a browser,
-    /// and the keys that carry + and / on keyboards where they need Shift or
-    /// sit on a key of their own (German and others).
     public var alternates: [KeyCombo] {
         switch self {
         case .nextBot: [KeyCombo("tab", .control)]
@@ -314,7 +298,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// More words the command palette finds the action by.
     public var keywords: String {
         [moreWords?.searchWords, Locale.appIsEnglish ? nil : name.key].compactMap { $0 }.joined(separator: " ")
     }
@@ -388,10 +371,8 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// What must be open for an action.
     enum Scope { case anywhere, chat, bot }
 
-    /// A group is a chat too, but it has no brain, no memory and no session of its own.
     var scope: Scope {
         switch self {
         case .palette, .searchMessages, .inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage, .connections, .secrets, .settings, .addMail,
@@ -406,15 +387,10 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// True when a chat's own window does it itself; all else happens in the
-    /// main window. Feedback starts there with a picture of the window in front.
     var staysInChatWindow: Bool { scope != .anywhere || [.toolCalls, .theme, .textLarger, .textSmaller, .textNormal, .reconnect, .feedback].contains(self) }
 
-    /// Keys of the buttons on an approval card. The card's buttons take
-    /// them; the menus, the palette and the key handler leave them alone.
     public var isApprovalKey: Bool { AppMenu.approvals.actions.contains(self) }
 
-    /// The action for a key press, with the user's keys.
     public static func matching(_ combo: KeyCombo) -> AppAction? {
         CustomShortcuts.stored.matching(combo)
     }

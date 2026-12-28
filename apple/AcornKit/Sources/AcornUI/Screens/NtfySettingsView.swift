@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Notifications › ntfy: the server sends the notifications to the
-/// free ntfy app, for an iPhone whose Acorn cannot get any.
 struct NtfySettingsView: View {
     @Environment(AcornStore.self) private var store
     @State private var settings: NtfySettings?
@@ -170,7 +168,6 @@ struct NtfySettingsView: View {
     }
 }
 
-/// Another ntfy server, and the token it wants.
 private struct NtfyServerSheet: View {
     var settings: NtfySettings
     var saved: (NtfySettings) -> Void

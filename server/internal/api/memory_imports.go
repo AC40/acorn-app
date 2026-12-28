@@ -12,15 +12,11 @@ import (
 	"acorn/internal/runtime"
 )
 
-// What another assistant knows about the user: first a list to check, then
-// what is left of it is saved.
-
 func (s *Server) readMemoryImport(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Text  string  `json:"text"`
-		BotID *string `json:"botId"`
-		// SortBy is the bot whose brain takes the text apart ("" = none: simple rules).
-		SortBy string `json:"sortBy"`
+		Text   string  `json:"text"`
+		BotID  *string `json:"botId"`
+		SortBy string  `json:"sortBy"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err

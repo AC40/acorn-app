@@ -8,11 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Small states of the engine are kept as JSON in the settings, so that a
-// restart does not lose them. A failure is logged and the work goes on: none
-// of them is worth stopping a turn.
-
-// loadState reads a state; ok is false when there is none.
 func loadState[T any](ctx context.Context, e *Engine, key string) (v T, ok bool) {
 	raw, err := e.Store.Setting(ctx, key)
 	if err == nil && raw == "" {
@@ -22,7 +17,6 @@ func loadState[T any](ctx context.Context, e *Engine, key string) (v T, ok bool)
 		err = json.Unmarshal([]byte(raw), &v)
 	}
 	if err != nil {
-		// A chat that was closed meanwhile is no fault of the store.
 		if !errors.Is(err, context.Canceled) {
 			e.Log.Error("engine: read a state", "key", key, "err", err)
 		}

@@ -1,11 +1,7 @@
 import AcornTangram
 import SwiftUI
 
-/// The app icons to choose from: a light and a dark one for each theme.
-/// The first is the app's own icon; on the iPhone the others are icon sets in
-/// Apps/iOS/AppIcons.xcassets, made by the `appIcons` snapshot test.
 nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
-    // Two rows of three on the phone: light above dark.
     case acorn, quiet, glass, acornDark, quietDark, glassDark
 
     var id: String { rawValue }
@@ -19,12 +15,10 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
     var isDark: Bool { self == .acornDark || self == .quietDark || self == .glassDark }
     var title: String { isDark ? String(localized: "\(theme.title) Dark") : theme.title }
 
-    /// The name of the icon set; nil for the app's own icon.
     var assetName: String? { self == .acorn ? nil : "AppIcon-\(rawValue)" }
 
     init(assetName: String?) { self = Self.allCases.first { $0.assetName == assetName } ?? .acorn }
 
-    /// The tile behind the acorn, from the first corner to the last, and the light on it.
     var tile: (colors: [Color], start: UnitPoint, end: UnitPoint, shine: Color) {
         switch self {
         case .acorn: ([.rgb(0xFFF4E2), .rgb(0xF7D9B0)], .top, .bottom, .white.opacity(0.75))
@@ -36,7 +30,6 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The colors of the acorn: middle, dark, light.
     var mark: TangramLook {
         let colors: [String] = switch self {
         case .acorn, .acornDark: ["#E8A061", "#A9592B", "#F6D7AE"]
@@ -48,8 +41,6 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The icon in use. The iPhone keeps it itself; on the Mac, Acorn remembers
-/// it and shows it in the Dock while it runs.
 @MainActor @Observable public final class AppIconSetting {
     public static let shared = AppIconSetting()
     static let key = "appIcon"
@@ -72,7 +63,6 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
         apply()
         #else
         current = choice
-        // iOS says in an alert of its own that the icon changed.
         do { try await UIApplication.shared.setAlternateIconName(choice.assetName) } catch {
             current = AppIconChoice(assetName: UIApplication.shared.alternateIconName)
             throw error
@@ -81,10 +71,9 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
     }
 
     #if os(macOS)
-    /// Puts the icon in the Dock. Call it once after launch.
     public func apply() {
         guard current != .acorn else {
-            NSApplication.shared.applicationIconImage = nil // the one of the app itself
+            NSApplication.shared.applicationIconImage = nil
             return
         }
         let side = 512.0
@@ -95,7 +84,6 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
     #endif
 }
 
-/// Settings › Appearance › App icon, on the Mac and on the phone.
 struct AppIconPicker: View {
     #if os(macOS)
     static let note = String(localized: "Shown in the Dock while Acorn is running.")

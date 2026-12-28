@@ -1,12 +1,17 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -39,7 +44,6 @@ func newVoice(t *testing.T, lk LiveKit) (*Service, *store.Store) {
 	u := usage.New(usage.Deps{Store: st, Zone: func(context.Context) *time.Location { return time.UTC },
 		Prices: usage.NewPrices(usage.PriceDeps{File: filepath.Join(t.TempDir(), "prices.json"), Client: http.DefaultClient, On: func(context.Context) bool { return false }}),
 		Notify: func(context.Context, string, string, string) error { return nil }, Log: log})
-	// No bot speaks here, so the engine and the approvals stay empty.
 	return New(Deps{Store: st, Engine: &engine.Engine{}, Bus: events.NewBus(16), Approvals: &approvals.Service{}, Usage: u, Log: log}, lk, nil, "secret"), st
 }
 
@@ -85,7 +89,6 @@ func TestCallsNeedAKey(t *testing.T) {
 		t.Error("the programs of voice run while it is off")
 	}
 
-	// The worker knows a call by its id, until the call ends.
 	if x, err := s.session(j.SessionID); err != nil || x.BotID != "ada" || x.DeviceID != "mac" {
 		t.Errorf("session %+v %v", x, err)
 	}
@@ -101,8 +104,6 @@ func TestCallsNeedAKey(t *testing.T) {
 	}
 }
 
-// An app can fail to join, and a worker can die without a word. Then nobody
-// ends the call, and it must not count as one for ever.
 func TestACallWithoutAWorkerEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, st := newVoice(t, LiveKit{APIKey: "k", APISecret: "s"})
@@ -116,7 +117,6 @@ func TestACallWithoutAWorkerEnds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The worker reports once a minute, also what is nothing new.
 		for range 60 * 30 {
 			time.Sleep(time.Minute)
 			if err := s.Used(t.Context(), j.SessionID, nil); err != nil {
@@ -136,7 +136,6 @@ func TestACallWithoutAWorkerEnds(t *testing.T) {
 	})
 }
 
-// A fault of the database must not send the user to the keys.
 func TestAFaultIsNoMissingKey(t *testing.T) {
 	s, st := newVoice(t, LiveKit{APIKey: "k", APISecret: "s"})
 	putKey(t, st, true)
@@ -149,7 +148,6 @@ func TestAFaultIsNoMissingKey(t *testing.T) {
 	}
 }
 
-// The programs of voice start for the providers the user has chosen.
 func TestCallsAreWantedWithoutElevenLabs(t *testing.T) {
 	s, st := newVoice(t, LiveKit{})
 	ctx := context.Background()
@@ -208,7 +206,6 @@ func TestSettings(t *testing.T) {
 	if err != nil || got.Language != "de" || got.SecondLanguage != "en" || got.Interruptions || !slices.Equal(got.CallWords, []string{"Computer"}) {
 		t.Errorf("saved %+v %v", got, err)
 	}
-	// The second language makes no sense without the first.
 	if got, _ := s.SaveSettings(ctx, SettingsPatch{Language: new("")}); got.SecondLanguage != "" {
 		t.Errorf("saved %+v", got)
 	}
@@ -217,5 +214,34 @@ func TestSettings(t *testing.T) {
 	}
 	if _, err := s.Settings(ctx); err == nil {
 		t.Error("settings that cannot be read count as read")
+	}
+}
+
+func TestTheWorkerReportsFarMoreOftenThanACallIsForgotten(t *testing.T) {
+	script, err := os.ReadFile("agent/used.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^EVERY = ([\d.]+)$`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("used.py has no EVERY")
+	}
+	every, err := time.ParseDuration(string(m[1]) + "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joinTime < 5*every {
+		t.Errorf("a silent call is forgotten after %s, and its worker reports every %s", joinTime, every)
+	}
+}
+
+func TestTheVoicePrintIsInNoLog(t *testing.T) {
+	numbers := []float32{0.25, 0.5}
+	for _, v := range []any{voicePrint{Print: numbers}, WorkerPrint{Print: numbers}, &WorkerPrint{Print: numbers}, Learned{Print: numbers}, WorkerPrint{Print: numbers}.Print} {
+		var log bytes.Buffer
+		slog.New(slog.NewTextHandler(&log, nil)).Info("x", "print", v)
+		if out := log.String() + fmt.Sprintf("%v %+v %#v", v, v, v); strings.Contains(out, "0.25") {
+			t.Errorf("%T: %s", v, out)
+		}
 	}
 }

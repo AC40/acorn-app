@@ -1,16 +1,9 @@
 import Foundation
 @testable import AcornKit
 
-/// Decodes JSON with the real types of the app and writes down what they
-/// quietly pass over: words that an enum does not know, required fields that
-/// are missing, values that `try?` or `@Lenient` threw away, and fields that
-/// nothing reads.
 final class StrictReport {
-    /// What is wrong: "GET /api/bots: Bot.status: …".
     var problems: [String] = []
-    /// Fields in the JSON that a type does not read: "Bot.voice".
     var ignored: Set<String> = []
-    /// Fields that a type reads, and those of them that were in the JSON.
     var asked: Set<String> = [], found: Set<String> = []
     var source = ""
 
@@ -33,21 +26,18 @@ final class StrictReport {
             for k in keys.present.subtracting(keys.asked) { ignored.insert("\(owner).\(k)") }
             for k in keys.asked { asked.insert("\(owner).\(k)") }
             for k in keys.asked.intersection(keys.present) { found.insert("\(owner).\(k)") }
-            // The samples hold "Some text" where the server has no list of words.
             if let word = result as? any OpenEnum, case .string(let raw) = value, word.rawValue != raw, raw != "Some text" {
                 problem(place, "\(owner) does not know \"\(raw)\"")
             }
-            if let item = result as? Item { try data(of: item) }
+            if let item = result as? Item { try checkDataWhoseErrorsPayloadHides(of: item) }
             return result
         } catch {
-            // The innermost place says it; those around it only pass it on.
             if problems.count == before { problem(place, "\(error)") }
             throw error
         }
     }
 
-    /// `Item.payload` swallows errors, so the data is read once more here.
-    private func data(of item: Item) throws {
+    private func checkDataWhoseErrorsPayloadHides(of item: Item) throws {
         guard let d = item.data else { return }
         let place = "Item.data of \(item.kind.rawValue)"
         switch item.kind {
@@ -74,7 +64,6 @@ final class StrictReport {
         }
     }
 
-    /// The types that JSONDecoder reads by itself; nil for all others.
     private func plain<T>(_ type: T.Type, _ value: JSONValue) throws -> T? {
         func wrong() -> DecodingError { .typeMismatch(type, .init(codingPath: [], debugDescription: "\(value.kind) instead of \(name(type))")) }
         switch type {

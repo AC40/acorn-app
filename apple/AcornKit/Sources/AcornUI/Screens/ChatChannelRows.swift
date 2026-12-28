@@ -1,15 +1,9 @@
 import SwiftUI
 
-// Telegram and Slack are the same kind of channel: linked accounts, a one-time
-// link for a new one, and four switches. Here is what both show; what differs
-// is in `ChatChannelInfo`.
-
-/// A switch in the card of a chat channel.
 enum ChatSwitch: CaseIterable {
     case notifications, approvals, answers, allBots
 }
 
-/// A title with the line under it.
 struct RowWords {
     var title: String
     var text: String
@@ -17,13 +11,10 @@ struct RowWords {
 
 protocol ChatChannelInfo {
     associatedtype LinkView: View
-    /// Who can write to the bot through it.
     var linked: [LinkedChat] { get }
     var linkCode: String? { get }
     var linkExpiresAt: Date? { get }
-    /// The link that is open; nil when there is none.
     var linkView: LinkView? { get }
-    /// What stands there without one.
     var noLink: RowWords { get }
     static var linkRanOut: RowWords { get }
     static var newLink: String { get }
@@ -49,8 +40,6 @@ extension ChatChannelInfo {
     }
 }
 
-/// The open link of a chat channel, or a button for a new one when there is
-/// none or when it has run out.
 struct ChatLinkArea<Info: ChatChannelInfo>: View {
     var channel: Channel
     var info: Info
@@ -91,7 +80,6 @@ struct ChatLinkArea<Info: ChatChannelInfo>: View {
     }
 }
 
-/// The rows of a chat channel in its card.
 struct ChatChannelRows<Info: ChatChannelInfo>: View {
     var channel: Channel
     var info: Info
@@ -133,10 +121,7 @@ struct ChatChannelRows<Info: ChatChannelInfo>: View {
     }
 }
 
-// MARK: - The two
-
 private extension ChatSwitch {
-    /// Two of the switches read the same for both channels.
     static let answersWords = RowWords(title: String(localized: "Send answers from the app"), text: String(localized: "Mirror replies to messages sent in Acorn."))
     static func allBotsWords(_ bot: String) -> RowWords { RowWords(title: String(localized: "Notifications from all bots"), text: String(localized: "Include bots other than \(bot).")) }
 }
@@ -184,7 +169,6 @@ extension SlackInfo: ChatChannelInfo {
     static var linkRanOut: RowWords { RowWords(title: String(localized: "Code expired"), text: String(localized: "Single-use. Expires after 30 minutes.")) }
     static var newLink: String { String(localized: "New Code") }
     static var tint: Color { AcornColor.plum }
-    /// The server knows only the workspace, not the name of the person.
     func name(of chat: LinkedChat) -> String { String(localized: "Your Slack account") }
 
     static func words(_ s: ChatSwitch, bot: String) -> RowWords {

@@ -13,8 +13,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// The status says what the bot does, for its avatar: each kind of work once,
-// and nothing after the turn.
 func TestStatusSaysWhatTheBotDoes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, everyKindOfWork)
@@ -31,7 +29,6 @@ func TestStatusSaysWhatTheBotDoes(t *testing.T) {
 	}
 }
 
-// The status of a group says the same of the member that answers.
 func TestGroupStatusSaysWhatTheMemberDoes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, everyKindOfWork)
@@ -47,7 +44,6 @@ func TestGroupStatusSaysWhatTheMemberDoes(t *testing.T) {
 	}
 }
 
-// everyKindOfWork is a turn with one step of each kind.
 func everyKindOfWork(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	h := r.Host()
 	for i, kind := range []string{"read", "search", "execute", "edit", "other"} {
@@ -58,7 +54,6 @@ func everyKindOfWork(ctx context.Context, r *fakeruntime.Runtime, req runtime.Pr
 	return runtime.TurnResult{StopReason: "end_turn"}, nil
 }
 
-// statesSeen lists the states with what the avatar shows, without repeats.
 func statesSeen(sub *events.Sub, kind string) []string {
 	var got []string
 	for len(sub.C) > 0 {

@@ -17,7 +17,7 @@ func TestWarnings(t *testing.T) {
 	secret, _ := json.Marshal(map[string]any{"names": []string{"T"}, "command": "sh -c rm -rf ./x && echo $T"})
 	for name, c := range map[string]struct {
 		req  Request
-		want string // kinds, in order
+		want string
 	}{
 		"plain command":        {cmd("ls -la"), ""},
 		"rm":                   {cmd("cd x && rm -rf y"), domain.WarnIrreversible},
@@ -55,8 +55,6 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-// A card says what the bot wants to do, also for a tool whose kind would give
-// another sentence.
 func TestSummaryOfAcornTools(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ kind, tool, input, want string }{

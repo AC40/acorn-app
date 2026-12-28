@@ -24,10 +24,10 @@ func TestSplitForCompaction(t *testing.T) {
 	msgs := []Message{userText(strings.Repeat("a", 4000)), say("ok").Message, userText("q2"), say("use tool").Message,
 		toolResults(strings.Repeat("r", 400)), say("done").Message, userText("q3")}
 	for keep, want := range map[int]int{
-		100000: 2, // the first message always goes: else nothing gets shorter
+		100000: 2,
 		200:    2,
-		100:    6, // the tool result has no room, and a tail starts with the user
-		1:      6, // the last message of the user stays, however long it is
+		100:    6,
+		1:      6,
 	} {
 		if got := splitForCompaction(msgs, keep); got != want {
 			t.Errorf("keep %d: cut at %d, want %d", keep, got, want)
@@ -39,8 +39,6 @@ func TestSplitForCompaction(t *testing.T) {
 	}
 }
 
-// small is a model that refuses what does not fit in its window, as the real
-// ones do.
 type small struct {
 	window    int
 	summaries int
@@ -61,8 +59,6 @@ func (s *small) Chat(_ context.Context, req ChatRequest, _ func(StreamEvent)) (C
 
 func (s *small) Models(context.Context) ([]domain.ModelInfo, error) { return nil, nil }
 
-// A history that has grown over the window is made to fit again: the summary
-// is asked for with shorter tool results.
 func TestAHistoryOverTheWindowRecovers(t *testing.T) {
 	const window = 20000
 	p := &small{window: window}
@@ -82,8 +78,6 @@ func TestAHistoryOverTheWindowRecovers(t *testing.T) {
 	}
 }
 
-// One turn with many tool calls can fill the window: it is made shorter
-// inside the turn, and tool calls stay with their results.
 func TestCompactionInsideATurn(t *testing.T) {
 	big := strings.Repeat("word ", 900)
 	step, compactions := 0, 0
@@ -133,7 +127,6 @@ func TestCompactionInsideATurn(t *testing.T) {
 }
 
 func TestCompactionAndSummarize(t *testing.T) {
-	// Answer by content: summary requests get a summary, others an answer.
 	var compactions, summaries int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -152,7 +145,7 @@ func TestCompactionAndSummarize(t *testing.T) {
 	h := &host{}
 	r := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{BaseURL: srv.URL, Client: srv.Client()}, WindowOf: windowOf(4000)})
 	r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, h)
-	big := strings.Repeat("word ", 1200) // ~1500 tokens each
+	big := strings.Repeat("word ", 1200)
 	for i := 0; i < 3; i++ {
 		if _, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: fmt.Sprintf("msg %d %s", i, big)}}}); err != nil {
 			t.Fatal(err)
@@ -177,7 +170,6 @@ func TestCompactionAndSummarize(t *testing.T) {
 	if notices == 0 {
 		t.Error("the compaction was not reported")
 	}
-	// Summarize: hidden; only its usage is reported, as a summary.
 	before := len(h.events)
 	hist = r.history
 	s, err := r.Summarize(context.Background(), "Write a handoff summary.")
@@ -194,8 +186,6 @@ func TestCompactionAndSummarize(t *testing.T) {
 	}
 }
 
-// A long prompt costs double at OpenAI: a chat is shortened before that,
-// though the window is larger.
 func TestShortensBeforeTheHigherPrice(t *testing.T) {
 	for _, c := range []struct {
 		kind string

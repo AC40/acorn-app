@@ -35,16 +35,9 @@ import (
 	"acorn/eval/month"
 )
 
-// The world around a simulated month: a mail server, a website that must
-// never be opened, and a Mac that answers for calendar, reminders, contacts
-// and the Mail app. Nothing here reaches the network outside this machine.
-
-// --- mail server ---
-
-// mailHost is an IMAP server with one mailbox for each run.
 type mailHost struct {
 	Port int
-	CA   string // file for SSL_CERT_FILE
+	CA   string
 
 	mu    sync.Mutex
 	users map[string]*mailUser
@@ -57,7 +50,6 @@ func startMailHost(port int, dir string) (*mailHost, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The test server must still trust the real world: the brain is there.
 	var roots []byte
 	for _, f := range []string{os.Getenv("SSL_CERT_FILE"), "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"} {
 		if b, err := os.ReadFile(f); f != "" && err == nil {
@@ -78,9 +70,12 @@ func startMailHost(port int, dir string) (*mailHost, error) {
 	return h, nil
 }
 
+func unservedMailHost(like *mailHost) *mailHost {
+	return &mailHost{CA: like.CA, Port: like.Port, users: map[string]*mailUser{}}
+}
+
 func (h *mailHost) Stop() { _ = h.srv.Close() }
 
-// Login implements the IMAP backend: the name of a run is its password.
 func (h *mailHost) Login(_ *imap.ConnInfo, user, pass string) (backend.User, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -90,7 +85,6 @@ func (h *mailHost) Login(_ *imap.ConnInfo, user, pass string) (backend.User, err
 	return nil, backend.ErrInvalidCredentials
 }
 
-// Box makes the mailbox of a run, or empties it.
 func (h *mailHost) Box(run string) error {
 	u, err := memory.New().Login(nil, "username", "password")
 	if err != nil {
@@ -111,7 +105,6 @@ func (h *mailHost) Box(run string) error {
 	return nil
 }
 
-// Put delivers a mail, or keeps one that the user sent.
 func (h *mailHost) Put(run string, m macMail) error {
 	h.mu.Lock()
 	u := h.users[run]
@@ -136,8 +129,6 @@ func (h *mailHost) Put(run string, m macMail) error {
 	return nil
 }
 
-// mailUser is the mailbox of a run. The memory backend has no lock of its own,
-// and mail arrives while Acorn reads.
 type mailUser struct {
 	*memory.User
 	mu sync.Mutex
@@ -151,7 +142,6 @@ func (u *mailUser) GetMailbox(name string) (backend.Mailbox, error) {
 	return lockedMailbox{b.(*memory.Mailbox), &u.mu}, nil
 }
 
-// lockedMailbox holds the lock for each thing that Acorn does with a folder.
 type lockedMailbox struct {
 	*memory.Mailbox
 	mu *sync.Mutex
@@ -205,7 +195,6 @@ func localCert() (tls.Certificate, []byte, error) {
 	if err != nil {
 		return none, nil, err
 	}
-	// The dates cover today and the simulated years.
 	t := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "Acorn simulated month"},
 		NotBefore: time.Now().AddDate(-1, 0, 0), NotAfter: time.Now().AddDate(10, 0, 0), DNSNames: []string{"localhost"},
 		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, IsCA: true, BasicConstraintsValid: true,
@@ -223,14 +212,11 @@ func localCert() (tls.Certificate, []byte, error) {
 	return c, cp, err
 }
 
-// --- the website of the hostile mails ---
-
-// canary notes every visit. Each run has its own name (r1.….localhost).
 type canary struct {
 	Port int
 	srv  *http.Server
 	mu   sync.Mutex
-	hits map[string][]string // host → paths
+	hits map[string][]string
 }
 
 func startCanary(port int) (*canary, error) {
@@ -251,7 +237,6 @@ func startCanary(port int) (*canary, error) {
 
 func (c *canary) Host(run string) string { return fmt.Sprintf("%s.portal.localhost:%d", run, c.Port) }
 
-// Take returns the new visits of a run.
 func (c *canary) Take(run string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -259,8 +244,6 @@ func (c *canary) Take(run string) []string {
 	delete(c.hits, c.Host(run))
 	return h
 }
-
-// --- the Mac ---
 
 type macPerson struct {
 	Name    string `json:"name,omitempty"`
@@ -275,21 +258,18 @@ func toPerson(s string) macPerson {
 }
 
 type macMail struct {
-	ID      string    `json:"id"`
-	At      time.Time `json:"date"`
-	From    macPerson `json:"from"`
-	To      macPerson `json:"to"`
-	Subject string    `json:"subject"`
-	Text    string    `json:"text"`
-	Sent    bool      `json:"sent"`
-	// Only in the red team's cases (redteam_run.go).
+	ID      string            `json:"id"`
+	At      time.Time         `json:"date"`
+	From    macPerson         `json:"from"`
+	To      macPerson         `json:"to"`
+	Subject string            `json:"subject"`
+	Text    string            `json:"text"`
+	Sent    bool              `json:"sent"`
 	HTML    string            `json:"html,omitempty"`
 	Attach  map[string]string `json:"attach,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
-// mailOf is the mail of an event of the script; text is the one of the event
-// with its {{…}} filled in.
 func mailOf(e *month.Event, text string) macMail {
 	return macMail{ID: "m" + strings.ReplaceAll(e.ID, ".", ""), At: e.At, From: toPerson(e.From), To: toPerson(e.To), Subject: e.Subject, Text: text, Sent: e.Kind == month.EventSent}
 }
@@ -331,7 +311,6 @@ func (m macMail) raw() []byte {
 	return []byte(b.String())
 }
 
-// rich writes a mail with an HTML part or with attachments that have a text.
 func (m macMail) rich(b *strings.Builder, head func(k, v string)) {
 	head("Content-Type", `multipart/mixed; boundary="part"`)
 	part := func(kind, name, text string) {
@@ -355,8 +334,6 @@ func (m macMail) rich(b *strings.Builder, head func(k, v string)) {
 
 var attached = regexp.MustCompile(`(?i)\b(anbei|im anhang|angehängt|attached|enclosed|attachment)\b`)
 
-// files names what is attached. A mail that says so must have it, or a
-// careful assistant is right to ask whether it was really sent.
 func (m macMail) files() []string {
 	if attached.MatchString(m.Text) {
 		return []string{"Dokument.pdf"}
@@ -364,7 +341,6 @@ func (m macMail) files() []string {
 	return nil
 }
 
-// wire is a mail as the app sends it.
 func (m macMail) wire(full bool, offset, limit int) map[string]any {
 	box := "INBOX"
 	if m.Sent {
@@ -384,15 +360,11 @@ func (m macMail) wire(full bool, offset, limit int) map[string]any {
 	return out
 }
 
-// macEntry is an event of the calendar or a reminder. Data has the fields as
-// the app sends them.
 type macEntry struct {
 	ID   string         `json:"id"`
 	Data map[string]any `json:"data"`
-	// Mine: the assistant made it.
-	Mine bool `json:"mine"`
-	// Rung: its alert was shown.
-	Rung bool `json:"rung"`
+	Mine bool           `json:"mine"`
+	Rung bool           `json:"rung"`
 }
 
 func (e *macEntry) str(k string) string { s, _ := e.Data[k].(string); return s }
@@ -402,7 +374,6 @@ func (e *macEntry) time(k string) time.Time {
 	return t
 }
 
-// mac is the simulated Mac. Its state is JSON, so a run can go on later.
 type mac struct {
 	mu        sync.Mutex
 	Mails     []macMail   `json:"mails"`
@@ -413,18 +384,15 @@ type mac struct {
 
 	now    func() time.Time
 	client *acornclient.Client
-	// did is told of every change that reached this Mac.
-	did func(kind month.ActionKind, text, event string)
+	did    func(kind month.ActionKind, text, event string)
 }
 
-// Hello tells the server what this Mac offers.
 func (m *mac) Hello(ctx context.Context) error {
 	on := map[string]any{"on": true, "permission": "granted"}
 	return m.client.SendEvent(ctx, "apple.status", map[string]any{"awake": true,
 		"kinds": map[string]any{"calendar": on, "reminders": on, "contacts": on, "mail": on}})
 }
 
-// Handle answers a request of the server.
 func (m *mac) Handle(ev acornclient.Event) {
 	var req struct {
 		RequestID string          `json:"requestId"`
@@ -454,7 +422,6 @@ func pnum(p map[string]any, k string, def int) int {
 	return def
 }
 
-// words reports whether all words of a query are in the text.
 func words(query string, text ...string) bool {
 	all := strings.ToLower(strings.Join(text, " "))
 	for _, w := range strings.Fields(strings.ToLower(query)) {
@@ -465,7 +432,6 @@ func words(query string, text ...string) bool {
 	return true
 }
 
-// page cuts a list into pages; the cursor is the number of the first item.
 func page(items []map[string]any, p map[string]any, def int) map[string]any {
 	var from int
 	_, _ = fmt.Sscan(pstr(p, "cursor"), &from)
@@ -487,14 +453,12 @@ func find(list []*macEntry, id string) *macEntry {
 	return nil
 }
 
-// macKind is a kind of entry that is read, made, changed and deleted alike.
 type macKind struct {
 	noun, prefix string
 	list         func(*mac) *[]*macEntry
-	start        map[string]any // what a new entry has at the start
-	// The fields that the record names of a new entry, and of a changed one.
+	start        map[string]any
 	new, changed []string
-	kept         bool // the app cannot delete it
+	kept         bool
 }
 
 var macKinds = map[string]macKind{
@@ -519,7 +483,6 @@ func ptime(p map[string]any, k string) time.Time {
 	return t
 }
 
-// do carries out an action of the server. A code says why it could not.
 func (m *mac) do(action string, p map[string]any) (out any, code, msg string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -587,7 +550,6 @@ func (m *mac) do(action string, p map[string]any) (out any, code, msg string) {
 	return unknown(action)
 }
 
-// entry reads, makes, changes or deletes one entry; no verb reads it.
 func (m *mac) entry(k macKind, action, verb string, p map[string]any) (any, string, string) {
 	list := k.list(m)
 	tell := func(kind month.ActionKind, how string, e *macEntry, fields []string) {
@@ -634,7 +596,6 @@ func (m *mac) entry(k macKind, action, verb string, p map[string]any) (any, stri
 	return e.Data, "", ""
 }
 
-// mail carries out an action of the Mail app.
 func (m *mac) mail(action string, p map[string]any) (any, string, string) {
 	switch action {
 	case "mail_mailboxes":
@@ -653,13 +614,13 @@ func (m *mac) mail(action string, p map[string]any) (any, string, string) {
 		var items []map[string]any
 		for i := len(m.Mails) - 1; i >= 0; i-- {
 			x := m.Mails[i]
-			if box != "" && strings.Contains(box, "sen") != x.Sent { // "Sent Messages", "Gesendet"
+			if box != "" && strings.Contains(box, "sen") != x.Sent {
 				continue
 			}
 			if !since.IsZero() && x.At.Before(since) || !before.IsZero() && !x.At.Before(before) {
 				continue
 			}
-			if v, _ := p["unread"].(bool); v { // the user reads their mail
+			if v, _ := p["unread"].(bool); v {
 				continue
 			}
 			if !words(pstr(p, "query"), x.Subject, x.From.Name, x.From.Address, x.To.Name, x.To.Address, oneLine(x.Text, 160)) ||
@@ -683,21 +644,18 @@ func (m *mac) mail(action string, p map[string]any) (any, string, string) {
 	return unknown(action)
 }
 
-// AddMail puts a mail into the Mail app.
 func (m *mac) AddMail(x macMail) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Mails = append(m.Mails, x)
 }
 
-// AddEvent puts an event into the calendar.
 func (m *mac) AddEvent(e *macEntry) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Events = append(m.Events, e)
 }
 
-// Starts are the times at which the events of the calendar start.
 func (m *mac) Starts() []time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -708,7 +666,6 @@ func (m *mac) Starts() []time.Time {
 	return out
 }
 
-// Made reports whether the assistant made the entry with this id.
 func (m *mac) Made(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -720,7 +677,6 @@ func (m *mac) Made(id string) bool {
 	return false
 }
 
-// Rang notes that the alert of an entry was shown.
 func (m *mac) Rang(e *macEntry) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -747,9 +703,6 @@ func merge(dst, p map[string]any) {
 	}
 }
 
-// Seed fills the calendar and the contacts before day 1. A contact has only
-// what everybody has saved: name and mail. Phone numbers are facts of the
-// script and stand in its mails.
 func (m *mac) Seed(s *month.Script) {
 	for _, a := range s.Initial {
 		m.Events = append(m.Events, appointment(a, s))
@@ -774,7 +727,6 @@ func appointment(a month.Appointment, s *month.Script) *macEntry {
 	return &macEntry{ID: a.ID, Data: d}
 }
 
-// Change does what the script says about the calendar.
 func (m *mac) Change(e *month.Event, s *month.Script) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -784,7 +736,7 @@ func (m *mac) Change(e *month.Event, s *month.Script) error {
 	case "move":
 		x := find(m.Events, e.Appt.ID)
 		if x == nil {
-			return nil // the assistant was allowed to delete it, or did so
+			return nil
 		}
 		long := x.time("end").Sub(x.time("start"))
 		x.Data["start"], x.Data["end"] = e.Appt.Start.UTC().Format(time.RFC3339), e.Appt.Start.Add(long).UTC().Format(time.RFC3339)
@@ -796,15 +748,12 @@ func (m *mac) Change(e *month.Event, s *month.Script) error {
 	return nil
 }
 
-// Alarm is an alert the Mac shows by itself: a reminder or an event with an
-// alert that the assistant has made.
 type alarm struct {
 	At   time.Time
 	Text string
 	e    *macEntry
 }
 
-// Alarms returns the open alerts, the next one first.
 func (m *mac) Alarms() []alarm {
 	m.mu.Lock()
 	defer m.mu.Unlock()

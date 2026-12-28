@@ -52,7 +52,6 @@ func TestToolsKeepToTheirBot(t *testing.T) {
 	}
 }
 
-// tool runs a tool as a bot does.
 func (r *rig) tool(bot, name string, args any) (string, bool) {
 	r.t.Helper()
 	ts, err := r.s.ToolsFor(context.Background(), bot)
@@ -80,7 +79,7 @@ func TestOnlyTheUsersOwnLinkNeedsNoQuestion(t *testing.T) {
 		{"join abc-defg-hik", meet, false},
 		{"go to " + meet, meet, true},
 		{"go to " + meet + "?a=1&amp;b=2", meet + "?a=1&b=2", true},
-		{"go to " + meet, meet + "?a=/", true}, // the same call
+		{"go to " + meet, meet + "?a=/", true},
 		{"go to https://zoom.us/j/1", "https://zoom.us/j/1?pwd=x", false},
 		{"go to https://zoom.us/j/12", "https://zoom.us/j/1", false},
 	} {
@@ -140,7 +139,6 @@ func TestABotHearsWhetherThereIsATranscript(t *testing.T) {
 	}
 }
 
-// The limit counts only calls of the state that was asked for.
 func TestAListOfOneStateIsFull(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)

@@ -5,17 +5,17 @@ import (
 	"strings"
 )
 
-// Section is one part of the text. docs/PRIVACY.md lists all titles.
 type Section struct {
 	Title string
 	Lines []string
 }
 
-// maxLog bounds the log in the text, in bytes: the text goes into a feedback,
-// and the relay takes 100,000 characters.
-const maxLog = 60_000
+const (
+	relayDiagnosticsLimit = 100_000
+	roomForOtherSections  = 40_000
+	maxLog                = relayDiagnosticsLimit - roomForOtherSections
+)
 
-// Text writes the sections, and the last lines of the log behind them.
 func Text(sections []Section, logs *Logs, c *Cleaner) string {
 	var b strings.Builder
 	for _, s := range append(sections, Section{"Log", lastLines(logs, c)}) {

@@ -13423,17 +13423,6 @@
         }
       }
     },
-    "Choose how to sign in." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle, wie du dich anmeldest."
-          }
-        }
-      }
-    },
     "Choose one of the choices." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22416,17 +22405,6 @@
         }
       }
     },
-    "How do you want to sign in?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wie möchtest du dich anmelden?"
-          }
-        }
-      }
-    },
     "How it answers" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23589,6 +23567,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "internet nur diese websites erlaubt liste domains hosts blockieren proxy firewall surfen"
+          }
+        }
+      }
+    },
+    "Interrupt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterbrechen"
+          }
+        }
+      }
+    },
+    "Interrupt With Next Queued Message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit nächster wartender Nachricht unterbrechen"
+          }
+        }
+      }
+    },
+    "Interrupt: stop the current turn and run this next" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterbrechen: den laufenden Durchgang stoppen und das als Nächstes ausführen"
           }
         }
       }
@@ -34092,6 +34103,17 @@
         }
       }
     },
+    "Other ways to sign in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Wege zur Anmeldung"
+          }
+        }
+      }
+    },
     "Others" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36118,6 +36140,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Frage"
+          }
+        }
+      }
+    },
+    "Queue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einreihen"
           }
         }
       }
@@ -41040,17 +41073,6 @@
         }
       }
     },
-    "Send Next Queued Message Now" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nächste wartende Nachricht jetzt senden"
-          }
-        }
-      }
-    },
     "Send notifications to Slack" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -41069,39 +41091,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mitteilungen an Telegram senden"
-          }
-        }
-      }
-    },
-    "Send Now" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jetzt senden"
-          }
-        }
-      }
-    },
-    "Send now" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jetzt senden"
-          }
-        }
-      }
-    },
-    "Send now: stop the current turn and run this next" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jetzt senden: den laufenden Durchgang stoppen und das als Nächstes ausführen"
           }
         }
       }
@@ -45717,23 +45706,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gespräch"
-          }
-        }
-      }
-    },
-    "Talk (say more)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Talk"
           }
         }
       }

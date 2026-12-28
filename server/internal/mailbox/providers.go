@@ -6,33 +6,23 @@ import (
 	"acorn/internal/domain"
 )
 
-// Provider is a mail service whose settings Acorn knows.
 type Provider struct {
-	Name string
-	Host string
-	// PasswordURL is where the user makes an app password; empty when the
-	// normal password works.
+	Name        string
+	Host        string
 	PasswordURL string
-	// Note says what else the user has to do there.
-	Note string
-	// Steps lead to the app password, one short line each.
-	Steps []string
-	// Unsupported says why this service cannot be read with a password.
+	Note        string
+	Steps       []string
 	Unsupported string
-	// Auth is "microsoft" for a sign-in in the browser; empty = password.
-	Auth string
+	Auth        string
 
-	smtp domain.MailServer
-	// local: the sign-in may want the name without the domain.
+	smtp    domain.MailServer
 	local   bool
 	domains []string
-	mx      []string // ends of the mail exchangers of own domains
+	mx      []string
 }
 
-// Outgoing is the server for sending.
 func (p Provider) Outgoing() domain.MailServer { return p.smtp }
 
-// Incoming is the server for reading.
 func (p Provider) Incoming() domain.MailServer {
 	if p.Host == "" {
 		return domain.MailServer{}
@@ -90,8 +80,6 @@ func domainOf(address string) string {
 	return s[strings.LastIndexByte(s, '@')+1:]
 }
 
-// Guess returns the settings for an address. known is false when the host is
-// only a guess from the domain.
 func Guess(address string) (p Provider, known bool) {
 	d := domainOf(address)
 	for _, p := range providers {
@@ -107,7 +95,6 @@ func Guess(address string) (p Provider, known bool) {
 	return Provider{Name: d, Host: "imap." + d}, false
 }
 
-// byMX finds the provider behind the mail exchanger of an own domain.
 func byMX(host string) (Provider, bool) {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	for _, p := range providers {
@@ -120,7 +107,6 @@ func byMX(host string) (Provider, bool) {
 	return Provider{}, false
 }
 
-// ByHost finds the provider of an IMAP server.
 func ByHost(host string) (Provider, bool) {
 	for _, p := range providers {
 		if p.Host != "" && strings.EqualFold(p.Host, host) {

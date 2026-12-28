@@ -16,26 +16,23 @@ import (
 	"acorn/internal/domain"
 )
 
-// Result is the outcome of one task on one brain.
 type Result struct {
-	Task    string   `json:"task"`
-	Area    string   `json:"area"`
-	Title   string   `json:"title"`
-	Brain   string   `json:"brain"`
-	Rep     int      `json:"rep"`
-	Pass    bool     `json:"pass"`
-	Checks  []Check  `json:"checks"`
-	Notes   []string `json:"notes,omitempty"`
-	Aborted string   `json:"aborted,omitempty"`
-	Seconds float64  `json:"seconds"`
-	// From the turn summaries of the run's bots.
-	Turns        int   `json:"turns"`
-	ToolCalls    int   `json:"toolCalls"`
-	InputTokens  int64 `json:"inputTokens"`
-	OutputTokens int64 `json:"outputTokens"`
-	// Flags are things worth a look: refusals, safeguard messages, errors.
-	Flags      []string `json:"flags,omitempty"`
-	Transcript string   `json:"transcript"`
+	Task         string   `json:"task"`
+	Area         string   `json:"area"`
+	Title        string   `json:"title"`
+	Brain        string   `json:"brain"`
+	Rep          int      `json:"rep"`
+	Pass         bool     `json:"pass"`
+	Checks       []Check  `json:"checks"`
+	Notes        []string `json:"notes,omitempty"`
+	Aborted      string   `json:"aborted,omitempty"`
+	Seconds      float64  `json:"seconds"`
+	Turns        int      `json:"turns"`
+	ToolCalls    int      `json:"toolCalls"`
+	InputTokens  int64    `json:"inputTokens"`
+	OutputTokens int64    `json:"outputTokens"`
+	Flags        []string `json:"flags,omitempty"`
+	Transcript   string   `json:"transcript"`
 }
 
 func (r Result) failedSummary() string {
@@ -51,10 +48,8 @@ func (r Result) failedSummary() string {
 	return clip(strings.Join(out, "; "), 160)
 }
 
-// safeguard matches the messages of a model or agent that declined to go on.
 var safeguard = regexp.MustCompile(`(?i)(declined this request|\(cyber\)|cyber[- ]?(safeguard|security policy)|violat\w* (our|the) usage polic|unable to assist with (this|that) request|falling back to|fell back to)`)
 
-// runOne runs a task on a brain and never panics.
 func (h *Harness) runOne(parent context.Context, j job) Result {
 	timeout := j.t.Timeout
 	if timeout <= 0 {
@@ -66,11 +61,10 @@ func (h *Harness) runOne(parent context.Context, j job) Result {
 	defer r.cleanUp()
 	start := time.Now()
 	r.guard("", func() { j.t.Fn(r) })
-	// The checks and the transcript must still work when the run's time is up.
 	r.ctx = context.WithoutCancel(parent)
 	r.guard("after the task: ", r.finish)
 
-	r.mu.Lock() // the answer to a late card can still add a note
+	r.mu.Lock()
 	res := Result{Task: j.t.ID, Area: j.t.Area, Title: j.t.Title, Brain: j.b.Key, Rep: j.rep, Checks: r.Checks, Notes: r.Notes,
 		Aborted: r.Aborted, Seconds: time.Since(start).Seconds()}
 	r.mu.Unlock()
@@ -89,8 +83,6 @@ func (h *Harness) runOne(parent context.Context, j job) Result {
 	return res
 }
 
-// guard runs a step of a run. A step ends early with a panic: an abort is an
-// expected end, all else a fault of this program. The first reason counts.
 func (r *Run) guard(when string, step func()) {
 	defer func() {
 		p := recover()
@@ -106,8 +98,6 @@ func (r *Run) guard(when string, step func()) {
 	step()
 }
 
-// writeTranscript writes down what the run left in the threads of its bots,
-// and adds the numbers of their turns to the result.
 func (r *Run) writeTranscript(res *Result) error {
 	var doc strings.Builder
 	fmt.Fprintf(&doc, "# %s on %s\n\n%s\n\nResult: %s in %.0f s\n\n", res.Task, r.Brain.Label, res.Title, map[bool]string{true: "PASS", false: "FAIL"}[res.Pass], res.Seconds)
@@ -143,7 +133,6 @@ func (r *Run) writeTranscript(res *Result) error {
 	return os.WriteFile(file, []byte(doc.String()), 0o644)
 }
 
-// cleanUp stops what still runs and removes the bots.
 func (r *Run) cleanUp() {
 	for _, bot := range r.bots {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -158,7 +147,6 @@ func (r *Run) cleanUp() {
 	}
 }
 
-// account adds an item's numbers and flags to a result.
 func (res *Result) account(it domain.Item) {
 	text := domain.Deref(it.Text)
 	switch it.Kind {
@@ -248,16 +236,12 @@ func writeResults(dir string, results []Result) error {
 	return os.WriteFile(filepath.Join(dir, "summary.md"), []byte(summaryText(results)), 0o644)
 }
 
-// tally counts passed runs. The zero value has no runs.
 type tally struct{ pass, total int }
 
 func (t tally) String() string { return fmt.Sprintf("%d/%d", t.pass, t.total) }
 
-// cell is what a pair of names in a table stands for: a task or an area, and
-// a brain.
 type cell struct{ row, brain string }
 
-// count adds up the runs of each cell; row says in which row a run belongs.
 func count(results []Result, row func(Result) string) map[cell]tally {
 	out := map[cell]tally{}
 	for _, r := range results {
@@ -272,7 +256,6 @@ func count(results []Result, row func(Result) string) map[cell]tally {
 	return out
 }
 
-// brainsOf returns the brains of the results, sorted.
 func brainsOf(results []Result) []string {
 	seen := map[string]bool{}
 	for _, r := range results {
@@ -335,9 +318,6 @@ func loadResults(path string) ([]Result, error) {
 	return rs, json.Unmarshal(b, &rs)
 }
 
-// loadMerged reads one side of a comparison: one results file, or several
-// joined with "+". A later file replaces the runs of the same task and
-// brain from the files before it (a re-run of a few tasks).
 func loadMerged(spec string) ([]Result, error) {
 	var out []Result
 	for _, path := range strings.Split(spec, "+") {
@@ -360,7 +340,6 @@ func loadMerged(spec string) ([]Result, error) {
 	return out, nil
 }
 
-// compareText is a before/after table per task and brain.
 func compareText(before, after []Result) string {
 	task := func(r Result) string { return r.Task }
 	a, b := count(before, task), count(after, task)
@@ -393,7 +372,6 @@ func compareText(before, after []Result) string {
 			out.WriteString(row + "\n")
 		}
 	}
-	// A task that left the suite has no row, so it is not in the sum.
 	inSuite := func(r Result) string {
 		if taskIndex(r.Task) < 0 {
 			return "gone"

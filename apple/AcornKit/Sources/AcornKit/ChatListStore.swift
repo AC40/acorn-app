@@ -1,11 +1,6 @@
 import Foundation
 
-// The arranged list of bots, snoozed notes, and deleted things.
-
 extension AcornStore {
-
-    // MARK: Lookups
-
     public func chat(_ id: String?) -> ChatEntry? {
         guard let id else { return nil }
         return bot(id).map(ChatEntry.bot) ?? group(id).map(ChatEntry.group)
@@ -18,17 +13,13 @@ extension AcornStore {
         }
     }
 
-    /// No system notifications from this chat.
     public func isMuted(_ id: String) -> Bool { chatList.place(id).muted }
 
-    /// Chats with an approval or a question that waits for the user.
     public var chatsWithApprovals: Set<String> {
         let threads = Set(pendingApprovals.map(\.threadId))
         return Set(bots.filter { threads.contains($0.threadId) }.map(\.id) + groups.filter { threads.contains($0.threadId) }.map(\.id))
     }
 
-    /// What a chat that waits for the user waits for: the oldest request in
-    /// its thread, else in the thread of one of its tasks.
     public func waitingApproval(in chat: ChatEntry) -> ApprovalRequest? {
         let state = switch chat {
         case .bot(let b): b.status.state
@@ -41,7 +32,6 @@ extension AcornStore {
         return all.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
-    /// The notes in the inbox, without the snoozed ones.
     public var inboxNotes: [AcornNotification] { notifications.filter { !isSnoozed($0) } }
     public var snoozedNotes: [AcornNotification] { notifications.filter { isSnoozed($0) } }
 
@@ -49,9 +39,6 @@ extension AcornStore {
         note.snoozedUntil.map { $0 > Date() } ?? false
     }
 
-    // MARK: The list
-
-    /// Shows a change at once and takes it back when the server refuses it.
     private func change(to shown: ChatList, _ work: () async throws -> ChatList) async throws {
         let before = chatList
         chatList = shown
@@ -96,16 +83,12 @@ extension AcornStore {
         try await updateChat(id, ChatPlacePatch(muted: muted))
     }
 
-    // MARK: Bots
-
     @discardableResult
     public func duplicateBot(_ id: String, name: String?, memory: Bool) async throws -> Bot {
         let bot = try await api.duplicateBot(id, name: name, memory: memory)
         apply(.botUpdated(bot))
         return bot
     }
-
-    // MARK: Notes
 
     public func markNotificationsUnread(_ ids: [String]) async throws {
         try await api.markNotificationsUnread(ids: ids)
@@ -124,15 +107,12 @@ extension AcornStore {
         removeNotification(id)
     }
 
-    // MARK: Deleted things
-
     public func loadDeleted() async throws {
         deletedThings = try await api.deletedThings().sorted { $0.deletedAt > $1.deletedAt }
     }
 
     func refreshDeleted() async { try? await loadDeleted() }
 
-    /// Brings a deleted thing back and reads the lists it belongs to.
     @discardableResult
     public func restore(_ kind: DeletedKind, id: String) async throws -> RestoreResult {
         let result = try await api.restoreDeleted(kind, id: id)

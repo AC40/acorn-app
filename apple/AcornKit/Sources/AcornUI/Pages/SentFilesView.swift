@@ -1,8 +1,6 @@
 import SwiftUI
 import QuickLook
 
-/// Files a bot sent into the thread: pictures inline, other files as cards
-/// with Open, Save (Share on iPhone) and Show in Files.
 struct SentFilesView: View {
     var item: Item
     var data: FilesData
@@ -31,7 +29,6 @@ struct SentFilesView: View {
     }
 }
 
-/// Pictures in one or two columns; a click opens the large view.
 private struct SentImagesGrid: View {
     var files: [SentFile]
 
@@ -85,7 +82,6 @@ private struct SentImage: View {
     }
 }
 
-/// A file that is not a picture: its kind, name and size, and what can be done with it.
 private struct SentFileCard: View {
     var file: SentFile
     @Environment(AcornStore.self) private var store
@@ -137,7 +133,6 @@ private struct SentFileCard: View {
     }
 
     private func open() {
-        // Text opens with line numbers, so that lines can be quoted.
         if let focus, let source = file.source, let root = source.fileRoot, TextFiles.isText(name: file.name, mime: file.mimeType, size: file.size) {
             focus.previews.openFile = FileReading(root: root, path: source.path, name: file.name)
             return
@@ -150,7 +145,6 @@ private struct SentFileCard: View {
     }
 }
 
-/// Open, Save or Share, Show in Files.
 private struct SentFileMenu: View {
     var file: SentFile
     var open: () -> Void

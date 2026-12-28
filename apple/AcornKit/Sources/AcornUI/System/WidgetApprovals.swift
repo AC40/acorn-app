@@ -2,9 +2,6 @@ import AcornKit
 import SwiftUI
 import WidgetKit
 
-// The requests in the "Needs You" widget, with "Allow Once" and "Deny".
-
-/// One tap in a widget: which request, on which server, yes or no.
 public nonisolated struct WidgetDecision: Hashable, Sendable {
     public var approvalId: String
     public var account: String
@@ -12,13 +9,9 @@ public nonisolated struct WidgetDecision: Hashable, Sendable {
 }
 
 extension EnvironmentValues {
-    /// Makes the button of a decision. The widgets set it, where the App
-    /// Intents live; without it a request only opens the app.
     @Entry public var widgetDecisionButton: (@MainActor (WidgetDecision, AnyView) -> AnyView)? = nil
 }
 
-/// As many requests as fit, each complete. A request whose words do not fit
-/// is cut and has no "Allow Once": nobody should allow what they cannot read.
 struct WidgetRequests: View {
     var open: [GlanceApproval]
     var glance: Glance
@@ -77,7 +70,6 @@ struct WidgetRequests: View {
     }
 
     private func buttons(_ a: GlanceApproval, isCut: Bool) -> some View {
-        // Side by side, or one over the other when large text needs the room.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { choices(a, isCut: isCut) }
             VStack(spacing: 6) { choices(a, isCut: isCut) }
@@ -115,15 +107,12 @@ struct WidgetButtonLabel: View {
     }
 }
 
-/// What became of the last tap, in place of the widget's title.
 struct WidgetAnswerLine: View {
     var text: String
     var outcome: WidgetAnswer.Outcome
 
     var body: some View {
         Label(text, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(tint)
-            // One line, as the title it stands for: a second one would push the
-            // buttons of the next request out.
             .lineLimit(outcome == .failed ? 2 : 1).minimumScaleFactor(0.8)
     }
 

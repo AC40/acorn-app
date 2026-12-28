@@ -2,7 +2,6 @@ package approvals
 
 import "acorn/internal/domain"
 
-// What the tools of Acorn say of themselves where they are defined.
 var (
 	classReads     = domain.ToolClass{Effect: domain.Reads}
 	classWorks     = domain.ToolClass{Effect: domain.Works}

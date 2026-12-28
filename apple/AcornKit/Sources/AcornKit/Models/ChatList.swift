@@ -1,12 +1,8 @@
 import Foundation
 
-/// How the user arranged the list of bots and groups. The server keeps it,
-/// so every device shows the same list. A chat is a bot or a group, by id.
 public struct ChatList: Codable, Hashable, Sendable {
-    /// Pinned chats, top first.
     @Lenient public var pins: [String]
     @Lenient public var sections: [ChatSection]
-    /// Only chats that differ from the default have an entry.
     @Lenient public var chats: [String: ChatPlace]
 
     public init(pins: [String] = [], sections: [ChatSection] = [], chats: [String: ChatPlace] = [:]) {
@@ -19,7 +15,6 @@ public struct ChatList: Codable, Hashable, Sendable {
     public func isPinned(_ id: String) -> Bool { pins.contains(id) }
 }
 
-/// A named part of the list that folds.
 public struct ChatSection: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -32,7 +27,6 @@ public struct ChatSection: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The list state of one chat.
 public struct ChatPlace: Codable, Hashable, Sendable {
     public var sectionId: String?
     @Lenient public var hidden: Bool
@@ -45,8 +39,6 @@ public struct ChatPlace: Codable, Hashable, Sendable {
     }
 }
 
-/// `PATCH /api/chat-list/chats/{id}`: nil fields stay as they are.
-/// `.some(nil)` takes a chat out of its section.
 public struct ChatPlacePatch: Encodable, Hashable, Sendable {
     public var pinned: Bool?
     public var sectionId: String??
@@ -70,7 +62,6 @@ public struct ChatPlacePatch: Encodable, Hashable, Sendable {
         if let sectionId { try c.encode(sectionId, forKey: .sectionId) }
     }
 
-    /// The list as it will be, shown at once while the server answers.
     func applied(to list: ChatList, id: String) -> ChatList {
         var l = list
         var p = l.place(id)
@@ -92,7 +83,6 @@ public struct ChatPlacePatch: Encodable, Hashable, Sendable {
     }
 }
 
-/// `{"until": …}`, with an explicit null to end the snooze of a note.
 struct SnoozeBody: Encodable {
     var until: Date?
     enum CodingKeys: String, CodingKey { case until }
@@ -102,8 +92,6 @@ struct SnoozeBody: Encodable {
     }
 }
 
-// MARK: - Deleted things
-
 public enum DeletedKind: String, OpenEnum {
     case bot, group, routine, memory, rule, secret
     case notification, meeting
@@ -111,16 +99,13 @@ public enum DeletedKind: String, OpenEnum {
     public static var unknownValue: Self { .unknown }
 }
 
-/// Something that was deleted and can still come back.
 public struct DeletedThing: Codable, Hashable, Identifiable, Sendable {
     public var kind: DeletedKind
     public var id: String
     @Lenient public var name: String
-    /// A bot's handle, or the bot a routine or memory belongs to.
     @Lenient public var detail: String
     public var avatar: Avatar?
     public var deletedAt: Date
-    /// When it is gone for good; nil: it stays until the user removes it.
     public var purgeAt: Date?
 
     public init(kind: DeletedKind, id: String, name: String, detail: String = "", avatar: Avatar? = nil, deletedAt: Date, purgeAt: Date? = nil) {
@@ -134,7 +119,6 @@ public struct DeletedThing: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The answer to a restore. `note` says what is different from before.
 public struct RestoreResult: Codable, Hashable, Sendable {
     public var kind: DeletedKind
     public var id: String
@@ -142,9 +126,6 @@ public struct RestoreResult: Codable, Hashable, Sendable {
     @Lenient public var note: String
 }
 
-// MARK: - Snooze times
-
-/// The offered ends of the snooze of a note.
 public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
     case hour, tonight, tomorrow, monday
     public var id: String { rawValue }
@@ -158,9 +139,6 @@ public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Evening is 18:00, morning is 9:00. Nil when the choice makes no
-    /// sense now: "tonight" from 17:00 on (one hour does that), and
-    /// "Monday" on a Sunday (that is tomorrow).
     public func date(from now: Date = Date(), calendar: Calendar = .current) -> Date? {
         func at(_ hour: Int, plusDays days: Int) -> Date? {
             calendar.date(byAdding: .day, value: days, to: now).flatMap { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0) }
@@ -170,7 +148,7 @@ public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
         case .tonight: return calendar.component(.hour, from: now) < 17 ? at(18, plusDays: 0) : nil
         case .tomorrow: return at(9, plusDays: 1)
         case .monday:
-            let days = (9 - calendar.component(.weekday, from: now)) % 7   // Sunday is 1, Monday 2
+            let days = (9 - calendar.component(.weekday, from: now)) % 7
             return days == 1 ? nil : at(9, plusDays: days == 0 ? 7 : days)
         }
     }
@@ -180,11 +158,6 @@ public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - The list on screen
-
-/// The bot list as it is drawn: pins, the user's sections, the rest, and
-/// at the end the hidden chats. The rows on screen, the
-/// ⌘ numbers, the arrow keys and "next bot" all read this one order.
 public struct ChatLayout: Equatable, Sendable {
     public enum Kind: Hashable, Sendable {
         case pinned, section(String), rest, hidden
@@ -201,13 +174,10 @@ public struct ChatLayout: Equatable, Sendable {
 
     public var parts: [Part] = []
 
-    /// The rows on screen, top to bottom.
     public var visible: [ChatEntry] { parts.flatMap(\.visible) }
 
     public init() {}
 
-    /// - needsUser: chats with a pending approval.
-    /// - unreadOnly: leaves out chats without news, except those in `keep` (the open one) and `needsUser`.
     public init(chats: [ChatEntry], list: ChatList, needsUser: Set<String> = [], unreadOnly: Bool = false,
                 keep: Set<String> = [], showsHidden: Bool = false) {
         var byPart: [Kind: [ChatEntry]] = [:]
@@ -235,7 +205,6 @@ public struct ChatLayout: Equatable, Sendable {
         }
         for s in list.sections {
             let entries = byPart[.section(s.id)] ?? []
-            // An empty section stays, so that it can be filled; a filter hides it.
             if entries.isEmpty, unreadOnly { continue }
             parts.append(Part(kind: .section(s.id), title: s.name, folded: s.folded && !unreadOnly, entries: entries))
         }
@@ -245,8 +214,6 @@ public struct ChatLayout: Equatable, Sendable {
         }
     }
 
-    /// The same rows in the order of `other`, so that nothing moves while
-    /// the reader looks for a number. Rows that are new come last in their part.
     public func ordered(like other: ChatLayout) -> ChatLayout {
         let position = Dictionary(other.parts.flatMap(\.entries).enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out = self

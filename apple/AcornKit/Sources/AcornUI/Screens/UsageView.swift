@@ -1,8 +1,6 @@
 import SwiftUI
 import Charts
 
-/// Tokens and money used by every bot, and how much of each plan is left:
-/// one card per signed-in agent or API key, then a report for a time range.
 public struct UsageView: View {
     @Environment(AcornStore.self) private var store
     @AppStorage("usage.range") private var range = UsageRange.week
@@ -40,8 +38,6 @@ public struct UsageView: View {
         #endif
     }
 
-    // MARK: Loading
-
     private func loadLimits(force: Bool) async {
         do {
             try await store.loadUsageLimits(force: force)
@@ -57,7 +53,6 @@ public struct UsageView: View {
         if !isShown { loading = true }
         do {
             let next = try await store.api.usage(range: asked)
-            // Another time was picked meanwhile, and its own answer is on the way.
             guard !Task.isCancelled, asked == range else { return }
             loading = false
             withAnimation(Motion.standard) {
@@ -67,7 +62,6 @@ public struct UsageView: View {
         } catch {
             guard !Task.isCancelled, asked == range else { return }
             loading = false
-            // A report of this time that is there already stays.
             if !isShown { reportError = AcornError.from(error) }
         }
     }
@@ -89,8 +83,6 @@ public struct UsageView: View {
         .disabled(refreshing)
         .help("Read plan limits and usage again")
     }
-
-    // MARK: Plans
 
     @ViewBuilder private var plans: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -130,8 +122,6 @@ public struct UsageView: View {
         }
     }
 
-    // MARK: Report
-
     private var rangePicker: some View {
         SegmentedChoice(String(localized: "Time"), selection: $range, options: UsageRange.allCases, name: \.title)
         .frame(maxWidth: textScaled(380), alignment: .leading)
@@ -164,11 +154,7 @@ public struct UsageView: View {
     }
 }
 
-// MARK: - Formatting
-
 enum UsageText {
-    /// Dollars as dollars are written: "$1.45" beside "21.5M", in every region;
-    /// "1,45 $" where the app is not English.
     private static let dollars = Locale.appNumbers
 
     private static func dollars(_ v: Double, _ digits: Int) -> String {
@@ -178,10 +164,8 @@ enum UsageText {
         return "$" + v.formatted(.number.precision(.fractionLength(digits)).locale(dollars))
     }
 
-    /// "$20"
     static func whole(_ v: Double) -> String { dollars(v, 0) }
 
-    /// "$0.99", "<$0.01", "$0".
     static func money(_ v: Double) -> String {
         if v <= -0.005 { return "−" + money(-v) }
         if v <= 0 { return whole(0) }
@@ -193,8 +177,6 @@ enum UsageText {
         currency.uppercased() == "USD" ? money(v) : "\(v.formatted(.number.precision(.fractionLength(0...1)).locale(dollars))) \(currency)"
     }
 
-    /// When a plan window starts again: a time today or tomorrow, a weekday
-    /// within the week, else a date.
     static func resets(_ date: Date, now: Date = .now) -> String {
         let s = date.timeIntervalSince(now)
         if s <= 60 { return String(localized: "resets now") }
@@ -207,15 +189,11 @@ enum UsageText {
         v > 0 && v < 1 ? "<1%" : "\(Int(v.rounded()))%"
     }
 
-    /// "58%": how much of a window is left.
     static func left(ofUsed percent: Double) -> String {
         self.percent(min(100, max(0, 100 - percent)))
     }
 }
 
-// MARK: - Plan card
-
-/// One agent's plan windows, or one API key's balance.
 struct UsagePlanCard: View {
     var limits: ProviderLimits
 
@@ -259,7 +237,6 @@ struct UsagePlanCard: View {
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
             }
         }
-        // As high as its neighbour in the row.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .acornCard()
         .accessibilityElement(children: .combine)
@@ -272,9 +249,7 @@ struct UsagePlanCard: View {
     }
 }
 
-/// What is left of a limit: full at the start, empty when it is used up.
 struct LimitMeter: View {
-    /// The part that is used, 0 to 1.
     var used: Double
 
     var body: some View {
@@ -286,7 +261,6 @@ struct LimitMeter: View {
     }
 }
 
-/// A bar that is filled up to a fraction.
 struct UsageMeter: View {
     var fraction: Double
     var tint: Color
@@ -347,7 +321,6 @@ struct UsageBalanceRow: View {
 
     private var detail: String {
         let c = balance.currency
-        // Some report only what is used of a limit.
         let remaining = balance.remaining ?? balance.limit.flatMap { l in balance.used.map { l - $0 } }
         switch (remaining, balance.limit, balance.used) {
         case let (r?, _, _) where r <= -0.005: return String(localized: "\(UsageText.balance(-r, currency: c)) overdrawn")
@@ -359,7 +332,6 @@ struct UsageBalanceRow: View {
     }
 }
 
-/// The logo of an agent or provider, else a symbol on a tinted tile.
 struct UsageSourceIcon: View {
     var kind: UsageKind?
     var id: String
@@ -370,7 +342,7 @@ struct UsageSourceIcon: View {
         if let logo {
             LogoMark(logo: logo, size: size)
         } else {
-            Image(systemName: id == CallUsage.provider ? CallUsage.symbol : kind == .api ? "key.fill" : "cpu")
+            Image(systemName: id == CallUsage.serverCallsID ? CallUsage.symbol : kind == .api ? "key.fill" : "cpu")
                 .font(.system(size: size * 0.5, weight: .semibold))
                 .foregroundStyle(kind == .api ? .white : AcornColor.onAccent)
                 .frame(width: textScaled(size), height: textScaled(size))
@@ -388,15 +360,12 @@ struct UsageSourceIcon: View {
     }
 }
 
-// MARK: - Totals
-
 struct UsageTotalsGrid: View {
     var report: UsageReport
 
     var body: some View {
         let t = report.totals
         VStack(alignment: .leading, spacing: 8) {
-            // One row; every tile as tall as the tallest.
             HStack(alignment: .top, spacing: 12) {
                 tile(String(localized: "Tokens"), t.totalTokens.compact,
                      String(localized: "\(t.inputTokens.compact) in · \(t.outputTokens.compact) out · \(t.cacheTokens.compact) cache"))
@@ -435,9 +404,6 @@ struct UsageTotalsGrid: View {
     }
 }
 
-// MARK: - Chart
-
-/// Tokens per day, split into input, output and cache.
 struct UsageChart: View {
     var report: UsageReport
     @State private var selected: Date?
@@ -507,8 +473,6 @@ struct UsageChart: View {
         .acornCard()
     }
 }
-
-// MARK: - Breakdown
 
 struct UsageBreakdown: View {
     var report: UsageReport
@@ -621,7 +585,7 @@ struct UsageBreakdown: View {
         switch dimension {
         case .model:
             if g.id.isEmpty { return String(localized: "Default model") }
-            if g.provider == CallUsage.provider { return g.name }
+            if g.provider == CallUsage.serverCallsID { return g.name }
             return store.modelName(for: brain(g, model: g.id)) ?? g.name
         default:
             return g.name.isEmpty ? g.id : g.name
@@ -633,7 +597,7 @@ struct UsageBreakdown: View {
         case .bot, .model:
             if let used = CallUsage.words(g.totals) { return used }
             guard let p = g.provider, !p.isEmpty else { return nil }
-            if p == CallUsage.provider { return String(localized: "Voice calls") }
+            if p == CallUsage.serverCallsID { return String(localized: "Voice calls") }
             return store.sourceName(for: brain(g, model: nil))
         case .provider:
             return CallUsage.words(g.totals) ?? (g.kind == .api ? String(localized: "API key") : String(localized: "Subscription"))

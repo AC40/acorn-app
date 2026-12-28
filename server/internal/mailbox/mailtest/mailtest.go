@@ -1,5 +1,3 @@
-// Package mailtest runs a small mail server for tests: IMAP with folders and
-// IDLE, and SMTP that can fail at every step. Everything stays in memory.
 package mailtest
 
 import (
@@ -30,7 +28,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Server holds the mailboxes.
 type Server struct {
 	Host               string
 	IMAPPort, SMTPPort int
@@ -48,17 +45,15 @@ type Server struct {
 	refuse  string
 	busy    string
 	il, sl  net.Listener
-	tls     *tls.Config // STARTTLS of SMTP, once TLS was called
+	tls     *tls.Config
 }
 
-// Sent is a mail the SMTP server took.
 type Sent struct {
 	From string
 	To   []string
 	Raw  []byte
 }
 
-// User is a mailbox.
 type User struct {
 	s        *Server
 	name     string
@@ -75,23 +70,18 @@ type box struct {
 	validity uint32
 	next     uint32
 	mails    []*memory.Message
-	refusal  *imap.StatusResp // the answer to opening it, when it is refused
+	refusal  *imap.StatusResp
 	damage   map[uint32]Damage
 }
 
-// Damage is what the server gets wrong with one mail.
 type Damage int
 
 const (
-	// NoStructure: the server does not say what parts the mail has.
 	NoStructure Damage = iota + 1
-	// NoParts: the server does not hand out single parts.
 	NoParts
-	// Unreadable: every answer with the mail breaks off before it.
 	Unreadable
 )
 
-// New starts the servers; they end with the test.
 func New(t testing.TB) *Server {
 	s := &Server{Host: "127.0.0.1", users: map[string]*User{}, updates: make(chan backend.Update, 1000), conns: map[net.Conn]bool{}}
 	inner, err := net.Listen("tcp", "127.0.0.1:0")
@@ -116,17 +106,13 @@ func New(t testing.TB) *Server {
 	return s
 }
 
-// TLSPorts are the ports of the servers that TLS starts.
 type TLSPorts struct {
 	IMAP, IMAPStart, SMTP, SMTPStart int
-	// Roots knows the certificate of these servers; the system does not.
-	Roots *x509.CertPool
+	Roots                            *x509.CertPool
 }
 
-// TLS starts the same servers a second time: with TLS from the start, and
-// with STARTTLS.
 func (s *Server) TLS(t testing.TB) TLSPorts {
-	hs := httptest.NewTLSServer(nil) // for its certificate
+	hs := httptest.NewTLSServer(nil)
 	defer hs.Close()
 	conf := &tls.Config{Certificates: hs.TLS.Certificates}
 	s.mu.Lock()
@@ -184,7 +170,6 @@ func (s *Server) accept(l net.Listener, f func(net.Conn)) {
 	}
 }
 
-// proxy passes the IMAP connection on and can hide the MOVE command.
 func (s *Server) proxy(c net.Conn, addr string) {
 	b, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -206,7 +191,6 @@ func (s *Server) proxy(c net.Conn, addr string) {
 	}
 }
 
-// Break cuts all connections.
 func (s *Server) Break() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -215,7 +199,6 @@ func (s *Server) Break() {
 	}
 }
 
-// Down makes the servers unreachable, or reachable again.
 func (s *Server) Down(v bool) {
 	s.mu.Lock()
 	s.down = v
@@ -225,41 +208,29 @@ func (s *Server) Down(v bool) {
 	}
 }
 
-// NoMove hides the MOVE command.
 func (s *Server) NoMove() { s.mu.Lock(); s.noMove = true; s.mu.Unlock() }
 
-// Full makes the server take no copies: the mailbox is full.
 func (s *Server) Full(v bool) { s.mu.Lock(); s.full = v; s.mu.Unlock() }
 
-// Busy makes sign-ins fail with a text ("" = normal).
 func (s *Server) Busy(text string) { s.mu.Lock(); s.busy = text; s.mu.Unlock() }
 
-// Logins is how often someone tried to sign in to IMAP.
 func (s *Server) Logins() int { return int(s.logins.Load()) }
 
-// SMTP modes.
 const (
-	Works = ""
-	// LostBeforeDot: the line breaks while the mail is handed over.
-	LostBeforeDot = "lost-before-dot"
-	// LostAfterDot: the mail was taken, the answer is lost.
-	LostAfterDot = "lost-after-dot"
-	// VanishAfterDot: the line breaks after the dot and the mail is gone.
+	Works          = ""
+	LostBeforeDot  = "lost-before-dot"
+	LostAfterDot   = "lost-after-dot"
 	VanishAfterDot = "vanish-after-dot"
 	RejectData     = "reject-data"
-	NoSubmission   = "no-submission" // sign-in is refused
+	NoSubmission   = "no-submission"
 )
 
-// SMTP sets how sending goes from now on.
 func (s *Server) SMTP(mode string) { s.mu.Lock(); s.smtp = mode; s.mu.Unlock() }
 
-// Refuse makes the server refuse a recipient.
 func (s *Server) Refuse(addr string) { s.mu.Lock(); s.refuse = addr; s.mu.Unlock() }
 
-// Got returns what was sent so far.
 func (s *Server) Got() []Sent { s.mu.Lock(); defer s.mu.Unlock(); return slices.Clone(s.got) }
 
-// User makes a mailbox with the usual folders.
 func (s *Server) User(address, password string) *User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -278,7 +249,6 @@ func (u *User) make(name, attr string) *box {
 	return b
 }
 
-// SetPassword changes the password; open connections are cut.
 func (u *User) SetPassword(p string) {
 	u.s.mu.Lock()
 	u.password = p
@@ -286,17 +256,14 @@ func (u *User) SetPassword(p string) {
 	u.s.Break()
 }
 
-// SetToken sets what XOAUTH2 accepts.
 func (u *User) SetToken(v string) { u.s.mu.Lock(); u.token = v; u.s.mu.Unlock() }
 
-// Folder makes a folder.
 func (u *User) Folder(name, attr string) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
 	u.make(name, attr)
 }
 
-// Remove takes a folder away.
 func (u *User) Remove(name string) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
@@ -304,7 +271,6 @@ func (u *User) Remove(name string) {
 	u.order = slices.DeleteFunc(u.order, func(s string) bool { return s == name })
 }
 
-// Renumber gives a folder a new uidvalidity and new uids.
 func (u *User) Renumber(name string) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
@@ -318,14 +284,12 @@ func (u *User) Renumber(name string) {
 	b.next = uint32(len(b.mails) + 1)
 }
 
-// Refuse makes opening a folder fail with a "no" and its code.
 func (u *User) Refuse(folder, code, text string) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
 	u.boxes[folder].refusal = &imap.StatusResp{Type: imap.StatusRespNo, Code: imap.StatusRespCode(code), Info: text}
 }
 
-// Damage makes the server fail with one mail.
 func (u *User) Damage(folder string, uid uint32, d Damage) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
@@ -336,12 +300,10 @@ func (u *User) Damage(folder string, uid uint32, d Damage) {
 	b.damage[uid] = d
 }
 
-// Put adds a mail. raw may have plain newlines.
 func (u *User) Put(folder, raw string, flags ...string) uint32 {
 	return u.PutAt(folder, raw, time.Now(), flags...)
 }
 
-// PutAt adds a mail that came at a time.
 func (u *User) PutAt(folder, raw string, at time.Time, flags ...string) uint32 {
 	if !strings.Contains(raw, "\r\n") {
 		raw = strings.ReplaceAll(raw, "\n", "\r\n")
@@ -368,7 +330,6 @@ func (b *box) tell() {
 	}
 }
 
-// Mails returns the raw mails of a folder.
 func (u *User) Mails(folder string) (out []string) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
@@ -380,7 +341,6 @@ func (u *User) Mails(folder string) (out []string) {
 	return out
 }
 
-// Flags returns the flags of the mails of a folder.
 func (u *User) Flags(folder string) (out [][]string) {
 	u.s.mu.Lock()
 	defer u.s.mu.Unlock()
@@ -390,7 +350,6 @@ func (u *User) Flags(folder string) (out [][]string) {
 	return out
 }
 
-// IMAP and Submission are the servers as an account names them.
 func (s *Server) IMAP() domain.MailServer {
 	return domain.MailServer{Host: s.Host, Port: s.IMAPPort, Security: domain.MailPlain}
 }
@@ -399,14 +358,10 @@ func (s *Server) Submission() domain.MailServer {
 	return domain.MailServer{Host: s.Host, Port: s.SMTPPort, Security: domain.MailPlain}
 }
 
-// Mail writes a simple mail.
 func Mail(id, from, to, subject, text string) string {
 	return fmt.Sprintf("Message-Id: <%s@x.test>\nFrom: %s\nTo: %s\nSubject: %s\nDate: Tue, 22 Dec 2026 10:00:00 +0100\nContent-Type: text/plain; charset=utf-8\n\n%s\n", id, from, to, subject, text)
 }
 
-// --- IMAP backend ---
-
-// Login implements backend.Backend.
 func (s *Server) Login(_ *imap.ConnInfo, name, password string) (backend.User, error) {
 	s.logins.Add(1)
 	s.mu.Lock()
@@ -421,7 +376,6 @@ func (s *Server) Login(_ *imap.ConnInfo, name, password string) (backend.User, e
 	return &session{u}, nil
 }
 
-// Updates implements backend.BackendUpdater.
 func (s *Server) Updates() <-chan backend.Update { return s.updates }
 
 type bearer struct {
@@ -621,8 +575,6 @@ func (v *view) Expunge() error {
 	v.b.mails = slices.DeleteFunc(v.b.mails, func(m *memory.Message) bool { return slices.Contains(m.Flags, imap.DeletedFlag) })
 	return nil
 }
-
-// --- SMTP ---
 
 func (s *Server) serveSMTP(c net.Conn) {
 	_, secure := c.(*tls.Conn)

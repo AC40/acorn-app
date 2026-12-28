@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// TestLiveInstall sets the real containers up. It runs only when
-// ACORN_TEST_JOINER names a folder for them.
 func TestLiveInstall(t *testing.T) {
 	dir := os.Getenv("ACORN_TEST_JOINER")
 	if dir == "" {

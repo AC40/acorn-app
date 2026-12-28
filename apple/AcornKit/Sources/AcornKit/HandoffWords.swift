@@ -1,15 +1,12 @@
 import Foundation
 
 extension HandoffData {
-    /// The line of a brain switch: which option changed, or from which brain
-    /// to which, and what the new one knows of the talk.
     public func label(
         text: String? = nil,
         sourceName: (Brain) -> String,
         modelName: (Brain) -> String?,
         modelOptions: [ModelOption] = []
     ) -> String {
-        // A fallback says more: why, until when, and that it costs money.
         if mode == .fallback || mode == .fallbackEnd, let text, !text.isEmpty { return text }
         let carried = switch mode {
         case .native: String(localized: "same session")

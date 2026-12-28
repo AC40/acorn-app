@@ -16,9 +16,6 @@ import (
 	"acorn/internal/sandbox"
 )
 
-// door is the proxy of one bot. It speaks what every program knows from
-// HTTP_PROXY: CONNECT for https and everything else that has a name and a
-// port, and whole addresses for plain http.
 type door struct {
 	s     *Service
 	botID string
@@ -30,12 +27,10 @@ type door struct {
 	conns map[*conn]bool
 }
 
-// conn is a connection to the outside. The door knows it until it is closed,
-// so that a change of the list can end it.
 type conn struct {
 	net.Conn
 	d    *door
-	host string // "" is Acorn itself, which is always open
+	host string
 }
 
 func (c *conn) Close() error {
@@ -45,7 +40,6 @@ func (c *conn) Close() error {
 	return c.Conn.Close()
 }
 
-// CloseWrite says that no more comes from this side.
 func (c *conn) CloseWrite() error {
 	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return half.CloseWrite()
@@ -57,10 +51,9 @@ func newDoor(s *Service, botID string, l net.Listener) *door {
 	d := &door{s: s, botID: botID, l: l, conns: map[*conn]bool{}}
 	trouble := slog.NewLogLogger(s.cfg.Log.Handler(), slog.LevelWarn)
 	d.plain = &httputil.ReverseProxy{
-		Transport: transport(d.dial),
+		Transport: transportWithoutProxy(d.dial),
 		ErrorLog:  trouble,
 		Rewrite: func(r *httputil.ProxyRequest) {
-			// The name in the address was checked, so it is the one that counts.
 			r.Out.Host = r.In.URL.Host
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -76,7 +69,6 @@ func newDoor(s *Service, botID string, l net.Listener) *door {
 	return d
 }
 
-// sayWhy answers a program that did not get to a website.
 func sayWhy(w http.ResponseWriter, host string, err error) {
 	var b *BlockedError
 	if errors.As(err, &b) {
@@ -111,7 +103,6 @@ func (d *door) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	var out net.Conn
 	if r.Host == sandbox.AcornHost {
-		// The server itself: the bot's tools live there, behind its token.
 		if out, err = (&net.Dialer{Timeout: 5 * time.Second}).DialContext(r.Context(), "tcp", d.s.cfg.Acorn); err == nil {
 			out = d.keep(out, "")
 		}
@@ -135,8 +126,6 @@ func (d *door) connect(w http.ResponseWriter, r *http.Request) {
 	pipe(in, buf.Reader, out)
 }
 
-// pipe copies both ways until both are done. from is in with what was read
-// from it already.
 func pipe(in net.Conn, from io.Reader, out net.Conn) {
 	done := make(chan struct{}, 2)
 	one := func(dst net.Conn, src io.Reader) {
@@ -162,7 +151,6 @@ func (d *door) keep(c net.Conn, host string) *conn {
 	return k
 }
 
-// dial opens a connection to a website that the bot may open.
 func (d *door) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -173,8 +161,6 @@ func (d *door) dial(ctx context.Context, network, addr string) (net.Conn, error)
 		return nil, err
 	}
 	k := d.keep(c, host)
-	// The user can close the website while it is dialled, and recheck did not
-	// see this connection then.
 	if err := d.s.Check(ctx, d.botID, host); err != nil {
 		_ = k.Close()
 		return nil, err
@@ -198,7 +184,7 @@ func (d *door) recheck(ctx context.Context) {
 
 func (d *door) close() {
 	_ = d.srv.Close()
-	_ = d.l.Close() // the server does not know it before Serve has begun
+	_ = d.l.Close()
 	for _, c := range d.open() {
 		_ = c.Close()
 	}

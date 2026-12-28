@@ -20,16 +20,13 @@ import (
 	"acorn/internal/tools"
 )
 
-// sameMail is how long the same mail counts as "already sent".
 const sameMail = 24 * time.Hour
 
-// Limits of a mail that goes out.
 const (
 	maxRecipients = 50
-	maxOutText    = 100_000 // characters
+	maxOutText    = 100_000
 )
 
-// letter is a mail that a bot wants to send.
 type letter struct {
 	account domain.MailAccount
 	title   string
@@ -37,12 +34,10 @@ type letter struct {
 	reason  string
 	again   bool
 	notes   []domain.ApprovalWarning
-	// answers is the mail this one answers, draft the draft it is made of.
 	answers *storedMail
 	draft   *storedMail
 }
 
-// hash is the same for two mails that are the same mail.
 func (l letter) hash(m approvals.Email) string {
 	to, cc := slices.Clone(m.To), slices.Clone(m.Cc)
 	slices.Sort(to)
@@ -67,7 +62,6 @@ func (l letter) hash(m approvals.Email) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// complete shows a mail the way it goes out.
 func complete(m approvals.Email) string {
 	lines := []string{"From: " + m.From, "To: " + strings.Join(m.To, ", ")}
 	if len(m.Cc) > 0 {
@@ -104,7 +98,6 @@ func checkMail(m approvals.Email) error {
 	return nil
 }
 
-// before finds what already went out with the same words.
 func (s *Service) before(ctx context.Context, account string, since time.Time, hashes ...string) (domain.OutgoingMail, bool, error) {
 	for _, h := range hashes {
 		l, err := s.Store.SameOutgoingMail(ctx, account, h, since)
@@ -129,9 +122,6 @@ func (s *Service) beforeText(ctx context.Context, m domain.OutgoingMail) string 
 	return "The same mail is being sent right now."
 }
 
-// send asks the user and sends exactly what they allowed. It never sends the
-// same mail twice without a new yes, and never says "sent" without the word
-// of the server.
 func (s *Service) send(ctx context.Context, call tools.Call, l letter) (tools.Result, error) {
 	defer func() { s.dropCopies(l.mail.Files) }()
 	begin := s.Now()
@@ -154,7 +144,6 @@ func (s *Service) send(ctx context.Context, call tools.Call, l letter) (tools.Re
 	return tools.Text(text + changed), nil
 }
 
-// sendAllowed sends a mail that the user has allowed, and says how it went.
 func (s *Service) sendAllowed(ctx context.Context, botID string, acc domain.MailAccount, l letter, m approvals.Email, begin time.Time) (string, error) {
 	files, err := s.attachments(ctx, m.Files)
 	if err != nil {
@@ -172,8 +161,6 @@ func (s *Service) sendAllowed(ctx context.Context, botID string, acc domain.Mail
 	return fmt.Sprintf("Sent from %s to %s%s.%s", acc.Address, got(m), withFiles(m.Files), s.afterwards(ctx, acc, out, raw, l)), nil
 }
 
-// maySend checks a mail before the user is asked, and completes it. When the
-// same mail went out before, the card says so.
 func (s *Service) maySend(ctx context.Context, l *letter, begin time.Time) error {
 	if err := cannotSend(l.account); err != nil {
 		return errorf("%s You can keep the text as a draft with mailbox_draft.", err)
@@ -189,7 +176,6 @@ func (s *Service) maySend(ctx context.Context, l *letter, begin time.Time) error
 	return nil
 }
 
-// cannotSend says why nothing goes out from an account, or nil.
 func cannotSend(a domain.MailAccount) error {
 	switch a.Sending {
 	case domain.MailSendingOn:
@@ -200,8 +186,6 @@ func cannotSend(a domain.MailAccount) error {
 	return errorf("%s is set up for reading only, so nothing was sent. The user can set up sending in Settings › Connections.", a.Address)
 }
 
-// ready completes a mail, checks it, and finds the same mail when that went out
-// within the last day.
 func (s *Service) ready(ctx context.Context, l *letter, begin time.Time) (old domain.OutgoingMail, was bool, err error) {
 	l.mail.From, l.mail.Subject = l.account.Address, oneLine(l.mail.Subject)
 	if err := checkMail(l.mail); err != nil {
@@ -210,13 +194,10 @@ func (s *Service) ready(ctx context.Context, l *letter, begin time.Time) (old do
 	return s.before(ctx, l.account.ID, begin.Add(-sameMail), l.hash(l.mail))
 }
 
-// secondTime tells the user on the card that the mail went out before.
 func (s *Service) secondTime(ctx context.Context, old domain.OutgoingMail) domain.ApprovalWarning {
 	return domain.ApprovalWarning{Kind: domain.WarnIrreversible, Text: s.beforeText(ctx, old)}
 }
 
-// askToSend shows the mail to the user and returns it as they left it.
-// changed tells the bot what they changed.
 func (s *Service) askToSend(ctx context.Context, call tools.Call, l letter) (m approvals.Email, changed string, err error) {
 	r := s.request(ctx, call)
 	r.Title, r.Preview, r.Input, r.Reason = l.title, complete(l.mail), domain.MustJSON(l.mail), l.reason
@@ -237,8 +218,6 @@ func (s *Service) askToSend(ctx context.Context, call tools.Call, l letter) (m a
 	return m, "\n\nThe user changed the mail before it went out. " + approvals.EditsText(d.Edits), nil
 }
 
-// asBefore makes sure that what the user was asked about is still as it was,
-// and returns the account.
 func (s *Service) asBefore(ctx context.Context, call tools.Call, l letter) (domain.MailAccount, error) {
 	open, err := s.stillOpen(ctx, call, "sent", l.account)
 	if err != nil {
@@ -254,8 +233,6 @@ func (s *Service) asBefore(ctx context.Context, call tools.Call, l letter) (doma
 	return acc, nil
 }
 
-// reserve notes the mail in the outbox before it goes out, unless the same
-// mail got there first.
 func (s *Service) reserve(ctx context.Context, botID string, acc domain.MailAccount, l letter, m approvals.Email, begin time.Time) (domain.OutgoingMail, error) {
 	now := s.Now()
 	out := domain.OutgoingMail{ID: domain.NewID(), AccountID: acc.ID, BotID: botID, MessageID: mailbox.NewMessageID(acc.Address), AskHash: l.hash(l.mail), SentHash: l.hash(m),
@@ -264,8 +241,8 @@ func (s *Service) reserve(ctx context.Context, botID string, acc domain.MailAcco
 	if !l.again {
 		since = begin.Add(-sameMail)
 	}
-	s.outMu.Lock()
-	defer s.outMu.Unlock()
+	s.reserveMu.Lock()
+	defer s.reserveMu.Unlock()
 	old, was, err := s.before(ctx, acc.ID, since, out.AskHash, out.SentHash)
 	if was {
 		return out, errorf("%s Nothing was sent now.", s.beforeText(ctx, old))
@@ -280,8 +257,6 @@ func (s *Service) reserve(ctx context.Context, botID string, acc domain.MailAcco
 	return out, nil
 }
 
-// handOver gives the mail to the server and notes in the outbox how that
-// ended. It returns the copy for the sent folder.
 func (s *Service) handOver(ctx context.Context, acc domain.MailAccount, l letter, m approvals.Email, files []mailbox.Attachment, out domain.OutgoingMail) ([]byte, error) {
 	o := mailbox.Outgoing{From: mail.Address{Name: acc.FromName, Address: acc.Address}, To: m.To, Cc: m.Cc, ReplyTo: m.ReplyTo, Subject: m.Subject, Text: m.Text,
 		MessageID: out.MessageID, Date: s.Now().In(s.location(ctx)), Files: files}
@@ -296,20 +271,17 @@ func (s *Service) handOver(ctx context.Context, acc domain.MailAccount, l letter
 	switch {
 	case err == nil:
 	case errors.Is(err, mailbox.ErrMaybeSent):
-		// The line broke after the whole mail was there. Only the folder with
-		// the sent mail can tell.
 		if !s.inSent(ctx, acc.ID, out.MessageID, s.timing.sent, nil) {
 			s.ended(ctx, out, domain.MailSendUnknown, "The connection broke at the end.")
 			return nil, errorf("It is not certain whether the mail to %s went out: the connection broke before the server confirmed it. Do not send it again by yourself. Tell the user to look into the sent folder, or to ask the recipient.", who)
 		}
 	default:
 		s.ended(ctx, out, domain.MailSendFailed, plainError(err))
-		s.Log.Info("mail: not sent", "account", acc.ID, "err", kindOf(err))
+		s.Log.Info("mail: not sent", "account", acc.ID, "err", kindForLog(err))
 		return nil, errorf("The mail to %s was not sent: %s", who, notSent(acc, err))
 	}
 	s.ended(ctx, out, domain.MailSent, "")
 	if len(m.Bcc) > 0 {
-		// The copy of the user names everybody, as in a mail program.
 		o.Bcc = m.Bcc
 		if own, err := mailbox.Compose(o); err == nil {
 			raw = own
@@ -326,7 +298,7 @@ func answering(m storedMail) (inReplyTo string, refs []string) {
 	if m.MessageID != "" {
 		refs = append(refs, m.MessageID)
 	}
-	if len(refs) > 20 { // the first and the last ones carry the thread
+	if len(refs) > 20 {
 		refs = append(refs[:1:1], refs[len(refs)-19:]...)
 	}
 	return m.MessageID, refs
@@ -339,7 +311,6 @@ func (s *Service) ended(ctx context.Context, m domain.OutgoingMail, state, detai
 	}
 }
 
-// deliver hands the mail to the server for sending.
 func (s *Service) deliver(ctx context.Context, a domain.MailAccount, to []string, raw []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -357,7 +328,7 @@ func (s *Service) deliver(ctx context.Context, a domain.MailAccount, to []string
 	}
 	err := try()
 	if errors.Is(err, mailbox.ErrSignIn) && !errors.Is(err, mailbox.ErrSwitchedOff) && a.Auth == domain.MailAuthMicrosoft {
-		s.ms.dropAccess(ctx, a.ID) // the token may have ended early
+		s.ms.dropAccess(ctx, a.ID)
 		err = try()
 	}
 	if errors.Is(err, mailbox.ErrSwitchedOff) {
@@ -381,8 +352,6 @@ func notSent(a domain.MailAccount, err error) string {
 	return plainError(err)
 }
 
-// inSent looks for a mail in the folder with the sent mail. When it is there,
-// read may look at it.
 func (s *Service) inSent(ctx context.Context, account, messageID string, waits []time.Duration, read func(c *mailbox.Conn, uid uint32) error) bool {
 	for i := 0; ; i++ {
 		found := false
@@ -426,7 +395,6 @@ func roleFolder(c *mailbox.Conn, role string) (string, bool, error) {
 	return "", false, nil
 }
 
-// findIn opens a folder and looks for a Message-ID, 0 = not there.
 func findIn(c *mailbox.Conn, folder, messageID string) (uint32, error) {
 	if messageID == "" {
 		return 0, nil
@@ -452,9 +420,6 @@ func keepsSent(a domain.MailAccount) bool {
 	return strings.HasSuffix(h, ".gmail.com") || strings.HasSuffix(h, ".googlemail.com") || strings.HasSuffix(h, ".office365.com")
 }
 
-// afterwards does what a mail program does after sending: the copy in the
-// sent folder, the mark at the answered mail, and the draft that is done.
-// The mail is out; what goes wrong here is only told.
 func (s *Service) afterwards(ctx context.Context, a domain.MailAccount, out domain.OutgoingMail, raw []byte, l letter) string {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute+moreTime(raw))
 	defer cancel()
@@ -492,8 +457,6 @@ func (s *Service) afterwards(ctx context.Context, a domain.MailAccount, out doma
 	return " " + strings.Join(notes, " ")
 }
 
-// sameDraft makes sure that a draft is still there as it was. A mail program
-// that changes a draft stores a new one and removes the old one.
 func (s *Service) sameDraft(ctx context.Context, account string, m storedMail) error {
 	look, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -520,9 +483,6 @@ func (s *Service) sameDraft(ctx context.Context, account string, m storedMail) e
 	return nil
 }
 
-// settleOutbox looks at mails whose sending was cut off by the end of the
-// server. They are not sent again. When the sent folder does not have them,
-// the user is told.
 func (s *Service) settleOutbox(ctx context.Context) error {
 	open, err := s.Store.OutgoingMailIn(ctx, domain.MailSendingNow)
 	if err != nil {
@@ -537,7 +497,7 @@ func (s *Service) settleOutbox(ctx context.Context) error {
 		for _, m := range open {
 			found := s.inSent(ctx, m.AccountID, m.MessageID, s.timing.sent, nil)
 			if ctx.Err() != nil {
-				return // the mail stays open for the next start
+				return
 			}
 			if found {
 				s.ended(ctx, m, domain.MailSent, "")

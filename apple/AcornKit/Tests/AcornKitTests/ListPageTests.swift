@@ -4,8 +4,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The week of routines, the words of a run, the steps of the Inbox and the
-/// state of a provider.
 @MainActor
 @Suite("Pages with lists")
 struct ListPageTests {

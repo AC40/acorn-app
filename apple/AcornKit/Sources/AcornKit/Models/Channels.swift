@@ -1,8 +1,5 @@
 import Foundation
 
-// Channels bring messages from outside (Telegram, Slack, email) into one bot's
-// thread. See "Channels" in docs/PROTOCOL.md.
-
 public enum ChannelKind: String, OpenEnum {
     case telegram, email, slack, unknown
     public static var unknownValue: Self { .unknown }
@@ -52,7 +49,6 @@ public struct TelegramInfo: Codable, Hashable, Sendable {
 
 public struct EmailInfo: Codable, Hashable, Sendable {
     @Lenient public var provider: String
-    /// The mail account of the user behind it (`provider` "account").
     public var mailAccountId: String?
     @Lenient public var dataCenter: String
     @Lenient public var accountAddress: String
@@ -72,7 +68,6 @@ public struct EmailInfo: Codable, Hashable, Sendable {
     @Lenient public var skipped: Int
     public var lastSkippedFrom: String?
 
-    /// On a mail account from Settings › Connections, not on the API of Zoho.
     public var onAccount: Bool { provider == EmailInput.account }
 }
 
@@ -90,8 +85,6 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var updatedAt: Date
 }
 
-/// Body of `POST /api/channels` and `PATCH /api/channels/{id}`. Fields left
-/// nil are not sent and stay as they are.
 public struct ChannelInput: Encodable, Sendable {
     public var kind: ChannelKind?
     public var botId: String?
@@ -114,9 +107,7 @@ public struct ChannelInput: Encodable, Sendable {
 }
 
 public struct TelegramInput: Encodable, Sendable {
-    /// A pasted @BotFather token. It goes into the vault and is never shown again.
     public var token: String?
-    /// Or the name of a vault secret that holds the token.
     public var tokenSecret: String?
     public var mirrorAll: Bool?
     public var sendApprovals: Bool?
@@ -135,7 +126,6 @@ public struct TelegramInput: Encodable, Sendable {
 }
 
 public struct EmailInput: Encodable, Sendable {
-    /// The provider of a channel on a mail account of the user.
     public static let account = "account"
 
     public var provider: String?
@@ -175,7 +165,6 @@ public struct EmailInput: Encodable, Sendable {
     }
 }
 
-/// Zoho Mail data centers: where the account lives decides the API hosts.
 public enum ZohoDataCenter: String, CaseIterable, Identifiable, Sendable {
     case eu, com, `in`, comAu = "com.au", jp, ca, uk, sa
     public var id: String { rawValue }
@@ -191,21 +180,18 @@ public enum ZohoDataCenter: String, CaseIterable, Identifiable, Sendable {
         case .sa: return String(localized: "Saudi Arabia (zoho.sa)")
         }
     }
-    /// The API Console, where the user makes a Self Client.
     public var consoleURL: URL {
         URL(string: self == .ca ? "https://api-console.zohocloud.ca" : "https://api-console.zoho.\(rawValue)")!
     }
     public static let scopes = "ZohoMail.accounts.READ,ZohoMail.folders.ALL,ZohoMail.messages.ALL"
 }
 
-/// Answer of `POST /api/channels/{id}/test` ("Send test" / "Check now").
 public struct ChannelTestResult: Decodable, Sendable {
     public var ok: Bool
     @Lenient public var message: String
     public var channel: Channel
 }
 
-/// Where a user message came from when it did not come from an app.
 public struct MessageSource: Codable, Hashable, Sendable {
     public var kind: ChannelKind
     public var ref: String?

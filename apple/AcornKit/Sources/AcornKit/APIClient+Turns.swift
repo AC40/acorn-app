@@ -1,7 +1,5 @@
 import Foundation
 
-// Failed turns, the session behind a chat, and questions on the side.
-
 extension APIClient {
     public func retryItem(_ id: String) async throws -> Item { try await request(.post, "/api/items/\(Self.esc(id))/retry", body: Empty()) }
     public func setRecovery(_ id: String, auto: Bool) async throws -> Item {
@@ -11,7 +9,6 @@ extension APIClient {
     public func turnSettings() async throws -> TurnSettings { try await request(.get, "/api/turn-settings") }
     public func saveTurnSettings(_ s: TurnSettings) async throws -> TurnSettings { try await request(.put, "/api/turn-settings", body: s) }
 
-    /// True when it waits for the running turn.
     public func compactSession(bot id: String) async throws -> Bool {
         try await request(.post, "/api/bots/\(Self.esc(id))/session/compact", body: Empty(), as: QueuedAnswer.self).queued
     }

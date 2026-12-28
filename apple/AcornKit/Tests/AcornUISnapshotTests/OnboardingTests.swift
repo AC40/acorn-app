@@ -7,7 +7,6 @@ import Testing
 @MainActor
 @Suite("Setup of a server")
 struct OnboardingTests {
-    /// A server that takes each code once, as the real one does.
     nonisolated final class Pairing: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var used = 0
@@ -58,7 +57,6 @@ struct OnboardingTests {
         #expect(page.error?.message == "Used already." && page.step == .connect && !page.connecting && page.canPair)
     }
 
-    /// The server has bots that could not be read just now: nobody is asked for a first one.
     @Test func botsThatCannotBeReadAreNotMissing() async {
         let server = Pairing()
         server.bots = (#"{"error":{"code":"internal","message":"No."}}"#, 500)
@@ -88,7 +86,6 @@ struct OnboardingTests {
         #expect(!draft.isReady)
         draft.apply(a)
         draft.apply(b)
-        // Nothing was typed: the second one replaces the first.
         #expect(draft.name == b.name && draft.role == b.role && draft.instructions == b.instructions && draft.avatar == b.avatar)
         draft.role = "My own"
         draft.avatar.shape = "bear"

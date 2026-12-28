@@ -1,15 +1,11 @@
 #if os(macOS)
 import Foundation
 
-/// Reads the Mail app's index and message files; sends with AppleScript.
 public struct MailDatabase: MailSource {
-    /// "~/Library/Mail/V10"
     let folder: URL
-    /// The Mac's list of internet accounts, for their names.
     let accounts: URL
     let scripts: any ScriptRunner
 
-    /// The newest "V…" folder: its number changes with macOS versions.
     public static var standardFolder: URL {
         let base = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Mail")
         let versions = (try? FileManager.default.contentsOfDirectory(atPath: base.path))?.compactMap { $0.hasPrefix("V") ? Int($0.dropFirst()) : nil } ?? []
@@ -32,8 +28,6 @@ public struct MailDatabase: MailSource {
         return try Database(index)
     }
 
-    // MARK: Mailboxes
-
     struct Box {
         var row: Int64
         var url: String
@@ -49,10 +43,8 @@ public struct MailDatabase: MailSource {
             guard !path.isEmpty else { return nil }
         }
 
-        /// Where the files of this mailbox are.
         func directory(in folder: URL) -> URL { path.reduce(folder.appending(path: account)) { $0.appending(path: $1 + ".mbox") } }
 
-        /// Junk and trash are left out of a search in all mailboxes.
         var isTrash: Bool {
             let last = Words.fold(path.last ?? "")
             return ["junk", "spam", "trash", "deleted messages", "deleted items", "papierkorb", "geloschte elemente", "werbung", "corbeille", "indesirables", "papelera", "cestino"].contains { last.hasPrefix($0) }
@@ -71,7 +63,6 @@ public struct MailDatabase: MailSource {
         return out
     }
 
-    /// Account ids to names ("Work"), with the address when there is no name.
     private func accountNames() -> [String: String] {
         guard let db = try? Database(accounts) else { return [:] }
         let rows = try? db.all("""
@@ -91,10 +82,6 @@ public struct MailDatabase: MailSource {
             .sorted { ($0.account, $0.name) < ($1.account, $1.name) }
     }
 
-    // MARK: Searching
-
-    /// The id is the one Mail gives a mail in all mailboxes, so it stays when
-    /// the mail is moved.
     private static let columns = """
     m.ROWID, m.global_message_id, m.subject_prefix, s.subject, a.address, a.comment, m.date_received, m.mailbox, m.read, m.flagged, y.summary
     FROM messages m
@@ -146,7 +133,6 @@ public struct MailDatabase: MailSource {
                 let people = try recipients(db, r.int(0))
                 guard to.match((people.to + people.cc).flatMap { [$0.name, $0.address] }) else { return true }
             }
-            // A label such as "All Mail" holds a mail a second time: take the first.
             let first = try db.all("SELECT min(ROWID) FROM messages WHERE global_message_id = ? AND +deleted = 0 AND +mailbox IN (\(list))", [.int(r.int(1))]) { $0.int(0) }.first
             guard first == r.int(0) else { return true }
             found.append((r.int(0), r.int(6), record(r, boxes, names)))
@@ -172,8 +158,6 @@ public struct MailDatabase: MailSource {
         try db.all("SELECT name FROM attachments WHERE message = ? AND name IS NOT NULL ORDER BY ROWID", [.int(row)]) { $0.text(0) }
     }
 
-    // MARK: Reading
-
     public func mail(_ id: String) throws -> MailRecord? {
         guard let global = Int64(id) else { return nil }
         let db = try open(), boxes = try boxes(db), names = accountNames()
@@ -186,7 +170,6 @@ public struct MailDatabase: MailSource {
         (out.to, out.cc) = try recipients(db, first)
         out.attachments = try attachments(db, first)
         out.partial = true
-        // Any copy whose file is on this Mac will do; a whole one is best.
         for (row, box, _) in rows {
             guard let box = boxes[box], let file = Self.file(row, in: box.directory(in: folder)), let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else { continue }
             let mail = MIMEMessage(emlx: data)
@@ -199,7 +182,6 @@ public struct MailDatabase: MailSource {
         return out
     }
 
-    /// "<box>/<some id>/Data/<digits of row ÷ 1000, last first>/Messages/<row>.emlx"
     static func file(_ row: Int64, in box: URL) -> (url: URL, partial: Bool)? {
         let digits = row >= 1000 ? String(row / 1000).reversed().map { "\($0)/" }.joined() : ""
         let inner = ((try? FileManager.default.contentsOfDirectory(atPath: box.path)) ?? []).filter { !$0.hasSuffix(".mbox") && !$0.contains(".plist") }
@@ -212,11 +194,8 @@ public struct MailDatabase: MailSource {
         return nil
     }
 
-    // MARK: Sending
-
     public func send(_ d: MailDraft) async throws {
-        let arguments = [d.from, d.subject, d.text, String(d.to.count), String(d.cc.count)] + d.to + d.cc + d.bcc
-        _ = try await scripts.run(AppleScripts.sendMail, arguments, app: .mail)
+        _ = try await scripts.run(AppleScripts.sendMail, AppleScripts.mailArguments(d), app: .mail)
     }
 }
 #endif

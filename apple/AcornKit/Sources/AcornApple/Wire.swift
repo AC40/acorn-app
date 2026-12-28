@@ -1,8 +1,6 @@
 import AcornKit
 import Foundation
 
-/// Why a request failed. The server turns the code into words for the bot;
-/// a message replaces those words when only this device knows what is wrong.
 public struct AppleDataError: Error, Equatable, LocalizedError {
     public enum Code: String, Sendable {
         case kindOff = "kind_off", permissionDenied = "permission_denied", notFound = "not_found", invalid, readOnly = "read_only", unknownAction = "unknown_action", failed
@@ -16,7 +14,6 @@ public struct AppleDataError: Error, Equatable, LocalizedError {
     public var errorDescription: String? { message.isEmpty ? code.rawValue : message }
 }
 
-/// The params of one request.
 struct Params {
     let values: [String: JSONValue]
     init(_ values: [String: JSONValue]) { self.values = values }
@@ -69,7 +66,6 @@ struct Params {
     }
 }
 
-/// A calendar day without a time zone, as "2026-03-04".
 public struct Day: Hashable, Comparable, Sendable, CustomStringConvertible {
     public var year, month, day: Int
 
@@ -90,11 +86,8 @@ public struct Day: Hashable, Comparable, Sendable, CustomStringConvertible {
         self.init(year: c.year ?? 0, month: c.month ?? 1, day: c.day ?? 1)
     }
 
-    /// The first moment of the day. In some zones that is not 00:00.
     public func start(in zone: TimeZone) -> Date {
         let cal = Self.calendar(zone)
-        // Noon exists in every zone; its start of day is right also where
-        // the clock changes at midnight.
         let noon = cal.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? .distantPast
         return cal.startOfDay(for: noon)
     }
@@ -110,7 +103,6 @@ public struct Day: Hashable, Comparable, Sendable, CustomStringConvertible {
     }
 }
 
-/// Words that must all be in a text, without regard to case and accents.
 struct Words: Sendable {
     let words: [String]
     init(_ query: String) { words = query.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) } }
@@ -127,9 +119,6 @@ struct Words: Sendable {
     }
 }
 
-/// One page of a list that is read whole each time. The cursor names the last
-/// item of the page before, so items that come or go in between shift nothing.
-/// It comes back from the model, so it can hold any number.
 func page<T>(_ all: [T], limit: Int, cursor: String, id: (T) -> String) -> (items: [T], next: String) {
     var start = 0
     if let cut = cursor.firstIndex(of: "~"), let n = Int(cursor[..<cut]) {
@@ -140,8 +129,6 @@ func page<T>(_ all: [T], limit: Int, cursor: String, id: (T) -> String) -> (item
     let items = Array(all[start..<end])
     return (items, end < all.count && end > start ? "\(end)~\(id(items[items.count - 1]))" : "")
 }
-
-// MARK: - What goes over the wire
 
 public struct Labeled: Codable, Hashable, Sendable {
     public var label: String
@@ -191,7 +178,6 @@ public struct EventRecord: Codable, Hashable, Sendable {
     public var start: Date
     public var end: Date
     public var allDay = false
-    /// For an all-day event: its first and last day.
     public var firstDay = ""
     public var lastDay = ""
     public var calendar = ""
@@ -205,7 +191,6 @@ public struct EventRecord: Codable, Hashable, Sendable {
     public var status = ""
     public var free = false
     public var readOnly = false
-    /// Somebody else wrote the text: an invitation or a subscription.
     public var fromOthers = false
     public var alarmMinutes: [Int] = []
 
@@ -217,12 +202,10 @@ public struct EventRecord: Codable, Hashable, Sendable {
     }
 }
 
-/// How something repeats.
 public struct RepeatRule: Hashable, Sendable {
     public enum Unit: String, Sendable { case day, week, month, year }
     public var every: Unit
     public var interval = 1
-    /// 1 = Sunday … 7 = Saturday, as in EventKit.
     public var weekdays: [Int] = []
     public var until: Day?
     public var count: Int?
@@ -246,7 +229,6 @@ public struct RepeatRule: Hashable, Sendable {
         count = p.int("count").flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// "every 2 weeks on mon, thu until 2026-12-31".
     public var text: String {
         var s = interval == 1 ? "every \(every.rawValue)" : "every \(interval) \(every.rawValue)s"
         if !weekdays.isEmpty { s += " on " + weekdays.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.map { Self.dayNames[$0 - 1] }.joined(separator: ", ") }
@@ -256,7 +238,6 @@ public struct RepeatRule: Hashable, Sendable {
     }
 }
 
-/// New or changed fields of an event; nil leaves a field as it is.
 public struct EventDraft: Hashable, Sendable {
     public enum Time: Hashable, Sendable { case days(Day, Day), span(Date, Date) }
     public var title: String?
@@ -417,7 +398,6 @@ public struct MailRecord: Codable, Hashable, Sendable {
     public var text: String?
     public var offset: Int?
     public var length: Int?
-    /// The whole mail is not on this Mac.
     public var partial = false
     public init(id: String, date: Date) {
         self.id = id
@@ -468,7 +448,6 @@ public struct Place: Codable, Hashable, Sendable {
     public var latitude, longitude, accuracyMeters: Double
     public var at: Date
     public var place = ""
-    /// The user shares only the rough position.
     public var rough = false
     public init(latitude: Double, longitude: Double, accuracyMeters: Double, at: Date, place: String = "", rough: Bool = false) {
         self.latitude = latitude

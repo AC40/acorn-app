@@ -21,7 +21,6 @@ import (
 	"acorn/internal/mcpx"
 )
 
-// A connection that takes long to start must not stop the others.
 func TestIdleCheckDoesNotWaitForAConnection(t *testing.T) {
 	h := newHarness(t, "")
 	go h.svc.Test(context.Background(), program("slow", "sleep", "60"))
@@ -49,8 +48,6 @@ func (s *Service) upstreamStarting(id string) *start {
 	return u.starting
 }
 
-// The answer to a question can take longer than a session lives, and what the
-// bot may use can change meanwhile.
 func TestSessionEndsWhileTheUserIsAsked(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -82,7 +79,6 @@ func TestSessionEndsWhileTheUserIsAsked(t *testing.T) {
 	}
 }
 
-// A call can take longer than an unused session lives.
 func TestIdleCheckLeavesARunningCall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -110,7 +106,6 @@ func TestIdleCheckLeavesARunningCall(t *testing.T) {
 	}
 }
 
-// pidOf waits for the process number that a program writes to a file.
 func pidOf(t *testing.T, file string) int {
 	t.Helper()
 	for range 1000 {
@@ -124,8 +119,6 @@ func pidOf(t *testing.T, file string) int {
 	return 0
 }
 
-// A connection that is removed while it starts must not leave a program
-// behind, whoever waits for it.
 func TestRemovedWhileItStarts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -138,7 +131,7 @@ func TestRemovedWhileItStarts(t *testing.T) {
 		go func() { _, _, err := h.svc.open(ctx, "bot1", conn); failed <- err }()
 	}
 	pid := pidOf(t, pidFile)
-	h.svc.Invalidate("c1") // the harness does not know c1: it is gone
+	h.svc.Invalidate("c1")
 	for range 2 {
 		if err := <-failed; !errors.Is(err, ErrNotFound) {
 			t.Errorf("a waiting call got %v", err)
@@ -163,8 +156,6 @@ func must(b []byte, err error) []byte {
 	return b
 }
 
-// The children of a connection's program (npx starts node, node starts a
-// browser) end with the server.
 func TestCloseEndsTheChildrenOfAProgram(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -183,7 +174,6 @@ func TestCloseEndsTheChildrenOfAProgram(t *testing.T) {
 	}
 }
 
-// A program that has to be killed when its session ends did not crash.
 func TestIdleEndIsNoError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -230,7 +220,6 @@ func TestToolListFailureIsReported(t *testing.T) {
 	if st := h.svc.Test(ctx, conn); st.State != "error" || !strings.Contains(st.Error, "the tool index is damaged for [secret:PW]") {
 		t.Fatalf("%+v", st)
 	}
-	// The next call comes too early for another try, and hears the same reason.
 	if _, _, err := h.svc.open(ctx, "bot1", conn); err == nil || !strings.Contains(err.Error(), "the tool index is damaged") {
 		t.Errorf("second start: %v", err)
 	}

@@ -9,13 +9,8 @@ import (
 	"acorn/internal/tools"
 )
 
-// noteItem finds the message an inbox note belongs to, so that a click on
-// the note opens the thread there: the notify_user call of the running turn,
-// else the last thing the bot wrote in it, else the message it works on.
-// It is nil when no turn runs.
 func (p *Provider) noteItem(ctx context.Context, call tools.Call) *string {
 	if call.TaskID() != "" {
-		// The work is in the task's own thread: its card in the chat leads there.
 		if t, err := p.Store.Task(ctx, call.TaskID()); err == nil {
 			return domain.StrPtr(t.CardItemID)
 		}

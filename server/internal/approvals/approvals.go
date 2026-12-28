@@ -1,6 +1,3 @@
-// Package approvals decides whether a bot may do something: rules (global
-// or per bot), presets, and pending requests that people answer in the
-// clients. The engine and the connection gateway both call Check.
 package approvals
 
 import (
@@ -24,7 +21,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Kinds of requests. Those of tools stand in docs/PROTOCOL.md.
 const (
 	KindRead     = "read"
 	KindEdit     = "edit"
@@ -34,82 +30,51 @@ const (
 	KindExecute  = "execute"
 	KindThink    = "think"
 	KindFetch    = "fetch"
-	KindMCP      = "mcp"      // a tool of a connection
-	KindAcorn    = "acorn"    // a tool of Acorn
-	KindComputer = "computer" // the user's own computer
+	KindMCP      = "mcp"
+	KindAcorn    = "acorn"
+	KindComputer = "computer"
 
-	KindQuestion = "question" // ask_user
-	KindSecret   = "secret"   // acorn secret run
-	// KindSecretRequest asks the user to put a secret into the vault
-	// (secret_request). Only Decide with a deny and SaveSecret end it.
+	KindQuestion      = "question"
+	KindSecret        = "secret"
 	KindSecretRequest = "secret_request"
 )
 
-// noRules: a person answers each request of this kind, and no rule has a say:
-// a question, a secret to type in, and a website (its yes goes to the list of
-// the bot).
 func noRules(kind string) bool {
 	return kind == KindQuestion || kind == KindSecretRequest || kind == KindSite
 }
 
-// Request is something a bot wants to do.
 type Request struct {
-	BotID    string
-	ThreadID string // where the approval card goes; empty = bot's thread
-	TurnID   string
-	Kind     string // KindRead, …
-	Server   string // "acorn", a connection name, or "" for the agent's own tools
-	Tool     string
-	Title    string
-	Input    json.RawMessage
-	Preview  string // command, URL or path; rule patterns match it
-	// Class is what a tool of Acorn can do. Without one it is taken for the
-	// worst.
-	Class domain.ToolClass
-	// ReadOnly and Destructive are what the server of a connection says about
-	// its tool, or what Acorn knows about a step of the agent itself.
-	ReadOnly    *bool
-	Destructive *bool
-	// Options offered on the card. Defaults to allow once/always, deny once/always.
-	Options []domain.ApprovalOption
-	// Timeout for an answer. Zero uses the user's setting.
-	Timeout time.Duration
-	// Reason is why, in the bot's own words. It is shown, never judged.
-	Reason string
-	// Because says why the user is asked, for callers of Ask.
-	Because *domain.ApprovalBecause
-	// Changes are what the action changes, before and after.
-	Changes []domain.ApprovalChange
-	// Notes are warnings of the caller, next to those Acorn finds itself.
-	Notes []domain.ApprovalWarning
-	// Note tells the safety check what to look at. It is not on the card.
-	Note string
-	// Again asks the same a second time: the first answer does not count.
-	Again bool
-	// Session is the session that asks, when it is known for sure although no
-	// turn runs in it.
-	Session domain.Session
-	// Scripts is what stands in the files that a command names, for the safety
-	// check, when the bot may have written them from text of others.
-	Scripts string
-	// ScriptsKey changes when one of these files does. It leaves out files that
-	// are only listed there.
-	ScriptsKey string
-	// ScriptsCut: a file that the command starts could not be shown there.
-	// Then a person decides.
-	ScriptsCut bool
-	// Editable is "email" when Input is an Email the user may change.
-	Editable string
-	// Questions and SecretRequest are what such a card asks for.
+	BotID         string
+	ThreadID      string
+	TurnID        string
+	Kind          string
+	Server        string
+	Tool          string
+	Title         string
+	Input         json.RawMessage
+	Preview       string
+	Class         domain.ToolClass
+	ReadOnly      *bool
+	Destructive   *bool
+	Options       []domain.ApprovalOption
+	Timeout       time.Duration
+	Reason        string
+	Because       *domain.ApprovalBecause
+	Changes       []domain.ApprovalChange
+	Notes         []domain.ApprovalWarning
+	Note          string
+	Again         bool
+	Session       domain.Session
+	Scripts       string
+	ScriptsKey    string
+	ScriptsCut    bool
+	Editable      string
 	Questions     []domain.Question
 	SecretRequest *domain.SecretAsk
-	// What Check adds for the card: the opinion of the reviewer, and the names of
-	// the outside texts that make the action a risk.
-	Review  *domain.ApprovalReview
-	Outside []string
+	Review        *domain.ApprovalReview
+	Outside       []string
 }
 
-// own: the tool is one of Acorn or of the agent, and not of a connection.
 func (r Request) own() bool { return ownServer(r.Server) }
 
 func ownServer(server string) bool { return server == "" || server == "acorn" }
@@ -122,8 +87,6 @@ func (r Request) destructive() bool {
 	return r.Class.Effect.Destroys() || r.Destructive != nil && *r.Destructive
 }
 
-// unknown: a tool of Acorn that does not say what it can do. What the handlers
-// ask themselves has one of these kinds, which says it.
 func (r Request) unknown() bool {
 	switch r.Kind {
 	case KindExecute, KindFetch, KindQuestion, KindSecret, KindSecretRequest:
@@ -132,89 +95,69 @@ func (r Request) unknown() bool {
 	return r.Server == "acorn" && r.Class.Effect == ""
 }
 
-// needsPerson: a person must allow each single request. No preset and no
-// allow rule does, and the card offers no "Always allow". Deny rules still
-// work.
 func (r Request) needsPerson() bool { return r.Class.Asks == domain.Person }
 
-// RequestFor is the request of a tool of Acorn, for one call of it.
 func RequestFor(call tools.Call, turnID string) Request {
 	t := call.Tool
 	return Request{BotID: call.BotID, TurnID: turnID, Kind: cmp.Or(t.Kind, KindAcorn), Server: "acorn", Tool: t.Name, Title: t.Title, Class: t.Class, Input: call.Args}
 }
 
-// Decision is the outcome of Check.
 type Decision struct {
-	Allowed bool
-	// Outcome: allow_once|allow_always|deny|deny_always (a person decided),
-	// rule|preset|review (decided without asking), expired, cancelled.
-	Outcome   string
-	Answer    string         // chosen option id or note (questions)
-	RequestID string         // set when a person was asked
-	RuleID    string         // set when a rule decided
-	ruleEnd   domain.RuleEnd // how long the rule the person made counts
-	// Input is the input as the person changed it on the card (nil = as it
-	// was), Edits what is different.
-	Input json.RawMessage
-	Edits []domain.ApprovalChange
-	// Answers and Attachments answer a question.
+	Allowed     bool
+	Outcome     string
+	Answer      string
+	RequestID   string
+	RuleID      string
+	ruleEnd     domain.RuleEnd
+	Input       json.RawMessage
+	Edits       []domain.ApprovalChange
 	Answers     []domain.QuestionAnswer
 	Attachments []domain.AttachmentRef
 }
 
-// Outcomes besides the decision values.
 const (
 	OutcomeRule      = "rule"
 	OutcomePreset    = "preset"
-	OutcomeReview    = "review" // the reviewer decided (reviewer.go)
+	OutcomeReview    = "review"
 	OutcomeExpired   = "expired"
 	OutcomeCancelled = "cancelled"
 )
 
-// Checker is the interface other packages depend on.
 type Checker interface {
 	Check(ctx context.Context, req Request) Decision
 	outside.Marker
 }
 
-// Service implements Checker.
 type Service struct {
 	store  *store.Store
 	bus    events.Publisher
 	writer *threads.Writer
 	log    *slog.Logger
 
-	// DefaultTimeout applies when neither the request nor the user's
-	// setting says how long to wait.
 	DefaultTimeout time.Duration
-	// Engine and Scrub are as in Deps. Tests put others in.
-	Engine Engine
-	Scrub  func(ctx context.Context, text string) string
-	clock  func() time.Time // tests put another in
+	Engine         Engine
+	Scrub          func(ctx context.Context, text string) string
+	clock          func() time.Time
 
-	secretMu sync.Mutex // one SaveSecret at a time
-	mu       sync.Mutex
-	waiters  map[string]*waiter
-	grants   map[string]grant
-	verdicts map[string]verdict
-	scripts  map[string]string // request: the files its command starts
+	saveSecretMu sync.Mutex
+	mu           sync.Mutex
+	waiters      map[string]*waiter
+	grants       map[string]grant
+	verdicts     map[string]verdict
+	scripts      map[string]string
 }
 
-// NotScrubbed stands for a text that can hold a secret nobody could look for.
 const NotScrubbed = "(Acorn could not read its secrets, so this text is not shown.)"
 
-// Deps are what the service works with. Log has a default.
 type Deps struct {
 	Store  *store.Store
 	Bus    events.Publisher
 	Writer *threads.Writer
 	Engine Engine
-	// Scrub removes the values of secrets from a text, or gives NotScrubbed.
-	Scrub func(ctx context.Context, text string) string
-	Log   *slog.Logger
+	Scrub  func(ctx context.Context, text string) string
+	Log    *slog.Logger
 }
 
-// New returns a service.
 func New(d Deps) *Service {
 	deps.Check("approvals", d, "Log")
 	if d.Log == nil {
@@ -224,7 +167,6 @@ func New(d Deps) *Service {
 		waiters: map[string]*waiter{}, grants: map[string]grant{}, verdicts: map[string]verdict{}}
 }
 
-// DefaultOptions are offered for tool approvals.
 func DefaultOptions() []domain.ApprovalOption {
 	return []domain.ApprovalOption{
 		{ID: domain.DecisionAllowOnce, Name: "Allow once", Kind: domain.DecisionAllowOnce},
@@ -234,8 +176,6 @@ func DefaultOptions() []domain.ApprovalOption {
 	}
 }
 
-// threadOf is where the card of a request goes: where the turn runs (a bot's
-// own thread, a group, a background task).
 func (s *Service) threadOf(ctx context.Context, req Request) string {
 	if req.ThreadID != "" {
 		return req.ThreadID
@@ -251,7 +191,6 @@ func (s *Service) threadOf(ctx context.Context, req Request) string {
 	return ""
 }
 
-// newRequest is the stored form of a request, before anybody decided.
 func (s *Service) newRequest(ctx context.Context, req Request, now time.Time) domain.ApprovalRequest {
 	opts := req.Options
 	if len(opts) == 0 {
@@ -270,15 +209,12 @@ func (s *Service) newRequest(ctx context.Context, req Request, now time.Time) do
 		ar.Title = req.Tool
 	}
 	s.describe(ctx, &ar, req)
-	// The user decides by what they see. (Input is the call itself.)
 	for _, t := range []*string{&ar.Title, &ar.Summary, &ar.Reason, ar.Preview} {
 		if t != nil {
 			*t = Visible(*t)
 		}
 	}
 	if req.ScriptsKey != "" {
-		// For a yes that comes after a no (Overrule). Lost with a restart, and
-		// then the bot's next try asks again.
 		s.mu.Lock()
 		if s.scripts == nil || len(s.scripts) > 200 {
 			s.scripts = map[string]string{}
@@ -289,34 +225,28 @@ func (s *Service) newRequest(ctx context.Context, req Request, now time.Time) do
 	return ar
 }
 
-// Ask always asks a person.
 func (s *Service) Ask(ctx context.Context, req Request) Decision { return s.ask(ctx, req, nil) }
 
-// ask is Ask; onCard is called once a new card is there.
 func (s *Service) ask(ctx context.Context, req Request, onCard func(id string)) Decision {
 	if ctx.Err() != nil {
 		return Decision{Allowed: false, Outcome: OutcomeCancelled}
 	}
-	// The caller's time may end while the card is being stored. The card must
-	// then be there with someone who waits for the answer, or not at all.
 	call := ctx
 	ctx = context.WithoutCancel(ctx)
-	// A late yes and an open card belong to the session that asked: a chat, a
-	// group or a background task.
 	req.ThreadID = s.threadOf(ctx, req)
 	key := requestKey(req)
 	if d, ok := s.takeGrant(key); ok {
-		return d // a person allowed exactly this, after the first call gave up
+		return d
 	}
 	if w := s.reattach(key); w != nil {
-		return s.wait(call, w) // the same call again: its card still waits
+		return s.wait(call, w)
 	}
 	now := domain.Now()
 	timeout := req.Timeout
 	if timeout <= 0 {
 		timeout = s.waitTime(ctx)
 	}
-	var expires time.Time // zero = until answered
+	var expires time.Time
 	if timeout > 0 {
 		expires = now.Add(timeout)
 	}
@@ -339,8 +269,6 @@ func (s *Service) ask(ctx context.Context, req Request, onCard func(id string)) 
 	return s.wait(call, w)
 }
 
-// publishNew stores a new request, puts its card into the thread and tells
-// the clients.
 func (s *Service) publishNew(ctx context.Context, ar *domain.ApprovalRequest) error {
 	if ar.ThreadID != "" {
 		ar.ItemID = domain.NewID()
@@ -366,42 +294,29 @@ func (s *Service) publishNew(ctx context.Context, ar *domain.ApprovalRequest) er
 	return nil
 }
 
-// ErrNotPending is returned by Decide when the request was already decided.
 var ErrNotPending = errors.New("approval is not pending")
 
-// ErrBadDecision is returned for an unknown decision value.
 var ErrBadDecision = errors.New("unknown decision")
 
-// Answer is what a person decided on a card.
 type Answer struct {
-	// Decision is allow_once, allow_always, deny or deny_always; for a
-	// question the chosen option id, or deny to dismiss it.
-	Decision string
-	// Note is what the person wrote: why not, or a free answer.
-	Note string
-	// Scope is the rule an "always" makes (nil = the standard one).
-	Scope *domain.RuleScope
-	// Email changes the mail before it goes out (allow_once only).
-	Email *EmailEdit
-	// Answers and Attachments answer a question.
+	Decision    string
+	Note        string
+	Scope       *domain.RuleScope
+	Email       *EmailEdit
 	Answers     []domain.QuestionAnswer
 	Attachments []domain.AttachmentRef
 }
 
-// Errors of DecideWith.
 var (
 	ErrNeedsSecret = errors.New("this request needs a secret, not a yes")
 	ErrNotEnded    = errors.New("only a request that ended without an answer can be asked again, once")
 	ErrBadScope    = errors.New("that rule was not offered on the card")
 )
 
-// Decide records a person's answer. For questions, decision is the chosen
-// option id (or "deny" to dismiss) and note is free text.
 func (s *Service) Decide(ctx context.Context, id, decision, note, decidedBy string) (domain.ApprovalRequest, error) {
 	return s.DecideWith(ctx, id, Answer{Decision: decision, Note: note}, decidedBy)
 }
 
-// DecideWith is Decide with everything a card can send.
 func (s *Service) DecideWith(ctx context.Context, id string, in Answer, decidedBy string) (domain.ApprovalRequest, error) {
 	cur, err := s.store.ApprovalRequest(ctx, id)
 	if err != nil {
@@ -411,7 +326,7 @@ func (s *Service) DecideWith(ctx context.Context, id string, in Answer, decidedB
 		return cur, ErrNotPending
 	}
 	if in.Decision == domain.DecisionAllowAlways && cur.Class.Asks == domain.Person {
-		in.Decision, in.Scope = domain.DecisionAllowOnce, nil // an older app still offers "Always allow"
+		in.Decision, in.Scope = domain.DecisionAllowOnce, nil
 	}
 	d := Decision{Outcome: in.Decision, RequestID: id}
 	state := domain.ApprovalDenied
@@ -443,13 +358,10 @@ func (s *Service) DecideWith(ctx context.Context, id string, in Answer, decidedB
 			return cur, ErrBadDecision
 		}
 		if always && !offers(cur, in.Decision) {
-			// This card has no "always" (a command that runs unattended).
 			return cur, ErrBadDecision
 		}
 		d.Answer = in.Note
 		if in.Email != nil {
-			// Only for this one mail: a rule made from a card is about the
-			// recipients that were on it.
 			if cur.Editable != "email" || in.Decision != domain.DecisionAllowOnce {
 				return cur, ErrBadDecision
 			}
@@ -486,8 +398,6 @@ func offers(r domain.ApprovalRequest, decision string) bool {
 	return false
 }
 
-// ruleFor is the rule an "always" answer makes. nil without an error: no
-// rule can cover the request, so the answer counts once.
 func (s *Service) ruleFor(ctx context.Context, r domain.ApprovalRequest, in Answer) (*domain.ApprovalRule, error) {
 	choices, action := allChoices(r), domain.ActionDeny
 	if in.Decision == domain.DecisionAllowAlways {
@@ -496,7 +406,7 @@ func (s *Service) ruleFor(ctx context.Context, r domain.ApprovalRequest, in Answ
 			return nil, err
 		}
 		choices, action = nil, domain.ActionAllow
-		if r.NoRule == "" { // the card has said that no rule can cover it
+		if r.NoRule == "" {
 			choices, _ = allowChoices(r, rules)
 		}
 	}
@@ -520,12 +430,12 @@ func (s *Service) ruleFor(ctx context.Context, r domain.ApprovalRequest, in Answ
 					return nil, ErrBadScope
 				}
 				if end == domain.EndTask {
-					return nil, ErrBadScope // the work is of one bot
+					return nil, ErrBadScope
 				}
 				bot = nil
 			}
 			if over {
-				return nil, nil // the work is done: the answer counts once
+				return nil, nil
 			}
 			rule := c.rule(bot, action, ends)
 			return &rule, nil
@@ -537,11 +447,9 @@ func (s *Service) ruleFor(ctx context.Context, r domain.ApprovalRequest, in Answ
 	return nil, nil
 }
 
-// SaveSecret ends a secret_request: store puts the value into the vault.
-// The value never passes through this package.
 func (s *Service) SaveSecret(ctx context.Context, id, decidedBy string, store func(domain.ApprovalRequest) error) (domain.ApprovalRequest, error) {
-	s.secretMu.Lock()
-	defer s.secretMu.Unlock()
+	s.saveSecretMu.Lock()
+	defer s.saveSecretMu.Unlock()
 	cur, err := s.store.ApprovalRequest(ctx, id)
 	if err != nil {
 		return cur, err
@@ -564,9 +472,6 @@ func (s *Service) SaveSecret(ctx context.Context, id, decidedBy string, store fu
 	return r, nil
 }
 
-// resolve moves a pending request to state, with the rule that the answer
-// makes, updates its card, and tells the engine. When two answers come at once,
-// the store lets one of them through.
 func (s *Service) resolve(ctx context.Context, id string, state domain.ApprovalState, decidedBy string, d Decision, rule *domain.ApprovalRule) (domain.ApprovalRequest, error) {
 	r, err := s.store.ApprovalRequest(ctx, id)
 	if err != nil {
@@ -588,12 +493,8 @@ func (s *Service) resolve(ctx context.Context, id string, state domain.ApprovalS
 	return r, nil
 }
 
-// botHomePath matches a path inside a bot's folder on the server:
-// <data>/bots/<handle>/home/<rest>.
 var botHomePath = regexp.MustCompile(`^(/.*/bots/[^/]+/home)(/.*)?$`)
 
-// ownFolder returns the folder of a file action inside the bot's own
-// folder: its full path, and how to name it to the user ("~/notes").
 func ownFolder(kind, path string) (dir, short string, ok bool) {
 	if !IsFileKind(kind) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", "", false
@@ -604,12 +505,11 @@ func ownFolder(kind, path string) (dir, short string, ok bool) {
 	}
 	dir = filepath.Dir(path)
 	if strings.ContainsAny(dir, "*?") {
-		return "", "", false // the name would act as a wildcard in the rule
+		return "", "", false
 	}
 	return dir, "~" + strings.TrimPrefix(dir, m[1]), true
 }
 
-// IsFileKind reports whether a request of this kind acts on a file path.
 func IsFileKind(kind string) bool {
 	switch kind {
 	case KindEdit, KindRead, KindDelete, KindMove:
@@ -618,13 +518,10 @@ func IsFileKind(kind string) bool {
 	return false
 }
 
-// CancelPending cancels the open requests of a bot (e.g. when it is deleted).
 func (s *Service) CancelPending(ctx context.Context, botID string) {
 	s.cancelPending(ctx, func(r domain.ApprovalRequest) bool { return r.BotID == botID })
 }
 
-// CancelPendingInThread cancels the pending requests whose card is in a
-// thread (a deleted group).
 func (s *Service) CancelPendingInThread(ctx context.Context, threadID string) {
 	s.cancelPending(ctx, func(r domain.ApprovalRequest) bool { return r.ThreadID == threadID })
 }
@@ -645,8 +542,6 @@ func (s *Service) cancelPending(ctx context.Context, match func(domain.ApprovalR
 	}
 }
 
-// CancelTurn cancels what a stopped turn still asks, also requests whose
-// call gave up waiting, and forgets a late yes in its thread that was not used.
 func (s *Service) CancelTurn(ctx context.Context, botID, turnID string) {
 	thread := s.threadOf(ctx, Request{BotID: botID, TurnID: turnID})
 	s.mu.Lock()
@@ -659,8 +554,6 @@ func (s *Service) CancelTurn(ctx context.Context, botID, turnID string) {
 	s.cancelPending(ctx, func(r domain.ApprovalRequest) bool { return turnID != "" && r.TurnID == turnID })
 }
 
-// updateCard shows the stored state of a request in its thread and in the
-// clients.
 func (s *Service) updateCard(ctx context.Context, r domain.ApprovalRequest) {
 	if r.ItemID != "" {
 		it, err := s.store.Item(ctx, r.ItemID)

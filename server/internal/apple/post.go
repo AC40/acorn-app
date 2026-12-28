@@ -149,8 +149,6 @@ func (s *Service) mailRead(ctx context.Context, call tools.Call, a struct {
 	return s.fromOthers(ctx, call, Mail, d, tools.Compact(m.row(d, loc, true))), nil
 }
 
-// OutgoingMail is the input of a mail_send approval and what the device gets:
-// what the card shows is what is sent.
 type OutgoingMail struct {
 	From    string   `json:"from,omitempty"`
 	To      []string `json:"to"`
@@ -221,8 +219,6 @@ func (s *Service) mailSend(ctx context.Context, call tools.Call, a struct {
 	}
 	return tools.Text(fmt.Sprintf("Handed to Mail on %s for %s. Mail sends it now; when it cannot, it stays in the Outbox.", d.Name, strings.Join(m.To, ", "))), nil
 }
-
-// --- messages ---
 
 type wireChat struct {
 	ID       string    `json:"id"`
@@ -381,17 +377,13 @@ func (s *Service) messageSearch(ctx context.Context, call tools.Call, a struct {
 	return s.fromOthers(ctx, call, Messages, d, tools.Table(tools.Props{"timeZone": loc.String()}, "messages", rows, tagID(d, out.Next))), nil
 }
 
-// OutgoingMessage is the input of a message_send approval.
 type OutgoingMessage struct {
-	// To is who gets it, as people read it.
 	To      []string `json:"to"`
 	Chat    string   `json:"chat,omitempty"`
 	Service string   `json:"service,omitempty"`
 	Text    string   `json:"text"`
 }
 
-// messageDraft is what a device gets to send a message: to a chat, or to an
-// address without a chat.
 type messageDraft struct {
 	Text    string `json:"text"`
 	Chat    string `json:"chat,omitempty"`
@@ -400,7 +392,6 @@ type messageDraft struct {
 
 var phone = regexp.MustCompile(`^\+?[0-9][0-9 ()/.-]{4,24}$`)
 
-// messageTarget asks a device who is behind a number, an address or a chat id.
 func (s *Service) messageTarget(ctx context.Context, r request, to string, out *wireChat) (Device, error) {
 	number := phone.MatchString(to)
 	if number && !strings.HasPrefix(to, "+") {
@@ -425,8 +416,6 @@ func (s *Service) messageSend(ctx context.Context, call tools.Call, a struct{ To
 	if strings.TrimSpace(a.Text) == "" {
 		return tools.Result{}, errorf("text is empty.")
 	}
-	// Ask the device who that is before the user is asked: the card must name
-	// the people who get it.
 	r := request{call: call, kind: Messages, action: "message_target", device: a.Device}
 	var c wireChat
 	d, err := s.messageTarget(ctx, r, a.To, &c)

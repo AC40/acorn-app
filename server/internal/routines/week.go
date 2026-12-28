@@ -10,46 +10,34 @@ import (
 	"acorn/internal/usertz"
 )
 
-// WeekDays is how many days a week view shows.
 const WeekDays = 7
 
-// maxMarks is how many runs of one trigger a day shows one by one; more
-// become a band.
 const maxMarks = 12
 
-// Week is when routines ran and will run, in the user's days.
 type Week struct {
-	From     time.Time `json:"from"`
-	To       time.Time `json:"to"` // not included
-	Timezone string    `json:"timezone"`
-	// Runs are single runs, the earliest first.
-	Runs []WeekRun `json:"runs"`
-	// Bands stand for the runs of a routine that runs often, one per day.
-	Bands []WeekBand `json:"bands"`
+	From     time.Time  `json:"from"`
+	To       time.Time  `json:"to"`
+	Timezone string     `json:"timezone"`
+	Runs     []WeekRun  `json:"runs"`
+	Bands    []WeekBand `json:"bands"`
 }
 
-// WeekRun is one run. Run is set when it was, not when it will be.
 type WeekRun struct {
 	RoutineID string             `json:"routineId"`
 	At        time.Time          `json:"at"`
 	Run       *domain.RoutineRun `json:"run,omitempty"`
 }
 
-// WeekBand is many runs of a routine on one day.
 type WeekBand struct {
-	RoutineID string    `json:"routineId"`
-	First     time.Time `json:"first"`
-	Last      time.Time `json:"last"`
-	Count     int       `json:"count"`
-	// EverySeconds is the time between two of them.
-	EverySeconds int `json:"everySeconds"`
-	// Past: these were; Failed of them failed.
-	Past   bool `json:"past"`
-	Failed int  `json:"failed"`
+	RoutineID    string    `json:"routineId"`
+	First        time.Time `json:"first"`
+	Last         time.Time `json:"last"`
+	Count        int       `json:"count"`
+	EverySeconds int       `json:"everySeconds"`
+	Past         bool      `json:"past"`
+	Failed       int       `json:"failed"`
 }
 
-// Week returns the runs of WeekDays days from the day of start (the zero
-// time: today), of one bot when botID is set.
 func (s *Service) Week(ctx context.Context, botID string, start time.Time) (Week, error) {
 	loc, now := usertz.Location(ctx, s.store), s.now()
 	if start.IsZero() {
@@ -95,8 +83,6 @@ func (s *Service) Week(ctx context.Context, botID string, start time.Time) (Week
 	return w, nil
 }
 
-// add puts sorted times into the week: day by day, one by one or as a band.
-// runs belong to times that were.
 func (w *Week) add(id string, loc *time.Location, times []time.Time, runs []domain.RoutineRun) {
 	for i := 0; i < len(times); {
 		j := i + 1
@@ -128,18 +114,16 @@ func (w *Week) add(id string, loc *time.Location, times []time.Time, runs []doma
 	}
 }
 
-// upcoming returns the coming runs of each schedule of a routine in
-// [from, to). It asks the same Next as the scheduler.
 func upcoming(r domain.Routine, now, from, to time.Time) [][]time.Time {
 	if !r.Enabled {
 		return nil
 	}
 	if r.EndsAt != nil && r.EndsAt.Before(to) {
-		to = r.EndsAt.Add(1) // a run at that moment still happens
+		to = r.EndsAt.Add(1)
 	}
 	first := from
 	if first.Before(now) || r.MaxRuns > 0 {
-		first = now // which runs are left is counted from here
+		first = now
 	}
 	type run struct {
 		at   time.Time

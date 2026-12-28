@@ -13,7 +13,7 @@ private func space() -> SharedSpace { SharedSpace(root: FileManager.default.temp
 struct AppLockTests {
     private func lock(_ s: AppLockSettings, _ auth: FakeAuthenticator = FakeAuthenticator(), seen: AppLockMark? = AppLockMark(left: true)) -> AppLock {
         let sp = space()
-        sp.write(SharedSettings(lock: s), to: .settings)
+        sp.writeSettingsFromApp(SharedSettings(lock: s))
         if let seen { sp.write(seen, to: .lastSeen) }
         return AppLock(space: sp, authenticator: auth)
     }
@@ -23,7 +23,7 @@ struct AppLockTests {
         #expect(l.isLocked)
         await l.unlockIfWanted()
         #expect(l.isLocked && auth.asked == 1)
-        await l.unlockIfWanted() // no question again after Cancel
+        await l.unlockIfWanted()
         #expect(auth.asked == 1)
         auth.result = .passed
         await l.unlock()
@@ -54,7 +54,6 @@ struct AppLockTests {
         #expect(l.isLocked)
     }
 
-    /// On the Mac the display goes to sleep long after another app came to the front.
     @Test func aScreenThatGoesOffStartsNoNewDelay() {
         let l = lock(AppLockSettings(isOn: true, delay: .fiveMinutes))
         l.left()
@@ -105,7 +104,6 @@ struct AppLockTests {
         #expect(await l.waitUntilUnlocked(limit: .milliseconds(20)) == false)
     }
 
-    /// Nothing can be started from the keyboard or a menu behind the lock.
     @Test func noActionRunsWhileLocked() async {
         let app = AppModel(store: Fixtures.store()), hub = SystemHub(space: space(), shared: nil, authenticator: FakeAuthenticator(), transport: FixtureTransport())
         hub.start(app: app, covers: false)
@@ -117,8 +115,31 @@ struct AppLockTests {
     }
 }
 
+@Suite("Controls and widgets that were placed")
+struct PlacedKindTests {
+    @Test func keepTheirIds() {
+        #expect(ControlKind.allCases.map(\.id) == ["app.acorn.control.talk", "app.acorn.control.ask", "app.acorn.control.record"])
+        #expect(WidgetKind.allCases.map(\.id) == ["app.acorn.widget.approvals", "app.acorn.widget.unread", "app.acorn.widget.bot", "app.acorn.widget.routines"])
+    }
+}
+
 @Suite("System hub")
 struct SystemHubTests {
+    private final class Spotlight { var shown: SpotlightNames? }
+
+    @Test func spotlightLosesAllNamesWhenTheLockHidesThemOrTheUserSignsOut() async throws {
+        let app = AppModel(store: Fixtures.store()), hub = SystemHub(space: space(), shared: nil, authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        let spotlight = Spotlight()
+        hub.showInSpotlight = { spotlight.shown = $0 }
+        hub.start(app: app, covers: false)
+        try await hub.lock.setOn(true)
+        #expect(hub.lock.hidesOutside && spotlight.shown == .nothing)
+        try await hub.lock.setOn(false)
+        spotlight.shown = nil
+        try app.signOut(#require(app.store?.account))
+        try await until("the names are gone") { spotlight.shown == .nothing }
+    }
+
     @Test func theSharedSignInFollowsTheApp() async throws {
         let app = AppModel(store: Fixtures.store()), shared = InMemoryCredentialStore(), sp = space()
         let hub = SystemHub(space: sp, shared: shared, authenticator: FakeAuthenticator(), transport: FixtureTransport())
@@ -130,6 +151,20 @@ struct SystemHubTests {
         }
         try app.signOut(#require(app.store?.account))
         try await until("the shared sign-in is gone") { shared.loadAccounts().isEmpty && sp.settings.activeAccount == nil }
+    }
+}
+
+extension SystemHubTests {
+    @Test func theLockTakesAwayWhatCanBeReadWithoutIt() async throws {
+        let app = AppModel(store: Fixtures.store()), sp = space()
+        let hub = SystemHub(space: sp, shared: nil, authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        var indexed: [SpotlightNames] = []
+        hub.showInSpotlight = { indexed.append($0) }
+        hub.start(app: app, covers: false)
+        sp.write(Glance(accountId: "a", date: Date(), approvals: []), to: .glance)
+        try await hub.lock.setOn(true)
+        #expect(sp.read(.glance, as: Glance.self) == nil)
+        #expect(!indexed.isEmpty && indexed.allSatisfy { $0 == .nothing })
     }
 }
 
@@ -162,7 +197,7 @@ struct ShareSheetTests {
 
     @Test func aLockedAppShowsNoBots() async {
         let s = space()
-        s.write(SharedSettings(lock: AppLockSettings(isOn: true, delay: .now)), to: .settings)
+        s.writeSettingsFromApp(SharedSettings(lock: AppLockSettings(isOn: true, delay: .now)))
         let auth = FakeAuthenticator(answers: .cancelled)
         let m = ShareSheetModel(space: s, credentials: InMemoryCredentialStore([Fixtures.account]), authenticator: auth, transport: FixtureTransport())
         await m.start { _ in ShareContent(texts: ["Hello"]) }
@@ -172,7 +207,6 @@ struct ShareSheetTests {
         #expect(m.phase == .ready && !m.chats.isEmpty && m.content.texts == ["Hello"])
     }
 
-    /// The disk was full as the sheet opened, and has room again.
     @Test func aNoteGoesOutAlsoWhenThereWasNoRoomAtFirst() async throws {
         let s = space(), blocker = s.root.appendingPathComponent("Staging")
         try FileManager.default.createDirectory(at: s.root, withIntermediateDirectories: true)
@@ -199,6 +233,10 @@ struct ShareSheetTests {
 
 @Suite("Widgets")
 struct WidgetTests {
+    @Test func aPlacedWidgetIsFoundAgainByItsId() {
+        #expect(WidgetKind.allCases.map(\.id) == ["app.acorn.widget.approvals", "app.acorn.widget.unread", "app.acorn.widget.bot", "app.acorn.widget.routines"])
+    }
+
     @Test func aTapOpensTheOneRequestThatIsStillOpen() {
         let now = Date()
         func request(_ id: String, expires: TimeInterval) -> GlanceApproval {
@@ -214,7 +252,6 @@ struct WidgetTests {
     }
 }
 
-/// Pictures for review.
 @Suite("System pictures", .serialized, .pictures)
 struct SystemPictures {
     static func glance() async -> Glance {
@@ -296,7 +333,6 @@ struct SystemPictures {
     }
 
     #if os(macOS)
-    /// The quick message opens over every app: the lock holds there too.
     @Test func quickMessage() async throws {
         let app = AppModel(store: Fixtures.store()), hub = SystemHub(space: space(), shared: nil, authenticator: FakeAuthenticator(.touchID), transport: FixtureTransport())
         hub.start(app: app, covers: false)

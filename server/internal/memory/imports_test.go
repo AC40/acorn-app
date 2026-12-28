@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,7 +111,6 @@ func TestImportMarksWhatIsKnown(t *testing.T) {
 	if err != nil || len(got.Items) != 3 || got.Items[0].Known != "Lives in Oldtown" || got.Items[1].Known != "" || !got.Items[2].Secret {
 		t.Fatalf("%+v %v", got, err)
 	}
-	// What only one bot knows is new to all.
 	if got, _ = s.ReadImport(ctx, "", text, secret); got.Items[0].Known != "" {
 		t.Fatalf("%+v", got)
 	}
@@ -146,7 +146,6 @@ func TestSaveImport(t *testing.T) {
 	if ms, _ := s.List(ctx, bob.ID, ""); len(ms) != 2 {
 		t.Fatalf("%+v", ms)
 	}
-	// All or nothing, when one is wrong.
 	if _, err := s.SaveImport(ctx, ada.ID, []ImportItem{{Text: "Good"}, {Text: " "}}); !errors.Is(err, ErrImport) {
 		t.Fatal(err)
 	}
@@ -155,7 +154,6 @@ func TestSaveImport(t *testing.T) {
 	}
 }
 
-// The user is told that nothing was saved, and presses again.
 func TestAnImportThatBreaksOffSavesNothing(t *testing.T) {
 	t.Parallel()
 	s, ada, _ := testService(t)
@@ -193,5 +191,31 @@ func TestSortImportGivesTheTextAsOutsideText(t *testing.T) {
 	}
 	if _, err := s.SortImport(ctx, ada.ID, strings.Repeat("a", maxForBrain+1), no, ask); !errors.Is(err, ErrImport) || calls != 2 {
 		t.Fatal(err)
+	}
+}
+
+func TestTheHeadingsTheAppAsksForAreKnown(t *testing.T) {
+	t.Parallel()
+	swift, err := os.ReadFile("../../../apple/AcornKit/Sources/AcornKit/MemoryImports.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(swift), "Use these headings: ")
+	list, _, ok := strings.Cut(rest, ".")
+	names := strings.Split(list, ", ")
+	if !ok || len(names) < 3 {
+		t.Fatalf("the question names no headings: %q", list)
+	}
+	for i, name := range names {
+		want := domain.MemoryFact
+		if i < 2 {
+			want = domain.MemoryCore
+		}
+		for _, line := range []string{"## " + name, "**" + name + "**", name + ":"} {
+			items, _, err := takeApart(line + "\n- Bakes bread")
+			if err != nil || len(items) != 1 || items[0].Text != "Bakes bread" || items[0].Kind != want {
+				t.Errorf("under %q: %+v %v, want one %s", line, items, err, want)
+			}
+		}
 	}
 }

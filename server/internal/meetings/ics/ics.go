@@ -1,5 +1,3 @@
-// Package ics reads calendar addresses (iCalendar, RFC 5545): the events of
-// a stretch of time, with repeating ones written out.
 package ics
 
 import (
@@ -10,9 +8,7 @@ import (
 	"time"
 )
 
-// Event is one date.
 type Event struct {
-	// UID names the event, ID this date of it.
 	UID, ID    string
 	Title      string
 	Start, End time.Time
@@ -21,27 +17,21 @@ type Event struct {
 	Notes      string
 	URL        string
 	Organizer  string
-	// People are the invited (names, else addresses).
-	People    []string
-	Cancelled bool
+	People     []string
+	Cancelled  bool
 
-	// Instance is when the rule of a repeating event had this date: a day
-	// (20260305) or a moment (20260305T140000Z). It stays when the date is
-	// moved. "" = the event does not repeat.
 	Instance      string
-	Rule          string // RRULE
+	Rule          string
 	OrganizerMail string
-	Attendees     []Person // all of People, with their answers
+	Attendees     []Person
 	Tentative     bool
-	Free          bool  // the time does not count as busy
-	Alarms        []int // minutes before the start
+	Free          bool
+	Alarms        []int
 }
 
-// Person is one who is invited.
 type Person struct {
 	Name, Mail string
-	// Answer is the PARTSTAT, like "ACCEPTED".
-	Answer string
+	Answer     string
 }
 
 type prop struct {
@@ -50,7 +40,6 @@ type prop struct {
 	value  string
 }
 
-// unfold joins lines that were folded.
 func unfold(data string) []string {
 	data = strings.ReplaceAll(strings.ReplaceAll(data, "\r\n", "\n"), "\r", "\n")
 	data = strings.NewReplacer("\n ", "", "\n\t", "").Replace(data)
@@ -94,21 +83,17 @@ func parseLine(l string) (prop, bool) {
 
 var unescape = strings.NewReplacer(`\n`, "\n", `\N`, "\n", `\,`, ",", `\;`, ";", `\\`, `\`)
 
-// raw is an event as the calendar has it, before it is written out.
 type raw struct {
 	Event
-	until    time.Time     // DTEND
-	length   time.Duration // DURATION, negative when there is none
+	until    time.Time
+	length   time.Duration
 	except   []time.Time
 	extra    []time.Time
-	instance time.Time // RECURRENCE-ID
+	instance time.Time
 }
 
-// ErrNotCalendar: the data is something else, for example a web page.
 var ErrNotCalendar = errors.New("this is not a calendar")
 
-// Parse returns the dates that touch [from, until), by time. Times without a
-// zone are read in loc.
 func Parse(data string, from, until time.Time, loc *time.Location) (name string, out []Event, err error) {
 	if !strings.Contains(data[:min(len(data), 2000)], "BEGIN:VCALENDAR") {
 		return "", nil, ErrNotCalendar
@@ -132,7 +117,6 @@ func Parse(data string, from, until time.Time, loc *time.Location) (name string,
 	return name, writeOut(events, from, until), nil
 }
 
-// label is what the owner calls the calendar.
 func (c *comp) label() string {
 	for _, key := range []string{"X-WR-CALNAME", "NAME"} {
 		if p, ok := c.prop(key); ok {
@@ -154,7 +138,6 @@ func (o object) read(part *comp) raw {
 		if !ok || strings.EqualFold(p.params["RELATED"], "END") {
 			continue
 		}
-		// Only an alert before the start, or at it.
 		if d, before, ok := parseDuration(p.value); ok && (before || d == 0) {
 			e.Alarms = append(e.Alarms, int(d/time.Minute))
 		}
@@ -163,8 +146,6 @@ func (o object) read(part *comp) raw {
 	return e
 }
 
-// read takes one property. when reads a time in the zone of the property and
-// says whether it is a whole day.
 func (e *raw) read(p prop, when func(string) (t time.Time, day, ok bool)) {
 	switch p.name {
 	case "UID":
@@ -218,7 +199,6 @@ func (e *raw) read(p prop, when func(string) (t time.Time, day, ok bool)) {
 	}
 }
 
-// times reads a list of times. Of a period ("start/end") the start counts.
 func times(list string, when func(string) (time.Time, bool, bool)) (out []time.Time) {
 	for _, v := range strings.Split(list, ",") {
 		v, _, _ = strings.Cut(v, "/")
@@ -229,8 +209,6 @@ func times(list string, when func(string) (time.Time, bool, bool)) (out []time.T
 	return out
 }
 
-// setLength settles how long the event is: until its end, else as long as it
-// says, else a whole day or no time at all.
 func (e *raw) setLength() {
 	switch {
 	case !e.until.IsZero() && !e.until.Before(e.Start):
@@ -243,27 +221,22 @@ func (e *raw) setLength() {
 	}
 }
 
-// at is the event on one of its dates.
 func (e *raw) at(start time.Time, id string) Event {
 	out := e.Event
 	out.Start, out.End, out.ID = start, start.Add(e.length), id
-	if e.AllDay { // days, also over a change of the clock
+	if e.AllDay {
 		out.End = start.AddDate(0, 0, int((e.length+12*time.Hour)/(24*time.Hour)))
 	}
 	return out
 }
 
-// date is a repeating event on one of its dates. due is when its rule has the
-// date, start when it takes place.
 func (e *raw) date(due, start time.Time) Event {
 	out := e.at(start, e.UID+"@"+strconv.FormatInt(due.Unix(), 10))
 	out.Instance = instanceKey(due, e.AllDay)
 	return out
 }
 
-// writeOut lists the dates of all events that touch [from, until), by time.
 func writeOut(events []raw, from, until time.Time) (out []Event) {
-	// A changed date of a repeating event replaces the one it comes from.
 	changed := map[string][]time.Time{}
 	for _, r := range events {
 		if !r.instance.IsZero() {
@@ -286,7 +259,7 @@ func writeOut(events []raw, from, until time.Time) (out []Event) {
 		}
 		starts := append(repeat(r.Start, r.Rule, from.Add(-r.length-25*time.Hour), until), r.extra...)
 		seen := map[int64]bool{}
-		for _, t := range append(r.except, changed[r.UID]...) { // those that are left out or replaced
+		for _, t := range append(r.except, changed[r.UID]...) {
 			seen[t.Unix()] = true
 		}
 		for _, t := range starts {
@@ -337,7 +310,6 @@ func parseTime(v string, loc *time.Location) (t time.Time, day, ok bool) {
 	return t, false, err == nil
 }
 
-// parseDuration reads "PT15M". before is true for one with a minus.
 func parseDuration(v string) (d time.Duration, before, ok bool) {
 	v = strings.ToUpper(strings.TrimSpace(v))
 	before = strings.HasPrefix(v, "-")
@@ -367,12 +339,10 @@ func parseDuration(v string) (d time.Duration, before, ok bool) {
 	return d, before, true
 }
 
-// findZone returns the time zone with a name: an IANA one, or one of
-// Windows, or the one that the rules of the calendar describe.
 func findZone(id string, rules *zoneRules, def *time.Location) *time.Location {
 	id = strings.TrimSpace(id)
 	name := strings.TrimPrefix(id, "/")
-	for range 4 { // "/freeassociation.sourceforge.net/Europe/Berlin"
+	for range 4 {
 		if name != "" && name != "Local" {
 			if l, err := time.LoadLocation(name); err == nil {
 				return l

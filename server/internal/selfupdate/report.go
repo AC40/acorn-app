@@ -10,19 +10,16 @@ import (
 	"acorn/internal/domain"
 )
 
-// State is where an update stands.
 type State string
 
-// States of an update.
 const (
 	Idle    State = "idle"
-	Waiting State = "waiting" // for the bots to be done
+	Waiting State = "waiting"
 	Running State = "running"
 	Done    State = "done"
 	Failed  State = "failed"
 )
 
-// Progress is how far an update is.
 type Progress struct {
 	State   State  `json:"state"`
 	From    string `json:"from,omitempty"`
@@ -31,26 +28,19 @@ type Progress struct {
 	Message string `json:"message,omitempty"`
 }
 
-// reportFile is in the data folder: the server before the update, "acorn
-// update" and the server after it all know it.
 const reportFile = "update.json"
 
-// Report is what happened with an update.
 type Report struct {
 	Progress
-	Started time.Time `json:"started"`
-	At      time.Time `json:"at"`
-	// PID is the process of "acorn update".
-	PID int `json:"pid,omitempty"`
-	// WhenIdle: nobody was looking, so the user gets a note at the end.
-	WhenIdle bool `json:"whenIdle,omitempty"`
-	Told     bool `json:"told,omitempty"`
+	Started  time.Time `json:"started"`
+	At       time.Time `json:"at"`
+	PID      int       `json:"pid,omitempty"`
+	WhenIdle bool      `json:"whenIdle,omitempty"`
+	Told     bool      `json:"told,omitempty"`
 }
 
-// ReportPath is where the report of a data folder lies.
 func ReportPath(dataDir string) string { return filepath.Join(dataDir, reportFile) }
 
-// ReadReport returns the last report; without one the state is idle.
 func ReadReport(path string) Report {
 	idle := Report{Progress: Progress{State: Idle}}
 	r := idle
@@ -62,7 +52,6 @@ func ReadReport(path string) Report {
 	return r
 }
 
-// Write puts the report in place in one step: the server reads it all the time.
 func (r Report) Write(path string) error {
 	r.At = domain.Now()
 	b, err := json.Marshal(r)
@@ -76,26 +65,21 @@ func (r Report) Write(path string) error {
 	return os.Rename(tmp, path)
 }
 
-// brokeOff: it says "running", but nobody works on it any more.
 func (r Report) brokeOff(now time.Time) bool {
 	if r.State != Running {
 		return false
 	}
-	if r.PID == 0 { // "acorn update" was started and did not get to work
+	if r.PID == 0 {
 		return now.Sub(r.At) > time.Minute
 	}
 	return syscall.Kill(r.PID, 0) == syscall.ESRCH || now.Sub(r.Started) > time.Hour
 }
 
-// Reporter is how "acorn update" tells the app what it does. Without a path
-// it tells nobody.
 type Reporter struct {
 	Path string
 	r    Report
 }
 
-// Begin takes over the report the server began. It is the first thing "acorn
-// update" does: a report that nobody has taken over counts as broken off.
 func (p *Reporter) Begin(from string) {
 	if p.Path == "" {
 		return
@@ -108,7 +92,6 @@ func (p *Reporter) Begin(from string) {
 	_ = p.r.Write(p.Path)
 }
 
-// Found says which version it installs.
 func (p *Reporter) Found(to string) {
 	if p.Path != "" {
 		p.r.To = to
@@ -116,7 +99,6 @@ func (p *Reporter) Found(to string) {
 	}
 }
 
-// Step says what happens now.
 func (p *Reporter) Step(step string) {
 	if p.Path != "" {
 		p.r.Step = step
@@ -124,7 +106,6 @@ func (p *Reporter) Step(step string) {
 	}
 }
 
-// End says how it ended.
 func (p *Reporter) End(err error) {
 	if p.Path == "" {
 		return

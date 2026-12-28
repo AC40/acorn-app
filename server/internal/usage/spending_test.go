@@ -17,7 +17,7 @@ type spendingTest struct {
 	t     *testing.T
 	now   time.Time
 	notes []string
-	deaf  error // why no note gets to the user
+	deaf  error
 }
 
 func newSpending(t *testing.T) *spendingTest {
@@ -45,7 +45,7 @@ func (x *spendingTest) spend(bot string, usd float64, source runtime.CostSource)
 		kind = runtime.BrainACP
 	}
 	x.Record(context.Background(), Event{BotID: bot, BotName: strings.ToUpper(bot), Brain: runtime.Brain{Kind: kind, Provider: "openrouter", Model: "m"},
-		Usage: runtime.Usage{InputTokens: 1, CostUSD: usd, CostKnown: true, CostSource: source}})
+		Usage: runtime.Usage{InputTokensWithCache: 1, CostUSD: usd, CostKnown: true, CostSource: source}})
 }
 
 func (x *spendingTest) set(body string) error {
@@ -77,12 +77,12 @@ func TestSpendingLimits(t *testing.T) {
 	if got := x.stops("ada", 0); got != "goes on" || len(x.notes) != 0 {
 		t.Fatalf("without a limit: %s %v", got, x.notes)
 	}
-	x.now = x.now.AddDate(0, 1, 0) // a new month starts at nothing
+	x.now = x.now.AddDate(0, 1, 0)
 	if err := x.set(`{"botId":"ada","limitUsd":10}`); err != nil {
 		t.Fatal(err)
 	}
 	x.spend("ada", 7, "estimate")
-	x.spend("ada", 90, "agent") // use on a plan is not money
+	x.spend("ada", 90, "agent")
 	if got := x.stops("ada", 0); got != "goes on" || len(x.notes) != 0 {
 		t.Fatalf("under the limit: %s %v", got, x.notes)
 	}
@@ -102,7 +102,6 @@ func TestSpendingLimits(t *testing.T) {
 		t.Errorf("the limit of ada stops bob: %s", got)
 	}
 
-	// All together. One jump over the limit gets one note.
 	if err := x.set(`{"limitUsd":12}`); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +115,6 @@ func TestSpendingLimits(t *testing.T) {
 		t.Errorf("%+v %v", s, err)
 	}
 
-	// A higher limit counts at once, and none takes it away.
 	x.set(`{"limitUsd":100}`)
 	x.set(`{"botId":"ada","limitUsd":null}`)
 	if a, b := x.stops("ada", 0), x.stops("bob", 0); a != "goes on" || b != "goes on" {
@@ -162,8 +160,6 @@ func TestCounted(t *testing.T) {
 	}
 }
 
-// A user with a limit counts on it, so nothing is spent while nobody can tell
-// how much is left.
 func TestLimitsThatCannotBeReadStopPaidTurns(t *testing.T) {
 	x := newSpending(t)
 	if err := x.st.SetSetting(t.Context(), spendingKey, `{"all":`); err != nil {
@@ -173,7 +169,6 @@ func TestLimitsThatCannotBeReadStopPaidTurns(t *testing.T) {
 	if err := x.MaySpend(t.Context(), "ada", 0); !errors.As(err, &said) || said.UserHint() != "Set the limits again on the Usage page." {
 		t.Errorf("%v", err)
 	}
-	// The hint leads to the page, so the page must open.
 	if _, err := x.Spending(t.Context()); err != nil {
 		t.Errorf("nobody can set the limits again: %v", err)
 	}
@@ -222,7 +217,6 @@ func TestLimitsOfDeletedBotsAreNotListed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// What was spent is still part of the costs.
 	s, err := x.Spending(t.Context())
 	if err != nil || len(s.Bots) != 1 || s.Bots[0].BotID != "bob" || s.Bots[0].LimitUSD != nil || s.SpentUSD != 3 {
 		t.Errorf("%+v %v", s, err)

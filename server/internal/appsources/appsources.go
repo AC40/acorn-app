@@ -1,6 +1,3 @@
-// Package appsources connects the events of apps (package appevents) with
-// the user's sign-ins: it keeps the accounts, reads what is new for a
-// trigger, shows samples in the editor and takes the webhooks of the apps.
 package appsources
 
 import (
@@ -20,15 +17,11 @@ import (
 	"acorn/internal/store"
 )
 
-// Calendars reads the user's calendars (package apple).
 type Calendars interface {
-	// Appointments gives the dates of each place that answered.
 	Appointments(ctx context.Context, botID string, until time.Time) ([]appevents.PlaceDates, error)
-	// MayReadCalendar reports whether the user gave a bot the calendar.
 	MayReadCalendar(ctx context.Context, botID string) bool
 }
 
-// Mail reads the user's mail accounts (package mailaccounts).
 type Mail interface {
 	NewMail(ctx context.Context, account, folder string, cur mailbox.Cursor) ([]appevents.Mail, mailbox.Cursor, error)
 	RecentMail(ctx context.Context, account, folder string, n int) ([]appevents.Mail, error)
@@ -36,7 +29,6 @@ type Mail interface {
 	Delete(ctx context.Context, account string) error
 }
 
-// Service reads event sources.
 type Service struct {
 	Store     *store.Store
 	Mail      Mail
@@ -45,37 +37,25 @@ type Service struct {
 	Now       func() time.Time
 }
 
-// New returns a service.
 func New(st *store.Store, cal Calendars, mail Mail) *Service {
 	return &Service{Store: st, Calendars: cal, Mail: mail, Now: func() time.Time { return time.Now().UTC() },
 		Client: &appevents.Client{HTTP: &http.Client{Timeout: 30 * time.Second}}}
 }
 
-// MaxRepos is the most repositories of one trigger.
 const MaxRepos = 5
 
-// InvalidError is a mistake in what the user gave, in words for them.
 type InvalidError struct{ Msg string }
 
 func (e InvalidError) Error() string { return e.Msg }
 
 func invalid(format string, a ...any) error { return InvalidError{fmt.Sprintf(format, a...)} }
 
-// app is what a trigger needs from one app.
 type app interface {
-	// check copies the choices for this app from c to keep, with defaults, and
-	// names the first mistake.
 	check(c domain.EventConfig, keep *domain.EventConfig) error
-	// read asks for what can be new. old is what the trigger remembers; next is
-	// when to look again (0: the usual time).
 	read(ctx context.Context, botID string, c domain.EventConfig, old *memory, now time.Time) (take takeFunc, next time.Duration, err error)
-	// sample reads recent events in the order to show them, and says what it
-	// looked at.
 	sample(ctx context.Context, botID string, c domain.EventConfig, now time.Time) (list []appevents.Event, span string, err error)
 }
 
-// takeFunc compares what an app gave with the memory of a trigger, and returns
-// what is new.
 type takeFunc func(m *memory, now time.Time) []appevents.Event
 
 func (s *Service) app(source string) (app, error) {
@@ -92,7 +72,6 @@ func (s *Service) app(source string) (app, error) {
 	return nil, invalid("unknown app %q", source)
 }
 
-// Normalize checks a trigger and fills defaults. It does not ask the app.
 func (s *Service) Normalize(ctx context.Context, c *domain.EventConfig) error {
 	c.Source = strings.TrimSpace(c.Source)
 	c.URL, c.Signed = "", false
@@ -121,8 +100,6 @@ func (s *Service) Normalize(ctx context.Context, c *domain.EventConfig) error {
 	return nil
 }
 
-// SameSource reports whether two triggers look at the same things, so that
-// what one remembers holds for the other. Filters do not matter.
 func SameSource(a, b *domain.EventConfig) bool {
 	key := func(c *domain.EventConfig) string {
 		if c == nil {
@@ -136,16 +113,13 @@ func SameSource(a, b *domain.EventConfig) bool {
 	return key(a) == key(b)
 }
 
-// SameFilters reports whether two triggers pick the same events.
 func SameFilters(a, b *domain.EventConfig) bool {
 	x, _ := json.Marshal(a.Filters)
 	y, _ := json.Marshal(b.Filters)
 	return string(x) == string(y)
 }
 
-// memory is what a trigger remembers, as JSON.
 type memory struct {
-	// Lists: the events seen, by repository ("" for Linear and mail).
 	Lists    map[string]*appevents.Memory `json:"lists,omitempty"`
 	Mail     mailbox.Cursor               `json:"mail,omitzero"`
 	Checked  time.Time                    `json:"checked,omitzero"`
@@ -168,17 +142,11 @@ func load(raw json.RawMessage) *memory {
 	return m
 }
 
-// Reading is what one check brought.
 type Reading struct {
-	// Take compares it with the memory and returns the events that are new
-	// and pass the filters, and the memory to keep.
 	Take func(mem json.RawMessage, now time.Time) ([]appevents.Event, json.RawMessage)
-	// Next is when to look again.
 	Next time.Duration
 }
 
-// Every is the time between two checks. An app that calls the webhook is
-// asked rarely, only for what a lost call would have told.
 func Every(c domain.EventConfig) time.Duration {
 	switch {
 	case c.Signed:
@@ -191,18 +159,14 @@ func Every(c domain.EventConfig) time.Duration {
 	return 2 * time.Minute
 }
 
-// Polls is false when only webhooks bring the events: a private repository
-// without a sign-in.
 func Polls(c domain.EventConfig) bool {
 	return !(c.Signed && c.AccountID == "" && c.Source == appevents.GitHub)
 }
 
-// matching leaves the events that a trigger waits for.
 func matching(list []appevents.Event, c domain.EventConfig) []appevents.Event {
 	return slices.DeleteFunc(list, func(e appevents.Event) bool { return !e.Matches(c.Events, c.Filters) })
 }
 
-// Read asks the app. mem is the memory of the last check.
 func (s *Service) Read(ctx context.Context, botID string, c domain.EventConfig, mem json.RawMessage) (Reading, error) {
 	src, err := s.app(c.Source)
 	if err != nil {
@@ -221,12 +185,9 @@ func (s *Service) Read(ctx context.Context, botID string, c domain.EventConfig, 
 	}}, nil
 }
 
-// ErrUnsigned: a webhook call without a valid signature.
 var ErrUnsigned = errors.New("the signature is missing or wrong")
 
-// Webhook reads a call of an app. since is when the trigger was made. The
-// caller holds the memory.
-func (s *Service) Webhook(c domain.EventConfig, secret string, h http.Header, body []byte, mem json.RawMessage, since time.Time) ([]appevents.Event, json.RawMessage, error) {
+func (s *Service) WebhookLocked(c domain.EventConfig, secret string, h http.Header, body []byte, mem json.RawMessage, since time.Time) ([]appevents.Event, json.RawMessage, error) {
 	var list []appevents.Event
 	var err error
 	now := s.Now()
@@ -247,7 +208,7 @@ func (s *Service) Webhook(c domain.EventConfig, secret string, h http.Header, bo
 			_ = json.Unmarshal(body, &p)
 			i := slices.IndexFunc(c.Repos, func(r string) bool { return strings.EqualFold(r, p.Repository.Name) })
 			if i < 0 {
-				return nil, mem, nil // a webhook of an organization brings all its repositories
+				return nil, mem, nil
 			}
 			name, list = c.Repos[i], []appevents.Event{e}
 		}
@@ -270,30 +231,25 @@ func (s *Service) Webhook(c domain.EventConfig, secret string, h http.Header, bo
 		l.Since = since
 	}
 	for i := range list {
-		list[i].After = "" // the app itself says that it is new
+		list[i].After = ""
 	}
 	out := matching(l.Take(list, now), c)
 	raw, _ := json.Marshal(m)
 	return out, raw, nil
 }
 
-// Sample is what the editor shows of a trigger before it is saved.
 type Sample struct {
-	// Events would have started the routine, the newest first.
 	Events []appevents.Event `json:"events"`
-	// Seen is how many events of the chosen kinds there were in all.
-	Seen int `json:"seen"`
-	// Span says what was looked at ("the newest 30 mails").
-	Span string `json:"span"`
+	Seen   int               `json:"seen"`
+	Span   string            `json:"span"`
 }
 
 func newestFirst(list []appevents.Event) []appevents.Event {
 	slices.SortStableFunc(list, func(a, b appevents.Event) int { return a.At.Compare(b.At) })
-	slices.Reverse(list) // of two at the same time, the later one in the list is newer
+	slices.Reverse(list)
 	return list
 }
 
-// Sample reads recent events that the trigger would have met.
 func (s *Service) Sample(ctx context.Context, botID string, c domain.EventConfig) (Sample, error) {
 	out := Sample{Events: []appevents.Event{}}
 	if err := s.Normalize(ctx, &c); err != nil {

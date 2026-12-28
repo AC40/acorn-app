@@ -14,10 +14,6 @@ import (
 	"acorn/internal/store"
 )
 
-// How a channel is made, changed, tried and removed.
-
-// Input creates or (partly) changes a channel. Secret values are
-// write-only: they go into the vault and are never shown again.
 type Input struct {
 	Kind     domain.ChannelKind `json:"kind"`
 	Name     *string            `json:"name,omitempty"`
@@ -28,14 +24,12 @@ type Input struct {
 	Slack    *SlackInput        `json:"slack,omitempty"`
 }
 
-// TestResult is the answer of POST /api/channels/{id}/test.
 type TestResult struct {
 	OK      bool    `json:"ok"`
 	Message string  `json:"message"`
 	Channel Channel `json:"channel"`
 }
 
-// Create adds a channel. It checks the credentials before saving.
 func (s *Service) Create(ctx context.Context, in Input) (Channel, error) {
 	now := domain.Now()
 	r := record{ID: domain.NewID(), Kind: in.Kind, Enabled: true, CreatedAt: now, UpdatedAt: now}
@@ -78,8 +72,6 @@ func (s *Service) Create(ctx context.Context, in Input) (Channel, error) {
 	return c, nil
 }
 
-// begin gives a new record the part of its kind, and in what belongs to it. It
-// reports whether there is such a kind.
 func (r *record) begin(in *Input) bool {
 	switch r.Kind {
 	case domain.SourceTelegram:
@@ -94,7 +86,6 @@ func (r *record) begin(in *Input) bool {
 	return true
 }
 
-// Patch changes a channel. Nothing is stored before every check has passed.
 func (s *Service) Patch(ctx context.Context, id string, in Input) (Channel, error) {
 	r, ok := s.get(id)
 	if !ok {
@@ -119,21 +110,19 @@ func (s *Service) Patch(ctx context.Context, id string, in Input) (Channel, erro
 	if err != nil {
 		return Channel{}, err
 	}
-	// The runner reads its setup when it starts. It rests during the change,
-	// so that it does not store what it found out about the old one.
-	s.stop(id)
-	err = s.store(ctx, r, set, func(r *record) {
-		if name := trimmed(in.Name); name != "" {
-			r.Name = name
-		}
-		if in.Enabled != nil {
-			r.Enabled = *in.Enabled
-		}
-		if in.BotID != nil {
-			r.BotID = *in.BotID
-		}
+	err = s.whileStopped(id, func() error {
+		return s.store(ctx, r, set, func(r *record) {
+			if name := trimmed(in.Name); name != "" {
+				r.Name = name
+			}
+			if in.Enabled != nil {
+				r.Enabled = *in.Enabled
+			}
+			if in.BotID != nil {
+				r.BotID = *in.BotID
+			}
+		})
 	})
-	s.restart(id)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -141,8 +130,12 @@ func (s *Service) Patch(ctx context.Context, id string, in Input) (Channel, erro
 	return c, nil
 }
 
-// store puts a checked change into the vault and into the record as it is by
-// then: chats and mail may have come in during the check.
+func (s *Service) whileStopped(id string, change func() error) error {
+	s.stop(id)
+	defer s.restart(id)
+	return change()
+}
+
 func (s *Service) store(ctx context.Context, r record, set setup, edit func(r *record)) error {
 	made, err := s.storeSecrets(ctx, r.OwnedSecrets, set.creds)
 	if err != nil {
@@ -161,12 +154,11 @@ func (s *Service) store(ctx context.Context, r record, set setup, edit func(r *r
 		return err
 	}
 	if r.Email != nil && len(set.creds) > 0 {
-		s.mailState(r.ID).token.forget() // it belongs to the old sign-in
+		s.mailState(r.ID).token.forget()
 	}
 	return nil
 }
 
-// Delete removes a channel and the secrets it made.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	r, ok := s.get(id)
 	if !ok {
@@ -195,7 +187,6 @@ func (s *Service) dropSecrets(ctx context.Context, names []string) {
 	}
 }
 
-// NewLink makes a new one-time link code for a Telegram or Slack channel.
 func (s *Service) NewLink(ctx context.Context, id string) (Channel, error) {
 	r, ok := s.get(id)
 	if !ok {
@@ -214,7 +205,6 @@ func (s *Service) NewLink(ctx context.Context, id string) (Channel, error) {
 	return c, nil
 }
 
-// Unlink removes a linked chat of Telegram, or the linked user of Slack.
 func (s *Service) Unlink(ctx context.Context, id, chatID string) (Channel, error) {
 	r, ok := s.get(id)
 	if !ok || r.chat() == nil {
@@ -232,7 +222,6 @@ func (s *Service) Unlink(ctx context.Context, id, chatID string) (Channel, error
 	return c, nil
 }
 
-// Test sends a test message (Telegram, Slack) or checks the mailbox now (email).
 func (s *Service) Test(ctx context.Context, id string) (TestResult, error) {
 	r, ok := s.get(id)
 	if !ok {
@@ -248,30 +237,20 @@ func (s *Service) Test(ctx context.Context, id string) (TestResult, error) {
 	return res, nil
 }
 
-// setup is a checked change of a channel. Nothing of it is stored yet: a
-// change that Telegram, Slack or the mail server does not accept must leave the
-// vault and the channel as they are.
 type setup struct {
 	creds []*credential
-	// apply writes the change into a record, when creds have their names (nil:
-	// nothing changes).
 	apply func(r *record)
 }
 
-// credential is one secret of a channel.
 type credential struct {
-	current     string // the vault secret that the channel uses now
-	name        string // the one it will use; "" for a pasted value until it is stored
-	value       string // "" when the user gave nothing new
-	base, label string // for a pasted value
+	current     string
+	name        string
+	value       string
+	base, label string
 }
-
-// --- secrets ---
 
 func trimmed(v *string) string { return strings.TrimSpace(domain.Deref(v)) }
 
-// pick takes a pasted value or the name of a vault secret into c; without
-// both c stays with the current secret.
 func (s *Service) pick(ctx context.Context, c *credential, pasted, named *string) error {
 	c.name = c.current
 	if v := trimmed(pasted); v != "" {
@@ -294,7 +273,6 @@ func (s *Service) pick(ctx context.Context, c *credential, pasted, named *string
 	return err
 }
 
-// valueOf is the new value of c, or else the stored one.
 func (s *Service) valueOf(ctx context.Context, c *credential) (string, error) {
 	if c.value != "" {
 		return c.value, nil
@@ -306,7 +284,6 @@ func (s *Service) valueOf(ctx context.Context, c *credential) (string, error) {
 	return v, nil
 }
 
-// secretValue reads a vault secret without counting a bot use.
 func (s *Service) secretValue(ctx context.Context, name string) (string, error) {
 	v, err := s.Store.SecretValue(ctx, name, time.Time{})
 	if errors.Is(err, store.ErrNotFound) {
@@ -315,8 +292,6 @@ func (s *Service) secretValue(ctx context.Context, name string) (string, error) 
 	return strings.TrimSpace(v), err
 }
 
-// storeSecrets puts pasted values into the vault: over a secret that the
-// channel owns, or as new ones. It returns the names of the new ones.
 func (s *Service) storeSecrets(ctx context.Context, owned []string, creds []*credential) (made []string, err error) {
 	for _, c := range creds {
 		if c.name != "" {
@@ -342,8 +317,6 @@ func (s *Service) storeSecrets(ctx context.Context, owned []string, creds []*cre
 	return made, nil
 }
 
-// storeSecret puts a pasted value into the vault under a free name based on
-// base. No bot may use it (botIds []). It returns the name.
 func (s *Service) storeSecret(ctx context.Context, base, label, value string) (string, error) {
 	now := domain.Now()
 	for i := 1; i < 100; i++ {

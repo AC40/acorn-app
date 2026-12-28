@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// "tailscale status" still knows the name when Tailscale is off. No phone
-// reaches the machine by it then.
 func TestTailscaleNameOnlyWhenConnected(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)

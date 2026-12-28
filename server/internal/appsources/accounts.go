@@ -12,26 +12,20 @@ import (
 	"acorn/internal/vault"
 )
 
-// AccountInput connects an app.
 type AccountInput struct {
-	Source string `json:"source"`
-	// Secret is the token; SecretID a stored secret instead.
+	Source   string `json:"source"`
 	Secret   string `json:"secret"`
 	SecretID string `json:"secretId"`
 }
 
-// Options are choices for the editor.
 type Options struct {
 	Repos   []string `json:"repos,omitempty"`
 	Folders []string `json:"folders,omitempty"`
 	Teams   []string `json:"teams,omitempty"`
 	States  []string `json:"states,omitempty"`
-	// Me is the user's own name in the app.
-	Me string `json:"me,omitempty"`
+	Me      string   `json:"me,omitempty"`
 }
 
-// Connect signs in and stores the account. A sign-in to the same place
-// replaces the old one, so its triggers go on with the new key.
 func (s *Service) Connect(ctx context.Context, in AccountInput) (domain.EventAccount, error) {
 	a := domain.EventAccount{ID: domain.NewID(), Source: in.Source, CreatedAt: s.Now()}
 	secret := strings.TrimSpace(in.Secret)
@@ -87,7 +81,6 @@ func (s *Service) Connect(ctx context.Context, in AccountInput) (domain.EventAcc
 	return a, s.Store.SaveEventAccount(ctx, a, secret)
 }
 
-// Options asks the app for choices.
 func (s *Service) Options(ctx context.Context, accountID string) (Options, error) {
 	var o Options
 	a, err := s.Store.EventAccount(ctx, accountID)
@@ -114,7 +107,6 @@ func (s *Service) Options(ctx context.Context, accountID string) (Options, error
 	return o, err
 }
 
-// AccountName names an account for people ("" when it is gone).
 func (s *Service) AccountName(ctx context.Context, id string) string {
 	a, err := s.Store.EventAccount(ctx, id)
 	if err != nil {
@@ -123,8 +115,6 @@ func (s *Service) AccountName(ctx context.Context, id string) string {
 	return a.Name
 }
 
-// secret returns the password or token of an account; "" for none. Only what
-// the user can repair by a new sign-in is an ErrSignIn.
 func (s *Service) secret(ctx context.Context, accountID string) (string, error) {
 	if accountID == "" {
 		return "", nil
@@ -143,7 +133,6 @@ func (s *Service) secret(ctx context.Context, accountID string) (string, error) 
 	return v, err
 }
 
-// Disconnect forgets an account.
 func (s *Service) Disconnect(ctx context.Context, id string) error {
 	a, err := s.Store.EventAccount(ctx, id)
 	if err != nil {

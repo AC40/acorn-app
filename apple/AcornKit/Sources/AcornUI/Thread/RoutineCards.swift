@@ -1,12 +1,6 @@
 import SwiftUI
 import AuthenticationServices
 
-// Cards around routines in a bot's thread: a sign-in that expired, a routine
-// the bot suggests, and a routine that missed runs, paused itself or ended.
-// Once answered, each is one quiet line.
-
-/// The shape the three share: a symbol, a small line on top, a title, more
-/// content and buttons.
 private struct RoutineCardFrame<Content: View, Actions: View>: View {
     var symbol: String
     var tint: Color
@@ -41,8 +35,6 @@ private struct RoutineCardFrame<Content: View, Actions: View>: View {
     }
 }
 
-/// An answered card: one line, like an allowed approval. A tap opens the
-/// routine when there is one.
 private struct RoutineCardLine: View {
     var symbol: String
     var tint: Color
@@ -70,8 +62,6 @@ private struct RoutineCardLine: View {
         .accessibilityHint(opens == nil ? "" : "Opens the routine")
     }
 }
-
-// MARK: - Sign in again
 
 struct SignInCard: View {
     var item: Item
@@ -123,7 +113,6 @@ struct SignInCard: View {
                 Haptics.success()
                 error = nil
             } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-                // The user closed the page: the card stays.
             } catch {
                 self.error = AcornError.from(error)
             }
@@ -139,8 +128,6 @@ struct SignInCard: View {
         }
     }
 }
-
-// MARK: - Suggestion
 
 struct RoutineSuggestionCard: View {
     var item: Item
@@ -184,8 +171,7 @@ struct RoutineSuggestionCard: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .acornWell()
-                // Adding the routine allows its command: it shows in full.
-                ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
+                ForEach(Array(commandsAllowedByAdding.enumerated()), id: \.offset) { _, command in
                     CodeBlockView(code: command, language: "sh", label: String(localized: "Command it watches"), maxHeight: 220, wraps: true)
                 }
                 if let error { ErrorMessageView(error) }
@@ -200,7 +186,7 @@ struct RoutineSuggestionCard: View {
     }
 
     private var isLong: Bool { data.routine.prompt.count > 260 || data.routine.prompt.filter { $0 == "\n" }.count >= 4 }
-    private var commands: [String] { (data.routine.triggers ?? []).compactMap { $0.watch?.source.command } }
+    private var commandsAllowedByAdding: [String] { (data.routine.triggers ?? []).compactMap { $0.watch?.source.command } }
 
     private var words: [String] {
         let o = data.routine.options
@@ -229,8 +215,6 @@ struct RoutineSuggestionCard: View {
     }
 }
 
-// MARK: - Notice
-
 struct RoutineNoticeCard: View {
     var item: Item
     var data: RoutineNoticeData
@@ -247,7 +231,6 @@ struct RoutineNoticeCard: View {
         case .ended:
             RoutineCardLine(symbol: "flag.checkered", tint: AcornColor.inkTertiary, text: item.text ?? String(localized: "\(data.routineName) ended"), routineId: data.routineId)
         default:
-            // Taken care of, or the routine is gone.
             RoutineCardLine(symbol: data.event == .paused ? "pause" : "clock", tint: AcornColor.inkTertiary,
                             text: item.text ?? data.routineName, routineId: data.routineId)
         }

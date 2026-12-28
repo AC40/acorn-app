@@ -62,7 +62,6 @@ func TestSkillsAPI(t *testing.T) {
 	h.do("PUT", "/api/skills/haiku", map[string]any{"content": strings.Replace(apiSkill, "name: haiku", "name: other", 1)}, 400, nil)
 	h.do("PUT", "/api/skills/missing", map[string]any{"content": strings.Replace(apiSkill, "name: haiku", "name: missing", 1)}, 404, nil)
 
-	// By URL, over https only.
 	h.do("POST", "/api/skills", map[string]any{"url": srv.URL + "/acme/limerick/SKILL.md"}, 201, &sk)
 	if sk.Name != "limerick" {
 		t.Fatalf("by url %+v", sk)
@@ -104,7 +103,6 @@ func TestCommandsAndMentionsAPI(t *testing.T) {
 		{Name: "review", Description: "Review changes", Hint: domain.Ptr("what to review")}}
 	bot := h.createBot("Cody", nil)
 
-	// Before the agent ever ran there is nothing to show.
 	b := h.do("GET", "/api/bots/"+bot.ID+"/commands", nil, 200, nil)
 	if strings.TrimSpace(string(b)) != "[]" {
 		t.Fatalf("before: %s", b)

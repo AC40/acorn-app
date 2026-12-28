@@ -12,7 +12,6 @@ struct ThreadDisplayTests {
         d.summaryModel = false
         d.summaryTokens = false
         #expect(ThreadDisplay(rawValue: d.rawValue) == d)
-        // Text from another version: unknown parts are skipped, missing parts keep their default.
         #expect(ThreadDisplay(rawValue: "tools=line;later=1")?.toolCalls == .line)
         #expect(ThreadDisplay(rawValue: "tools=line")?.summaryTime == true)
         #expect(ThreadDisplay(rawValue: "")! == ThreadDisplay())
@@ -45,7 +44,6 @@ struct ThreadDisplayTests {
             }
         }
 
-        // Same model, option changed explicitly.
         let optSwitch = HandoffData(
             fromBrain: .acp("antigravity-acp", model: "gemini-4-neon", options: ["thought_level": "medium"]),
             toBrain: .acp("antigravity-acp", model: "gemini-4-neon", options: ["thought_level": "high"]),
@@ -56,7 +54,6 @@ struct ThreadDisplayTests {
                 == "Gemini Neon · Thinking: Medium → High"
         )
 
-        // Same model, from default (nil options) to explicit option.
         let fromDefault = HandoffData(
             fromBrain: .acp("antigravity-acp", model: "gemini-4-neon"),
             toBrain: .acp("antigravity-acp", model: "gemini-4-neon", options: ["thought_level": "high"]),
@@ -67,7 +64,6 @@ struct ThreadDisplayTests {
                 == "Gemini Neon · Thinking: Medium → High"
         )
 
-        // Same model, non-native mode keeps carried-over detail.
         let optSummary = HandoffData(
             fromBrain: .acp("antigravity-acp", model: "gemini-4-neon", options: ["thought_level": "medium"]),
             toBrain: .acp("antigravity-acp", model: "gemini-4-neon", options: ["thought_level": "high"]),
@@ -78,7 +74,6 @@ struct ThreadDisplayTests {
                 == "Gemini Neon · Thinking: Medium → High · context carried over"
         )
 
-        // Different model, same source.
         let modelSwitch = HandoffData(
             fromBrain: .acp("antigravity-acp", model: "gemini-4-carbon"),
             toBrain: .acp("antigravity-acp", model: "gemini-4-neon"),
@@ -89,7 +84,6 @@ struct ThreadDisplayTests {
                 == "Switched from Gemini Carbon to Gemini Neon · same session"
         )
 
-        // Different source.
         let sourceSwitch = HandoffData(
             fromBrain: .acp("codex-acp", model: "gpt-5"),
             toBrain: .acp("antigravity-acp", model: "gemini-4-neon"),

@@ -6,8 +6,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The user said yes to an action, it failed, and they said no to the same
-// action a second time. The first one ran.
 func TestARefusalCountsForTheStepItWasAskedFor(t *testing.T) {
 	t.Parallel()
 	step := func(id, title, status string) domain.Item {

@@ -69,7 +69,6 @@ func (s *Server) checkAgentUpdates(w http.ResponseWriter, r *http.Request) error
 
 const agentSettingsKey = "agent_settings"
 
-// AgentSettings are the stored settings for all agents.
 func AgentSettings(ctx context.Context, st *store.Store) domain.AgentSettings {
 	var v domain.AgentSettings
 	if raw, err := st.Setting(ctx, agentSettingsKey); err == nil && raw != "" {
@@ -150,8 +149,6 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// uninstallAgent removes an installed agent. It is refused while a bot
-// runs on it: change those bots' brain first.
 func (s *Server) uninstallAgent(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	users, err := s.brainUsers(r.Context(), func(b domain.Brain) bool { return b.Kind == runtime.BrainACP && b.AgentID == id })
@@ -169,7 +166,6 @@ func (s *Server) uninstallAgent(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// brainUsers are the names of the bots that run on a brain.
 func (s *Server) brainUsers(ctx context.Context, on func(domain.Brain) bool) ([]string, error) {
 	bots, err := s.Store.Bots(ctx)
 	var users []string
@@ -242,9 +238,6 @@ func (s *Server) providerModels(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// brains returns only ready agents and configured providers. It does not wait
-// for an agent that has not told its models yet: that can take a minute, and
-// the event agent.updated brings them.
 func (s *Server) brains(w http.ResponseWriter, r *http.Request) error {
 	ps, err := s.Providers.List(r.Context())
 	if err != nil {
@@ -256,8 +249,6 @@ func (s *Server) brains(w http.ResponseWriter, r *http.Request) error {
 			out.Providers = append(out.Providers, p)
 		}
 	}
-	// No event tells about the models of a provider, so these are worth a
-	// wait; one that does not answer holds up the others no longer than this.
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -271,8 +262,6 @@ func (s *Server) brains(w http.ResponseWriter, r *http.Request) error {
 		})
 	}
 	wg.Wait()
-	// The agents come last: what agent.updated told the apps during the wait
-	// must not be taken back by an older list.
 	for _, a := range s.Agents.List(r.Context()) {
 		if !a.Ready {
 			continue
@@ -290,9 +279,6 @@ func (s *Server) brains(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// askForModels has an agent tell its models in the background, at most once
-// in ten minutes: an agent that has none to tell is not started on every look
-// at the picker.
 func (s *Server) askForModels(agentID string) {
 	s.askedMu.Lock()
 	defer s.askedMu.Unlock()
@@ -309,8 +295,6 @@ func (s *Server) askForModels(agentID string) {
 	}()
 }
 
-// AgentService manages ACP agents: registry, install, sign-in, models. It is
-// an agents.Service; the tests of the API have their own.
 type AgentService interface {
 	List(ctx context.Context) []domain.AgentInfo
 	Install(ctx context.Context, agentID string) error
@@ -325,8 +309,6 @@ type AgentService interface {
 	Models(ctx context.Context, agentID string) ([]domain.ModelInfo, error)
 }
 
-// ProviderService manages API-key providers. It is a native.ProviderService;
-// the tests of the API have their own.
 type ProviderService interface {
 	List(ctx context.Context) ([]domain.ProviderInfo, error)
 	Put(ctx context.Context, id string, in domain.ProviderInput) (domain.ProviderInfo, error)

@@ -28,7 +28,6 @@ func TestReach(t *testing.T) {
 		}
 		return m
 	}
-	// A pinned memory far behind 250 facts still counts.
 	old := save("b", domain.MemoryFact, "old and pinned")
 	yes := true
 	if _, err := s.Update(ctx, old.ID, nil, &yes, nil); err != nil {
@@ -55,7 +54,6 @@ func TestReach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What the app says is what the prompt holds.
 	for _, id := range r.Always {
 		if !strings.Contains(p, id) {
 			t.Errorf("%s is not in the prompt", id)
@@ -88,7 +86,6 @@ func TestReach(t *testing.T) {
 		t.Error("a shared core memory does not reach the bots")
 	}
 
-	// Without the database, nobody may think that the bot has the change.
 	st.Close()
 	if err := s.userChanged(ctx, long[0], domain.Memory{}); err == nil {
 		t.Error("a change that was not kept looks kept")

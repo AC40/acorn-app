@@ -9,24 +9,15 @@ import (
 	"acorn/internal/domain"
 )
 
-// Group chats: one thread, the user and 2–10 bots. Every member runs a
-// session of its own for the group (domain.GroupSession), apart from
-// its one-to-one thread. A group runner takes the user's messages one at a
-// time, decides who answers (route) and runs the members' turns one after
-// the other, so each sees what the earlier ones said.
-
-// Why a member answers in a group round.
 const (
-	reasonMention    = "mention"     // the user named it
-	reasonEveryone   = "everyone"    // the user wrote @everyone
-	reasonReply      = "reply"       // the user replied to its message
-	reasonLead       = "lead"        // plain message: the lead answers first and routes
-	reasonHandoff    = "handoff"     // the lead named it
-	reasonBotMention = "bot_mention" // another member named it in its answer
+	reasonMention    = "mention"
+	reasonEveryone   = "everyone"
+	reasonReply      = "reply"
+	reasonLead       = "lead"
+	reasonHandoff    = "handoff"
+	reasonBotMention = "bot_mention"
 )
 
-// StopGroup ends the work of a deleted group: its runner and the sessions of
-// its members in it, which are forgotten with what was left of a round.
 func (e *Engine) StopGroup(ctx context.Context, groupID string) {
 	e.mu.Lock()
 	r := e.groups[groupID]
@@ -49,7 +40,6 @@ func (e *Engine) StopGroup(ctx context.Context, groupID string) {
 	e.dropState(ctx, roundPrefix+groupID)
 }
 
-// StopSession ends what a session does, and its queue with it.
 func (e *Engine) StopSession(s domain.Session) {
 	e.mu.Lock()
 	a := e.actors[s]
@@ -60,9 +50,6 @@ func (e *Engine) StopSession(s domain.Session) {
 	}
 }
 
-// --- messages ---
-
-// SendGroupMessage adds a user message to a group's thread and queues it.
 func (e *Engine) SendGroupMessage(ctx context.Context, groupID string, m MessageInput) (domain.Item, error) {
 	g, err := e.Store.Group(ctx, groupID)
 	if err != nil {
@@ -77,8 +64,6 @@ func (e *Engine) SendGroupMessage(ctx context.Context, groupID string, m Message
 	return it, nil
 }
 
-// CancelGroup stops the member that is answering and the rest of the
-// round. It reports whether anything was running.
 func (e *Engine) CancelGroup(ctx context.Context, groupID string) bool {
 	e.mu.Lock()
 	r := e.groups[groupID]
@@ -89,7 +74,6 @@ func (e *Engine) CancelGroup(ctx context.Context, groupID string) bool {
 	return r.cancelRound()
 }
 
-// RemoveQueuedGroup removes a waiting user message from a group's queue.
 func (e *Engine) RemoveQueuedGroup(ctx context.Context, groupID, itemID string) error {
 	e.mu.Lock()
 	r := e.groups[groupID]
@@ -109,27 +93,18 @@ func (e *Engine) RemoveQueuedGroup(ctx context.Context, groupID, itemID string) 
 	return nil
 }
 
-// --- routing ---
-
-// groupTarget is a member that is to answer, and why.
 type groupTarget struct {
 	BotID  string `json:"botId"`
 	Reason string `json:"reason"`
-	By     string `json:"by,omitempty"` // the member that named it
+	By     string `json:"by,omitempty"`
 }
 
 var everyoneWords = map[string]bool{"everyone": true, "all": true}
 
-// mentionRE finds @words; the @ must start the text or follow a character
-// that is not part of a word (so mail addresses do not count).
 var mentionRE = regexp.MustCompile(`(?:^|[^\pL\pN_@.])@([\pL\pN][\pL\pN_-]*)`)
 
-// codeRE removes code (fenced and inline): an @ in code addresses nobody.
 var codeRE = regexp.MustCompile("(?s)```.*?```|`[^`\n]*`")
 
-// memberRefs returns the members named with @handle or @name in text, in
-// order of their first mention, and whether @everyone (or @all) is there.
-// A member whose handle or name is "everyone" or "all" wins over the alias.
 func memberRefs(text string, members []domain.Bot) ([]string, bool) {
 	text = codeRE.ReplaceAllString(text, " ")
 	byWord := map[string]string{}
@@ -160,12 +135,6 @@ func memberRefs(text string, members []domain.Bot) ([]string, bool) {
 	return out, everyone
 }
 
-// route decides who answers a user message in a group, in order:
-//  1. members the user named (@name chips or typed @handle), or all of
-//     them for @everyone;
-//  2. else, for a reply to a member's message, that member;
-//  3. else the lead (the first member), who answers first and may name up
-//     to maxAnswers-1 others to add to it.
 func (e *Engine) route(ctx context.Context, g domain.Group, msg *groupMsg) []groupTarget {
 	members := e.memberBots(ctx, g)
 	if len(members) == 0 {
@@ -223,7 +192,6 @@ func (e *Engine) route(ctx context.Context, g domain.Group, msg *groupMsg) []gro
 	return out
 }
 
-// memberBots returns the group's live member bots in order.
 func (e *Engine) memberBots(ctx context.Context, g domain.Group) []domain.Bot {
 	var out []domain.Bot
 	for _, id := range g.MemberIDs {
@@ -234,9 +202,6 @@ func (e *Engine) memberBots(ctx context.Context, g domain.Group) []domain.Bot {
 	return out
 }
 
-// --- prompts ---
-
-// groupSection is added to the system prompt of a bot's session in a group.
 func (e *Engine) groupSection(ctx context.Context, bot domain.Bot, groupID string) string {
 	g, err := e.Store.Group(ctx, groupID)
 	if err != nil {
@@ -272,28 +237,19 @@ How the group works:
 	return b.String()
 }
 
-// groupContextKinds are the items a member reads of the group.
 var groupContextKinds = []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage}
 
-// groupContextChars caps the transcript a group turn carries (~8k tokens).
 const groupContextChars = 32000
 
-// groupTurnText is the text of a member's group turn: the clock, the
-// messages it has not seen, and why it is its turn.
 func (e *Engine) groupTurnText(ctx context.Context, bot domain.Bot, in *input, clock string) string {
 	var b strings.Builder
 	g, _ := e.Store.Group(ctx, in.groupID)
 	fmt.Fprintf(&b, "[%s. Group chat %q.]\n\n", clock, g.Name)
 
-	// A session that already holds the group sees what came after its last
-	// message; a new one gets the recent stretch.
 	since := int64(0)
 	if !in.groupFresh {
 		since, _ = e.Store.LastSeqByBot(ctx, bot.ThreadID, bot.ID, groupContextKinds)
 	}
-	// The message to answer stands in the transcript also when the member has
-	// written since. A member that another one names has answered it already,
-	// or finds it among the new ones.
 	own := in.itemID
 	if in.groupReason == reasonBotMention {
 		own = ""
@@ -337,7 +293,6 @@ func (e *Engine) groupTurnText(ctx context.Context, bot domain.Bot, in *input, c
 	return b.String()
 }
 
-// groupLine is one message in the transcript of a group ("" = nothing to read).
 func (e *Engine) groupLine(ctx context.Context, bot domain.Bot, it domain.Item) string {
 	text := strings.TrimSpace(domain.Deref(it.Text))
 	var d domain.UserMessageData
@@ -364,7 +319,6 @@ func (e *Engine) groupLine(ctx context.Context, bot domain.Bot, it domain.Item) 
 	return line + "\n"
 }
 
-// groupAuthor names an author in a group transcript.
 func (e *Engine) groupAuthor(ctx context.Context, bot domain.Bot, a domain.Author) string {
 	switch a.Type {
 	case domain.AuthorUser:

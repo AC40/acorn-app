@@ -24,16 +24,13 @@ import (
 // parts of at least 5 MB, so this is enough for 160 GB.
 const s3Part = 16 * mb
 
-// s3Place speaks the part of the S3 API that all vendors have: put, get, list,
-// delete, and uploads in parts, signed with Signature Version 4, with the
-// bucket in the path.
 type s3Place struct {
 	o      Offsite
 	secret string
 	client *http.Client
 	now    func() time.Time
 	part   int
-	pause  time.Duration // before a second try
+	pause  time.Duration
 }
 
 func newS3(o Offsite, secret string) *s3Place {
@@ -41,9 +38,7 @@ func newS3(o Offsite, secret string) *s3Place {
 		o.Region = "us-east-1"
 	}
 	return &s3Place{o: o, secret: secret, now: time.Now, part: s3Part, pause: time.Second, client: &http.Client{
-		// No proxy: it would open the connection past the check of the address.
-		Transport: &http.Transport{DialContext: offsiteDialer().DialContext, TLSHandshakeTimeout: 20 * time.Second, ResponseHeaderTimeout: 5 * time.Minute, ForceAttemptHTTP2: true, DisableCompression: true},
-		// A signature is for one address; following a redirect cannot work.
+		Transport:     &http.Transport{DialContext: offsiteDialer().DialContext, TLSHandshakeTimeout: 20 * time.Second, ResponseHeaderTimeout: 5 * time.Minute, ForceAttemptHTTP2: true, DisableCompression: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -56,7 +51,6 @@ func (p *s3Place) key(name string) string {
 	return name
 }
 
-// s3Escape is the escaping the signature asks for: all but letters, digits and -._~
 func s3Escape(s string, slash bool) string {
 	var b strings.Builder
 	for _, c := range []byte(s) {
@@ -75,7 +69,6 @@ func hmac256(key []byte, s string) []byte {
 	return h.Sum(nil)
 }
 
-// sign adds the Authorization header (AWS Signature Version 4).
 func (p *s3Place) sign(req *http.Request, query string, body []byte) {
 	sum := sha256.Sum256(body)
 	at := p.now().UTC()
@@ -104,7 +97,6 @@ func (p *s3Place) sign(req *http.Request, query string, body []byte) {
 	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+p.o.AccessKey+"/"+scope+",SignedHeaders="+signed+",Signature="+hex.EncodeToString(sig))
 }
 
-// do sends one signed request; an answer that is no success is an error.
 func (p *s3Place) do(ctx context.Context, method, key string, query url.Values, body []byte) (*http.Response, error) {
 	u, err := url.Parse(p.o.Endpoint)
 	if err != nil {
@@ -179,8 +171,6 @@ func cut(s string, n int) string {
 	return s
 }
 
-// again tries a call up to three times, for small faults on the way. Each call
-// is one file or part, and sending it twice changes nothing.
 func (p *s3Place) again(ctx context.Context, call func() error) error {
 	for try := 1; ; try++ {
 		err := call()
@@ -196,7 +186,6 @@ func (p *s3Place) again(ctx context.Context, call func() error) error {
 	}
 }
 
-// send is do for calls with a short answer.
 func (p *s3Place) send(ctx context.Context, method, key string, query url.Values, body []byte) (head http.Header, answer []byte, err error) {
 	err = p.again(ctx, func() error {
 		resp, err := p.do(ctx, method, key, query, body)
@@ -232,7 +221,7 @@ func (p *s3Place) Put(ctx context.Context, name string, r io.Reader) (err error)
 		return errors.New("the storage does not take large files in parts")
 	}
 	defer func() {
-		if err != nil { // the parts would stay there, unseen, and cost money
+		if err != nil {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
 			_, _, _ = p.send(ctx, "DELETE", key, url.Values{"uploadId": {start.UploadID}}, nil)
@@ -281,7 +270,7 @@ func (p *s3Place) Get(ctx context.Context, name string) (body io.ReadCloser, err
 
 func (p *s3Place) List(ctx context.Context) ([]Copy, error) {
 	out, prefix, token := []Copy{}, p.key("acorn-"), ""
-	for range 100 { // pages of up to 1000
+	for range 100 {
 		q := url.Values{"list-type": {"2"}, "prefix": {prefix}}
 		if token != "" {
 			q.Set("continuation-token", token)

@@ -13,8 +13,6 @@ import (
 	"unicode/utf16"
 )
 
-// fakeTelegram is a small Bot API server: it queues updates for
-// getUpdates and records what the bot sends.
 type fakeTelegram struct {
 	t     *testing.T
 	srv   *httptest.Server
@@ -29,18 +27,16 @@ type fakeTelegram struct {
 	actions []int64
 	answers []string
 	files   map[string][]byte
-	busy    int  // so many messages are refused first
-	noCards bool // a message with buttons is refused
-	polls   int  // open getUpdates calls
+	busy    int
+	noCards bool
+	polls   int
 
-	// onGetMe and onSend run before the call is answered.
 	onGetMe func()
 	onSend  func(tgSent)
 }
 
 var htmlTag = regexp.MustCompile(`<[^>]*>`)
 
-// length counts as Telegram does: UTF-16 units of what the reader sees.
 func length(text string, isHTML bool) int {
 	if isHTML {
 		text = html.UnescapeString(htmlTag.ReplaceAllString(text, ""))
@@ -213,7 +209,6 @@ func keyboard(p map[string]any) [][]map[string]any {
 	return kb
 }
 
-// push queues an update.
 func (f *fakeTelegram) push(u map[string]any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -224,7 +219,6 @@ func (f *fakeTelegram) push(u map[string]any) {
 
 var msgSeq int64 = 1
 
-// message queues a text message from a private chat.
 func (f *fakeTelegram) message(chat int64, text string, extra map[string]any) {
 	msgSeq++
 	m := map[string]any{"message_id": msgSeq, "date": time.Now().Unix(), "text": text,
@@ -254,7 +248,6 @@ func (f *fakeTelegram) sentTo(chat int64) []tgSent {
 	return out
 }
 
-// got counts the messages to a chat that hold part.
 func (f *fakeTelegram) got(chat int64, part string) (n int) {
 	for _, s := range f.sentTo(chat) {
 		if strings.Contains(s.Text, part) {
@@ -264,7 +257,6 @@ func (f *fakeTelegram) got(chat int64, part string) (n int) {
 	return n
 }
 
-// cards are the messages with buttons, oldest first.
 func (f *fakeTelegram) cards(chat int64) (out []tgSent) {
 	for _, s := range f.sentTo(chat) {
 		if len(s.Keyboard) > 0 {
@@ -298,7 +290,6 @@ func (f *fakeTelegram) typingCount(chat int64) int {
 	return n
 }
 
-// waitFor polls cond until it holds.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)

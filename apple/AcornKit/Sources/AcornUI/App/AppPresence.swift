@@ -6,16 +6,12 @@ import UIKit
 import AppKit
 #endif
 
-/// Whether someone can be reading: the app is in front. What arrives in an
-/// open thread while it is not has not been seen.
 @Observable
 public final class AppPresence {
     public static let shared = AppPresence()
 
     public private(set) var isActive: Bool
-    /// When the app last came to the front.
     @ObservationIgnored public private(set) var since = Date()
-    /// Set by the screenshot tool, whose app is never in front.
     @ObservationIgnored private var forced = false
 
     private init() {

@@ -1,12 +1,9 @@
 import Foundation
 
-/// An error shown to people: always has a human `message`, usually a `hint`.
-/// Server errors carry the server's own `message` and `hint` unchanged.
 public struct AcornError: Error, LocalizedError, Hashable, Sendable {
     public var code: String
     public var message: String
     public var hint: String?
-    /// HTTP status, when the error came from an HTTP response.
     public var status: Int?
 
     public init(code: String, message: String, hint: String? = nil, status: Int? = nil) {
@@ -19,20 +16,12 @@ public struct AcornError: Error, LocalizedError, Hashable, Sendable {
     public var errorDescription: String? { message }
     public var recoverySuggestion: String? { hint }
 
-    /// The device token is no longer valid (revoked or server reset).
     public var isUnauthorized: Bool { status == 401 || code == "unauthorized" }
-    /// The server could not be reached at all.
     public var isConnectivity: Bool { code.hasPrefix("network_") }
-    /// The user limited what this device may do, and this is more.
     public var isDeviceLimit: Bool { code == "device_limited" }
-    /// The same request can work later without the user: the server is away,
-    /// starting or overloaded.
     public var canWait: Bool { isConnectivity && code != "network_bad_url" || [502, 503, 504].contains(status) }
-    /// The server is about to stop and did nothing of what was asked.
     public var isStopping: Bool { code == "stopping" }
 
-    /// The server does not have what the app asked for. It has no `status`:
-    /// a 404 would say that the thing itself is gone.
     public static let olderServer = AcornError(code: "older_server", message: String(localized: "Your server is older than this app."),
                                                hint: String(localized: "Update it first: run acorn update on the server."))
 
@@ -74,7 +63,6 @@ public struct AcornError: Error, LocalizedError, Hashable, Sendable {
     }
 }
 
-/// The body of an error answer.
 public struct ErrorEnvelope: Codable, Hashable, Sendable {
     public struct Body: Codable, Hashable, Sendable {
         public var code: String

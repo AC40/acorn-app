@@ -8,15 +8,11 @@ import (
 	"sync"
 )
 
-// maxLog is how large a log grows before it becomes <name>.1.
 const maxLog = 5 << 20
 
-// logFile is the log of a child process. It counts while it writes: the
-// programs run for months. Write never fails, because a log that cannot be
-// written must not stop the program.
 type logFile struct {
 	path string
-	log  *slog.Logger // hears once that the file cannot be written
+	log  *slog.Logger
 
 	mu     sync.Mutex
 	f      *os.File
@@ -40,7 +36,6 @@ func (l *logFile) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// makeRoom opens the file, and starts a new one when n more bytes are too many.
 func (l *logFile) makeRoom(n int64) error {
 	if l.f != nil && l.size+n <= maxLog {
 		return nil
@@ -71,7 +66,6 @@ func (l *logFile) close() {
 	}
 }
 
-// Close closes the file; a later Write opens it again.
 func (l *logFile) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -79,8 +73,6 @@ func (l *logFile) Close() error {
 	return nil
 }
 
-// tailWriter keeps the last max bytes: a program tells what went wrong at the
-// end.
 type tailWriter struct {
 	b   []byte
 	max int
@@ -92,7 +84,6 @@ func (t *tailWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// explain adds the last line to the error of the program.
 func (t *tailWriter) explain(err error) error {
 	said := strings.TrimSpace(string(t.b))
 	if said == "" {

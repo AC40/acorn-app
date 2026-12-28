@@ -23,8 +23,6 @@ const meetingsUsage = `Usage:
   acorn meetings remove   Stop it and remove it (recordings stay)
 `
 
-// cmdMeetings looks after the containers that join calls. The running server
-// finds what is made here by itself.
 func cmdMeetings(args []string) error {
 	what := "help"
 	if len(args) > 0 {
@@ -47,13 +45,11 @@ func cmdMeetings(args []string) error {
 	return fmt.Errorf("unknown command: meetings %s", what)
 }
 
-// resolveMeetings finds a server that is set up. With docker the command
-// works with containers.
 func (c *common) resolveMeetings(docker bool) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	if err := becomeOwner(c.data, docker); err != nil {
+	if _, err := dropToOwnerOf(c.data, docker); err != nil {
 		return err
 	}
 	if !isDir(c.data) {
@@ -174,8 +170,6 @@ func findDocker(ctx context.Context) (*stack.Docker, error) {
 	return d, err
 }
 
-// inUse says no while a bot is in a call, and else how many recordings are
-// only in the program that joins calls.
 func inUse(ctx context.Context, data string) (unsaved int, err error) {
 	st, err := openStore(ctx, data)
 	if err != nil {

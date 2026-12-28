@@ -16,48 +16,35 @@ import (
 	"acorn/internal/domain"
 )
 
-// Limits of one search: it runs while the user types.
 const (
 	searchMaxHits    = 500
 	searchMaxVisited = 200_000
-	searchTextMax    = 2 << 20 // larger files are not read
+	searchTextMax    = 2 << 20
 	snippetMax       = 160
-	// SearchTime is how long a search may take.
-	SearchTime = 4 * time.Second
+	SearchTime       = 4 * time.Second
 )
 
-// SearchQuery says what to look for below a folder.
 type SearchQuery struct {
-	Text string
-	// Contents also looks inside text files.
+	Text     string
 	Contents bool
-	// Path is the folder to start in ("/" = the whole root).
-	Path  string
-	Limit int
-	// NoHidden leaves out names that start with a dot.
+	Path     string
+	Limit    int
 	NoHidden bool
 }
 
-// SearchHit is a file or folder whose name or text matches.
 type SearchHit struct {
 	domain.FileEntry
-	// Line and Snippet are set when the text matched, not the name.
 	Line    int    `json:"line,omitempty"`
 	Snippet string `json:"snippet,omitempty"`
 }
 
-// SearchResult is the answer to a search.
 type SearchResult struct {
-	Hits []SearchHit `json:"hits"`
-	// Truncated: there is more than was looked at or returned.
-	Truncated bool `json:"truncated"`
+	Hits      []SearchHit `json:"hits"`
+	Truncated bool        `json:"truncated"`
 }
 
-// programDirs hold programs and copies, not what a person or a bot wrote.
 var programDirs = []string{"node_modules", ".git", ".cache", ".npm", ".venv", "venv", "__pycache__"}
 
-// Search looks for q below a folder: every word must be in the path. It
-// stops when ctx ends and returns what it has.
 func (r Root) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	res := SearchResult{Hits: []SearchHit{}}
 	words := strings.Fields(strings.ToLower(q.Text))
@@ -115,11 +102,6 @@ func (r Root) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	return res, nil
 }
 
-// walk shows visit everything below a folder, what is near first, with its
-// slash path. Links are followed when they stay in the folders; program
-// folders are shown and not entered; noHidden leaves out names that start
-// with a dot. It returns false when it ended early:
-// visit said so, ctx ended, or there was too much.
 func (in folders) walk(ctx context.Context, start place, base string, noHidden bool, visit func(at place, p string, isDir bool) bool) bool {
 	type dir struct {
 		at place
@@ -165,7 +147,6 @@ func (in folders) walk(ctx context.Context, start place, base string, noHidden b
 	return true
 }
 
-// rank puts the closest name on top, and what is newer before what is older.
 func rank(byName, byText []SearchHit, words []string) {
 	newer := func(a, b SearchHit) int { return b.ModifiedAt.Compare(a.ModifiedAt) }
 	slices.SortStableFunc(byName, func(a, b SearchHit) int {
@@ -174,7 +155,6 @@ func rank(byName, byText []SearchHit, words []string) {
 	slices.SortStableFunc(byText, newer)
 }
 
-// matchesName: every word is in the path, and at least one in the name.
 func matchesName(p string, words []string) bool {
 	p = strings.ToLower(p)
 	name := path.Base(p)
@@ -199,7 +179,6 @@ func nameRank(h SearchHit, words []string) int {
 	return 2
 }
 
-// findText looks for text in a file and returns the first line with it.
 func findText(at place, text string) (int, string, bool) {
 	f, fi, err := at.open()
 	if err != nil {
@@ -212,7 +191,7 @@ func findText(at place, text string) (int, string, bool) {
 	head := make([]byte, 1024)
 	n, _ := io.ReadFull(f, head)
 	if bytes.IndexByte(head[:n], 0) >= 0 {
-		return 0, "", false // not text
+		return 0, "", false
 	}
 	want := strings.ToLower(strings.TrimSpace(text))
 	sc := bufio.NewScanner(io.MultiReader(bytes.NewReader(head[:n]), f))
@@ -226,7 +205,6 @@ func findText(at place, text string) (int, string, bool) {
 	return 0, "", false
 }
 
-// snippet cuts a long line down to the part around at.
 func snippet(l string, at int) string {
 	if !utf8.ValidString(l) {
 		l = strings.ToValidUTF8(l, "")

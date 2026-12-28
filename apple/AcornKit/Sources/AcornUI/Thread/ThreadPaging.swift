@@ -1,8 +1,6 @@
 #if os(macOS)
 import AppKit
 
-/// Page Up, Page Down, Home and End in the message field move the thread:
-/// the field keeps the keyboard all the time, so nothing else could.
 enum ThreadPage {
     case up, down, start, end
 
@@ -18,7 +16,6 @@ enum ThreadPage {
 }
 
 extension ScrollHandle {
-    /// One screen less a few lines, or all the way.
     func page(_ page: ThreadPage) {
         guard let offset else { return }
         let step = max(40, height - 40), range = range

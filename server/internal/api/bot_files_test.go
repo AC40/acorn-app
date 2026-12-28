@@ -89,14 +89,12 @@ func TestABotTravelsWithoutPrivateThings(t *testing.T) {
 			t.Errorf("the file lacks %q in %s", want, text)
 		}
 	}
-	// The user may keep an address, but never the value of a secret.
 	choice["keepPrivate"], choice["routines"] = true, []string{}
 	kept := zipText(t, h.do("POST", "/api/bots/"+b.ID+"/share", choice, 200, nil))
 	if !strings.Contains(kept, "anna@example.com") || strings.Contains(kept, "very-private-value") || strings.Contains(kept, "Look for deals") {
 		t.Fatal(kept)
 	}
 
-	// The import: everything is shown, nothing is on.
 	var in botfile.Import
 	h.sendRaw("POST", "/api/bot-imports", "application/vnd.acorn.bot+zip", data, 201, &in)
 	if in.ApprovalPreset != "balanced" || !in.Loosened || !in.Permissions.UseComputer || !in.BrainReady || !strings.Contains(in.Instructions, "Use $haiku") {
@@ -111,7 +109,7 @@ func TestABotTravelsWithoutPrivateThings(t *testing.T) {
 	var got struct{ Text string }
 	h.do("GET", "/api/bot-imports/"+in.ID+"/page?name=deals", nil, 200, &got)
 	h.do("GET", "/api/skill-imports/"+in.Skills.ID+"/file?skill=haiku&path=SKILL.md", nil, 200, nil)
-	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{}, 400, nil) // no brain
+	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{}, 400, nil)
 
 	brain := map[string]any{"kind": "acp", "agentId": "fake"}
 	var made domain.Bot
@@ -137,9 +135,8 @@ func TestABotTravelsWithoutPrivateThings(t *testing.T) {
 	if ms, _ := h.app.Store.Memories(ctx, store.MemoryFilter{BotID: made.ID}); len(ms) != 0 {
 		t.Fatalf("%+v", ms)
 	}
-	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{"brain": brain}, 410, nil) // once
+	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{"brain": brain}, 410, nil)
 
-	// With a yes it has them.
 	h.sendRaw("POST", "/api/bot-imports", "application/zip", data, 201, &in)
 	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{"name": "Rover", "brain": brain, "permissions": map[string]any{"network": true},
 		"connections": []string{open.ID}, "secrets": []string{secret.ID}}, 201, &made)
@@ -180,8 +177,6 @@ func TestABotFileOfAStrangerIsShownAsItIs(t *testing.T) {
 	h.do("DELETE", "/api/bot-imports/"+in.ID, nil, 204, nil)
 }
 
-// A bot from elsewhere comes through the same door as a file: first a look,
-// then only what the user said yes to.
 func TestABotFromElsewhereIsOffered(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

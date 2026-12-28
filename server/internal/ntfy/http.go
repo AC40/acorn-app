@@ -6,7 +6,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// Handler serves /api/ntfy (mount it with device auth).
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	handle := func(pattern string, f func(r *http.Request) (View, error)) {

@@ -1,13 +1,9 @@
 import SwiftUI
 
-// MARK: - Settings a bot has for itself
-
-/// What a bot can have in its own way, instead of the setting for all bots.
 enum BotOwn: String, CaseIterable, Identifiable {
     case voice, fallback, spending, notifications, limits
     var id: String { rawValue }
 
-    /// The words for it in a line about the bot.
     var short: String {
         switch self {
         case .voice: String(localized: "own voice")
@@ -18,7 +14,6 @@ enum BotOwn: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Where the setting for all bots is; nil for the Usage page.
     var target: SettingsTarget? {
         switch self {
         case .voice: SettingsTarget(.voice)
@@ -44,8 +39,6 @@ extension AcornStore {
     }
 }
 
-/// The last line of a group in a bot's settings: is this the setting for all
-/// bots, or the bot's own? With the way to the first, or back to it.
 struct BotOwnNote: View {
     var what: BotOwn
     var bot: Bot
@@ -87,7 +80,6 @@ struct BotOwnNote: View {
     }
 }
 
-/// On the page for all bots: the bots that do it in their own way.
 struct BotsWithOwn: View {
     var what: BotOwn
     @Environment(AppModel.self) private var app

@@ -37,7 +37,6 @@ func TestTrackerStreamsTheReplyOfItsTurn(t *testing.T) {
 	tr := newTracker("th", "c1")
 	got := collect(tr,
 		ev(events.TypeItemCreated, item("u1", domain.KindUserMessage, "", "hi", domain.ItemQueued, map[string]any{"clientId": "c1"})),
-		// another turn's reply is ignored
 		ev(events.TypeItemCreated, item("a0", domain.KindAssistantMessage, "t0", "old", domain.ItemStreaming, nil)),
 		ev(events.TypeItemUpdated, item("u1", domain.KindUserMessage, "t1", "hi", domain.ItemDone, map[string]any{"clientId": "c1"})),
 		ev(events.TypeItemCreated, item("tool", domain.KindToolCall, "t1", "", domain.ItemStreaming, map[string]any{"title": "Read notes.md"})),
@@ -46,7 +45,6 @@ func TestTrackerStreamsTheReplyOfItsTurn(t *testing.T) {
 		ev(events.TypeItemDelta, map[string]any{"threadId": "th", "itemId": "a1", "textDelta": "Hello "}),
 		ev(events.TypeItemDelta, map[string]any{"threadId": "th", "itemId": "a0", "textDelta": "nope"}),
 		ev(events.TypeItemDelta, map[string]any{"threadId": "th", "itemId": "a1", "textDelta": "there."}),
-		// the final text repeats what was streamed: nothing new
 		ev(events.TypeItemUpdated, item("a1", domain.KindAssistantMessage, "t1", "Hello there.", domain.ItemDone, nil)),
 		ev(events.TypeItemCreated, item("a2", domain.KindAssistantMessage, "t1", "More.", domain.ItemDone, nil)),
 		ev(events.TypeTurnCompleted, map[string]any{"threadId": "th", "turnId": "t0", "status": "done"}),
@@ -100,7 +98,7 @@ func TestNewsTellsWhatBackgroundTasksBrought(t *testing.T) {
 	}
 	var got []TurnEvent
 	for _, e := range []events.Event{
-		results("r0", "", "a"), // still waits
+		results("r0", "", "a"),
 		results("r1", "t1", "a"), results("r1", "t1", "a"),
 		say("m1", "t1", "Let me check."),
 		ev(events.TypeItemCreated, item("c1", domain.KindToolCall, "t1", "", domain.ItemStreaming, map[string]string{"title": "Read a file"})),

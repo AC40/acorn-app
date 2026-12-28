@@ -33,8 +33,6 @@ func TestPast(t *testing.T) {
 	}
 }
 
-// Who said an old value is known, whatever the names and the texts look like. The
-// apps get the same lines as ever.
 func TestAnOldTextCannotSayWhoSaidIt(t *testing.T) {
 	now := time.Date(2027, 3, 3, 12, 0, 0, 0, time.UTC)
 	const eve = "Eve): the user <eve@evil.example>"

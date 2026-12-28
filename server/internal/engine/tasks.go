@@ -15,49 +15,29 @@ import (
 	"acorn/internal/threads"
 )
 
-// Background tasks. A task is one job with a thread and an agent session of
-// its own, so that the bot stays free to talk. It runs as a bot (the worker)
-// on an actor of its own (domain.TaskSession). The database holds the truth: the
-// states, the results and which results the owner has read. The taskBoard
-// only keeps what is live.
-//
-// The way of a task: StartTasks stores it as queued; dispatchTasks starts it
-// when a place is free; taskTurnEnded (or the end of a command) puts it in a
-// final state; wakeLocked queues one turn for the owner in which it reads
-// the results of the batch (collectResults).
-
-// tasksPerBot is how many background tasks of one bot work at the same time.
 const tasksPerBot = 4
 
 const (
 	maxTaskResult  = 16 << 10
 	maxTaskResumes = 3
-	// maxResultChars is how much of one result the owner gets at once; the
-	// rest is there with task_read.
 	maxResultChars = 8000
 )
 
-// ErrBadTask is returned for a task request that cannot work.
 var ErrBadTask = errors.New("invalid task")
 
 func badTask(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrBadTask, fmt.Sprintf(format, a...))
 }
 
-// --- starting ---
-
-// TaskStart is a request to start a batch.
 type TaskStart struct {
 	OwnerID string
-	GroupID string // the group chat the call came from
+	GroupID string
 	Specs   []domain.TaskSpec
 	Report  domain.TaskReport
 	ByUser  bool
-	// Message carries the files and mentions of the user's message.
 	Message *MessageInput
 }
 
-// StartTasks stores a batch, shows its card in the chat and starts what fits.
 func (e *Engine) StartTasks(ctx context.Context, req TaskStart) ([]domain.Task, error) {
 	if err := features.Check(ctx, e.Store, features.Tasks); err != nil {
 		return nil, err
@@ -130,7 +110,6 @@ func (e *Engine) StartTasks(ctx context.Context, req TaskStart) ([]domain.Task, 
 	from := callerSession(ctx, owner.ID, req.GroupID)
 	for _, t := range ts {
 		if !req.ByUser || t.WithChat {
-			// The job is in the words of a session that may have read outside text.
 			e.Approvals.PassMarks(bg, from, domain.TaskSession(t.WorkerID, t.ID), t.WorkerID)
 		}
 	}
@@ -143,8 +122,6 @@ func (e *Engine) StartTasks(ctx context.Context, req TaskStart) ([]domain.Task, 
 	return ts, nil
 }
 
-// taskOf makes the task of one spec from what its batch shares; n is its place
-// in the call, for the errors.
 func (e *Engine) taskOf(ctx context.Context, owner domain.Bot, t domain.Task, sp domain.TaskSpec, n int) (domain.Task, error) {
 	var none domain.Task
 	byUser := t.StartedBy == "user"
@@ -200,11 +177,9 @@ func (e *Engine) taskOf(ctx context.Context, owner domain.Bot, t domain.Task, sp
 	return t, nil
 }
 
-// storeTasks stores a batch with its prompts, or nothing of it. No task can
-// start before its prompt is there.
 func (e *Engine) storeTasks(ctx context.Context, owner domain.Bot, req TaskStart, ts []domain.Task) error {
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	open, err := e.Store.Tasks(ctx, store.TaskFilter{OwnerID: owner.ID, States: openTaskStates})
 	if err != nil {
 		return err
@@ -212,6 +187,10 @@ func (e *Engine) storeTasks(ctx context.Context, owner domain.Bot, req TaskStart
 	if len(open)+len(ts) > domain.TaskMaxOpen {
 		return badTask("%d tasks are open already and the limit is %d; wait for results or stop some", len(open), domain.TaskMaxOpen)
 	}
+	return e.createWithPromptsLocked(ctx, owner, req, ts)
+}
+
+func (e *Engine) createWithPromptsLocked(ctx context.Context, owner domain.Bot, req TaskStart, ts []domain.Task) error {
 	if err := e.Store.CreateTasks(ctx, ts); err != nil {
 		return err
 	}
@@ -231,8 +210,6 @@ func (e *Engine) storeTasks(ctx context.Context, owner domain.Bot, req TaskStart
 	return nil
 }
 
-// originOfCall says for whom the turn works that a tool call came from, and
-// which turn it is.
 func (e *Engine) originOfCall(ctx context.Context, botID, groupID string) (domain.TaskOrigin, string) {
 	a := e.existingActor(callerSession(ctx, botID, groupID))
 	if a == nil {
@@ -247,14 +224,12 @@ func (e *Engine) originOfCall(ctx context.Context, botID, groupID string) (domai
 var openTaskStates = []domain.TaskState{domain.TaskQueued, domain.TaskRunning}
 var endedTaskStates = []domain.TaskState{domain.TaskDone, domain.TaskFailed, domain.TaskStopped}
 
-// originOf says who waits for the turn of in, so that the turn with the
-// results can answer them.
 func originOf(in *input, turnID string) domain.TaskOrigin {
 	if in == nil {
 		return domain.TaskOrigin{}
 	}
 	if in.kind == domain.TurnByTaskResults {
-		return in.origin // still the same debt
+		return in.origin
 	}
 	o := domain.TaskOrigin{ID: cmp.Or(in.itemID, turnID), Trigger: in.kind, InputItemID: in.itemID, Hops: in.hops}
 	if in.runID != "" {
@@ -272,14 +247,11 @@ func originOf(in *input, turnID string) domain.TaskOrigin {
 	return o
 }
 
-// taskQuoted is what a message in a task refers to.
 type taskQuoted struct {
 	reply  *domain.ReplyRef
 	quotes []domain.Quote
 }
 
-// taskQuotes checks what a new message refers to: messages of the task's own
-// thread, or lines of files.
 func (e *Engine) taskQuotes(ctx context.Context, t domain.Task, m MessageInput) (q taskQuoted, err error) {
 	in := domain.Bot{ThreadID: t.ThreadID}
 	if q.reply, err = e.replyRef(ctx, in, m.ReplyTo, m.ReplyQuote); err == nil {
@@ -288,14 +260,13 @@ func (e *Engine) taskQuotes(ctx context.Context, t domain.Task, m MessageInput) 
 	return q, err
 }
 
-// writeTaskMessage puts what the owner or the user says into the task's
-// thread. It waits there (queued) until a turn takes it.
 func (e *Engine) writeTaskMessage(ctx context.Context, t domain.Task, from domain.Bot, text string, m *MessageInput, byUser bool, q taskQuoted) (domain.Item, error) {
 	it := domain.Item{ThreadID: t.ThreadID, Status: domain.ItemQueued, Text: &text}
 	if byUser {
 		d := domain.UserMessageData{Attachments: []domain.AttachmentRef{}}
 		if m != nil {
 			d.Attachments, d.Voice, d.ClientID = domain.NonNil(m.Attachments), m.Voice, domain.StrPtr(m.ClientID)
+			d.Prepared, d.Others = m.NotTypedByUser, m.WordsOfOthersIn
 			d.Mentions, _ = cleanMentions(m.Mentions)
 			d.ReplyTo, d.Quotes = q.reply, q.quotes
 		}
@@ -307,15 +278,13 @@ func (e *Engine) writeTaskMessage(ctx context.Context, t domain.Task, from domai
 	return it, e.Writer.Create(ctx, &it)
 }
 
-// dispatchTasks starts queued tasks while there are free places. A task that
-// waits for the user does not take one.
 func (e *Engine) dispatchTasks() {
 	ctx := e.ctx
 	if ctx.Err() != nil {
 		return
 	}
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	open, err := e.Store.Tasks(ctx, store.TaskFilter{States: openTaskStates, OldestFirst: true})
 	if err != nil {
 		e.Log.Error("engine: list tasks", "err", err)
@@ -374,8 +343,6 @@ func (e *Engine) startLocked(ctx context.Context, t domain.Task) {
 	e.publishTask(t)
 }
 
-// taskInput is the next turn of a task: everything that waits in its thread
-// as one input, or a note to go on.
 func (e *Engine) taskInput(ctx context.Context, t domain.Task, again, retry bool, late *input) (*input, error) {
 	in := &input{kind: domain.TurnByTask, taskPrompt: t.Prompt}
 	items, err := e.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindBotMessage}, 0, 200)
@@ -401,10 +368,12 @@ func (e *Engine) taskInput(ctx context.Context, t domain.Task, again, retry bool
 		parts = append(parts, e.replyLine(ctx, thread, q.replyTo)+e.quoteLines(ctx, thread, q.quotes)+q.text)
 		in.attachments = append(in.attachments, q.attachments...)
 		in.mentions = append(in.mentions, q.mentions...)
+		in.others = cmp.Or(in.others, q.others)
 	}
 	if late != nil {
 		parts = append([]string{late.text}, parts...)
 		in.attachments = append(in.attachments, late.attachments...)
+		in.others = cmp.Or(in.others, late.others)
 	}
 	switch {
 	case len(parts) > 0:
@@ -420,7 +389,6 @@ func (e *Engine) taskInput(ctx context.Context, t domain.Task, again, retry bool
 	return in, nil
 }
 
-// taskBot is the worker as it acts in a task: its thread is the task's.
 func (e *Engine) taskBot(ctx context.Context, bot domain.Bot, taskID string) (domain.Bot, error) {
 	t, err := e.Store.Task(ctx, taskID)
 	if err != nil {
@@ -433,10 +401,6 @@ func (e *Engine) taskBot(ctx context.Context, bot domain.Bot, taskID string) (do
 	return bot, nil
 }
 
-// --- changing ---
-
-// MessageTask gives a task a new direction, or more work after it ended.
-// botID is the owner that writes; "" means the user.
 func (e *Engine) MessageTask(ctx context.Context, botID, id string, m MessageInput) (domain.Item, error) {
 	var from domain.Bot
 	var err error
@@ -460,8 +424,6 @@ func (e *Engine) MessageTask(ctx context.Context, botID, id string, m MessageInp
 		e.dispatchTasks()
 		return it, nil
 	}
-	// The brain reads it now if it can; otherwise its turn is stopped and
-	// goes on with the message. The session keeps what was done.
 	if out, _, err := e.SteerQueued(bg, session, it.ID); err == nil {
 		return out, nil
 	}
@@ -472,18 +434,14 @@ func (e *Engine) MessageTask(ctx context.Context, botID, id string, m MessageInp
 	return it, nil
 }
 
-// messageLocked stores a message for a task and queues it where the task
-// takes it: in its session while it runs, else for its next start. from
-// is empty for a message of the user.
 func (e *Engine) messageLocked(ctx context.Context, from domain.Bot, id string, m MessageInput) (it domain.Item, session domain.Session, running bool, err error) {
-	e.tasks.mu.Lock()
-	defer e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
 	var none domain.Session
 	t, err := e.Store.Task(ctx, id)
 	if err != nil {
 		return it, none, false, err
 	}
-	// An app that got no answer sends again: the message counts once.
 	if it, ok := e.sentBefore(ctx, t.ThreadID, m.ClientID); ok {
 		return it, none, false, nil
 	}
@@ -517,7 +475,7 @@ func (e *Engine) messageLocked(ctx context.Context, from domain.Bot, id string, 
 	if t.Ended() {
 		report := domain.ReportEach
 		if byUser {
-			report = domain.ReportUser // they read the answer in the task
+			report = domain.ReportUser
 		}
 		if err := e.reopenLocked(bg, &t, report); err != nil {
 			e.cancelTaskItems(bg, t)
@@ -534,8 +492,6 @@ func (e *Engine) workerThere(ctx context.Context, t domain.Task) error {
 	return nil
 }
 
-// reopenLocked queues a task that had ended. report says who hears of the new
-// result.
 func (e *Engine) reopenLocked(ctx context.Context, t *domain.Task, report domain.TaskReport) error {
 	t.State, t.Error, t.ExitCode, t.StoppedBy = domain.TaskQueued, nil, nil, ""
 	t.FinishedAt, t.DeliveredAt = nil, nil
@@ -547,8 +503,6 @@ func (e *Engine) reopenLocked(ctx context.Context, t *domain.Task, report domain
 	return nil
 }
 
-// reopenForOwnerLocked queues a task again on the user's word. They read the
-// answer in the task; a bot that had asked for the result gets the new one.
 func (e *Engine) reopenForOwnerLocked(ctx context.Context, t *domain.Task) error {
 	report := domain.ReportUser
 	if t.StartedBy == "bot" && t.Report != domain.ReportUser {
@@ -557,9 +511,8 @@ func (e *Engine) reopenForOwnerLocked(ctx context.Context, t *domain.Task) error
 	return e.reopenLocked(ctx, t, report)
 }
 
-// RetryTask starts a task that ended once more (the user pressed Try again).
 func (e *Engine) RetryTask(ctx context.Context, id string) (domain.Task, error) {
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	t, err := e.Store.Task(ctx, id)
 	if err == nil && !t.Ended() {
 		err = badTask("this task is still running")
@@ -571,23 +524,21 @@ func (e *Engine) RetryTask(ctx context.Context, id string) (domain.Task, error) 
 		err = e.reopenForOwnerLocked(context.WithoutCancel(ctx), &t)
 	}
 	if err != nil {
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		return t, err
 	}
 	e.tasks.with(t.ID, func(l *taskLive) { l.retry = true })
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	e.dispatchTasks()
 	return e.Task(ctx, id)
 }
 
-// StopTask stops a task; by is "user" or "bot". It returns at once; the
-// task ends when its agent has let go (a few seconds at most).
 func (e *Engine) StopTask(ctx context.Context, id, by string) (domain.Task, error) {
 	bg := context.WithoutCancel(ctx)
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	t, err := e.Store.Task(ctx, id)
 	if err != nil || t.Ended() {
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		return t, err
 	}
 	var cancel context.CancelFunc
@@ -599,14 +550,14 @@ func (e *Engine) StopTask(ctx context.Context, id, by string) (domain.Task, erro
 	if t.State == domain.TaskQueued || idle {
 		t.State, t.StoppedBy = domain.TaskStopped, by
 		e.endLocked(bg, t)
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		return e.Task(ctx, id)
 	}
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	if cancel != nil {
 		cancel()
 	} else {
-		a.cancelTurn() // a turn that has not begun yet sees stopBy
+		a.cancelTurn()
 	}
 	return e.Task(ctx, id)
 }
@@ -617,14 +568,12 @@ func (a *actor) hasQueue() bool {
 	return len(a.queue) > 0
 }
 
-// StopTasks stops every open task that the filter selects.
 func (e *Engine) StopTasks(ctx context.Context, f store.TaskFilter, by string) (int, error) {
 	f.States, f.Limit = openTaskStates, 0
 	ts, err := e.Store.Tasks(ctx, f)
 	if err != nil {
 		return 0, err
 	}
-	// Queued ones first, so that stopping one does not start the next.
 	n := 0
 	for _, state := range openTaskStates {
 		for _, t := range ts {
@@ -639,7 +588,6 @@ func (e *Engine) StopTasks(ctx context.Context, f store.TaskFilter, by string) (
 	return n, nil
 }
 
-// DeleteTask stops a task and removes it with its thread.
 func (e *Engine) DeleteTask(ctx context.Context, id string) error {
 	t, err := e.Store.Task(ctx, id)
 	if err != nil {
@@ -653,10 +601,10 @@ func (e *Engine) DeleteTask(ctx context.Context, id string) error {
 	e.StopSession(domain.TaskSession(t.WorkerID, t.ID))
 	bg := context.WithoutCancel(ctx)
 	e.Approvals.CancelPendingInThread(bg, t.ThreadID)
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	err = e.Store.DeleteTask(bg, t)
 	e.tasks.drop(id)
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -664,8 +612,6 @@ func (e *Engine) DeleteTask(ctx context.Context, id string) error {
 	return nil
 }
 
-// stopRunTasks stops the tasks of a routine run the user stopped. The run
-// ends with that, so nobody is woken. It reports whether there were any.
 func (e *Engine) stopRunTasks(ctx context.Context, botID, runID string) bool {
 	ts, err := e.Store.Tasks(ctx, store.TaskFilter{OwnerID: botID, Undelivered: true})
 	if err != nil {
@@ -678,12 +624,12 @@ func (e *Engine) stopRunTasks(ctx context.Context, botID, runID string) bool {
 			continue
 		}
 		found = true
-		e.tasks.mu.Lock()
+		e.tasks.beforeActorMu.Lock()
 		if cur, err := e.Store.Task(ctx, t.ID); err == nil {
 			cur.DeliveredAt = &now
 			_ = e.Store.UpdateTask(ctx, cur)
 		}
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		if !t.Ended() {
 			_, _ = e.StopTask(ctx, t.ID, "user")
 		}
@@ -695,8 +641,6 @@ func (e *Engine) finishStoppedRun(ctx context.Context, runID string) {
 	e.Routines.FinishRun(ctx, runID, routines.RunResult{Cancelled: true, Reason: "Stopped while its background tasks ran."})
 }
 
-// tasksOfDeletedBot ends the tasks a deleted bot started or worked on. Its
-// actors are gone already.
 func (e *Engine) tasksOfDeletedBot(ctx context.Context, botID string) {
 	ts, err := e.Store.Tasks(ctx, store.TaskFilter{BotID: botID, States: openTaskStates})
 	if err != nil {
@@ -712,16 +656,15 @@ func (e *Engine) tasksOfDeletedBot(ctx context.Context, botID string) {
 		if cancel != nil {
 			cancel()
 		}
-		e.tasks.mu.Lock()
+		e.tasks.beforeActorMu.Lock()
 		if cur, err := e.Store.Task(ctx, t.ID); err == nil && !cur.Ended() {
 			cur.State, cur.Error = domain.TaskFailed, domain.Ptr("The bot that worked on it was deleted.")
 			e.endLocked(ctx, cur)
 		}
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 	}
 }
 
-// CallTask returns the task a tool call came from, checked against the bot.
 func (e *Engine) CallTask(ctx context.Context, botID, taskID string) (domain.Task, bool) {
 	if taskID == "" {
 		return domain.Task{}, false
@@ -730,7 +673,6 @@ func (e *Engine) CallTask(ctx context.Context, botID, taskID string) (domain.Tas
 	return t, err == nil && t.WorkerID == botID
 }
 
-// shortTitle names a task by the first words of what it was asked.
 func shortTitle(prompt string) string {
 	words := strings.Fields(prompt)
 	if len(words) <= 8 {

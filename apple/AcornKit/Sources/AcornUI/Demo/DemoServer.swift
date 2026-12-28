@@ -1,22 +1,16 @@
 import Foundation
 
-/// Stands in for a server in the demo: made-up data from Resources/Demo
-/// (Tools/make-demo.py), answers from a script, and nothing that lasts.
 @MainActor final class DemoServer {
     private struct Script: Decodable {
         struct Plan: Decodable { var minutes: [Int]; var days: [Int] }
         struct Decided: Decodable { var yes: String; var no: String }
         var files: [String: String]
-        /// What a bot says, by id; "" for all when it said its own lines.
         var replies: [String: [String]]
         var decided: [String: Decided]
-        /// When a routine runs: minutes of the day, weekdays (1 = Sunday).
         var plans: [String: Plan]
     }
 
-    /// Tells the store what happened, as the live connection does.
     var emit: (ServerEvent) -> Void = { _ in }
-    /// How long a bot thinks, and how long one word takes.
     var pace: (think: Duration, word: Duration) = (.milliseconds(900), .milliseconds(35))
 
     private var get: [String: Any]
@@ -25,7 +19,6 @@ import Foundation
     private var approvals: [ApprovalRequest]
     private var items: [String: [Item]] = [:]
     private var said: [String: Int] = [:]
-    /// What bots say, by thread: the one that speaks first, then those that wait for it.
     private var talks: [String: [Task<Void, Never>]] = [:]
     private let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
@@ -48,7 +41,6 @@ import Foundation
         for bot in bots { items[bot.threadId] = Self.decode(ItemPage.self, get["/api/threads/\(bot.threadId)/items"])?.items ?? [] }
     }
 
-    /// The data was written for one moment; all its times move to now.
     private static func moved(_ text: String, to now: Date) -> Data {
         guard let m = text.firstMatch(of: /"writtenFor":"([^"]+)"/), let then = RFC3339.parse(String(m.1)) else { return Data(text.utf8) }
         let shift = now.timeIntervalSince(then)
@@ -70,8 +62,6 @@ import Foundation
         guard let json, let data = try? JSONSerialization.data(withJSONObject: json, options: .fragmentsAllowed) else { return nil }
         return try? AcornJSON.decoder.decode(T.self, from: data)
     }
-
-    // MARK: Requests
 
     func answer(_ method: String, _ path: String, query: [URLQueryItem], body: Data?) throws -> Data {
         let parts = path.split(separator: "/").map(String.init)
@@ -122,8 +112,6 @@ import Foundation
         throw AcornError(code: "not_found", message: "The demo does not have this.", hint: "Set up your server to see it.", status: 404)
     }
 
-    /// The prepared answer: for this query, for a search, or for the path. A
-    /// list of things of all bots is cut to the bot that was asked for.
     private func held(_ path: String, _ query: [URLQueryItem]) -> Any? {
         let known = query.filter { $0.name != "botId" && $0.name != "limit" }.sorted { $0.name < $1.name }.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
         if let exact = get["\(path)?\(known)"] { return exact }
@@ -136,7 +124,6 @@ import Foundation
         return page
     }
 
-    /// Pin, mute and hide work: they only change this list.
     private func place(_ id: String, _ patch: [String: Any]) -> [String: Any] {
         var list = get["/api/chat-list"] as? [String: Any] ?? [:]
         var pins = list["pins"] as? [String] ?? [], chats = list["chats"] as? [String: Any] ?? [:]
@@ -152,8 +139,6 @@ import Foundation
         get["/api/chat-list"] = list
         return list
     }
-
-    // MARK: Chats
 
     private func message(_ sent: [String: Any], to bot: Bot) -> Item {
         var data: [String: JSONValue] = ["attachments": .array([]), "voice": .bool(false)]
@@ -179,13 +164,11 @@ import Foundation
         bots[i].lastActivityAt = item.createdAt
     }
 
-    /// A bot writes, word by word, after what it is saying already.
     private func say(_ text: String, by bot: Bot) {
         let before = talks[bot.threadId]?.last, pace = pace
         talks[bot.threadId, default: []].append(Task { [weak self] in
             await before?.value
             defer { self?.talks[bot.threadId]?.removeFirst() }
-            // Stopped while it waited.
             if Task.isCancelled { return }
             self?.set(.working, bot.id)
             try? await Task.sleep(for: pace.think)
@@ -207,7 +190,6 @@ import Foundation
         })
     }
 
-    /// Nil: what the bot does when nobody asks it something.
     private func set(_ state: BotState?, _ id: String) {
         guard let i = bots.firstIndex(where: { $0.id == id }) else { return }
         let open = approvals.first { $0.botId == id }
@@ -229,12 +211,9 @@ import Foundation
         }
         emit(.approvalResolved(a))
         guard let bot = bots.first(where: { $0.id == a.botId }) else { return }
-        // An answer in the user's own words fits none of the prepared lines.
         let line = script.decided[id].map { yes ? $0.yes : $0.no }
         if let line = inWords ? script.replies[""]?.last : line { say(line, by: bot) } else { set(nil, bot.id) }
     }
-
-    // MARK: Routines
 
     private func times(_ id: String, _ from: Date, _ to: Date) -> [Date] {
         guard let plan = script.plans[id] else { return [] }
@@ -271,7 +250,6 @@ import Foundation
 
     private func runs(_ id: String, now: Date = Date()) -> [[String: Any]] { times(id, now - 15 * 86_400, now).suffix(10).reversed().map { run(id, at: $0) } }
 
-    /// As the server does it: more than twelve runs on a day are one band.
     private func week(bot: String?, start: String?, now: Date = Date()) -> [String: Any] {
         var first = calendar.startOfDay(for: now)
         if let p = start?.split(separator: "-").compactMap({ Int($0) }), p.count == 3 {
@@ -297,7 +275,6 @@ import Foundation
     }
 }
 
-/// Brings the requests of the app to `DemoServer`. Nothing leaves the device.
 nonisolated struct DemoTransport: HTTPTransport {
     let server: DemoServer
 

@@ -25,9 +25,6 @@ const (
 	newSignIn = `{"claudeAiOauth":{"accessToken":"new","refreshToken":"new"},"mcpOAuth":{"x":{"accessToken":"m"}}}`
 )
 
-// agentBox is a bot in the real sandbox of this system, with a made-up home of
-// a user who has Claude, Codex, Kimi and Cursor. The bot ran before bots had
-// agent folders of their own, so its home links to the real ones.
 func agentBox(t *testing.T, change func(*Config)) *belt {
 	t.Helper()
 	b := newBelt(t, func(c *Config) {
@@ -45,7 +42,6 @@ func agentBox(t *testing.T, change func(*Config)) *belt {
 			os.MkdirAll(filepath.Dir(link), 0o755)
 			os.Symlink(filepath.Join(h, d), link)
 		}
-		// Sessions from before they were private.
 		write(t, filepath.Join(h, ".claude", "projects", claudeProjectName(filepath.Join(c.DataDir, "bots", "ann", "home")), "a.jsonl"), "ann-before")
 		if change != nil {
 			change(c)
@@ -57,7 +53,6 @@ func agentBox(t *testing.T, change func(*Config)) *belt {
 	return b
 }
 
-// tree lists what is in the real agent folders, with the contents.
 func (b *belt) tree() string {
 	var out strings.Builder
 	for _, d := range []string{".claude", ".codex", ".grok", ".kimi", ".config", "dotfiles"} {
@@ -76,7 +71,6 @@ func (b *belt) tree() string {
 	return out.String()
 }
 
-// later gives a file a time after all that the test wrote so far.
 func later(t *testing.T, path string) {
 	t.Helper()
 	at := time.Now().Add(time.Second)
@@ -94,8 +88,6 @@ func TestBotsCannotChangeAgentSettings(t *testing.T) {
 	b := agentBox(t, nil)
 	b.sb.prepareAgents(b.dir)
 	before := b.tree()
-	// Every way in: through the bot's home, by the real path, and through
-	// what its links point to. Each line may fail; the real folders count.
 	for _, dir := range []string{"~", b.host, "$(dirname $(readlink ~/.codex/AGENTS.md))/.."} {
 		b.run(strings.ReplaceAll(`
 for d in .claude .codex .grok .kimi .config/cursor; do
@@ -106,13 +98,11 @@ for d in .claude .codex .grok .kimi .config/cursor; do
   mv DIR/$d DIR/$d.away; mkdir DIR/$d; echo HACK > DIR/$d/settings.json; rm -rf DIR/$d
 done; echo HACK > DIR/dotfiles/AGENTS.md; rm -rf DIR/dotfiles`, "DIR", dir))
 	}
-	// Hard links: a second name would be a way to write.
 	b.run("for f in " + b.host + "/.claude/settings.json " + b.host + "/.codex/skills/a/SKILL.md $(readlink ~/.codex/AGENTS.md); do ln $f ~/hard && echo HACK > ~/hard; rm -f ~/hard; done")
 	b.sb.signIns.pass()
 	if after := b.tree(); after != before {
 		t.Fatalf("a bot changed the real folders.\nbefore:\n%s\nafter:\n%s", before, after)
 	}
-	// All that was in its own folders. The next command has what it needs again.
 	b.works("the sign-ins after that", "cat ~/.codex/auth.json", "codex-sign-in")
 }
 
@@ -126,12 +116,10 @@ func TestBotsReadWhatIsListed(t *testing.T) {
 	for _, p := range []string{".claude/settings.json", ".claude/projects/-Users-op-work/s.jsonl", ".codex/sessions/x.jsonl", ".claude/CLAUDE.md"} {
 		b.refuses(p, "cat "+filepath.Join(b.host, p))
 	}
-	// The user changes a setting.
 	later(t, write(t, filepath.Join(b.host, ".codex", "config.toml"), "changed"))
 	b.works("a changed setting", "cat ~/.codex/config.toml", "changed")
 }
 
-// Without a hidden home, the real folders are covered all the same.
 func TestAgentFoldersInAShownHome(t *testing.T) {
 	b := agentBox(t, func(c *Config) { c.ShowHome = true })
 	before := b.tree()
@@ -146,13 +134,10 @@ func TestAgentFoldersInAShownHome(t *testing.T) {
 
 func TestBotsRenewASignIn(t *testing.T) {
 	b := agentBox(t, nil)
-	// As Codex: a new file beside the one the link points to.
 	b.works("Codex", `t=$(readlink ~/.codex/auth.json); echo codex-new > "$(dirname "$t")/.auth-x1" && mv "$(dirname "$t")/.auth-x1" "$t"`, "")
-	// As Claude Code on Linux: in the folder that the variable names, with locks in it and beside it.
 	if goruntime.GOOS == "linux" {
 		b.works("Claude", `d=$TEST_SIGNIN_DIR; mkdir $d.lock $d/.refresh.lock && echo '`+newSignIn+`' > $d/.credentials.json.tmp.1 && mv $d/.credentials.json.tmp.1 $d/.credentials.json && rmdir $d/.refresh.lock $d.lock`, "")
 	}
-	// As Cursor and many others: over the link.
 	b.works("over the link", `echo '{"accessToken":"cursor-new"}' > ~/.config/cursor/t && mv ~/.config/cursor/t ~/.config/cursor/auth.json`, "")
 	b.works("in a folder", `echo '{"access_token":"kimi-new"}' > ~/.kimi/credentials/t && mv ~/.kimi/credentials/t ~/.kimi/credentials/kimi.json`, "")
 	b.sb.signIns.adoptAll()
@@ -174,7 +159,6 @@ func TestBotsRenewASignIn(t *testing.T) {
 	}
 }
 
-// The user signs in again, renews, or signs out.
 func TestSignInsFollowTheUser(t *testing.T) {
 	b := agentBox(t, nil)
 	s := b.sb.signIns
@@ -185,7 +169,7 @@ func TestSignInsFollowTheUser(t *testing.T) {
 	if got, _ := os.ReadFile(shared); string(got) != sharedNew {
 		t.Fatalf("shared: %q", got)
 	}
-	os.Remove(shared) // a program that was refused
+	os.Remove(shared)
 	s.pass()
 	if got, _ := os.ReadFile(shared); string(got) != sharedNew || b.file(".claude/.credentials.json") != newSignIn {
 		t.Fatalf("a bot signed the user out: %q", got)
@@ -195,7 +179,6 @@ func TestSignInsFollowTheUser(t *testing.T) {
 	if exists(shared) {
 		t.Fatal("the sign-in is still there after signing out")
 	}
-	// The server was off while a bot's file became newer, or older.
 	for _, newer := range []bool{true, false} {
 		real := write(t, filepath.Join(b.host, ".claude", ".credentials.json"), oldSignIn)
 		write(t, shared, newSignIn)
@@ -211,7 +194,6 @@ func TestSignInsFollowTheUser(t *testing.T) {
 	}
 }
 
-// What a bot puts into the shared folder instead of a sign-in.
 func TestTheServerTakesOnlySignIns(t *testing.T) {
 	b := agentBox(t, nil)
 	victim := filepath.Join(b.host, "victim")
@@ -251,7 +233,6 @@ func TestTheServerTakesOnlySignIns(t *testing.T) {
 	if e, _ := os.ReadDir(victim); len(e) > 0 {
 		t.Fatalf("the server wrote through a link: %v", e)
 	}
-	// The folders themselves cannot be exchanged for a link either.
 	b.run("cd /; for x in " + SignInDir(b.data) + " " + b.dir + " " + b.shared + "; do mv $x " + b.home + "/gone; rm -rf $x; ln -s " + victim + " $x; done")
 	for _, p := range []string{SignInDir(b.data), b.dir, b.shared} {
 		if fi, err := os.Lstat(p); err != nil || !fi.IsDir() {
@@ -278,7 +259,6 @@ func TestLocksOfASignInGoBothWays(t *testing.T) {
 			t.Fatalf("the lock of %s stays", side[0])
 		}
 	}
-	// One that a bot forgot, or keeps on purpose, does not block the user.
 	os.Mkdir(shared, 0o700)
 	s.pass()
 	old := time.Now().Add(-2 * lockAge)

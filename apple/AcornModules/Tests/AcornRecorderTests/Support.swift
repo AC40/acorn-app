@@ -2,7 +2,6 @@
 import Foundation
 @testable import AcornRecorder
 
-/// A folder that goes away with the test.
 final class Scratch: Sendable {
     let url: URL
     let store: RecordingStore
@@ -19,7 +18,6 @@ func sine(_ hz: Double, seconds: Double, rate: Double = 48000, loud: Double = 0.
 }
 
 func read(_ url: URL) throws -> [Float] {
-    // As a player does: AVAudioFile does not know the exact end.
     let asset = AVURLAsset(url: url)
     let r = try AVAssetReader(asset: asset)
     let o = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .audio)[0], outputSettings: [
@@ -36,7 +34,6 @@ func rms(_ x: some Collection<Float>) -> Double {
     x.isEmpty ? 0 : (x.reduce(0.0) { $0 + Double($1 * $1) } / Double(x.count)).squareRoot()
 }
 
-/// How often the wave goes up through zero in a second.
 func pitch(_ x: ArraySlice<Float>, rate: Double = 48000) -> Double {
     var n = 0
     for (a, b) in zip(x, x.dropFirst()) where a < 0 && b >= 0 { n += 1 }

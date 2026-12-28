@@ -1,8 +1,6 @@
 import AcornBlob
 import SwiftUI
 
-/// The message a text on screen belongs to. Set by `MessageChrome`; text that
-/// has one can be quoted in part.
 struct QuoteSource: Equatable {
     var itemId: String
     var seq: Int
@@ -15,13 +13,10 @@ struct QuoteSource: Equatable {
     }
 }
 
-/// Text the user selected in a message.
 struct TextPick: Equatable {
     var source: QuoteSource
     var text: String
-    /// Where it is, in the message's own space (`TextPick.space`).
     var rect: CGRect
-    /// Where the pointer let go, for the bar's place.
     var x: CGFloat
 
     static let space = "message"
@@ -29,17 +24,10 @@ struct TextPick: Equatable {
 
 extension EnvironmentValues {
     @Entry var quoteSource: QuoteSource? = nil
-    /// The text of a message on the Mac: one text view, to select across
-    /// paragraphs. Also while the message is on its way and cannot be quoted
-    /// yet: its text would be built a second time when the server has it.
     @Entry var isMessageText = false
-    /// Text can be selected where it stands. Off in a message on the phone:
-    /// a long press there opens the message's menu for the whole message,
-    /// and "Select Text…" in it selects parts.
     @Entry var selectsTextInPlace = true
 }
 
-/// `.textSelection(.enabled)`, unless the text is in a message on the phone.
 struct InPlaceSelection: ViewModifier {
     @Environment(\.selectsTextInPlace) private var on
 
@@ -53,9 +41,6 @@ extension View {
 }
 
 extension MarkdownBlock {
-    /// Running text: it can share one text view with its neighbours, so that
-    /// a selection goes from one paragraph or list item into the next. Code,
-    /// tables, rules and links on their own line have views of their own.
     var isProse: Bool {
         switch self {
         case .heading: true
@@ -71,7 +56,6 @@ extension MarkdownBlock {
         case block(MarkdownBlock)
     }
 
-    /// The blocks with neighbouring prose joined.
     static func parts(_ blocks: [MarkdownBlock]) -> [Part] {
         var out: [Part] = []
         for b in blocks {
@@ -90,7 +74,6 @@ extension MarkdownBlock {
 import AcornKit
 import AppKit
 
-/// What a `ProseText` shows. Compared to decide whether to lay out again.
 struct ProseContent: Hashable {
     enum Body: Hashable {
         case blocks([MarkdownBlock])
@@ -103,19 +86,14 @@ struct ProseContent: Hashable {
     var links = TextLinks()
     var marks: SearchQuery?
     var markCurrent = false
-    /// Formulas by their LaTeX, as far as they are drawn.
     var drawings: [String: Drawing] = [:]
 
-    /// The words tell texts apart; the rest is compared.
     func hash(into hasher: inout Hasher) {
         hasher.combine(body)
         hasher.combine(size)
     }
 }
 
-/// A text as AppKit shows it, with the sizes it had. A chat that is opened
-/// again builds new views for the same messages: they find it here, and only
-/// what is drawn is set in lines once more.
 @MainActor final class ProseMade {
     let text: NSAttributedString
     fileprivate var sizes: [CGFloat: CGSize] = [:]
@@ -125,8 +103,6 @@ struct ProseContent: Hashable {
     private struct Key: Hashable { var content: ProseContent; var theme: AcornTheme; var scale: CGFloat }
     private static var made = RecentCache<Key, ProseMade>(sure: 300)
 
-    /// `before`: what the same view showed until now. A text that is being
-    /// written is a new one with each word, and nobody opens the shorter ones again.
     static func of(_ content: ProseContent, after before: ProseContent? = nil) -> ProseMade {
         let key = key(content)
         if let done = made[key] { return done }
@@ -141,12 +117,8 @@ struct ProseContent: Hashable {
     private static func key(_ content: ProseContent) -> Key { Key(content: content, theme: .current, scale: TextScale.points(100)) }
 }
 
-/// The running text of a message on the Mac, in one AppKit text view. A
-/// SwiftUI `Text` ends a selection at its own edge and tells nobody what is
-/// selected; this one selects across paragraphs and list items and reports it.
 struct ProseText: View {
     var content: ProseContent
-    /// Fill the width (messages) or hug the text (bubbles).
     var fills = true
 
     @Environment(\.quoteSource) private var source
@@ -172,7 +144,6 @@ struct ProseText: View {
         .alignmentGuide(.firstTextBaseline) { _ in NSFont.systemFont(ofSize: content.size).ascender }
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(TextPick.space)).origin } action: { origin = $0 }
         .modifier(hit)
-        // A heading's own space above it; the text view has none before its first line.
         .padding(.top, startsWithHeading ? MarkdownMetrics.aboveHeading : 0)
     }
 
@@ -197,7 +168,6 @@ private struct ProseRepresentable: NSViewRepresentable {
     var onPick: (ProseTextView, ProseTextView.Pick?) -> Void
     var onQuote: () -> Void
     var onLink: (URL) -> Bool
-    /// True for a point of the window where a click keeps the selection (the bar).
     var keeps: (CGPoint) -> Bool
 
     func makeNSView(context: Context) -> ProseTextView { ProseTextView() }
@@ -212,7 +182,6 @@ private struct ProseRepresentable: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ProseTextView, context: Context) -> CGSize? {
-        // The view may be asked for its size before its first update.
         view.show(content)
         let width = proposal.width.map { $0.isFinite ? max($0, 24) : ProseTextView.unlimited } ?? ProseTextView.unlimited
         let used = view.size(width: width)
@@ -222,16 +191,13 @@ private struct ProseRepresentable: NSViewRepresentable {
     static func dismantleNSView(_ view: ProseTextView, coordinator: ()) { view.clearSelection() }
 }
 
-/// Read-only text: selection, links, copy; "Quote" in its menu.
 final class ProseTextView: NSTextView, NSTextViewDelegate {
     struct Pick { var text: String; var rect: CGRect; var x: CGFloat }
     static let unlimited: CGFloat = 100_000
 
-    /// The message this text belongs to.
     var source: QuoteSource?
     var onPick: ((ProseTextView, Pick?) -> Void)?
     var onQuote: (() -> Void)?
-    /// A link was clicked; false leaves it to the system.
     var onLink: ((URL) -> Bool)?
     var keeps: ((CGPoint) -> Bool)?
 
@@ -254,7 +220,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
     private var hasPick = false
 
     init() {
-        // TextKit 1: measuring at a width is exact and direct.
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: CGSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
@@ -269,7 +234,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         isHorizontallyResizable = false
         container.widthTracksTextView = false
         delegate = self
-        // Colour and line are the text's own: a mention has no line under it.
         linkTextAttributes = [.cursor: NSCursor.pointingHand]
     }
 
@@ -287,7 +251,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         let kept = selectedRange()
         let before = (string as NSString)
         self.made = made
-        // While the bot writes, the text only grows: a selection stays.
         let keep = kept.length > 0 && NSMaxRange(kept) <= text.length
             && before.substring(with: kept) == (text.string as NSString).substring(with: kept)
         storage.setAttributedString(text)
@@ -304,20 +267,16 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         // The used rect of a line that ends its paragraph reaches to the edge
         // of the container: the words themselves say how wide the text is.
         used.size.width = ruler.boundingRect(forGlyphRange: ruler.glyphRange(for: box), in: box).maxX
-        // No line spacing under the last line.
         let s = CGSize(width: ceil(used.width), height: ceil(max(0, used.height - ProseBuilder.lineSpacing)))
         made?.sizes[width] = s
         return s
     }
 
-    /// The view's own lines when they are as wide, or when it has no size yet:
-    /// what is measured then is drawn next.
     private func layout(for width: CGFloat) -> (NSLayoutManager, NSTextContainer) {
         guard let layoutManager, let textContainer, frame.width == 0 || textContainer.size.width == width else { return (ruler.layout, ruler.box) }
         return (layoutManager, textContainer)
     }
 
-    /// How far down some characters are.
     static func top(of range: NSRange, in content: ProseContent, width: CGFloat) -> CGFloat {
         let storage = NSTextStorage(attributedString: ProseMade.of(content).text)
         let layout = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -331,8 +290,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         super.setFrameSize(newSize)
         if newSize.width > 0, textContainer?.size.width != newSize.width { textContainer?.size.width = newSize.width }
     }
-
-    // MARK: Selection
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
@@ -352,7 +309,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         if let event = NSApplication.shared.currentEvent, event.window === window, [.leftMouseUp, .leftMouseDragged, .leftMouseDown].contains(event.type) {
             x = convert(event.locationInWindow, from: nil).x
         }
-        // The bar goes above the selection, but not above what is on screen.
         var top = visibleRect.minY
         if let scroll = enclosingScrollView, visibleRect.minY > 0 { top += scroll.contentInsets.top }
         let y = min(max(rect.minY, top), rect.maxY)
@@ -372,7 +328,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         return ok
     }
 
-    /// A click anywhere else ends the selection, as on a web page.
     private func startWatching() {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
@@ -399,9 +354,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         if selectedRange().length > 0 { clearSelection() } else { nextResponder?.cancelOperation(sender) }
     }
 
-    // MARK: Copy and menu
-
-    /// List markers as text, not the tabs that place them.
     override func copy(_ sender: Any?) {
         let text = ProseBuilder.plain(storage.attributedSubstring(from: selectedRange()))
         if !text.isEmpty { Clipboard.copy(text) }
@@ -415,8 +367,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         return NSLocationInRange(characterIndexForInsertion(at: convert(event.locationInWindow, from: nil)), r)
     }
 
-    /// On the selection: the system's text menu, with Quote on top.
-    /// Elsewhere: the message's own menu (reactions, reply, copy).
     override func rightMouseDown(with event: NSEvent) {
         if onSelection(event) { super.rightMouseDown(with: event) } else { nextResponder?.rightMouseDown(with: event) }
     }
@@ -432,9 +382,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         return menu
     }
 
-    // MARK: Drawing
-
-    /// The bar beside a quotation.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard let layoutManager else { return }
@@ -459,16 +406,12 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
     }
 }
 
-/// Markdown blocks as one attributed string, with the sizes and spaces of
-/// `MarkdownBlockView` (`MarkdownMetrics`).
 enum ProseBuilder {
     struct Bar: Hashable { var id: Int; var x: CGFloat }
     static let quoteBars = NSAttributedString.Key("acorn.quoteBars")
-    /// The LaTeX a formula was written as.
     static let formula = NSAttributedString.Key("acorn.formula")
     static let lineSpacing = MarkdownMetrics.lines
 
-    // They follow the theme and light or dark by themselves.
     static let ink = NSColor(AcornColor.ink)
     static let inkSecondary = NSColor(AcornColor.inkSecondary)
     static let inkTertiary = NSColor(AcornColor.inkTertiary)
@@ -493,7 +436,6 @@ enum ProseBuilder {
         }
     }
 
-    /// The text as the user would type it: list markers without their tabs.
     static func plain(_ s: NSAttributedString) -> String {
         var text = s
         if s.containsAttachments(in: NSRange(location: 0, length: s.length)) {
@@ -512,7 +454,6 @@ enum ProseBuilder {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Inline Markdown (already parsed) in AppKit's terms.
     static func inline(_ a: AttributedString, font: NSFont, color: NSColor, tokenFont: () -> NSFont, drawings: [String: Drawing] = [:]) -> NSAttributedString {
         let out = NSMutableAttributedString()
         for run in a.runs {
@@ -554,7 +495,6 @@ enum ProseBuilder {
                 out.append(s)
                 continue
             }
-            // A line break inside a paragraph is not a new paragraph.
             let text = String(a[run.range].characters)
             out.append(NSAttributedString(string: text, attributes: attributes))
         }
@@ -581,8 +521,6 @@ enum ProseBuilder {
 
         struct Marker { var text: NSAttributedString; var width: CGFloat; static let gap = MarkdownMetrics.afterMarker }
 
-        /// One paragraph. `indent` is where its text starts; a marker sits
-        /// right-aligned before it.
         func paragraph(_ text: NSAttributedString, gap: CGFloat, indent: CGFloat, marker: Marker? = nil) {
             let style = NSMutableParagraphStyle()
             style.lineSpacing = ProseBuilder.lineSpacing
@@ -605,7 +543,6 @@ enum ProseBuilder {
             }
             line.append(text)
             if out.length > 0 {
-                // The break belongs to the paragraph before it.
                 out.append(NSAttributedString(string: "\n", attributes: out.attributes(at: out.length - 1, effectiveRange: nil)))
             }
             let all = NSRange(location: 0, length: line.length)
@@ -614,12 +551,10 @@ enum ProseBuilder {
             out.append(line)
         }
 
-        /// `first`: the space above the first block; `gap`: between the others.
         mutating func add(_ blocks: [MarkdownBlock], first: CGFloat? = nil, gap: CGFloat, indent: CGFloat, color: NSColor, marker: Marker? = nil) {
             let base = NSFont.systemFont(ofSize: content.size)
             var marker = marker
             if let m = marker {
-                // An item that does not start with words: its marker stands alone.
                 switch blocks.first {
                 case .paragraph, .heading: break
                 default:
@@ -648,7 +583,7 @@ enum ProseBuilder {
                     add(inner, first: space, gap: MarkdownMetrics.blocksInQuote, indent: indent + MarkdownMetrics.quoteBar + MarkdownMetrics.afterQuoteBar, color: ProseBuilder.inkSecondary)
                     bars.removeLast()
                 case .link, .code, .command, .mermaid, .chart, .html, .pageBlock, .table, .rule, .math:
-                    break // not prose, see `isProse`
+                    break
                 }
                 marker = nil
             }

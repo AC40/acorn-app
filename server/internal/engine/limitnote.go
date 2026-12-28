@@ -7,8 +7,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// PostLimit says in a bot's thread what a limit did to its programs, and
-// keeps a line for the bot's session.
 func (e *Engine) PostLimit(ctx context.Context, botID, code, text, forBot string) error {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {

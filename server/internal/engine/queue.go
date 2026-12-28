@@ -12,30 +12,20 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Queue errors.
 var (
-	// ErrCannotSteer: the running turn cannot take a message (no turn, or
-	// a brain without steering, or a slash command).
-	ErrCannotSteer = errors.New("this message cannot be given to the running turn")
-	// ErrSteerNotReady: the turn's brain is still starting.
+	ErrCannotSteer   = errors.New("this message cannot be given to the running turn")
 	ErrSteerNotReady = errors.New("the bot is still starting its turn")
 )
 
-// Steer outcomes.
 const (
-	// SteerSteered: the running turn took the message.
 	SteerSteered = "steered"
-	// SteerNext: no turn could take it (the turn had just ended); it is
-	// first in the queue and runs next.
-	SteerNext = "next"
+	SteerNext    = "next"
 )
 
-// steerTimeout bounds the steering call to the brain.
 const steerTimeout = 20 * time.Second
 
 func queueOrderKey(botID string) string { return "queue_order:" + botID }
 
-// queueIDsLocked lists the items of the waiting inputs in run order.
 func (a *actor) queueIDsLocked() []string {
 	ids := make([]string, 0, len(a.queue))
 	for _, in := range a.queue {
@@ -46,7 +36,6 @@ func (a *actor) queueIDsLocked() []string {
 	return ids
 }
 
-// findLocked returns the index of the queued input of itemID, -1 if none.
 func (a *actor) findLocked(itemID string) int {
 	for i, in := range a.queue {
 		if in.itemID == itemID && itemID != "" && !in.callTask && in.again == nil {
@@ -56,7 +45,6 @@ func (a *actor) findLocked(itemID string) int {
 	return -1
 }
 
-// canSteerLocked reports whether the running turn's brain takes messages.
 func (a *actor) canSteerLocked() bool {
 	if a.turn == nil || a.turn.rt == nil || a.turn.cancelled {
 		return false
@@ -65,10 +53,9 @@ func (a *actor) canSteerLocked() bool {
 	return ok && s.CanSteer()
 }
 
-// saveOrder stores the order of the queue, so a restart keeps it.
 func (a *actor) saveOrder(ctx context.Context) {
 	if a.isFront() || a.Kind == domain.SessionSide || a.Kind == domain.SessionTask {
-		return // the order that is kept is that of the chat; a task takes what waits in its thread, in order
+		return
 	}
 	a.mu.Lock()
 	ids := a.queueIDsLocked()
@@ -81,9 +68,6 @@ func (a *actor) moveFirstLocked(i int) {
 	a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
 }
 
-// userQueuedLocked finds a waiting user message of the bot (actor locked by the
-// caller). The error is ErrNotQueued when its turn took it already, or it
-// is being steered.
 func (a *actor) userQueuedLocked(itemID string) (int, *input, error) {
 	i := a.findLocked(itemID)
 	if i < 0 {
@@ -96,9 +80,6 @@ func (a *actor) userQueuedLocked(itemID string) (int, *input, error) {
 	return i, in, nil
 }
 
-// EditQueued changes a waiting message: text, attachments, mentions, the
-// message it replies to and quotes (all replaced by m). Voice and clientId stay. It
-// fails with ErrNotQueued once the message's turn started.
 func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m MessageInput) (domain.Item, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -115,9 +96,6 @@ func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m Message
 	if a == nil {
 		return domain.Item{}, ErrNotQueued
 	}
-	// The item is written while the actor is locked: the actor takes an
-	// input from the queue under the same lock, so the turn either sees the
-	// edit or the edit is refused; an edit can never land after the start.
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	_, in, err := a.userQueuedLocked(itemID)
@@ -143,8 +121,6 @@ func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m Message
 	return it, nil
 }
 
-// SendQueuedNow puts a waiting message first and stops the running turn
-// (as Stop does), so it runs next. stopped says whether a turn was stopped.
 func (e *Engine) SendQueuedNow(ctx context.Context, s domain.Session, itemID string) (bool, error) {
 	a := e.queueActor(s, itemID)
 	if a == nil {
@@ -165,10 +141,6 @@ func (e *Engine) SendQueuedNow(ctx context.Context, s domain.Session, itemID str
 	return stopped, nil
 }
 
-// ReorderQueue sets the order of the waiting user messages. ids lists them
-// in the new order; queued messages not listed follow in their old order,
-// unknown ids are ignored. Other inputs (bot messages, routine runs) keep
-// their places. Returns the new queue (BotStatus.Queue).
 func (e *Engine) ReorderQueue(ctx context.Context, botID string, ids []string) ([]string, error) {
 	a := e.actorFor(domain.ChatSession(botID))
 	a.mu.Lock()
@@ -192,7 +164,6 @@ func (e *Engine) ReorderQueue(ctx context.Context, botID string, ids []string) (
 			order = append(order, in)
 		}
 	}
-	// A message being steered stays first; it leaves the queue in a moment.
 	for k, i := range slots {
 		a.queue[i] = order[k]
 	}
@@ -209,10 +180,6 @@ func (e *Engine) ReorderQueue(ctx context.Context, botID string, ids []string) (
 	return out, nil
 }
 
-// SteerQueued gives a waiting message to the running turn without stopping
-// it. When the turn ended before the message got in, the message is first
-// in the queue and runs next (outcome SteerNext). ErrCannotSteer when the
-// brain cannot take messages while it works.
 func (e *Engine) SteerQueued(ctx context.Context, s domain.Session, itemID string) (domain.Item, string, error) {
 	bot, err := e.Store.Bot(ctx, s.BotID)
 	if err != nil {
@@ -231,7 +198,6 @@ func (e *Engine) SteerQueued(ctx context.Context, s domain.Session, itemID strin
 	t := a.turn
 	switch {
 	case t == nil || t.cancelled:
-		// Nothing runs (or the turn is stopping): it is the next turn.
 		a.moveFirstLocked(i)
 		a.mu.Unlock()
 		a.saveOrder(ctx)
@@ -249,8 +215,6 @@ func (e *Engine) SteerQueued(ctx context.Context, s domain.Session, itemID strin
 		a.mu.Unlock()
 		return domain.Item{}, "", ErrCannotSteer
 	}
-	// First in the queue and marked: the actor does not start it while the
-	// brain is asked, and edits and removal are refused.
 	in.steering = true
 	a.moveFirstLocked(i)
 	steerer := t.rt.(runtime.Steerer)
@@ -274,18 +238,9 @@ func (e *Engine) SteerQueued(ctx context.Context, s domain.Session, itemID strin
 		e.Log.Warn("engine: steer", "session", s, "err", serr)
 		return domain.Item{}, "", serr
 	}
-	// The item says that the brain has it before the message leaves the
-	// queue: a task ends only with an empty queue, and its report tells
-	// what the user wrote in it.
-	it, err := e.steered(context.WithoutCancel(ctx), itemID, t.id)
-	a.mu.Lock()
-	in.steering = false
-	if j := a.findLocked(itemID); j >= 0 {
-		a.queue = slices.Delete(a.queue, j, j+1)
-	}
-	a.mu.Unlock()
+	it, err := a.recordThenDequeue(context.WithoutCancel(ctx), in, t.id)
 	a.saveOrder(ctx)
-	a.poke() // the turn may have ended meanwhile
+	a.poke()
 	if err != nil {
 		return it, "", err
 	}
@@ -293,15 +248,22 @@ func (e *Engine) SteerQueued(ctx context.Context, s domain.Session, itemID strin
 	return it, SteerSteered, nil
 }
 
-// steerInto gives a message to the brain that works on turn t.
+func (a *actor) recordThenDequeue(ctx context.Context, in *input, turnID string) (domain.Item, error) {
+	it, err := a.e.steered(ctx, in.itemID, turnID)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	in.steering = false
+	if j := a.findLocked(in.itemID); j >= 0 {
+		a.queue = slices.Delete(a.queue, j, j+1)
+	}
+	return it, err
+}
+
 func (e *Engine) steerInto(ctx context.Context, bot domain.Bot, a *actor, t *turnState, s runtime.Steerer, in *input) error {
-	a.markRead(ctx, bot, in, t.id) // before the brain has it
+	a.markRead(ctx, bot, in, t.id)
 	content, told := e.promptContent(ctx, bot, &input{kind: domain.TurnByUser, steered: true, message: in.message,
 		taskFollowUp: in.taskFollowUp, taskFrom: in.taskFrom})
 	ctx = context.WithoutCancel(ctx)
-	// The message goes after everything the turn wrote so far, and the
-	// answer that streams now is closed: what the bot writes once it has
-	// the message shows below it.
 	t.host.breakText(func() {
 		if it, err := e.Store.Item(ctx, in.itemID); err == nil {
 			_, _ = e.Store.MoveItemToEnd(ctx, &it)
@@ -316,7 +278,6 @@ func (e *Engine) steerInto(ctx context.Context, bot domain.Bot, a *actor, t *tur
 	return nil
 }
 
-// steered says in the item of a message that the brain got it during a turn.
 func (e *Engine) steered(ctx context.Context, itemID, turnID string) (domain.Item, error) {
 	it, err := e.Store.Item(ctx, itemID)
 	if err != nil {
@@ -328,12 +289,10 @@ func (e *Engine) steered(ctx context.Context, itemID, turnID string) (domain.Ite
 		d.Steered = true
 		it.Data = domain.MustJSON(d)
 	}
-	err = e.Writer.Update(ctx, &it) // sets the time of the change in it
+	err = e.Writer.Update(ctx, &it)
 	return it, err
 }
 
-// restoreOrder sorts restored inputs by the saved queue order (unknown
-// ones keep their place after the known ones).
 func (e *Engine) restoreOrder(ctx context.Context, botID string, ins []*input) []*input {
 	raw, err := e.Store.Setting(ctx, queueOrderKey(botID))
 	if err != nil || raw == "" {

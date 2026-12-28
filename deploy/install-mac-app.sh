@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Installs or updates the Acorn app on a Mac.
-#
-#   curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install-mac-app.sh | bash
-#
-# It downloads the app, checks who made it, and puts it into Applications.
-# macOS asks about apps that a browser downloaded; this way it does not.
 [ -n "${BASH_VERSION:-}" ] || { echo "Run this with bash: … | bash" >&2; exit 1; }
 set -euo pipefail
 main() {
@@ -20,7 +14,6 @@ verifier() {
   case "$(openssl pkeyutl -help 2>&1 </dev/null)" in *rawin*) echo openssl; return ;; esac
   case "$(ssh-keygen '-?' 2>&1 </dev/null)" in *"-Y verify"*) echo ssh ;; *) return 1 ;; esac
 }
-# signed <file> <keys>: one of the keys made <file>.sig and <file>.sshsig
 signed() {
   local key with; with=$(verifier) || return 1
   for key in $2; do
@@ -34,7 +27,6 @@ signed() {
   done
   return 1
 }
-# release <address> <folder> <installed version>: puts the checked files "sums" and "version" into the folder
 release() {
   local keys=${ACORN_RELEASE_KEY:-$KEYS} f rc
   [ "$1" != "$OFFICIAL" ] || keys=$KEYS

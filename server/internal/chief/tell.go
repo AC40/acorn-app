@@ -13,42 +13,29 @@ import (
 	"acorn/internal/threads"
 )
 
-// The rules for an interruption. A model asks for one; these decide.
-
 const (
-	// afterBrief: what can still be done this long after the next brief
-	// waits for it.
 	afterBrief = 90 * time.Minute
-	// overBudget: with the budget used up, only what is lost this soon still
-	// comes through. A silent bot is worse than one too many.
 	overBudget = 3 * time.Hour
-	// sameThing is how long a thing with the same words counts as told.
-	sameThing = 48 * time.Hour
+	sameThing  = 48 * time.Hour
 )
 
-// idRE finds ids of work and memories, which mean nothing to the user.
 var idRE = regexp.MustCompile(`(?i) ?[(\[]?(?:\b(?:work|memory)?[ _-]?id:? *)?\b01[0-9A-HJKMNP-TV-Z]{24}\b[)\]]?`)
 
-// ask is what the bot wants to tell.
 type ask struct {
 	Title, Text, WhyNow, Prepared string
 	WorkID                        string
 	ActBy                         *time.Time
-	// Rule is the id of a lesson by which the user wants to hear of it.
-	Rule string
+	Rule                          string
 }
 
-// verdict is what the rules say about something the bot wants to tell.
 type verdict int
 
 const (
-	send  verdict = iota // it reaches the user now
-	hold                 // it waits for the brief
-	known                // the user has heard it
+	send verdict = iota
+	hold
+	known
 )
 
-// tell decides about one thing: it reaches the user now, waits for the
-// brief, or is left out because they know it. The answer is for the bot.
 func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine string, a ask) (string, error) {
 	s.tellMu.Lock()
 	defer s.tellMu.Unlock()
@@ -80,7 +67,7 @@ func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine stri
 		return "", err
 	}
 	if wished && t.WhyNow == "" {
-		t.WhyNow = "You asked to hear of this at once." // for the list in the app
+		t.WhyNow = "You asked to hear of this at once."
 	}
 	v, why := judge(c, now, recent, t, wished, briefed)
 	switch v {
@@ -97,9 +84,6 @@ func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine stri
 	return "The user was told.", s.deliver(ctx, bot, turnID, t, a)
 }
 
-// matchWork finds the open work that something is about. no is the answer when
-// there is nothing to tell. briefed: the last brief had this work, and nothing
-// has changed since.
 func (s *Service) matchWork(ctx context.Context, c domain.ChiefSettings, t *domain.Told, id, turnID string, due bool) (no string, briefed bool, err error) {
 	show := func(w domain.WorkItem) string { return s.fenced(ctx, t.BotID, turnID, []domain.WorkItem{w}) }
 	if id != "" {
@@ -110,7 +94,6 @@ func (s *Service) matchWork(ctx context.Context, c domain.ChiefSettings, t *doma
 		if w.State != domain.WorkOpen {
 			return "Not sent: this work is closed. There is nothing to tell:\n" + show(w), false, nil
 		}
-		// A text about something else must not count as the reminder.
 		if due || mentions(t.Title+" "+t.Text, w) || samePerson(t.Title+" "+t.Text, nameOf(w.Who)) {
 			t.WorkID = w.ID
 		}
@@ -146,7 +129,6 @@ func (s *Service) matchWork(ctx context.Context, c domain.ChiefSettings, t *doma
 	return "", i >= 0, nil
 }
 
-// deliver writes the message, and sends the notification.
 func (s *Service) deliver(ctx context.Context, bot domain.Bot, turnID string, t domain.Told, a ask) error {
 	body := a.Text
 	for _, more := range []string{a.Prepared, a.WhyNow} {
@@ -168,12 +150,10 @@ func (s *Service) deliver(ctx context.Context, bot domain.Bot, turnID string, t 
 	}
 	s.Engine.TellLater(ctx, bot.ID, "You told the user: "+t.Title+". "+t.Text)
 	s.changed(bot.ID)
-	s.syncDue(ctx, bot.ID) // no reminder on the same day
+	s.syncDue(ctx, bot.ID)
 	return nil
 }
 
-// wished reports whether a rule of the user asks to hear of something. The
-// bot names the rule, the server looks whether there is one.
 func (s *Service) wished(ctx context.Context, botID, rule string) (bool, error) {
 	if rule = strings.Trim(strings.TrimSpace(rule), "[]"); rule == "" {
 		return false, nil
@@ -182,22 +162,15 @@ func (s *Service) wished(ctx context.Context, botID, rule string) (bool, error) 
 	return slices.ContainsFunc(l, func(x domain.Lesson) bool { return ruleID(x) == rule && x.Kind != domain.FeedbackNotUseful }), err
 }
 
-// concerns reports whether something the user was told is about this work.
 func concerns(t domain.Told, w domain.WorkItem) bool {
 	return t.WorkID == w.ID || together(t, w) || t.WorkID == "" && alike(w.What+" "+w.Who, t.Title+" "+t.Text)
 }
 
-// together: one run told the user and noted the work, with the same end. The
-// id that the bot named can be that of other work of the same person.
 func together(t domain.Told, w domain.WorkItem) bool {
 	return t.ActBy != nil && w.Due != nil && !w.DayOnly && t.ActBy.Sub(*w.Due).Abs() <= time.Hour &&
 		min(t.At.Sub(w.CreatedAt).Abs(), t.At.Sub(w.UpdatedAt).Abs()) <= 10*time.Minute
 }
 
-// judge applies the rules. It also says why, except when it is sent.
-// wished: the user has asked to hear of such a thing at once. It then needs
-// no harm in waiting, but it still keeps to the number and the quiet hours.
-// briefed: the last brief had it, so a reminder may give way.
 func judge(c domain.ChiefSettings, now time.Time, recent []domain.Told, t domain.Told, wished, briefed bool) (verdict, string) {
 	today := 0
 	for _, r := range recent {
@@ -248,8 +221,6 @@ func judge(c domain.ChiefSettings, now time.Time, recent []domain.Told, t domain
 	return send, ""
 }
 
-// alike reports whether two texts are about the same thing: most of the
-// telling words and numbers of the shorter one are in the other.
 func alike(a, b string) bool {
 	x, y := telling(a), telling(b)
 	if len(x) > len(y) {

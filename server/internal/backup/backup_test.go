@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/mailaccounts"
 	"acorn/internal/store"
 	"acorn/internal/store/storetest"
 	"acorn/internal/vault"
@@ -59,6 +61,19 @@ func setup(t *testing.T) *env {
 	return e
 }
 
+func TestTheCopyOfMailStaysOutOfTheBackups(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	for _, dir := range []string{mailaccounts.Folder, "bots"} {
+		if err := os.Mkdir(filepath.Join(data, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := contentFolders(data); err != nil || !slices.Equal(got, []string{"bots"}) {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
 func TestCrypt(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{0, 1, 64 << 10, 64<<10 + 1, 200_000} {
@@ -85,7 +100,6 @@ func TestCrypt(t *testing.T) {
 		if _, err := open(enc, "wrong horse"); !errors.Is(err, ErrPassword) {
 			t.Fatalf("wrong password: %v", err)
 		}
-		// Cut off, changed, or with blocks missing at the end.
 		for _, bad := range [][]byte{enc[:len(enc)-1], append(bytes.Clone(enc[:len(enc)-1]), enc[len(enc)-1]^1)} {
 			if _, err := open(bad, "correct horse"); err == nil {
 				t.Fatalf("%d bytes: a damaged file was accepted", n)
@@ -152,7 +166,7 @@ func TestSchedule(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	now := time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC) // Monday
+	now := time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)
 	c := Settings{Every: EveryDay, Time: "03:30"}
 	if got := c.slot(now, berlin, false); !got.Equal(time.Date(2026, 5, 5, 1, 30, 0, 0, time.UTC)) {
 		t.Errorf("next day: %v", got)
@@ -199,18 +213,17 @@ func TestScheduledBackupsAndKeep(t *testing.T) {
 	if k := kinds(t, e.Service); k != "" {
 		t.Fatalf("a new schedule made up for a past time: %s", k)
 	}
-	if _, err := e.Make(ctx); err != nil { // by hand: never removed
+	if _, err := e.Make(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for range 4 {
 		e.now = e.now.Add(24 * time.Hour)
 		e.Tick(ctx)
-		e.Tick(ctx) // once a day
+		e.Tick(ctx)
 	}
 	if k := kinds(t, e.Service); k != "auto auto manual" {
 		t.Fatalf("kept: %s", k)
 	}
-	// Ten days off: one backup, not ten.
 	e.now = e.now.Add(240 * time.Hour)
 	e.Tick(ctx)
 	e.Tick(ctx)
@@ -236,7 +249,6 @@ func TestLimitAndDisk(t *testing.T) {
 	if err := e.SetSettings(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	// Something that does not compress and is larger than the limit.
 	big := make([]byte, 101*mb)
 	rand.New(rand.NewSource(2)).Read(big)
 	_ = os.MkdirAll(filepath.Join(e.data, "shared"), 0o755)
@@ -333,7 +345,6 @@ func TestUploadRefusesOtherFiles(t *testing.T) {
 	}
 }
 
-// TestSwapSurvivesACrash stops the swap after every rename and goes on.
 func TestSwapSurvivesACrash(t *testing.T) {
 	t.Parallel()
 	build := func(t *testing.T) (string, *plan) {
@@ -351,7 +362,7 @@ func TestSwapSurvivesACrash(t *testing.T) {
 				}
 			}
 		}
-		put(data, "old", dbName, dbName+"-wal", "bots", "extra", keyName) // no "shared" yet
+		put(data, "old", dbName, dbName+"-wal", "bots", "extra", keyName)
 		put(filepath.Join(data, p.Stage), "new", dbName, "bots", "shared", keyName)
 		return data, p
 	}
@@ -374,7 +385,6 @@ func TestSwapSurvivesACrash(t *testing.T) {
 		}
 	}
 	const after, before = "new,,new,new,new,,", "old,old,old,,old,old,"
-	// The renames of a whole swap, in order.
 	data, p := build(t)
 	if err := p.swap(data); err != nil {
 		t.Fatal(err)
@@ -439,5 +449,41 @@ func TestBackupNamesWhatItCouldNotRead(t *testing.T) {
 	}
 	if want := []string{"bots/ada/folder", "bots/ada/file.md"}; !o.Last.OK || !slices.Equal(o.Last.Skipped, want) || !strings.HasPrefix(o.Last.Message, "2 files could not be read") {
 		t.Errorf("%+v", o.Last)
+	}
+}
+
+func TestAnOldLockedBackupStillOpens(t *testing.T) {
+	t.Parallel()
+	old, err := hex.DecodeString("41434f524e424b01000003e8000102030405060708090a0b0c0d0e0f20212223242526" +
+		"9e346f05e0878ad385999204672fb97a98417ada8421aaf0747228cde0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Decrypt(bytes.NewReader(old), "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(r); err != nil || string(got) != "an old backup" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got := hex.EncodeToString(nonceOf([]byte("\x01\x02\x03\x04\x05\x06\x07"), 0x0a0b0c0d, false)); got != "010203040506070a0b0c0d00" {
+		t.Errorf("the nonce of a later block: %s", got)
+	}
+}
+
+func TestABackupHasEachFileItsDatabaseCanName(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	step := func(text string, _ float64) {
+		if text == "Copying the database" {
+			putFile(t, "x", e.data, "uploads", "new", "a.md")
+		}
+	}
+	b, _, err := write(t.Context(), writeOptions{dataDir: e.data, kind: KindManual, now: e.now, disk: e.Disk, step: step})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Manifest.Files != 1 {
+		t.Errorf("%d files", b.Manifest.Files)
 	}
 }

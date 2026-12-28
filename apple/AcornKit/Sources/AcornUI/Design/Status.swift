@@ -25,7 +25,6 @@ extension BotState {
     }
 }
 
-/// A small status dot; pulses while the bot is busy.
 struct StatusDot: View {
     var state: BotState
     var size: CGFloat = 8
@@ -47,13 +46,10 @@ struct StatusDot: View {
     }
 }
 
-/// Three dots that breathe — the bot is writing.
 struct TypingDots: View {
     var color = AcornColor.inkTertiary
 
     var body: some View {
-        // Three 6 pt dots with 4 pt between them; 2 pt of room above for the
-        // hop.
         TypingDotsLayer(color: color)
             .frame(width: textScaled(26), height: 10)
             .accessibilityLabel("Writing")

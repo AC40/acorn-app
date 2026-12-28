@@ -100,6 +100,7 @@ for m in meetings:
     if m["state"] == "scheduled":
         del m["startedAt"]
         m["createdAt"] = m["updatedAt"] = t(30)
+write("meeting-clock", {"writtenFor": t()})
 write("meetings", {"meetings": meetings, "more": False})
 
 talk = [

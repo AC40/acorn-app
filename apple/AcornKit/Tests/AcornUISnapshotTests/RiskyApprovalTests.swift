@@ -10,7 +10,7 @@ struct RiskyApprovalTests {
         let space = SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent("acorn-risky-\(UUID().uuidString)"))
         var lock = AppLockSettings()
         lock.confirmsRisky = on
-        space.write(SharedSettings(lock: lock), to: .settings)
+        space.writeSettingsFromApp(SharedSettings(lock: lock))
         let auth = FakeAuthenticator(answers: result), app = AppModel(store: Fixtures.store())
         let hub = SystemHub(space: space, shared: nil, authenticator: auth, transport: FixtureTransport())
         hub.start(app: app, covers: false)
@@ -35,7 +35,6 @@ struct RiskyApprovalTests {
         calm.risk = .medium
         #expect(await code { try await store.decide(calm, .allowOnce) } == nil)
         #expect(auth.asked == 3)
-        // The device lost its code: nothing gets through, and the reason is said.
         auth.result = .unavailable
         #expect(await code { try await store.decide(risky, .allowOnce) } == "owner_not_confirmed")
         withExtendedLifetime(hub) {}

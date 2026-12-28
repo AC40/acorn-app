@@ -1,20 +1,15 @@
 import AcornKit
 import SwiftUI
 
-// Small pieces every view of a meeting shares: its sign, its state in words,
-// its clock, the people in it, its row.
-
 extension Meeting {
     var shownTitle: String { title.isEmpty ? (platform.title.isEmpty ? String(localized: "Meeting") : String(localized: "\(platform.title) call")) : title }
 
-    /// What it is doing, for a row: the server's words, or the state's.
     var stateWords: String {
         if !detail.isEmpty, state.isOpen { return detail }
         if state == .failed, let problem { return problem.message }
         return state.label
     }
 
-    /// "Google Meet", "Slack on your Mac", "Talk".
     var place: String {
         if let app, !app.isEmpty { return app }
         switch source {
@@ -26,7 +21,6 @@ extension Meeting {
         }
     }
 
-    /// Why a finished meeting has no words, in one line.
     var unwritten: String? {
         guard transcript.state == .failed, transcript.segments == 0, let p = transcript.problem else { return nil }
         return p.code == "voice_needs_key" ? String(localized: "Not written down: Acorn needs an ElevenLabs key") : String(localized: "Not written down: \(p.message)")
@@ -41,7 +35,6 @@ extension Meeting {
         }
     }
 
-    /// The names of the people, without the ones nobody named yet.
     var people: [String] { speakers.map { $0.isMe ? String(localized: "You") : $0.name }.filter { !$0.isEmpty } }
 }
 
@@ -72,11 +65,9 @@ extension MeetingState {
         }
     }
 
-    /// Something is under way that the user does not do.
     var turns: Bool { self == .joining || self == .processing }
 }
 
-/// The sign of a meeting: how it was taken, or a ring while it works.
 struct MeetingIcon: View {
     var meeting: Meeting
     var size: CGFloat = 30
@@ -99,7 +90,6 @@ struct MeetingIcon: View {
     }
 }
 
-/// A dot for "live". It pulses while people speak, and rests in a pause.
 struct LiveDot: View {
     var state: MeetingState
     var body: some View {
@@ -111,7 +101,6 @@ struct LiveDot: View {
     }
 }
 
-/// The running time of a call, or how long it was.
 struct MeetingClock: View {
     var meeting: Meeting
     @Environment(AppModel.self) private var app: AppModel?
@@ -119,7 +108,6 @@ struct MeetingClock: View {
     var body: some View {
         if meeting.state == .live {
             TimelineView(.periodic(from: .now, by: 1)) { t in
-                // The recorder of this device knows it best.
                 Text(MeetingTime.clock(app?.recordings.elapsed(of: meeting.id) ?? meeting.elapsed(at: t.date))).monospacedDigit()
             }
         } else {
@@ -128,12 +116,10 @@ struct MeetingClock: View {
     }
 }
 
-/// The colors of speakers, in the order they came into the call.
 enum SpeakerColor {
     private static let all: [Color] = [AcornColor.sky, AcornColor.moss, AcornColor.plum, AcornColor.amber, AcornColor.rust]
 
     static func of(_ id: String, in speakers: [MeetingSpeaker]) -> Color {
-        // The user is always in the accent, whoever spoke first.
         if speakers.first(where: { $0.id == id })?.isMe == true { return AcornColor.accent }
         guard let i = speakers.filter({ !$0.isMe }).firstIndex(where: { $0.id == id }) else { return AcornColor.inkSecondary }
         return all[i % all.count]
@@ -143,14 +129,12 @@ enum SpeakerColor {
 extension MeetingSpeaker {
     var shownName: String { isMe ? String(localized: "You") : (name.isEmpty ? String(localized: "Speaker") : name) }
 
-    /// "AB" of "Ada Berg".
     var initials: String {
         let words = shownName.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
         return words.prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 }
 
-/// The letters of a person on a soft disc.
 struct SpeakerFace: View {
     var speaker: MeetingSpeaker
     var color: Color
@@ -165,7 +149,6 @@ struct SpeakerFace: View {
 }
 
 extension View {
-    /// So many lines, and more with very large text, where a line holds two words.
     func roomyLines(_ n: Int) -> some View { modifier(RoomyLines(lines: n)) }
 }
 
@@ -175,13 +158,11 @@ private struct RoomyLines: ViewModifier {
     func body(content: Content) -> some View { content.lineLimit(typeSize.isAccessibilitySize ? lines + 3 : lines).multilineTextAlignment(.leading) }
 }
 
-/// One meeting in a list.
 struct MeetingRow: View {
     var meeting: Meeting
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Very large words need the whole width: what stands beside them goes below.
         let big = typeSize.isAccessibilitySize
         HStack(alignment: .top, spacing: 12) {
             MeetingIcon(meeting: meeting)
@@ -235,10 +216,8 @@ struct MeetingRow: View {
     }
 }
 
-/// Which bot, as a small menu.
 struct MeetingBotMenu: View {
     var title: String
-    /// Nil until the user picks one: then the `fallback` does it, or the bot for meetings.
     @Binding var botId: String?
     var fallback: String?
     @Environment(AcornStore.self) private var store
@@ -266,11 +245,9 @@ struct MeetingBotMenu: View {
 }
 
 extension AcornStore {
-    /// The bot that takes notes when nobody says which.
     var notesBotId: String { bot(meetings.setup?.settings.botId)?.id ?? bots.first?.id ?? "" }
 }
 
-/// Text with what was searched for marked.
 enum MeetingMarks {
     static func text(_ parts: [(text: String, isMatch: Bool)]) -> AttributedString {
         parts.reduce(into: AttributedString()) { all, p in

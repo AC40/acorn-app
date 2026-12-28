@@ -1,10 +1,6 @@
 #if os(macOS)
 import Foundation
 
-/// Reads the Notes app's database and adds notes with AppleScript.
-///
-/// Why not only AppleScript: it needs the Notes app to run, takes seconds
-/// for a few hundred notes, and gives HTML. The database answers at once.
 public struct NotesDatabase: NoteSource {
     let file: URL
     let scripts: any ScriptRunner
@@ -21,8 +17,6 @@ public struct NotesDatabase: NoteSource {
     private struct Entry { var pk: Int64; var changed: Double; var note: NoteRecord; var body: Data? }
 
     private func select(_ db: Database, where condition: String, _ values: [Database.Value], each: (Entry) throws -> Bool) throws {
-        // Apple renames some of these columns from version to version: these
-        // are the names of macOS 26.
         let sql = """
         SELECT n.Z_PK, n.ZIDENTIFIER, n.ZTITLE1, n.ZSNIPPET, n.ZMODIFICATIONDATE1, coalesce(n.ZCREATIONDATE3, n.ZCREATIONDATE1),
           n.ZISPASSWORDPROTECTED, n.ZISPINNED, f.ZTITLE2, a.ZNAME, d.ZDATA,
@@ -55,7 +49,6 @@ public struct NotesDatabase: NoteSource {
             let folders = try db.all("SELECT DISTINCT ZTITLE2 FROM ZICCLOUDSYNCINGOBJECT WHERE ZTITLE2 IS NOT NULL AND Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICFolder') AND coalesce(ZMARKEDFORDELETION, 0) = 0 ORDER BY 1") { $0.text(0) }
             guard folders.contains(where: { Words.fold($0) == folder }) else { throw AppleDataError(.invalid, "There is no such folder. Folders: \(folders.joined(separator: ", ")).") }
         }
-        // The cursor is the last note of the page before: "<row>".
         let last = Int64(cursor) ?? -1
         let after = "(? < 0 OR (n.ZMODIFICATIONDATE1, n.Z_PK) < (SELECT ZMODIFICATIONDATE1, Z_PK FROM ZICCLOUDSYNCINGOBJECT WHERE Z_PK = ?))"
         var found: [Entry] = []
@@ -71,7 +64,6 @@ public struct NotesDatabase: NoteSource {
         }
         let more = found.count > limit
         found = Array(found.prefix(limit))
-        // Notes that iCloud has and this Mac has not loaded yet: an empty row.
         let missing = try db.all("SELECT count(*) FROM ZICCLOUDSYNCINGOBJECT WHERE Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICNote') AND coalesce(ZMARKEDFORDELETION, 0) = 0 AND ZMODIFICATIONDATE1 IS NULL") { Int($0.int(0)) }.first ?? 0
         return (found.map(\.note), more ? found.last.map { "\($0.pk)" } ?? "" : "", missing)
     }
@@ -96,9 +88,6 @@ public struct NotesDatabase: NoteSource {
     }
 }
 
-/// The text of a note: a gzipped protocol buffer. Field 2 is the document,
-/// its field 3 the note, its field 2 the text. Images, tables and drawings
-/// are one placeholder character in the text.
 enum NoteBody {
     static func text(_ data: Data) -> String? {
         guard let raw = gunzip(data), let document = field(2, in: raw), let note = field(3, in: document), let text = field(2, in: note) else { return nil }
@@ -120,7 +109,6 @@ enum NoteBody {
         return try? (Data(b[i..<(b.count - 8)]) as NSData).decompressed(using: .zlib) as Data
     }
 
-    /// The first length-delimited field with this number.
     static func field(_ number: UInt64, in data: Data) -> Data? {
         var i = data.startIndex
         func varint() -> UInt64? {

@@ -18,13 +18,10 @@ import (
 	"acorn/internal/routines"
 )
 
-// watchEnv lets routine watches run commands in a bot's sandbox, read its
-// home folder and call its connections through the gateway.
 type watchEnv struct{ a *App }
 
 var _ routines.WatchEnv = watchEnv{}
 
-// maxCommandOutput is the most output a watched command may give.
 const maxCommandOutput = 1 << 20
 
 func (w watchEnv) BotHome(ctx context.Context, botID string) (string, error) {
@@ -35,7 +32,6 @@ func (w watchEnv) BotHome(ctx context.Context, botID string) (string, error) {
 	return w.a.Files.EnsureHome(bot.Handle)
 }
 
-// RunCommand runs `sh -c command` in the shell of the bot.
 func (w watchEnv) RunCommand(ctx context.Context, botID, command string) (string, error) {
 	bot, err := w.a.Store.Bot(ctx, botID)
 	if err != nil {
@@ -57,7 +53,7 @@ func (w watchEnv) RunCommand(ctx context.Context, botID, command string) (string
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err = cmd.Start(); err == nil {
 		err = cmd.Wait()
-		_ = cmd.Cancel() // children that the shell has left behind
+		_ = cmd.Cancel()
 	}
 	if stdout.cut {
 		return "", errors.New("the command gave more than 1 MB of output")
@@ -79,8 +75,6 @@ func (w watchEnv) RunCommand(ctx context.Context, botID, command string) (string
 	return stdout.buf.String(), nil
 }
 
-// CallTool calls a connection's tool for the bot through the gateway, with
-// its approvals, secrets and scrubbing.
 func (w watchEnv) CallTool(ctx context.Context, botID, connectionID, tool string, args json.RawMessage) (string, error) {
 	if w.a.Gateway == nil {
 		return "", errors.New("connections are not available on this server")
@@ -99,7 +93,6 @@ func (w watchEnv) CallTool(ctx context.Context, botID, connectionID, tool string
 	return text, nil
 }
 
-// WebClient keeps a client to the websites that the user chose for the bot.
 func (w watchEnv) WebClient(botID string, base *http.Client) *http.Client {
 	return w.a.Sites.Client(botID, base)
 }

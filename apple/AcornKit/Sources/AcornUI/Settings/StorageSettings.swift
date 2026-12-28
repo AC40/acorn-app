@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings › Storage: what takes the room on the disk of the server.
 struct StorageSettings: View {
     @Environment(AcornStore.self) private var store
     @State private var storage: ServerStorage?
@@ -30,7 +29,6 @@ struct StorageSettings: View {
     }
 }
 
-/// Less room than the server needs: said on Settings › Storage and Backups.
 struct LowDiskCard: View {
     var disk: ServerDisk
 
@@ -56,7 +54,6 @@ struct LowDiskCard: View {
     }
 }
 
-/// How full the disk is, and what of it is Acorn's.
 struct StorageView: View {
     var storage: ServerStorage
 

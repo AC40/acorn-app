@@ -14,24 +14,14 @@ import (
 	"io"
 )
 
-// A backup with a password is the same archive in an encrypted envelope:
-//
-//	magic (8) | iterations (uint32) | salt (16) | nonce prefix (7)
-//	then blocks of up to 64 KB, each sealed with AES-256-GCM
-//
-// The key comes from the password with PBKDF2-SHA256. The nonce of a block
-// is prefix | counter (uint32) | last (1 byte), so blocks cannot be moved,
-// dropped or cut off without notice. The header is authenticated too.
 const (
-	cryptMagic = "ACORNBK\x01"
-	cryptBlock = 64 << 10
-	cryptIter  = 600_000
-	headerSize = len(cryptMagic) + 4 + 16 + 7
-	// MinPassword is the shortest password accepted.
+	cryptMagic  = "ACORNBK\x01"
+	cryptBlock  = 64 << 10
+	cryptIter   = 600_000
+	headerSize  = len(cryptMagic) + 4 + 16 + 7
 	MinPassword = 8
 )
 
-// ErrPassword means the password does not fit the file.
 var ErrPassword = errors.New("the password is wrong")
 
 func aead(password string, salt []byte, iter int) (cipher.AEAD, error) {
@@ -55,7 +45,6 @@ func nonceOf(prefix []byte, n uint32, last bool) []byte {
 	return out
 }
 
-// Encrypt copies r to w in an envelope that needs password.
 func Encrypt(w io.Writer, r io.Reader, password string) error {
 	head := make([]byte, headerSize)
 	copy(head, cryptMagic)
@@ -98,11 +87,8 @@ func Encrypt(w io.Writer, r io.Reader, password string) error {
 	}
 }
 
-// Locked reports whether a file starts like an envelope.
 func Locked(head []byte) bool { return bytes.HasPrefix(head, []byte(cryptMagic)) }
 
-// Decrypt returns the archive inside an envelope. A wrong password gives
-// ErrPassword at the first read.
 func Decrypt(r io.Reader, password string) (io.Reader, error) {
 	head := make([]byte, headerSize)
 	if _, err := io.ReadFull(r, head); err != nil {
@@ -140,7 +126,7 @@ func (o *opener) Read(p []byte) (int, error) {
 		k, err := io.ReadFull(o.in, o.buf)
 		if err != nil && err != io.ErrUnexpectedEOF {
 			if err == io.EOF {
-				err = io.ErrUnexpectedEOF // the last block is missing
+				err = io.ErrUnexpectedEOF
 			}
 			return 0, err
 		}

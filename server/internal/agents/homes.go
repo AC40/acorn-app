@@ -12,33 +12,20 @@ import (
 	"acorn/internal/sandbox"
 )
 
-// AgentDirs are the folders (relative to HOME) where agent programs keep their
-// sign-ins, and what a bot in the sandbox gets of each. It has its own folder
-// and sees nothing of the real one that is not listed here (sandbox/agentdirs.go
-// says why). Without a sandbox, a bot's home links to the folders themselves.
-//
-// Files with sign-ins to MCP servers (.credentials.json of Codex, mcp-auth.json
-// of OpenCode) are left out: they are the user's own connections, and a bot has
-// those that the user gave it in Acorn.
-//
-// Seen in the source of the program or by trying it: .claude, .codex, .gemini,
-// .qwen, .kimi, goose. The others follow their documentation.
 func AgentDirs() []sandbox.AgentDir {
 	claude := sandbox.AgentDir{Dir: ".claude", SignIn: []string{".credentials.json"},
 		Env: "CLAUDE_SECURESTORAGE_CONFIG_DIR", Lock: ".oauth_refresh.lock"}
 	if runtime.GOOS == "darwin" {
-		claude = sandbox.AgentDir{Dir: ".claude"} // in the keychain (sandbox/keychain.go)
+		claude = sandbox.AgentDir{Dir: ".claude"}
 	}
 	return []sandbox.AgentDir{
 		claude,
 		{Dir: ".codex", SignIn: []string{"auth.json"}, Copy: []string{"config.toml", "installation_id"},
 			Read: []string{"AGENTS.md", "AGENTS.override.md", "rules", "prompts", "skills", "plugins"}},
-		// Antigravity keeps its sign-in in there too.
 		{Dir: ".gemini", SignIn: []string{"oauth_creds.json", "google_accounts.json", "antigravity-cli/antigravity-oauth-token"},
 			Copy: []string{"settings.json", "installation_id", "antigravity-cli/settings.json", "antigravity-cli/installation_id"},
 			Read: []string{"GEMINI.md", "commands", "extensions", "skills"}},
 		{Dir: ".config/github-copilot", Copy: []string{"apps.json", "hosts.json"}},
-		// The sign-in of Copilot is in config.json and is not renewed.
 		{Dir: ".copilot", Copy: []string{"config.json", "settings.json", "mcp-config.json"},
 			Read: []string{"copilot-instructions.md", "agents", "skills"}},
 		{Dir: ".cursor", Copy: []string{"cli-config.json", "mcp.json"}, Read: []string{"rules", "commands", "skills", "agents"}},
@@ -58,8 +45,6 @@ func AgentDirs() []sandbox.AgentDir {
 	}
 }
 
-// prepareHome puts into a bot's home what its agents need of the agent home.
-// The sandbox makes the links to the agent folders itself.
 func (s *Service) prepareHome(botHome string) error {
 	agentHome, err := filepath.Abs(s.cfg.AgentHome)
 	if err != nil {
@@ -80,9 +65,6 @@ func (s *Service) prepareHome(botHome string) error {
 	return linkFolders(agentHome, botHome)
 }
 
-// linkFolders makes <bot home>/<folder> a link to the agent home for each agent
-// folder that is there. What the bot has itself is never replaced, only a link
-// that the sandbox made.
 func linkFolders(agentHome, botHome string) error {
 	for _, d := range AgentDirs() {
 		src, dst := filepath.Join(agentHome, d.Dir), filepath.Join(botHome, d.Dir)
@@ -104,17 +86,11 @@ func linkFolders(agentHome, botHome string) error {
 	return nil
 }
 
-// claudeStateFile is where Claude Code notes what it knows about its user.
 const claudeStateFile = ".claude.json"
 
-// claudeState are the entries of it that a bot gets: enough to be signed in and
-// to start without the questions of a first start. The rest is the user's: the
-// MCP servers with their keys, and the list of projects.
 var claudeState = []string{"hasCompletedOnboarding", "lastOnboardingVersion", "oauthAccount",
-	"primaryApiKey", "customApiKeyResponses"} // the sign-in with an account of the Claude Console
+	"primaryApiKey", "customApiKeyResponses"}
 
-// copyClaudeState gives the bot a file of its own: Claude Code replaces it all
-// the time. A copy that still has what is the user's is cut down.
 func copyClaudeState(agentHome, botHome string) error {
 	root, err := os.OpenRoot(botHome)
 	if err != nil {
@@ -128,17 +104,12 @@ func copyClaudeState(agentHome, botHome string) error {
 			return nil
 		}
 		if ok {
-			// First these: a file that is cut down is not looked at again.
-			if err := dropOldClaudeState(filepath.Dir(botHome)); err != nil {
-				return err
-			}
-			return sandbox.ReplaceFile(root, claudeStateFile, pickState(have), fi)
+			return purgeUsersState(root, botHome, have, fi)
 		}
 	}
-	// There is none, or none that Claude Code can read.
 	src := filepath.Join(agentHome, claudeStateFile)
 	if fi, err = os.Stat(src); err != nil {
-		return nil // the user does not have Claude Code
+		return nil
 	}
 	if b, err = os.ReadFile(src); err != nil {
 		return err
@@ -151,10 +122,13 @@ func copyClaudeState(agentHome, botHome string) error {
 	return sandbox.ReplaceFile(root, claudeStateFile, pickState(users), fi)
 }
 
-// dropOldClaudeState removes the older versions of the file (.backup.<time>, or
-// .tmp.<…> of a program that was ended) that Claude Code leaves in the home and
-// in its own folder. No link is followed out of the bot's
-// folder: without a sandbox, ~/.claude is the user's.
+func purgeUsersState(root *os.Root, botHome string, have map[string]json.RawMessage, fi fs.FileInfo) error {
+	if err := dropOldClaudeState(filepath.Dir(botHome)); err != nil {
+		return err
+	}
+	return sandbox.ReplaceFile(root, claudeStateFile, pickState(have), fi)
+}
+
 func dropOldClaudeState(botDir string) error {
 	root, err := os.OpenRoot(botDir)
 	if err != nil {
@@ -181,8 +155,6 @@ func jsonObject(b []byte) (map[string]json.RawMessage, bool) {
 	return m, err == nil && m != nil
 }
 
-// hasUsersState reports whether a bot's file is more than Claude Code writes
-// for the bot itself.
 func hasUsersState(state map[string]json.RawMessage, botDir string) bool {
 	if servers, _ := jsonObject(state["mcpServers"]); len(servers) > 0 {
 		return true
@@ -206,8 +178,6 @@ func pickState(state map[string]json.RawMessage) []byte {
 	return domain.MustJSON(out)
 }
 
-// SiblingBin returns the path of another program installed next to an
-// agent's command (the codex CLI next to codex-acp), or "".
 func (s *Service) SiblingBin(id, name string) string {
 	in, ok := s.readInstall(id)
 	if !ok {
@@ -216,7 +186,6 @@ func (s *Service) SiblingBin(id, name string) string {
 	return siblingBin(in, name)
 }
 
-// AgentEnv is the environment agent processes run with (HOME included).
 func (s *Service) AgentEnv(id string) []string {
 	in, _ := s.readInstall(id)
 	return s.agentEnv(in, s.cfg.AgentHome)

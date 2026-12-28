@@ -7,8 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The commands and inputs of a deleted task must not stay behind in the list
-// of approvals and decisions.
 func TestDeleteTaskLeavesNothingOfItsThread(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
@@ -53,7 +51,6 @@ func TestDeleteTaskLeavesNothingOfItsThread(t *testing.T) {
 	}
 }
 
-// A task that still runs keeps the rules that were made for it.
 func TestTaskAndItsRulesEndTogether(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
@@ -87,5 +84,27 @@ func TestTaskAndItsRulesEndTogether(t *testing.T) {
 	}
 	if err := s.UpdateTask(ctx, task); err != nil || !ended() {
 		t.Fatalf("the rule goes on without its task (%v)", err)
+	}
+}
+
+func TestWaitingTasksAreNeverStored(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	now := domain.Now()
+	b := newBot(t, s, "ada")
+	task := domain.Task{ID: "t", OwnerID: b.ID, WorkerID: b.ID, ThreadID: "tt", State: domain.TaskRunning, CreatedAt: now, UpdatedAt: now}
+	if err := s.CreateTasks(ctx, []domain.Task{task}); err != nil {
+		t.Fatal(err)
+	}
+	task.State = domain.TaskWaiting
+	if s.UpdateTask(ctx, task) == nil {
+		t.Error("a running task was stored as waiting")
+	}
+	if got, err := s.Task(ctx, "t"); err != nil || got.State != domain.TaskRunning {
+		t.Errorf("%q %v", got.State, err)
+	}
+	task.ID, task.ThreadID = "new", "new"
+	if s.CreateTasks(ctx, []domain.Task{task}) == nil {
+		t.Error("a new task was stored as waiting")
 	}
 }

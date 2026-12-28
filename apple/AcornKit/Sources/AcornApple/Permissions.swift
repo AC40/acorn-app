@@ -10,11 +10,9 @@ import HealthKit
 import UIKit
 #endif
 
-/// The system's side of the consent.
 @MainActor
 public protocol ApplePermissions: AnyObject {
     func status(_ kind: AppleKind) -> ApplePermission
-    /// Asks the system. The system shows its question only once.
     func request(_ kind: AppleKind) async -> ApplePermission
     func sendStatus(_ kind: AppleKind) -> ApplePermission?
     func openSettings(_ kind: AppleKind)
@@ -74,11 +72,10 @@ public final class SystemPermissions: ApplePermissions {
         switch s {
         case .fullAccess: .granted
         case .notDetermined: .notAsked
-        default: .denied // also "add only": Acorn could not read anything
+        default: .denied
         }
     }
 
-    /// nil when the system did not ask at all.
     private static func answer(_ ask: () async throws -> Bool) async -> ApplePermission? {
         (try? await ask()).map { $0 ? .granted : .denied }
     }
@@ -102,7 +99,6 @@ public final class SystemPermissions: ApplePermissions {
                 try await HKHealthStore().requestAuthorization(toShare: [], read: PhoneHealth.readTypes)
                 UserDefaults.standard.set(true, forKey: Self.healthAskedKey)
             } catch {
-                // This build of the app was signed without Health.
                 return .denied
             }
         #endif
@@ -137,14 +133,12 @@ public final class SystemPermissions: ApplePermissions {
         case noErr: .granted
         case OSStatus(errAEEventNotPermitted): .denied
         case OSStatus(errAEEventWouldRequireUserConsent): .notAsked
-        default: nil // the app does not run, so macOS does not say
+        default: nil
         }
     }
 
     public func sendStatus(_ kind: AppleKind) -> ApplePermission? { Self.app(kind).flatMap { Self.automation($0, ask: false) } }
 
-    /// macOS asks "Acorn wants to control Mail" now, while the user is here,
-    /// and not later in the middle of a bot's work.
     private func askToSend(_ kind: AppleKind) async {
         guard let app = Self.app(kind) else { return }
         if NSRunningApplication.runningApplications(withBundleIdentifier: app.rawValue).isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.rawValue) {
@@ -169,7 +163,6 @@ public final class SystemPermissions: ApplePermissions {
     public func sendStatus(_ kind: AppleKind) -> ApplePermission? { nil }
 
     public func openSettings(_ kind: AppleKind) {
-        // Health permissions are changed in the Health app, not on Acorn's page.
         let page = kind == .health ? "x-apple-health://" : UIApplication.openSettingsURLString
         if let url = URL(string: page) { UIApplication.shared.open(url) }
     }
@@ -191,7 +184,6 @@ private final class LocationQuestion: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        // Called once at the start too, before the user answered.
         let open = manager.authorizationStatus == .notDetermined
         MainActor.assumeIsolated {
             guard !open else { return }

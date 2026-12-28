@@ -15,25 +15,19 @@ import (
 	"acorn/internal/store"
 )
 
-// earlyBy is how long before the start a bot is sent: it needs some seconds
-// to start its browser.
 const earlyBy = 60 * time.Second
 
-// JoinRequest asks for a bot in a call.
 type JoinRequest struct {
 	URL    string     `json:"url"`
 	BotID  string     `json:"botId"`
 	Title  string     `json:"title"`
 	JoinAt *time.Time `json:"joinAt"`
 
-	// What the calendar knows, for a call it has.
 	eventID  string
 	eventEnd *time.Time
 	people   []string
 }
 
-// Join sends a bot to a call, now or later. made is false when one is on its
-// way there already.
 func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, made bool, err error) {
 	l, ok := linkOf(req.URL)
 	if !ok {
@@ -59,7 +53,7 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, 
 		}
 		if r.State != domain.MeetingScheduled {
 			if later && r.EventID != req.eventID {
-				continue // the next date of a call that repeats under one link
+				continue
 			}
 			return r.Meeting, false, nil
 		}
@@ -67,7 +61,6 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, 
 		if later && !sameEvent && r.JoinAt != nil && !r.JoinAt.Equal(*req.JoinAt) {
 			continue
 		}
-		// Planned already: a "now" brings it forward.
 		out, err := s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
 			r.JoinAt = req.JoinAt
 			if !later {
@@ -94,7 +87,6 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, 
 	return r.Meeting, err == nil, err
 }
 
-// canJoin says why a bot cannot join calls of a platform now.
 func (s *Service) canJoin(ctx context.Context, platform string) error {
 	switch {
 	case !s.on(ctx):
@@ -122,7 +114,6 @@ func (s *Service) stepScheduled(ctx context.Context, r store.MeetingRecord) time
 	if d := r.JoinAt.Add(-earlyBy).Sub(now); d > 0 {
 		return min(d, 10*time.Minute) // the clock of a computer that slept jumps
 	}
-	// The server was off, or slept: a call that is long over is not joined.
 	end := r.JoinAt.Add(30 * time.Minute)
 	if r.Work.EventEnd != nil {
 		end = r.Work.EventEnd.Add(-2 * time.Minute)
@@ -145,7 +136,6 @@ func (s *Service) stepScheduled(ctx context.Context, r store.MeetingRecord) time
 	return time.Millisecond
 }
 
-// joinName is what the others in the call see.
 func (s *Service) joinName(ctx context.Context, botID string) string {
 	if n := strings.TrimSpace(s.Settings(ctx).JoinName); n != "" {
 		return domain.Truncate(n, 80)
@@ -157,8 +147,6 @@ func (s *Service) joinName(ctx context.Context, botID string) string {
 	return domain.Truncate(name, 60) + " · notetaker"
 }
 
-// spec is the order for a bot. captions: nobody can write the speech down, so
-// it takes the captions of the call.
 func (s *Service) spec(ctx context.Context, r store.MeetingRecord, j *joiner) (spec attendee.Spec, captions bool) {
 	set := s.Settings(ctx)
 	wait := set.WaitMinutes * 60
@@ -175,10 +163,8 @@ func (s *Service) spec(ctx context.Context, r store.MeetingRecord, j *joiner) (s
 		cc := &attendee.CaptionsSpec{}
 		switch r.Platform {
 		case domain.PlatformMeet:
-			// Meet takes English unless it is told.
 			cc.MeetLanguage = captionLanguage(r.Platform, cmp.Or(set.Language, s.likelyLanguage(ctx)))
 		case domain.PlatformTeams:
-			// The choice is the same for everybody in the call: no guess.
 			cc.TeamsLanguage = captionLanguage(r.Platform, set.Language)
 		}
 		spec.Transcription.Captions = cc
@@ -187,7 +173,6 @@ func (s *Service) spec(ctx context.Context, r store.MeetingRecord, j *joiner) (s
 	}
 	switch r.Platform {
 	case domain.PlatformMeet:
-		// Plain clicks: Acorn does not pretend to be a person.
 		spec.Meet = &attendee.MeetSpec{InteractionMode: "robotic"}
 	case domain.PlatformZoom:
 		spec.Zoom = &attendee.ZoomSpec{SDK: "web"}
@@ -198,7 +183,6 @@ func (s *Service) spec(ctx context.Context, r store.MeetingRecord, j *joiner) (s
 	return spec, captions
 }
 
-// send makes the bot at Attendee.
 func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration {
 	fail := func(p *domain.Problem) time.Duration {
 		s.end(ctx, r.ID, p)
@@ -220,16 +204,13 @@ func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration
 	}
 	j := s.joiner()
 	if j == nil {
-		return min(5*time.Second, 10*s.Poll) // removed in this moment: the next look says so
+		return min(5*time.Second, 10*s.Poll)
 	}
 	spec, captions := s.spec(ctx, r, j)
-	// A cancel must not break this off half-way: the bot could be there, and
-	// nobody would know. Only the end of the server does.
 	cctx, cancel := context.WithTimeout(s.runCtx(), time.Minute)
 	defer cancel()
 	b, err := j.client.Create(cctx, spec)
 	if attendee.StatusOf(err) == 400 && strings.Contains(err.Error(), "eduplication") {
-		// The bot is there; the answer with its id got lost.
 		if b, err = j.client.ByKey(cctx, sendKey(r)); err == nil && (b.ID == "" || b.Over()) {
 			_, _ = s.insist(ctx, r.ID, func(r *store.MeetingRecord) error { r.Work.Tries++; return nil })
 			return min(time.Second, 10*s.Poll)
@@ -237,7 +218,7 @@ func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration
 	}
 	if err != nil {
 		if cctx.Err() != nil && s.runCtx().Err() != nil {
-			return 0 // goes on after the restart
+			return 0
 		}
 		if now, err := s.Store.Meeting(context.WithoutCancel(ctx), r.ID); err != nil || now.State != domain.MeetingJoining {
 			s.clear(ctx, leftover{Key: sendKey(r), Meeting: r.ID})
@@ -267,15 +248,13 @@ func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration
 		r.Detail = "Joining"
 		return nil
 	})
-	if err != nil || late { // cancelled or deleted meanwhile
+	if err != nil || late {
 		s.clear(ctx, leftover{Joiner: b.ID, Meeting: r.ID})
 		return 0
 	}
 	return s.Poll
 }
 
-// sendKey names one try to send a bot. A second request for the same try, for
-// example after an answer that got lost, does not send a second bot.
 func sendKey(r store.MeetingRecord) string { return fmt.Sprintf("%s-%d", r.ID, r.Work.Tries) }
 
 func cleanBody(err error) string {
@@ -286,7 +265,6 @@ func cleanBody(err error) string {
 	return err.Error()
 }
 
-// stepCall looks at a bot that is on its way or in a call.
 func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord, f *follower) time.Duration {
 	if r.Work.JoinerID == "" {
 		return s.send(ctx, r)
@@ -307,7 +285,6 @@ func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord, f *follow
 			s.end(ctx, r.ID, problem("lost", "The program that joins calls does not know this call any more.", "", true))
 			return 0
 		}
-		// The bot goes on without us. Give up only when nobody answers for long.
 		since := r.UpdatedAt
 		if r.Work.LastSeenAt != nil {
 			since = *r.Work.LastSeenAt
@@ -348,7 +325,6 @@ func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord, f *follow
 	return s.Poll
 }
 
-// apply brings a meeting to where its bot is.
 func (s *Service) apply(r *store.MeetingRecord, b attendee.Bot) {
 	set := func(state domain.MeetingState, detail string) { r.State, r.Detail = state, detail }
 	start := func() {
@@ -395,7 +371,6 @@ func (s *Service) apply(r *store.MeetingRecord, b attendee.Bot) {
 	}
 }
 
-// over ends the call part. What was recorded goes on to be worked on.
 func (s *Service) over(r *store.MeetingRecord, b attendee.Bot) {
 	if r.StartedAt != nil || b.RecordingState != "" && b.RecordingState != attendee.NotStarted {
 		if r.StartedAt == nil {
@@ -439,7 +414,6 @@ func (s *Service) over(r *store.MeetingRecord, b attendee.Bot) {
 	r.Problem = joinProblem(sub, r.Platform)
 }
 
-// joinProblem puts Attendee's reasons into words.
 func joinProblem(sub, platform string) *domain.Problem {
 	name := PlatformName(platform)
 	switch sub {
@@ -473,7 +447,6 @@ func joinProblem(sub, platform string) *domain.Problem {
 	return problem("join_failed", "The bot could not join the call.", "Try again.", true)
 }
 
-// end closes a meeting that cannot go on.
 func (s *Service) end(ctx context.Context, id string, p *domain.Problem) {
 	r, err := s.insist(ctx, id, func(r *store.MeetingRecord) error {
 		if domain.MeetingEnded(r.State) {
@@ -492,7 +465,6 @@ func (s *Service) end(ctx context.Context, id string, p *domain.Problem) {
 	}
 }
 
-// afterEnd cleans up after a call that gave nothing, and tells the user.
 func (s *Service) afterEnd(ctx context.Context, r store.MeetingRecord) {
 	if r.Work.JoinerID != "" && !r.Work.JoinerGone && r.StartedAt == nil {
 		s.clear(ctx, leftover{Joiner: r.Work.JoinerID, Meeting: r.ID})
@@ -506,7 +478,6 @@ func (s *Service) afterEnd(ctx context.Context, r store.MeetingRecord) {
 	}
 }
 
-// tell puts news about a meeting into the inbox, once.
 func (s *Service) tell(ctx context.Context, id, title, body string) {
 	first := false
 	r, err := s.insist(ctx, id, func(r *store.MeetingRecord) error {
@@ -524,7 +495,6 @@ func (s *Service) tell(ctx context.Context, id, title, body string) {
 	}
 }
 
-// lines fetches what was said since the last look, and who is there.
 func (s *Service) lines(ctx context.Context, r store.MeetingRecord, j *joiner, b attendee.Bot, f *follower) {
 	if b.RecordingState == "" || b.RecordingState == attendee.NotStarted || r.StartedAt == nil {
 		return
@@ -532,7 +502,7 @@ func (s *Service) lines(ctx context.Context, r store.MeetingRecord, j *joiner, b
 	asked := s.Now()
 	us, err := j.client.Transcript(ctx, b.ID, f.since)
 	if err != nil {
-		return // the next look brings it
+		return
 	}
 	people, perr := j.client.Participants(ctx, b.ID)
 	moves, merr := j.client.ParticipantEvents(ctx, b.ID)
@@ -555,7 +525,6 @@ func (s *Service) lines(ctx context.Context, r store.MeetingRecord, j *joiner, b
 	f.since = asked.Add(-2 * time.Minute)
 }
 
-// markHere marks who is in the call now.
 func markHere(r *store.MeetingRecord, people []attendee.Participant, moves []attendee.ParticipantEvent, me []string) {
 	here := map[string]bool{}
 	for _, e := range moves {
@@ -579,9 +548,6 @@ func nobodyHere(r *store.MeetingRecord) {
 	}
 }
 
-// --- what the user can do with a call ---
-
-// Leave takes the bot out, or drops the plan.
 func (s *Service) Leave(ctx context.Context, id string) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -601,7 +567,6 @@ func (s *Service) Leave(ctx context.Context, id string) (domain.Meeting, error) 
 	if queued {
 		again, sent := false, false
 		out, err := s.change(ctx, id, func(now *store.MeetingRecord) error {
-			// The bot was made in this moment, or it is over.
 			if again = now.Work.JoinerID != r.Work.JoinerID || domain.MeetingEnded(now.State); again {
 				return errSame
 			}
@@ -634,25 +599,20 @@ func (s *Service) Leave(ctx context.Context, id string) (domain.Meeting, error) 
 		if st == 0 || st >= 500 {
 			return r.Meeting, httpx.Err(502, "joiner_unreachable", "The program that joins calls does not answer.", "Try again. You can also remove the bot in the call itself.")
 		}
-		// It is leaving, or gone: the next look shows it.
 	}
 	out, err := s.change(ctx, id, func(r *store.MeetingRecord) error { r.Detail = "Leaving"; return nil })
 	s.watch(id)
 	return out.Meeting, err
 }
 
-// Pause stops the recording.
 func (s *Service) Pause(ctx context.Context, id string) (domain.Meeting, error) {
 	return s.record(ctx, id, domain.MeetingLive, domain.MeetingPaused, "Paused", (*attendee.Client).Pause)
 }
 
-// Resume goes on with the recording.
 func (s *Service) Resume(ctx context.Context, id string) (domain.Meeting, error) {
 	return s.record(ctx, id, domain.MeetingPaused, domain.MeetingLive, "Live", (*attendee.Client).Resume)
 }
 
-// record brings the recording from one state to the other; tell does it at the
-// joiner.
 func (s *Service) record(ctx context.Context, id string, from, to domain.MeetingState, detail string, tell func(*attendee.Client, context.Context, string) error) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -675,7 +635,7 @@ func (s *Service) record(ctx context.Context, id string, from, to domain.Meeting
 	}
 	out, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
 		if r.State != from {
-			return errSame // the call ended meanwhile
+			return errSame
 		}
 		r.State, r.Detail = to, detail
 		return nil
@@ -683,7 +643,6 @@ func (s *Service) record(ctx context.Context, id string, from, to domain.Meeting
 	return out.Meeting, err
 }
 
-// Retry goes on with a meeting at the step that failed.
 func (s *Service) Retry(ctx context.Context, id string) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -697,7 +656,7 @@ func (s *Service) Retry(ctx context.Context, id string) (domain.Meeting, error) 
 		r, err = s.change(ctx, id, func(r *store.MeetingRecord) error {
 			r.State, r.Detail, r.Problem, r.EndedAt = domain.MeetingJoining, "Starting", nil, nil
 			r.Work.JoinerID, r.Work.JoinerGone, r.Work.Told, r.Work.LastSeenAt = "", false, false, nil
-			r.Work.Tries++ // what is left of the last try goes away by its own key
+			r.Work.Tries++
 			return nil
 		})
 	case r.State == domain.MeetingFailed || r.Problem != nil && r.Problem.CanRetry:

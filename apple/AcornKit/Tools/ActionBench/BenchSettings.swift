@@ -1,8 +1,5 @@
 import Foundation
 
-/// The settings of a run, by their names in main.swift: from the environment,
-/// or in a simulator from `bench-settings.txt` in the app's documents
-/// (NAME=value lines).
 nonisolated enum BenchSettings {
     static func value(_ name: String) -> String? { ProcessInfo.processInfo.environment[name] ?? file[name] }
 

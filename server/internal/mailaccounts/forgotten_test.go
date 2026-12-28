@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// The mail stays as it is, but the bot does not find in it what it was told
-// to forget.
 func TestForgottenWordsInMail(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)

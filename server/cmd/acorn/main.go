@@ -1,15 +1,3 @@
-// Command acorn is the Acorn server: a home for persistent AI bots.
-//
-//	acorn setup    first run: data folder, master key, pairing code
-//	acorn serve    run the server
-//	acorn pair     make a new pairing code for an app
-//	acorn backup   make a backup, or list them
-//	acorn restore  go back to a backup
-//	acorn update   install the newest release
-//	acorn doctor   check that this machine is ready
-//	acorn meetings set up, show or remove the program that joins calls
-//	acorn secret   run|list (inside a bot's shell)
-//	acorn mcp-bridge  stdio ↔ HTTP MCP bridge for agents
 package main
 
 import (
@@ -34,7 +22,7 @@ import (
 )
 
 func main() {
-	if filepath.Base(os.Args[0]) == "security" { // in the sandbox of a bot on macOS
+	if filepath.Base(os.Args[0]) == "security" {
 		os.Exit(sandbox.Security(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) < 2 {
@@ -67,7 +55,7 @@ func main() {
 		err = cmdMCPBridge(os.Args[2:])
 	case "hook":
 		os.Exit(cmdHook(os.Args[2:], os.Stdin, os.Stderr))
-	case "net-bridge": // in the sandbox of a bot whose internet is limited
+	case "net-bridge":
 		err = sandbox.Bridge(os.Args[2:])
 	case "net-serve":
 		err = sandbox.BridgeServe()
@@ -167,9 +155,6 @@ func loadKey(data string) (*vault.AESGCM, error) {
 	return key, err
 }
 
-// openStore opens the database for a command that runs beside the server.
-// Only the server brings an older database up to date: a command that did it
-// would take it away from a server of the version before.
 func openStore(ctx context.Context, data string) (*store.Store, error) {
 	st, err := store.OpenExisting(ctx, app.DBPath(data), nil)
 	if errors.Is(err, os.ErrNotExist) {
@@ -189,8 +174,6 @@ func openStore(ctx context.Context, data string) (*store.Store, error) {
 	return st, nil
 }
 
-// openServer builds the app with every service (agents, providers, gateway,
-// sandbox).
 func openServer(ctx context.Context, c common, logs *diag.Logs, log *slog.Logger) (*app.App, error) {
 	sealer, err := loadKey(c.data)
 	if err != nil {
@@ -212,7 +195,7 @@ func cmdServe(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	if err := becomeOwner(c.data, false); err != nil {
+	if _, err := dropToOwnerOf(c.data, false); err != nil {
 		return err
 	}
 	level := slog.LevelInfo
@@ -237,7 +220,7 @@ func cmdServe(args []string) error {
 		return err
 	}
 	defer lock.Close()
-	if err := app.ApplyRestore(ctx, c.data, log); err != nil {
+	if err := app.ApplyRestoreBeforeOpenLocked(ctx, c.data, log); err != nil {
 		return err
 	}
 	a, err := openServer(ctx, c, logs, log)

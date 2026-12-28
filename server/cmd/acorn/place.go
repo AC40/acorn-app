@@ -14,15 +14,10 @@ import (
 	"syscall"
 )
 
-// systemData is the data folder of a server that the installer set up for the
-// whole machine (as root). It belongs to the user "acorn".
 const systemData = "/var/lib/acorn/data"
 
-// placeFile keeps how the server is reached, so that "acorn pair" in another
-// shell shows the address the service really uses.
 const placeFile = "server.json"
 
-// domainAddr is where a server with a domain listens for this machine.
 const domainAddr = "127.0.0.1:7777"
 
 type place struct {
@@ -31,7 +26,6 @@ type place struct {
 	Domain string `json:"domain,omitempty"`
 }
 
-// readPlace returns an empty place for a server that saved none yet.
 func readPlace(data string) (place, error) {
 	var p place
 	file := filepath.Join(data, placeFile)
@@ -64,21 +58,18 @@ func (c common) savePlace() error {
 	return os.Rename(tmp, filepath.Join(c.data, placeFile))
 }
 
-// given reports whether the user named the value, by a flag or a variable.
 func given(fs *flag.FlagSet, name, env string) bool {
 	set := os.Getenv(env) != ""
 	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
 	return set
 }
 
-// resolve finds the data folder and fills in what the server saved there.
 func (c *common) resolve() error {
 	d, err := filepath.Abs(expandHome(c.data))
 	if err != nil {
 		return err
 	}
 	if !given(c.fs, "data", "ACORN_DATA") && !isDir(d) {
-		// Another user may not even look into the folder of the server.
 		if _, err := os.Stat(systemData); err == nil || errors.Is(err, iofs.ErrPermission) {
 			d = systemData
 		}
@@ -93,7 +84,6 @@ func (c *common) resolve() error {
 	}
 	c.domain = strings.ToLower(strings.TrimSpace(c.domain))
 	if p.Domain != "" && c.domain == "" {
-		// The domain was taken away: what came with it goes, too.
 		if p.URL == "https://"+p.Domain {
 			p.URL = ""
 		}
@@ -112,7 +102,6 @@ func (c *common) resolve() error {
 		case p.Addr != "":
 			c.addr = p.Addr
 		case c.domain != "":
-			// The world comes in over https; this door is for the bots.
 			c.addr = domainAddr
 		}
 	}
@@ -128,25 +117,23 @@ func notYours(data string) error {
 	return fmt.Errorf("the data folder %s belongs to another user. Run: sudo acorn %s", data, strings.Join(os.Args[1:], " "))
 }
 
-// becomeOwner makes a command that root runs on another user's data folder
-// go on as that user. Files that root makes there would lock the server out.
-// A file that the caller named must be open before: the owner of the data may
-// not reach it. With docker the process keeps the right to use Docker, which
-// the server itself does not have.
-func becomeOwner(data string, docker bool) error {
+type ownerProcess struct{ data string }
+
+func dropToOwnerOf(data string, docker bool) (ownerProcess, error) {
+	owner := ownerProcess{data}
 	fi, err := os.Stat(data)
 	if errors.Is(err, iofs.ErrNotExist) {
-		return nil
+		return owner, nil
 	}
 	if err != nil {
-		return notYours(data)
+		return ownerProcess{}, notYours(data)
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) == os.Geteuid() {
-		return nil
+		return owner, nil
 	}
 	if os.Geteuid() != 0 {
-		return notYours(data)
+		return ownerProcess{}, notYours(data)
 	}
 	groups := []int{int(st.Gid)}
 	if docker {
@@ -157,23 +144,22 @@ func becomeOwner(data string, docker bool) error {
 		}
 	}
 	if err := syscall.Setgroups(groups); err != nil {
-		return err
+		return ownerProcess{}, err
 	}
 	if err := syscall.Setgid(int(st.Gid)); err != nil {
-		return err
+		return ownerProcess{}, err
 	}
 	if err := syscall.Setuid(int(st.Uid)); err != nil {
-		return err
+		return ownerProcess{}, err
 	}
 	if u, err := user.LookupId(strconv.Itoa(int(st.Uid))); err == nil {
 		os.Setenv("HOME", u.HomeDir)
 		os.Setenv("USER", u.Username)
 	}
-	_ = os.Chdir(data) // the folder of root may be closed to the user
-	return nil
+	_ = os.Chdir(data)
+	return owner, nil
 }
 
-// cmdWhere prints how the server is reached, for scripts.
 func cmdWhere(args []string) error {
 	fs := flag.NewFlagSet("where", flag.ExitOnError)
 	var c common

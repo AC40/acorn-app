@@ -2,9 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-    // MARK: Brains
-
-    /// What can think for a new bot, each with its first model: the agents, then the keys.
     public var readyBrains: [Brain] {
         brains.agents.map { .acp($0.id, model: $0.models.first?.id) } + brains.providers.map { .api($0.id, model: $0.models.first?.id) }
     }
@@ -20,7 +17,6 @@ extension AcornStore {
         await refresh({ try await self.api.brains() }) { self.brains = $0 }
     }
 
-    /// Removes an installed agent from the server (refused while a bot runs on it).
     public func uninstallAgent(_ id: String) async throws {
         try await api.uninstallAgent(id)
         await refreshAgents()
@@ -34,9 +30,6 @@ extension AcornStore {
         }
     }
 
-    // MARK: Updates of agents
-
-    /// Installed agents with a newer version, or with an update that runs.
     public var agentUpdates: [AgentInfo] {
         (agents.isEmpty ? brains.agents : agents).filter { $0.updateAvailable || $0.updating }
     }
@@ -49,8 +42,6 @@ extension AcornStore {
         }
     }
 
-    /// Updates all agents that have a newer version. The first problem is
-    /// thrown at the end, so that one agent does not hold up the others.
     public func updateAllAgents() async throws {
         var problem: (any Error)?
         for a in agentUpdates where !a.updating {
@@ -79,20 +70,16 @@ extension AcornStore {
         }
     }
 
-    // MARK: Favorite models
-
     public func isFavorite(_ brain: Brain) -> Bool {
         guard let list = brains.favorites, let model = FavoriteModel(brain) else { return false }
         return list.contains(model)
     }
 
-    /// Marks a model on all devices, or takes the mark away.
     public func setFavorite(_ brain: Brain, _ on: Bool) async throws {
         guard let model = FavoriteModel(brain), var list = brains.favorites, list.contains(model) != on else { return }
         if on { list.append(model) } else { list.removeAll { $0 == model } }
         brains.favorites = list
         do { brains.favorites = try await api.setFavorite(model, on) } catch {
-            // Only this one goes back: another change may have come in between.
             if on { brains.favorites?.removeAll { $0 == model } } else { brains.favorites?.append(model) }
             throw error
         }
@@ -104,7 +91,6 @@ extension AcornStore {
         return flow
     }
 
-    /// Polls a login flow (in case events are missed) until it finishes.
     public func followLogin(_ id: String) async {
         while !Task.isCancelled {
             do {
@@ -116,7 +102,6 @@ extension AcornStore {
                 }
             } catch {
                 let e = AcornError.from(error)
-                // A server that started again has forgotten the sign-in: it can no longer be finished.
                 if !Task.isCancelled, !e.canWait {
                     loginFlows[id]?.state = .failed
                     loginFlows[id]?.message = e.message
@@ -138,9 +123,6 @@ extension AcornStore {
         await refreshBrains()
     }
 
-    // MARK: Usage
-
-    /// Reads plan limits and balances. `force` asks the server to read them again now.
     public func loadUsageLimits(force: Bool = false) async throws {
         usageLimits = try await api.usageLimits(refresh: force)
     }

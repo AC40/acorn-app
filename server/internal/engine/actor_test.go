@@ -14,9 +14,6 @@ import (
 	"acorn/internal/store"
 )
 
-// A member leaves the group while its session still works on something else
-// and the message of the group waits behind that: the round ends, and the
-// others answer the next message.
 func TestRoundEndsWhenAWaitingMemberIsRemoved(t *testing.T) {
 	t.Parallel()
 	s := newLateWork(t)
@@ -31,8 +28,6 @@ func TestRoundEndsWhenAWaitingMemberIsRemoved(t *testing.T) {
 	})
 }
 
-// Deleting bots whose routines have a second run waiting gives their places
-// beside the chats back.
 func TestRemovedBotsGiveTheirPlacesBesideTheChatBack(t *testing.T) {
 	t.Parallel()
 	e := newEnvWith(t, func(ctx context.Context, r *fakeruntime.Runtime, _ runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -53,8 +48,6 @@ func TestRemovedBotsGiveTheirPlacesBesideTheChatBack(t *testing.T) {
 	e.waitFor("a run of another bot starts", func() bool { return len(e.status(b).Beside) == 1 })
 }
 
-// lateWork is a group in which no round runs, while the session of ana works
-// on an answer that came late. That work ends only when it is stopped.
 type lateWork struct {
 	*env
 	group domain.Group
@@ -95,8 +88,6 @@ func newLateWork(t *testing.T) lateWork {
 	return s
 }
 
-// askAndGiveUp asks for permission and gives up on the call as soon as the
-// card is there, as an agent does that a call takes too long for.
 func askAndGiveUp(ctx context.Context, st *store.Store, r *fakeruntime.Runtime) {
 	call, giveUp := context.WithCancel(ctx)
 	defer giveUp()
@@ -113,7 +104,6 @@ func askAndGiveUp(ctx context.Context, st *store.Store, r *fakeruntime.Runtime) 
 		Options:  []runtime.PermissionOption{{ID: "allow", Kind: "allow_once"}, {ID: "reject", Kind: "reject_once"}}})
 }
 
-// allowTheCard answers the only open card.
 func (e *env) allowTheCard() {
 	e.t.Helper()
 	ps, err := e.store.ApprovalRequests(e.ctx, domain.ApprovalPending, 10)

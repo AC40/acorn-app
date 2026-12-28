@@ -6,14 +6,11 @@ import (
 	"strings"
 )
 
-// Count is how many things of one kind there are.
 type Count struct {
 	Name string
 	N    int
 }
 
-// Names are the names that the user gave to bots and groups, also those in the
-// trash, and the handles of the bots. The diagnostics leave them out.
 func (s *Store) Names(ctx context.Context) ([]string, error) {
 	var out []string
 	err := each(ctx, s.db, func(row scanner) error {
@@ -25,7 +22,6 @@ func (s *Store) Names(ctx context.Context) ([]string, error) {
 	return out, err
 }
 
-// Counts are for the diagnostics: numbers, no content.
 func (s *Store) Counts(ctx context.Context) ([]Count, error) {
 	from := []struct{ name, table string }{
 		{"bots", "bots WHERE deleted_at IS NULL"}, {"groups", "groups"}, {"messages and steps", "items"}, {"turns", "turns"},

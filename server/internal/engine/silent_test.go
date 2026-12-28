@@ -32,7 +32,6 @@ func TestSentinelFilter(t *testing.T) {
 			if strings.Contains(out, "NOTHING_TO_REPORT") {
 				t.Errorf("%s: the sentinel was shown", c.name)
 			}
-			// What streams before the end must never be the start of the sentinel.
 			if s := strings.TrimSpace(shown.String() + out); len(s) >= 4 && strings.HasPrefix("NOTHING_TO_REPORT", s) && c.seen {
 				t.Errorf("%s: a part of the sentinel streamed: %q", c.name, s)
 			}

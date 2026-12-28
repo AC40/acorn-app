@@ -2,13 +2,8 @@
 import SwiftUI
 import UIKit
 
-/// The whole text of a message, to select parts of it: the system's menu on
-/// the selection copies or shares it, and the selected part can become a
-/// quote. (On the phone a long press on a message opens its menu, so text is
-/// selected here.)
 struct SelectTextSheet: View {
     var text: String
-    /// Nil where nobody can be answered (a task, a side question).
     var onQuote: ((String) -> Void)?
     @State private var part = ""
     @Environment(\.dismiss) private var dismiss

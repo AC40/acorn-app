@@ -5,7 +5,6 @@ import Testing
 
 @Suite("Drawing on a picture")
 struct ImageMarkupTests {
-    /// Left half blue, right half green, with a black row at the top.
     private func picture(_ w: Int = 200, _ h: Int = 100) -> CGImage {
         let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -18,7 +17,6 @@ struct ImageMarkupTests {
         return cg.makeImage()!
     }
 
-    /// The colour at a pixel, counted from the top left.
     private func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: 4)
         let cg = CGContext(data: &out, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -46,7 +44,7 @@ struct ImageMarkupTests {
         #expect(out.width == 60 && out.height == 40)
         #expect(pixel(out, 2, 20) == [0, 0, 255, 255])
         #expect(pixel(out, 20, 5) == [0, 255, 0, 255])
-        let edge = pixel(out, 30, 20) // x = 120 of the whole picture
+        let edge = pixel(out, 30, 20)
         #expect(edge[0] > 200)
         m.undo()
         m.undo()
@@ -62,14 +60,12 @@ struct ImageMarkupTests {
         m.add(.init(shape: .arrow(CGPoint(x: 5, y: 5), CGPoint(x: 6, y: 5))))
         m.add(.init(shape: .text("  ", .zero)))
         #expect(m.isEmpty)
-        // A crop never reaches out of the picture.
         m.add(.init(shape: .crop(CGRect(x: 150, y: 50, width: 500, height: 500))))
         #expect(m.visible == CGRect(x: 150, y: 50, width: 50, height: 50))
     }
 
     @Test func textIsUpright() throws {
         var m = ImageMarkup(size: CGSize(width: 200, height: 100))
-        // "L": its foot is at the bottom.
         m.add(.init(shape: .text("L", CGPoint(x: 10, y: 20)), ink: .white, width: 10))
         let out = try #require(m.render(on: picture()))
         func white(_ rows: Range<Int>) -> Int { rows.reduce(0) { n, y in n + (10..<50).filter { pixel(out, $0, y)[0] > 200 }.count } }

@@ -5,12 +5,9 @@ import ImageIO
 import SwiftUI
 import WebKit
 
-/// A diagram, a formula or a small HTML result as a picture.
 final class Drawing: Equatable, Sendable {
     let image: CGImage
-    /// In points.
     let size: CGSize
-    /// How far a formula reaches below the line it stands on.
     let depth: CGFloat
 
     init(image: CGImage, size: CGSize, depth: CGFloat = 0) {
@@ -33,12 +30,9 @@ final class Drawing: Equatable, Sendable {
 }
 
 enum DrawingError: Error, Equatable {
-    /// The text is at fault: drawing it again would end the same way.
     case source(String)
-    /// The web view went away, as it does behind an iPhone app in the background.
     case interrupted
 
-    /// A script that throws does so again at the next try.
     init(_ error: any Error) {
         self = error as? DrawingError ?? ((error as? WKError)?.code == .javaScriptExceptionOccurred ? .source(Self.interrupted.message) : .interrupted)
     }
@@ -51,9 +45,6 @@ enum DrawingError: Error, Equatable {
     }
 }
 
-/// Draws Mermaid, LaTeX and HTML in one hidden web view and keeps the
-/// pictures. The web view is the pages' sandbox: no network, no files, no
-/// storage. A row of the thread shows a picture, never a web view.
 final class Drawings {
     static let shared = Drawings()
 
@@ -63,11 +54,9 @@ final class Drawings {
         case html(String, width: CGFloat)
     }
 
-    /// Colours and scale a picture is made with.
     struct Look: Hashable {
         var dark: Bool
         var theme: AcornTheme
-        /// The text size of the app (Mac), 1 is the normal one.
         var text = TextScale.current
 
         init(_ scheme: ColorScheme) {
@@ -83,14 +72,12 @@ final class Drawings {
     private var order: [Key] = []
     private var bytes = 0
     private var running: [Key: Task<Result<Drawing, DrawingError>, Never>] = [:]
-    /// One after the other: they share the web view.
     private var last: Task<Void, Never>?
     private var drawer: Stage?
     private var htmlStage: Stage?
     private var loaded: Set<String> = []
     private var release: Task<Void, Never>?
     private let mostBytes = 96 << 20
-    /// How long one drawing may take. Tests wait longer: a busy computer is slow, not wrong.
     var patience: Duration = .seconds(15)
 
     func cached(_ job: Job, _ look: Look) -> Result<Drawing, DrawingError>? { kept[Key(job: job, look: look)]?.result }
@@ -124,9 +111,6 @@ final class Drawings {
         }
     }
 
-    // MARK: The web view
-
-    /// A diagram that never ends takes its web view with it, not the app.
     private func timed(_ job: Job, _ look: Look) async -> Result<Drawing, DrawingError> {
         release?.cancel()
         let result = await withCheckedContinuation { (done: CheckedContinuation<Result<Drawing, DrawingError>, Never>) in
@@ -154,7 +138,6 @@ final class Drawings {
         return result
     }
 
-    /// Lets go of the web views; what they are drawing ends with an error.
     func drop() {
         drawer?.close()
         drawer = nil
@@ -163,9 +146,6 @@ final class Drawings {
         loaded = []
     }
 
-    /// One hidden web view. No function here holds the view while a script
-    /// runs: when `close()` lets go of it, a script that never ends dies with
-    /// it and the waiting call returns with an error.
     private final class Stage: NSObject, WKNavigationDelegate {
         private(set) var view: WKWebView?
         private var done: ((Result<Void, any Error>) -> Void)?
@@ -176,7 +156,6 @@ final class Drawings {
             let w = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: height), configuration: config)
             w.navigationDelegate = self
             #if os(iOS)
-            // Else the page starts under the clock, and its picture with it.
             w.scrollView.contentInsetAdjustmentBehavior = .never
             #endif
             #if os(iOS)
@@ -198,7 +177,6 @@ final class Drawings {
             finish(.failure(DrawingError.interrupted))
         }
 
-        /// Loads HTML and waits until it stands. Nothing in it may lead away.
         func load(_ html: String) async throws {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, any Error>) in
                 guard let view else { return c.resume(throwing: DrawingError.interrupted) }
@@ -215,7 +193,6 @@ final class Drawings {
             }.v
         }
 
-        /// The body of an async function; waits for its promise.
         func call(_ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
             struct Value: @unchecked Sendable { var v: Any? }
             return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Value, any Error>) in
@@ -251,7 +228,6 @@ final class Drawings {
         }
     }
 
-    /// The web view with a drawing library in it.
     private func ready(_ library: String) async throws -> Stage {
         if drawer?.view == nil {
             let stage = Stage(width: 1200, height: 900, rules: try await PageWebView.blockRules())
@@ -270,6 +246,10 @@ final class Drawings {
         return stage
     }
 
+    private func singleUseStage(width: CGFloat) async throws -> Stage {
+        Stage(width: width, height: 400, rules: try await PageWebView.blockRules())
+    }
+
     private func make(_ job: Job, _ look: Look) async throws -> Drawing {
         switch job {
         case .math(let tex, let block, let size, let color):
@@ -283,8 +263,7 @@ final class Drawings {
             let answer = try await stage.call("return await acornMermaid(source, vars, zoom)", ["source": source, "vars": Self.mermaidColors(look), "zoom": look.text])
             return try await drawing(answer)
         case .html(let html, let width):
-            // A web view of its own: a script in it must not reach the next picture.
-            let stage = Stage(width: width, height: 400, rules: try await PageWebView.blockRules())
+            let stage = try await singleUseStage(width: width)
             htmlStage = stage
             defer { stage.close(); htmlStage = nil }
             #if os(macOS)
@@ -294,7 +273,6 @@ final class Drawings {
             #endif
             stage.view?.pageZoom = look.text
             try await stage.load(HTMLResult.document(html, look))
-            // Scripts that draw a moment after the load.
             try await Task.sleep(for: .milliseconds(350))
             let tall = try await stage.run(HTMLResult.measure) as? Double ?? 200
             let size = CGSize(width: width, height: min(max((CGFloat(tall) * look.text).rounded(.up), 40), HTMLResult.maxHeight * look.text))
@@ -315,8 +293,6 @@ final class Drawings {
         guard let image else { throw DrawingError.interrupted }
         return Drawing(image: image, size: CGSize(width: w, height: h), depth: (d["d"] as? Double).map { CGFloat($0) } ?? 0)
     }
-
-    // MARK: Colours
 
     private static func mermaidColors(_ look: Look) -> [String: Any] {
         func hex(_ c: Color, _ alpha: Double = 1) -> String { c.hex(dark: look.dark, over: AcornColor.surface, alpha: alpha) }
@@ -360,8 +336,6 @@ final class Drawings {
 }
 
 extension Color {
-    /// `#rrggbb` as the colour shows on one side of the theme, laid over an
-    /// opaque page (web views and pictures know no dynamic colours).
     func hex(dark: Bool, over page: Color = AcornColor.canvas, alpha: Double = 1) -> String {
         func parts(_ c: Color) -> (r: Double, g: Double, b: Double, a: Double) {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

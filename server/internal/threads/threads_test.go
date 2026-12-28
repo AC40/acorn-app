@@ -19,7 +19,7 @@ func TestIsNews(t *testing.T) {
 		{domain.KindAssistantMessage, `{"quiet":true}`, false},
 		{domain.KindAssistantMessage, `{ "quiet": true }`, false},
 		{domain.KindRoutineNotice, `{"quiet":true}`, false},
-		{domain.KindAssistantMessage, `{"routine":{"quiet":true}}`, true}, // not about the item
+		{domain.KindAssistantMessage, `{"routine":{"quiet":true}}`, true},
 		{domain.KindAssistantMessage, `{}`, true},
 		{domain.KindBotMessage, "", true},
 		{domain.KindApproval, "", true},

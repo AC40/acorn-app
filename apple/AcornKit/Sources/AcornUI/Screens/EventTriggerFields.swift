@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// An event trigger while the routine editor is open.
 struct EventDraft: Hashable {
     struct Filter: Identifiable, Hashable {
         var id = UUID()
         var field: String
         var op: EventFilterOp
-        /// Several values with commas between them. A value that has a comma
-        /// itself stands in quotes.
         var text: String
 
         init(field: String, op: EventFilterOp, text: String) {
@@ -37,8 +34,6 @@ struct EventDraft: Hashable {
             return values
         }
 
-        /// Takes a value in quotes with its comma from the start of `rest`.
-        /// Nil, and nothing taken, when it is not one from end to end.
         private static func quoted(_ rest: inout Substring) -> String? {
             var i = rest.drop(while: \.isWhitespace)
             guard i.popFirst() == "\"" else { return nil }
@@ -60,7 +55,6 @@ struct EventDraft: Hashable {
     var events: Set<String> = []
     var filters: [Filter] = []
     var repos: [String] = []
-    /// The repository in the text field, not added yet.
     var repo = ""
     var folder = ""
     var leadMinutes = 15
@@ -87,7 +81,6 @@ struct EventDraft: Hashable {
 
     var app: EventApp? { EventApp(rawValue: source) }
 
-    /// The selection to send. An empty filter row counts as none.
     var config: EventConfig {
         var c = EventConfig(source: source, accountId: accountId.isEmpty ? nil : accountId, events: events.sorted())
         let list = filters.map { EventFilter(field: $0.field, op: $0.op, values: $0.values) }.filter { !$0.values.isEmpty }
@@ -98,7 +91,6 @@ struct EventDraft: Hashable {
         return c
     }
 
-    /// What is missing, in words; nil when it can be saved.
     func missing(_ label: String) -> String? {
         if events.isEmpty { return String(localized: "Pick at least one \(label) event.") }
         if app == .github, config.repos?.isEmpty != false { return String(localized: "Pick a repository, written as owner/name.") }
@@ -107,7 +99,6 @@ struct EventDraft: Hashable {
         return nil
     }
 
-    /// "https://github.com/acme/site/issues" → "acme/site"; nil when it is no repository.
     static func repoName(_ s: String) -> String? {
         var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         for p in ["https://", "http://", "www.", "github.com/", "git@github.com:"] where t.hasPrefix(p) { t.removeFirst(p.count) }
@@ -118,8 +109,6 @@ struct EventDraft: Hashable {
     }
 }
 
-/// The fields of an event trigger: account, place, events, filters, and what
-/// it would have found lately.
 struct EventTriggerFields: View {
     @Binding var draft: EventDraft
     var botId: String
@@ -156,7 +145,6 @@ struct EventTriggerFields: View {
         }
         .task {
             await store.refreshEventCatalog()
-            // One account needs no choice.
             if draft.accountId.isEmpty, let c = store.eventCatalog, let only = c.accounts(of: draft.source).first,
                c.accounts(of: draft.source).count == 1 { draft.accountId = only.id }
         }
@@ -165,8 +153,6 @@ struct EventTriggerFields: View {
             if let account = draft.app?.account { EventAccountSheet(account) { draft.accountId = $0 } }
         }
     }
-
-    // MARK: Account
 
     @ViewBuilder private func account(_ def: EventSourceDef) -> some View {
         let accounts = store.eventCatalog?.accounts(of: def.id) ?? []
@@ -203,8 +189,6 @@ struct EventTriggerFields: View {
             if id == draft.accountId, !Task.isCancelled { optionsError = AcornError.from(error) }
         }
     }
-
-    // MARK: Place
 
     @ViewBuilder private var repositories: some View {
         ForEach(draft.repos, id: \.self) { repo in
@@ -257,8 +241,6 @@ struct EventTriggerFields: View {
         }
     }
 
-    // MARK: Events
-
     @ViewBuilder private func events(_ def: EventSourceDef) -> some View {
         if def.events.count > 6 {
             DisclosureGroup(isExpanded: $showsEvents) { eventToggles(def) } label: {
@@ -300,8 +282,6 @@ struct EventTriggerFields: View {
         if m % 60 == 0 { return m == 60 ? String(localized: "1 hour before") : String(localized: "\(m / 60) hours before") }
         return String(localized: "\(m) minutes before")
     }
-
-    // MARK: Filters
 
     @ViewBuilder private func filters(_ def: EventSourceDef) -> some View {
         ForEach($draft.filters) { $f in
@@ -362,8 +342,6 @@ struct EventTriggerFields: View {
         }
     }
 
-    // MARK: Sample
-
     @ViewBuilder private var preview: some View {
         let current = draft.config
         let def = store.eventCatalog?.source(draft.source)
@@ -422,10 +400,8 @@ struct EventTriggerFields: View {
     }
 }
 
-/// One event of an app: what, who and when.
 struct EventRow: View {
     var event: AppEvent
-    /// "Issue opened"; left out for mail, where every event is the same.
     var label: String?
 
     var body: some View {
@@ -441,10 +417,6 @@ struct EventRow: View {
     }
 }
 
-// MARK: - Status
-
-/// The state of an event trigger in the routine's page: account, last look,
-/// waiting events, errors, and delivery at once.
 struct EventStatus: View {
     var routine: Routine
     var trigger: RoutineTrigger
@@ -478,7 +450,6 @@ struct EventStatus: View {
     private var facts: [String] {
         let state = trigger.state
         var parts: [String] = []
-        // The words of a mail trigger name the mailbox already.
         if event.app != .email, let id = event.accountId, let c = store.eventCatalog {
             parts.append(c.accounts.first { $0.id == id }?.name ?? String(localized: "Disconnected account"))
         }
@@ -489,8 +460,6 @@ struct EventStatus: View {
         return parts
     }
 
-    /// The same account keeps its id; another one takes its place in this
-    /// trigger. Either way the trigger goes on and catches up.
     private func reconnected(_ id: String) async throws {
         if id != event.accountId {
             var input = routine.input
@@ -506,7 +475,6 @@ struct EventStatus: View {
     }
 }
 
-/// Lets GitHub or Linear call Acorn, so that events come within seconds.
 struct InstantDelivery: View {
     var routine: Routine
     var triggerId: String

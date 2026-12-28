@@ -16,21 +16,14 @@ import (
 	"acorn/internal/domain"
 )
 
-// Setup is how an address can be reached.
 type Setup struct {
 	Provider Provider
 	IMAP     domain.MailServer
 	SMTP     domain.MailServer
-	// From says where it was found: "provider", "domain" (the domain names
-	// its provider or its servers), "probe" (a server answered), or "" when
-	// nothing was found and the hosts are only a guess.
-	From string
-	// User is set when the domain says that the login is not the address.
-	User string
+	From     string
+	User     string
 }
 
-// Finder looks for the mail servers of an address. It only asks the DNS and
-// servers of the domain itself, no third party.
 type Finder struct {
 	MX    func(ctx context.Context, name string) ([]*net.MX, error)
 	SRV   func(ctx context.Context, service, proto, name string) (string, []*net.SRV, error)
@@ -38,7 +31,6 @@ type Finder struct {
 	Probe func(ctx context.Context, s domain.MailServer) bool
 }
 
-// NewFinder returns a finder for the internet.
 func NewFinder() *Finder {
 	return &Finder{MX: net.DefaultResolver.LookupMX, SRV: net.DefaultResolver.LookupSRV,
 		Probe: func(ctx context.Context, s domain.MailServer) bool { return answers(ctx, s, nil) },
@@ -50,8 +42,6 @@ func NewFinder() *Finder {
 		}}}
 }
 
-// answers reports whether a server speaks TLS with a valid certificate. With
-// STARTTLS it must be a server for sending: only those are probed that way.
 func answers(ctx context.Context, s domain.MailServer, roots *x509.CertPool) bool {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -71,7 +61,6 @@ func answers(ctx context.Context, s domain.MailServer, roots *x509.CertPool) boo
 	return true
 }
 
-// Find looks for the servers of an address.
 func (f *Finder) Find(ctx context.Context, address string) Setup {
 	if p, known := Guess(address); known {
 		return Setup{Provider: p, IMAP: p.Incoming(), SMTP: p.Outgoing(), From: "provider"}
@@ -136,7 +125,6 @@ func (f *Finder) Find(ctx context.Context, address string) Setup {
 	return out
 }
 
-// first tries all at once and takes the earliest of the list that answers.
 func (f *Finder) first(ctx context.Context, list []domain.MailServer) domain.MailServer {
 	ok := make([]chan bool, len(list))
 	for i, s := range list {
@@ -193,8 +181,6 @@ func (a autoServer) server() (domain.MailServer, bool) {
 	return domain.MailServer{Host: strings.ToLower(strings.TrimSpace(a.Host)), Port: a.Port, Security: sec}, sec != "" && a.Host != "" && a.Port > 0
 }
 
-// autoconfig reads the file many hosters keep for mail programs. It is only
-// read over https: it decides where the password goes.
 func (f *Finder) autoconfig(ctx context.Context, d, address string) (Setup, bool) {
 	for _, u := range []string{"https://autoconfig." + d + "/mail/config-v1.1.xml", "https://" + d + "/.well-known/autoconfig/mail/config-v1.1.xml"} {
 		req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
@@ -245,7 +231,6 @@ func (f *Finder) autoconfig(ctx context.Context, d, address string) (Setup, bool
 	return Setup{}, false
 }
 
-// fillUser returns the login the file names, or "" when it is the address.
 func fillUser(tpl, address string) string {
 	local, dom, _ := strings.Cut(address, "@")
 	u := strings.NewReplacer("%EMAILADDRESS%", address, "%EMAILLOCALPART%", local, "%EMAILDOMAIN%", dom).Replace(strings.TrimSpace(tpl))
@@ -255,7 +240,6 @@ func fillUser(tpl, address string) string {
 	return u
 }
 
-// Logins are the names to try for an address, the usual one first.
 func (p Provider) Logins(address, user string) []string {
 	if user != "" {
 		return []string{user}

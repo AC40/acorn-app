@@ -17,44 +17,28 @@ import (
 	"acorn/internal/store"
 )
 
-// A bot whose internet is a list of websites, and what happens when it wants
-// another one: the user gets a card, and a yes puts the website on the list.
-//
-// The card belongs to the engine and not to who asked: a tool of the agent waits
-// for the answer and can give up long before it comes, and a command does not
-// wait at all. What an answer means is done where it arrives (runSiteAsk), so it
-// is done once, whoever still waits. When nobody does, the bot hears of it.
-
-// SiteGate knows which websites a bot may open (sites.Service).
 type SiteGate interface {
 	Check(ctx context.Context, botID, host string) error
 	Client(botID string, base *http.Client) *http.Client
 	Note(bot domain.Bot) string
-	// Allow puts a website on the list of a bot. A bot without a list needs
-	// none.
 	Allow(ctx context.Context, botID, host string) error
 }
 
 const (
-	// siteQuiet is how long a website the user refused is not asked for again.
-	siteQuiet = 24 * time.Hour
-	// maxSiteCards of one bot wait at the same time.
-	maxSiteCards = 5
-	// codeSiteBlocked marks a line in the thread about a website.
+	siteQuiet       = 24 * time.Hour
+	maxSiteCards    = 5
 	codeSiteBlocked = "site_blocked"
 )
 
-// siteKey is a website that one bot wants.
 type siteKey struct{ botID, host string }
 
 type siteAsks struct {
 	mu      sync.Mutex
 	open    map[siteKey]*siteAsk
-	refused dayMarks // the user said no
-	told    dayMarks // the thread has a line about it
+	refused dayMarks
+	told    dayMarks
 }
 
-// dayMarks are things that count for siteQuiet after they happened.
 type dayMarks map[siteKey]time.Time
 
 func (m dayMarks) has(k siteKey, now time.Time) bool { return now.Before(m[k].Add(siteQuiet)) }
@@ -64,13 +48,11 @@ func (m dayMarks) set(k siteKey, now time.Time) {
 	m[k] = now
 }
 
-// siteAsk is a card that waits.
 type siteAsk struct {
-	waiting int // calls that want the answer
-	// done is closed when dec and err are there.
-	done chan struct{}
-	dec  approvals.Decision
-	err  error // the user said yes, but the website is not on the list
+	waiting int
+	done    chan struct{}
+	dec     approvals.Decision
+	err     error
 }
 
 func (a *siteAsks) isRefused(k siteKey, now time.Time) bool {
@@ -79,8 +61,6 @@ func (a *siteAsks) isRefused(k siteKey, now time.Time) bool {
 	return a.refused.has(k, now)
 }
 
-// tellOnce reports whether the thread has no line about k yet, and notes that it
-// gets one.
 func (a *siteAsks) tellOnce(k siteKey, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -91,8 +71,6 @@ func (a *siteAsks) tellOnce(k siteKey, now time.Time) bool {
 	return true
 }
 
-// SiteBlocked hears that a program of a bot was kept from host. brainKnown is
-// false when that could be what its agent needs.
 func (e *Engine) SiteBlocked(botID, host string, brainKnown bool) {
 	ctx, key := e.ctx, siteKey{botID, host}
 	bot, err := e.Store.Bot(ctx, botID)
@@ -102,10 +80,9 @@ func (e *Engine) SiteBlocked(botID, host string, brainKnown bool) {
 		}
 		return
 	}
-	_, full := bot.Permissions.WithSite(host)
+	_, full := bot.Permissions.WithCleanedHost(host)
 	switch {
 	case bot.Permissions.Internet == domain.InternetOff:
-		// The user knows that it is off. Only an agent that cannot work needs a word.
 		if !brainKnown && e.siteAsks.tellOnce(key, e.cfg.Now()) {
 			e.tellOfSite(ctx, botID,
 				fmt.Sprintf("%s could not reach %s: its internet is off. If its brain needs that address, choose “Only these sites” under Access and add it.", bot.Name, host),
@@ -115,7 +92,6 @@ func (e *Engine) SiteBlocked(botID, host string, brainKnown bool) {
 		e.siteListFull(ctx, bot, host, full)
 	case e.siteAsks.isRefused(key, e.cfg.Now()):
 	default:
-		// With five cards open the bot gets none for this one; the next try asks.
 		e.siteCard(bot, e.onlyTurn(botID), host, "", false)
 	}
 }
@@ -126,8 +102,6 @@ func (e *Engine) tellOfSite(ctx context.Context, botID, text, forBot string) {
 	}
 }
 
-// siteListFull says it to the user, who alone can make room: once a day for a
-// bot, whatever it wants to open.
 func (e *Engine) siteListFull(ctx context.Context, bot domain.Bot, host string, why error) {
 	if !e.siteAsks.tellOnce(siteKey{botID: bot.ID}, e.cfg.Now()) {
 		return
@@ -149,8 +123,6 @@ func siteDenied(host, note string) string {
 	return s
 }
 
-// onlyTurn is the turn of a bot when just one runs: a program does not say
-// which session started it.
 func (e *Engine) onlyTurn(botID string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -171,9 +143,6 @@ func (e *Engine) onlyTurn(botID string) string {
 	return turn
 }
 
-// siteCard is the card that asks for a website: the one that waits already, or
-// a new one. wait says that the caller wants the answer (awaitSite). nil: the
-// bot has as many cards open as it may, or the engine has stopped.
 func (e *Engine) siteCard(bot domain.Bot, turnID, host, reason string, wait bool) *siteAsk {
 	key, a := siteKey{bot.ID, host}, &e.siteAsks
 	a.mu.Lock()
@@ -201,11 +170,10 @@ func (e *Engine) siteCard(bot domain.Bot, turnID, host, reason string, wait bool
 	return q
 }
 
-// runSiteAsk asks the user, does what the answer means, and hands it on.
 func (e *Engine) runSiteAsk(q *siteAsk, bot domain.Bot, turnID, host, reason string) {
 	key, a := siteKey{bot.ID, host}, &e.siteAsks
 	dec := e.Approvals.Ask(e.ctx, approvals.SiteRequest(bot.ID, turnID, host, reason))
-	ctx := context.WithoutCancel(e.ctx) // an answer that has come counts, also while the engine stops
+	ctx := context.WithoutCancel(e.ctx)
 	var err error
 	if dec.Allowed {
 		err = e.Sites.Allow(ctx, bot.ID, host)
@@ -231,13 +199,10 @@ func (e *Engine) runSiteAsk(q *siteAsk, bot domain.Bot, turnID, host, reason str
 	case dec.Allowed:
 		e.tellSession(e.siteRequest(ctx, bot, dec), &input{kind: domain.TurnBySystem, message: message{text: fmt.Sprintf("The user has now allowed %s for you. If you still need it, try again.", host)}})
 	case denied:
-		// Nothing to do now, so no turn for it.
 		e.TellLater(ctx, bot.ID, siteDenied(host, dec.Answer))
 	}
 }
 
-// siteRequest is the request behind a decision. It names the session that
-// asked; without it the chat of the bot hears the answer.
 func (e *Engine) siteRequest(ctx context.Context, bot domain.Bot, dec approvals.Decision) domain.ApprovalRequest {
 	r, err := e.Store.ApprovalRequest(ctx, dec.RequestID)
 	if err != nil {
@@ -251,8 +216,6 @@ func siteNotAdded(host string, err error) string {
 	return fmt.Sprintf("The user allowed %s, but Acorn could not put it on the list of websites you may open: %v. It stays closed until the user adds it under Access.", host, err)
 }
 
-// awaitSite waits for the answer on a card, for a call that ends with ctx. ok
-// is false when the call ended first; the card stays.
 func (e *Engine) awaitSite(ctx context.Context, q *siteAsk) (ok bool) {
 	select {
 	case <-q.done:
@@ -262,7 +225,7 @@ func (e *Engine) awaitSite(ctx context.Context, q *siteAsk) (ok bool) {
 	e.siteAsks.mu.Lock()
 	defer e.siteAsks.mu.Unlock()
 	select {
-	case <-q.done: // the answer was as fast
+	case <-q.done:
 		return true
 	default:
 	}
@@ -270,8 +233,6 @@ func (e *Engine) awaitSite(ctx context.Context, q *siteAsk) (ok bool) {
 	return false
 }
 
-// AllowSites checks the websites a tool is about to open, and asks for those
-// that are not on the list. It returns why not ("" = go on).
 func (e *Engine) AllowSites(ctx context.Context, botID, turnID string, to domain.WebAddresses, reason string) string {
 	if len(to.Hosts) == 0 && to.Unclear == "" {
 		return ""
@@ -307,7 +268,7 @@ func (e *Engine) allowSite(ctx context.Context, bot domain.Bot, turnID, host, re
 	if e.siteAsks.isRefused(siteKey{bot.ID, clean}, e.cfg.Now()) {
 		return siteDenied(clean, "")
 	}
-	if _, err := bot.Permissions.WithSite(clean); err != nil {
+	if _, err := bot.Permissions.WithCleanedHost(clean); err != nil {
 		e.siteListFull(ctx, bot, clean, err)
 		return siteFull(clean, err)
 	}
@@ -319,7 +280,6 @@ func (e *Engine) allowSite(ctx context.Context, bot domain.Bot, turnID, host, re
 	case waited && q.err != nil:
 		return siteNotAdded(clean, q.err)
 	case waited && q.dec.Allowed:
-		// The user can have turned the internet off while the card was open.
 		if err := e.Sites.Check(ctx, bot.ID, clean); err != nil {
 			return err.Error()
 		}
@@ -332,8 +292,6 @@ func (e *Engine) allowSite(ctx context.Context, bot domain.Bot, turnID, host, re
 
 const noSearch = "You may open only the websites of a list, so a search of the whole web is off. If the search tool takes allowed_domains, name only websites of your list there. Else open a page of such a website."
 
-// siteStop checks a web tool of the agent itself ("" = go on). may is what the
-// bot may do now.
 func (h *turnHost) siteStop(ctx context.Context, may domain.BotPermissions, d domain.ToolCallData, reason string) string {
 	if !may.Limited() {
 		return ""
@@ -342,9 +300,8 @@ func (h *turnHost) siteStop(ctx context.Context, may domain.BotPermissions, d do
 		Query   string   `json:"query"`
 		Domains []string `json:"allowed_domains"`
 	}
-	_ = json.Unmarshal(d.Input, &in) // what has neither is a search of the whole web, unless it names a page
+	_ = json.Unmarshal(d.Input, &in)
 	page := d.Subject()
-	// What a search looks for can be an address, and is still not the page it opens.
 	if in.Query == "" || page != "" {
 		to := domain.ReadWebAddresses(d.Input)
 		if len(to.Hosts) == 0 && to.Unclear == "" {

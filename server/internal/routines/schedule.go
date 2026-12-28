@@ -14,10 +14,8 @@ import (
 
 var parser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
-// MinInterval is the shortest interval allowed.
 const MinInterval = 60 * time.Second
 
-// Validate checks a schedule.
 func Validate(s domain.Schedule) error {
 	switch s.Type {
 	case domain.ScheduleCron:
@@ -52,8 +50,6 @@ func location(tz string) (*time.Location, error) {
 	return loc, nil
 }
 
-// Next returns the next run strictly after `after`, or nil when the
-// schedule will not run again. last is the previous run (for intervals).
 func Next(s domain.Schedule, after time.Time, last *time.Time) *time.Time {
 	switch s.Type {
 	case domain.ScheduleCron:
@@ -82,7 +78,6 @@ func Next(s domain.Schedule, after time.Time, last *time.Time) *time.Time {
 		} else {
 			t = last.Add(step)
 			if !t.After(after) {
-				// Missed runs are skipped, not caught up.
 				t = after.Add(step - after.Sub(t)%step)
 			}
 		}
@@ -98,21 +93,17 @@ func Next(s domain.Schedule, after time.Time, last *time.Time) *time.Time {
 	return nil
 }
 
-// nextCron is the next time of a cron schedule. A schedule for certain hours
-// runs once on each of its days, also when the clocks change: a time that the
-// clocks jump over comes right after the jump, and one that comes twice counts
-// the first time. A schedule for every hour goes on by real time.
 func nextCron(sched cron.Schedule, after time.Time, loc *time.Location) time.Time {
 	spec, ok := sched.(*cron.SpecSchedule)
 	const everyHour = 1<<24 - 1
 	if !ok || spec.Hour&everyHour == everyHour {
 		return sched.Next(after.In(loc))
 	}
-	if spec.Location != time.Local { // TZ= in the expression
+	if spec.Location != time.Local {
 		loc = spec.Location
 	}
 	clock := *spec
-	clock.Location = time.UTC // the hands of the clock, as if they never jumped
+	clock.Location = time.UTC
 	local := after.In(loc)
 	at := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), 0, time.UTC)
 	var best time.Time
@@ -127,8 +118,6 @@ func nextCron(sched cron.Schedule, after time.Time, loc *time.Location) time.Tim
 	return best
 }
 
-// onClock is the first moment at which the clock in loc shows n, or, when the
-// clock jumps over n, the moment as long after the jump as n is in the gap.
 func onClock(n time.Time, loc *time.Location) time.Time {
 	_, before := n.Add(-24 * time.Hour).In(loc).Zone()
 	_, later := n.Add(24 * time.Hour).In(loc).Zone()
@@ -141,7 +130,6 @@ func onClock(n time.Time, loc *time.Location) time.Time {
 	return n.Add(-time.Duration(before) * time.Second)
 }
 
-// Human describes a schedule in plain words, e.g. "Every 4 hours".
 func Human(s domain.Schedule) string {
 	switch s.Type {
 	case domain.ScheduleInterval:
@@ -164,7 +152,6 @@ func Human(s domain.Schedule) string {
 	return ""
 }
 
-// units is a duration in the largest unit that fits evenly.
 func units(d time.Duration) (n int, unit string) {
 	switch {
 	case d%(24*time.Hour) == 0:
@@ -177,7 +164,6 @@ func units(d time.Duration) (n int, unit string) {
 	return int(d / time.Second), "second"
 }
 
-// count is "1 hour", "2 hours".
 func count(n int, unit string) string {
 	if n == 1 {
 		return "1 " + unit
@@ -185,7 +171,6 @@ func count(n int, unit string) string {
 	return strconv.Itoa(n) + " " + unit + "s"
 }
 
-// every is what follows "Every": "hour", "2 hours".
 func every(n int, unit string) string {
 	if n == 1 {
 		return unit
@@ -195,7 +180,6 @@ func every(n int, unit string) string {
 
 var weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 
-// humanCron handles the common shapes and returns "" for the rest.
 func humanCron(expr string) string {
 	switch strings.TrimSpace(expr) {
 	case "@hourly":
@@ -217,7 +201,6 @@ func humanCron(expr string) string {
 	if mon != "*" {
 		return ""
 	}
-	// Every N minutes / hours.
 	if strings.HasPrefix(min, "*/") && hour == "*" && dom == "*" && dow == "*" {
 		if n, err := strconv.Atoi(min[2:]); err == nil {
 			return "Every " + every(n, "minute")
@@ -243,7 +226,6 @@ func humanCron(expr string) string {
 	}
 	h, errH := strconv.Atoi(hour)
 	if errH != nil {
-		// List of hours, e.g. 8,12,18.
 		if dom == "*" && dow == "*" && strings.Contains(hour, ",") {
 			var times []string
 			for _, p := range strings.Split(hour, ",") {

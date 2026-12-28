@@ -7,17 +7,10 @@ import (
 	"unicode/utf8"
 )
 
-// Visible writes out what a text hides from the eye: characters that turn the
-// direction of the line around, that have no width, or that move the cursor.
-// A person who allows a command must see the same command that will run.
 func Visible(s string) string {
 	return Unhide(s, func(_, r rune) string { return fmt.Sprintf("\\u{%04X}", r) })
 }
 
-// Unhide puts something else in the place of each character that does not
-// show. put also gets the character before it that stayed. What an emoji is
-// made of stays, but no more than that: many such signs in a row could carry a
-// text that nobody sees.
 func Unhide(s string, put func(last, r rune) string) string {
 	var b strings.Builder
 	var last rune
@@ -47,8 +40,6 @@ func hides(r rune) bool {
 	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Co, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
-// inEmoji says whether r is a part of an emoji: the choice between a picture
-// and a letter after a sign that has both, or the joiner of two pictures.
 func inEmoji(last, r, next rune) bool {
 	switch r {
 	case 0xFE0E, 0xFE0F:

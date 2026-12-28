@@ -1,8 +1,6 @@
 #if os(macOS)
 import SwiftUI
 
-/// The bots and groups in the Mac sidebar: pins as tiles, sections, the rest, and
-/// the fold for hidden ones.
 struct SidebarChats: View {
     @Binding var pinColumns: Int
     @Environment(AppModel.self) private var app
@@ -11,7 +9,6 @@ struct SidebarChats: View {
     var body: some View {
         let layout = app.chatLayout
         let numbers = app.showsChatNumbers ? Dictionary(uniqueKeysWithValues: layout.visible.prefix(9).enumerated().map { ($1.id, $0 + 1) }) : [:]
-        // An empty rest says nothing when other parts have rows.
         let parts = layout.parts.filter { $0.kind != .rest || !$0.entries.isEmpty || layout.parts.count == 1 || app.chatPrefs.unreadOnly }
         ForEach(parts) { part in
             Section {
@@ -48,7 +45,6 @@ struct SidebarChats: View {
         }
     }
 
-    /// Unread only, and new. On the first title of the list.
     @ViewBuilder private var listButtons: some View {
         let on = app.chatPrefs.unreadOnly
         Button { app.perform(.unreadOnly) } label: {
@@ -85,7 +81,6 @@ struct SidebarChats: View {
     }
 }
 
-/// The row while its name is typed: ↩ saves, esc leaves it as it was.
 private struct ChatRenameRow: View {
     var entry: ChatEntry
 
@@ -97,13 +92,11 @@ private struct ChatRenameRow: View {
             }
             ChatRenameField(entry: entry, font: .acornBody.weight(.semibold))
         }
-        // As high as the row it stands for, so the others stay where they are.
         .frame(minHeight: textScaled(34.5))
         .padding(.vertical, 3)
     }
 }
 
-/// The tile of a pin while its name is typed.
 struct ChatRenameTile: View {
     var entry: ChatEntry
 

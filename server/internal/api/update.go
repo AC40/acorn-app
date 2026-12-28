@@ -6,8 +6,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// Updates of the server from the app.
-
 func (s *Server) updateRoutes() {
 	s.device("GET /api/update", s.getUpdate)
 	s.device("POST /api/update/check", s.checkUpdate)
@@ -30,7 +28,6 @@ func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) startUpdate(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		// WhenIdle waits until no bot works.
 		WhenIdle bool `json:"whenIdle"`
 	}
 	if err := decode(r, &in); err != nil {
@@ -50,7 +47,6 @@ func (s *Server) cancelUpdate(w http.ResponseWriter, r *http.Request) error {
 	return s.getUpdate(w, r)
 }
 
-// putUpdate turns updates at night, and nightly versions, on or off.
 func (s *Server) putUpdate(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Auto      *bool `json:"auto"`

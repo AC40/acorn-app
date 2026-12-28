@@ -5,25 +5,16 @@ import (
 	"time"
 )
 
-// Memory is what a trigger remembers between two checks, so that each event
-// counts once, also after a restart. It is kept as JSON.
 type Memory struct {
-	// Since is the first check. What happened before it is old.
 	Since time.Time `json:"since"`
-	// Keys of the events seen, the newest last.
-	Keys []string `json:"keys,omitempty"`
+	Keys  []string  `json:"keys,omitempty"`
 }
 
 const (
-	// maxKeys is well above what one check can bring (a few hundred), so a
-	// key is not forgotten while its event is still in a list.
 	maxKeys = 3000
-	// skew is how far the clock of an app may be behind ours.
-	skew = 2 * time.Minute
+	skew    = 2 * time.Minute
 )
 
-// Take returns the events that are new and remembers them. The first call
-// returns none: a new trigger does not run for the past.
 func (m *Memory) Take(events []Event, now time.Time) []Event {
 	first := m.Since.IsZero()
 	if first {
@@ -44,14 +35,32 @@ func (m *Memory) Take(events []Event, now time.Time) []Event {
 		switch {
 		case first:
 		case !e.At.IsZero() && e.At.Before(m.Since.Add(-skew)):
-			// An old thing that came back into a list.
 		case e.After != "" && !slices.Contains(m.Keys[:before], e.After):
 		default:
 			out = append(out, e)
 		}
 	}
-	if n := len(m.Keys) - maxKeys; n > 0 {
-		m.Keys = slices.Clone(m.Keys[n:])
-	}
+	m.forgetOldest(events)
 	return out
+}
+
+func (m *Memory) forgetOldest(stillListed []Event) {
+	n := len(m.Keys) - maxKeys
+	if n <= 0 {
+		return
+	}
+	listed := map[string]bool{}
+	for _, e := range stillListed {
+		listed[e.Key] = true
+		for _, k := range e.Alt {
+			listed[k] = true
+		}
+	}
+	m.Keys = slices.DeleteFunc(slices.Clone(m.Keys), func(k string) bool {
+		if n <= 0 || listed[k] {
+			return false
+		}
+		n--
+		return true
+	})
 }

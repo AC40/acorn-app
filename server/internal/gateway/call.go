@@ -19,7 +19,6 @@ import (
 
 const notAvailable = "This connection is not available to you anymore."
 
-// CallTool implements mcpx.Backend: approval, secrets, call, scrub, fence.
 func (s *Service) CallTool(ctx context.Context, connID string, call mcpx.ToolCall) (*mcp.CallToolResult, error) {
 	c, err := s.hooks.Lookup(ctx, call.Session.BotID, connID)
 	if err != nil {
@@ -33,7 +32,6 @@ func (s *Service) CallTool(ctx context.Context, connID string, call mcpx.ToolCal
 	return s.call(ctx, in, c), nil
 }
 
-// call runs one tool call through the whole pipeline.
 func (s *Service) call(ctx context.Context, in ApprovalInput, c domain.Connection) *mcp.CallToolResult {
 	u, _, err := s.ready(ctx, in, c)
 	if err != nil {
@@ -50,12 +48,9 @@ func (s *Service) call(ctx context.Context, in ApprovalInput, c domain.Connectio
 	}
 	in.Annotations = mcpx.AnnotationsFromMCP(def.Annotations)
 
-	// The bot's placeholders are still in the arguments here.
 	if ok, denial := s.hooks.Approve(ctx, in); !ok {
 		return mcpx.ErrorResult(denial)
 	}
-	// The answer can take hours. Meanwhile the session may have ended, and
-	// the connection may have been changed or taken away from the bot.
 	if c, err = s.hooks.Lookup(ctx, in.BotID, c.ID); err != nil {
 		return mcpx.ErrorResult(notAvailable)
 	}
@@ -64,8 +59,6 @@ func (s *Service) call(ctx context.Context, in ApprovalInput, c domain.Connectio
 		return s.notWorking(ctx, in, err)
 	}
 
-	// What must not come back: what the bot may use, what the connection
-	// itself uses, and what goes into this call.
 	hide, err := s.hooks.BotSecrets(ctx, in.BotID)
 	if err != nil {
 		s.log.Error("a call was not made: the secrets of the bot cannot be read", "bot", in.BotID, "error", err)
@@ -77,8 +70,7 @@ func (s *Service) call(ctx context.Context, in ApprovalInput, c domain.Connectio
 	}
 
 	res, err := u.call(ctx, ses, in.Tool, args)
-	if errors.Is(err, errUnauthorized) {
-		// Connect again, with a new token or after a new sign-in, and repeat.
+	if errors.Is(err, errRefusedBeforeRunning) {
 		u.end(ses)
 		if u, ses, err = s.ready(ctx, in, c); err != nil {
 			return s.notWorking(ctx, in, err)
@@ -97,9 +89,6 @@ func (s *Service) call(ctx context.Context, in ApprovalInput, c domain.Connectio
 	return s.fence(ctx, in, scrubResult(vault.NewScrubber(hide), res))
 }
 
-// notWorking tells the bot why there is no session. The message can hold
-// words of the server or its program; only the ones about the sign-in are
-// always Acorn's own.
 func (s *Service) notWorking(ctx context.Context, in ApprovalInput, err error) *mcp.CallToolResult {
 	if errors.Is(err, ErrNotFound) {
 		return mcpx.ErrorResult(notAvailable)
@@ -112,8 +101,6 @@ func (s *Service) notWorking(ctx context.Context, in ApprovalInput, err error) *
 	return res
 }
 
-// fillIn puts the secrets into the arguments, just before the call. problem
-// is what the bot is told when that is not possible.
 func (s *Service) fillIn(ctx context.Context, in ApprovalInput) (args json.RawMessage, used map[string]string, problem string) {
 	used = map[string]string{}
 	args, err := vault.ExpandJSON(ctx, in.Args, func(ctx context.Context, name string) (string, error) {
@@ -129,11 +116,9 @@ func (s *Service) fillIn(ctx context.Context, in ApprovalInput) (args json.RawMe
 	return args, used, ""
 }
 
-// fence marks a result as text of other people: a connection reads pages,
-// mails and tickets that anybody can have written.
 func (s *Service) fence(ctx context.Context, in ApprovalInput, res *mcp.CallToolResult) *mcp.CallToolResult {
 	if noWait(ctx) {
-		return res // a watch compares the plain text with the last one
+		return res
 	}
 	inside := res.Content
 	if len(inside) == 0 {

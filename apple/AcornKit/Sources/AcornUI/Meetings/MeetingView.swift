@@ -2,10 +2,8 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// One meeting: live while it goes on, then its notes, the sound and every word.
 public struct MeetingView: View {
     var meetingId: String
-    /// Full screen on the iPhone, opened from a card or a link: Done instead of Back.
     var standalone: Bool
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -18,7 +16,6 @@ public struct MeetingView: View {
     @State private var playerHeight: CGFloat = 0
     @State private var exporting = false
     @State private var rewrites = false
-    /// The keyboard is up: the player would stand on the words that are written.
     @State private var typing = false
 
     enum Part: String, CaseIterable {
@@ -26,7 +23,6 @@ public struct MeetingView: View {
         var title: String { self == .notes ? String(localized: "Notes") : String(localized: "Transcript") }
     }
 
-    /// Notes and transcript side by side need this much.
     private static let bothFit: CGFloat = 960
 
     public init(meetingId: String, standalone: Bool = false) {
@@ -49,7 +45,6 @@ public struct MeetingView: View {
         .background(AcornColor.page)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: meetingId) { await load() }
-        // New notes: the list has no Markdown, so read them.
         .onChange(of: meeting?.notes.updatedAt) { if let m = meeting, m.notes.state == .ready, store.meetings.isStale(m) { Task { await load() } } }
         .onChange(of: store.meetings.deleted.contains(meetingId), initial: true) { _, now in gone = now }
         .onChange(of: app.meetingTarget, initial: true) { _, t in
@@ -74,8 +69,6 @@ public struct MeetingView: View {
         #endif
         .accessibilityIdentifier("meeting.view")
     }
-
-    // MARK: Bar
 
     private var showsParts: Bool { meeting != nil && !gone && !isLive && !sideBySide }
 
@@ -104,7 +97,6 @@ public struct MeetingView: View {
                 Button { goBack() } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                        // The parts stand in the middle; a narrow page has no room beside them.
                         if !showsParts || width >= 400 * TextScale.current { Text(backLabel.replacingOccurrences(of: "Back to ", with: "")).font(.acornCallout).lineLimit(1) }
                     }
                     .padding(.vertical, 4).padding(.trailing, 6).contentShape(Rectangle())
@@ -120,8 +112,6 @@ public struct MeetingView: View {
         .frame(minHeight: 44)
     }
     #endif
-
-    // MARK: Content
 
     @ViewBuilder private var content: some View {
         if gone {
@@ -139,7 +129,6 @@ public struct MeetingView: View {
                             transcript(meeting, lines).frame(maxWidth: .infinity)
                         }
                     } else {
-                        // Both stay: a part keeps its place while the other shows.
                         ZStack {
                             notes(meeting).opacity(part == .notes ? 1 : 0).allowsHitTesting(part == .notes).accessibilityHidden(part != .notes)
                             transcript(meeting, lines).opacity(part == .transcript ? 1 : 0).allowsHitTesting(part == .transcript).accessibilityHidden(part != .transcript)
@@ -169,7 +158,6 @@ public struct MeetingView: View {
         }
     }
 
-    /// What floats over the end of both columns: the player, or the recording on its way.
     private var bottom: CGFloat { meeting?.audio != nil || app.recordings.job(meeting: meetingId) != nil ? playerHeight : 0 }
 
     private func notes(_ m: Meeting) -> some View { MeetingNotesView(meeting: m, bottom: bottom, problem: error, retry: { Task { await load() } }) { show($0) } }
@@ -193,8 +181,6 @@ public struct MeetingView: View {
             if e.status == 404 { gone = true } else if e.code != "cancelled" { self.error = e }
         }
     }
-
-    // MARK: Menu
 
     private var menu: some View {
         Menu {
@@ -253,7 +239,6 @@ public struct MeetingView: View {
         }
     }
 
-    /// "[1:04] Ada: Good morning", one line each.
     static func text(_ lines: [MeetingSegment], _ m: Meeting) -> String {
         lines.map { "[\(MeetingTime.clock(ms: $0.startMs))] \(m.speaker($0.speakerId)?.shownName ?? String(localized: "Speaker")): \($0.text)" }.joined(separator: "\n")
     }
@@ -268,7 +253,7 @@ public struct MeetingView: View {
         Task {
             do {
                 let file = try await FileExport.temporaryFile(store.api.exportMeeting(m.id, format), name: "\(fileName).\(format.rawValue)")
-                exporting = false // the panel may stay open for long
+                exporting = false
                 try await FileExport.saveOrShare(file)
             } catch {
                 exporting = false
@@ -302,9 +287,6 @@ public struct MeetingView: View {
     }
 }
 
-// MARK: - While it goes on
-
-/// The call itself: how far the bot is, the time, the words as they come.
 private struct LivePage: View {
     var meeting: Meeting
     var lines: MeetingLines
@@ -321,7 +303,6 @@ private struct LivePage: View {
     var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
-                // The head alone can be higher than the screen.
                 ScrollView {
                     VStack(spacing: 0) { head }
                     MeetingTranscriptView(meeting: meeting, lines: lines, target: $target).containerRelativeFrame(.vertical) { h, _ in h * 0.8 }
@@ -376,7 +357,6 @@ private struct LivePage: View {
     }
 }
 
-/// In the player's place while the sound is still on this device.
 private struct SoundOnItsWay: View {
     var job: RecordingJob
     var body: some View {
@@ -393,13 +373,11 @@ private struct SoundOnItsWay: View {
     }
 }
 
-/// A link or a card leads to a meeting that was deleted: say so, and show the way back.
 struct DeletedMeetingView: View {
     var meetingId: String
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
 
-    /// The server keeps deleted things for 30 days; nil until its list is read.
     private var kept: Bool? { store.deletedThings.map { $0.contains { $0.kind == .meeting && $0.id == meetingId } } }
 
     var body: some View {

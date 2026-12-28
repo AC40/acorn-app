@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The order of the files. Folders always come first.
 enum FileOrder: String, CaseIterable, Sendable {
     case name, date, size, kind
 
@@ -13,7 +12,6 @@ enum FileOrder: String, CaseIterable, Sendable {
         }
     }
 
-    /// The direction one expects: A first, but the newest and largest first.
     var startsReversed: Bool { self == .date || self == .size }
 
     func directionTitle(reversed: Bool) -> String {
@@ -25,12 +23,10 @@ enum FileOrder: String, CaseIterable, Sendable {
     }
 }
 
-/// How the files are listed; kept on this device.
 struct FileListing: Equatable, Sendable, RawRepresentable {
     static let key = "files.listing"
     var order = FileOrder.name
     var reversed = false
-    /// Search also reads the text in the files.
     var searchesText = true
 
     init() {}
@@ -57,7 +53,6 @@ struct FileListing: Equatable, Sendable, RawRepresentable {
             switch order {
             case .name: r = byName
             case .date: r = (a.modifiedAt ?? .distantPast).compare(b.modifiedAt ?? .distantPast)
-            // A folder has no size of its own.
             case .size: r = a.isDir ? .orderedSame : a.size == b.size ? .orderedSame : a.size < b.size ? .orderedAscending : .orderedDescending
             case .kind: r = a.fileExtension.localizedStandardCompare(b.fileExtension)
             }
@@ -67,7 +62,6 @@ struct FileListing: Equatable, Sendable, RawRepresentable {
     }
 }
 
-/// Which files are shown.
 enum FileKind: String, CaseIterable, Sendable {
     case documents, images, tables, code, media, archives
 
@@ -104,8 +98,6 @@ enum FileKind: String, CaseIterable, Sendable {
         }
     }
 
-    /// By the ending of the name; only a name without a known one is judged by
-    /// its type, which is often wrong (".ts" is a kind of video there).
     init?(name: String, mime: String) {
         let ending = name.fileExtension
         if let known = Self.allCases.first(where: { $0.extensions.contains(ending) }) { self = known }
@@ -115,7 +107,6 @@ enum FileKind: String, CaseIterable, Sendable {
         else { return nil }
     }
 
-    /// Of audio and video: whether there is nothing to see.
     static func isSound(name: String, mime: String) -> Bool {
         mime.hasPrefix("audio/") || ["mp3", "m4a", "wav", "aac", "flac", "ogg", "opus"].contains(name.fileExtension)
     }
@@ -124,9 +115,7 @@ enum FileKind: String, CaseIterable, Sendable {
 }
 
 extension String {
-    /// The ending of a file's name: "pdf".
     var fileExtension: String { (self as NSString).pathExtension.lowercased() }
-    /// Of a path in Files: "/reports" for "/reports/2026", "/" at the top.
     var folderAbove: String {
         let f = (self as NSString).deletingLastPathComponent
         return f.isEmpty ? "/" : f
@@ -135,11 +124,9 @@ extension String {
 
 extension FileEntry {
     var fileExtension: String { name.fileExtension }
-    /// The folder it is in: "/reports/2026".
     var folder: String { path.folderAbove }
 }
 
-/// The search field with the filter and the order next to it.
 struct FileFindBar: View {
     @Binding var query: String
     @Binding var listing: FileListing
@@ -182,7 +169,6 @@ struct FileFindBar: View {
     }
 }
 
-/// The menu that shows only some files.
 struct FileKindItems: View {
     @Binding var kind: FileKind?
     @Binding var listing: FileListing
@@ -198,7 +184,6 @@ struct FileKindItems: View {
     }
 }
 
-/// The menu for the order of the files.
 struct FileOrderItems: View {
     @Binding var listing: FileListing
 
@@ -216,7 +201,6 @@ struct FileOrderItems: View {
     }
 }
 
-/// A line of text that a search found, with the words marked.
 struct FileSnippet: View {
     var hit: FileHit
     var query: String

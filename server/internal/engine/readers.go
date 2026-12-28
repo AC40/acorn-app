@@ -12,10 +12,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Readers lists the bots that see what the calling session writes, the
-// caller first: the members of a group, the owner of a task and whoever asked
-// for it, the bot whose message is being answered. Tools with data that only
-// some bots may see (mail accounts) must stay inside this circle.
 func (e *Engine) Readers(ctx context.Context, call tools.Call) ([]string, error) {
 	out := []string{call.BotID}
 	add := func(ids ...string) {
@@ -69,7 +65,6 @@ func (e *Engine) Readers(ctx context.Context, call tools.Call) ([]string, error)
 	return out, nil
 }
 
-// behind lists the bots that wait for what comes of a message of another bot.
 func (e *Engine) behind(ctx context.Context, itemID string) ([]string, error) {
 	it, err := e.Store.Item(ctx, itemID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -85,11 +80,9 @@ func (e *Engine) behind(ctx context.Context, itemID string) ([]string, error) {
 	if d.ReplyToItemID == nil {
 		return append([]string{d.FromBotID}, d.Behind...), nil
 	}
-	// An answer to a question of this bot: the bot that answered waits for
-	// nothing, but the question may have been asked for others.
 	q, err := e.Store.Item(ctx, *d.ReplyToItemID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && q.Kind != domain.KindBotMessage {
-		return []string{d.FromBotID}, nil // not known: the careful side
+		return []string{d.FromBotID}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -101,9 +94,6 @@ func (e *Engine) behind(ctx context.Context, itemID string) ([]string, error) {
 	return asked.Behind, nil
 }
 
-// readersBehind lists who reads along in the session that sends a message,
-// without the sender. When that cannot be found out, the message must not go:
-// the receiver would take the conversation for a private one.
 func (e *Engine) readersBehind(ctx context.Context, fromBotID string) ([]string, error) {
 	call := tools.CallOf(ctx)
 	if call.BotID != fromBotID {

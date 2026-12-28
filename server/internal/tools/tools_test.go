@@ -23,14 +23,11 @@ func TestJoin(t *testing.T) {
 	if err != nil || len(ts) != 3 || ts[0].Name != "a" || ts[2].Name != "c" {
 		t.Errorf("got %+v %v", ts, err)
 	}
-	// Half a tool set would look like tools that were taken away.
 	if ts, err := Join(a, broken{}).ToolsFor(ctx, "bot"); err == nil || ts != nil {
 		t.Errorf("got %+v %v", ts, err)
 	}
 }
 
-// The key of a session decides where a tool acts, so no two kinds of session
-// may have the same one.
 func TestSessionKeys(t *testing.T) {
 	seen := map[string]string{}
 	for what, s := range map[string]domain.Session{
@@ -47,7 +44,6 @@ func TestSessionKeys(t *testing.T) {
 			t.Errorf("%s and %s are both %q", what, other, key)
 		}
 		seen[key] = what
-		// The answers beside a turn are no side chat that somebody opened.
 		if (s.SideID() != "") != (s.Kind == domain.SessionSide) {
 			t.Errorf("the side chat of %s is %q", what, s.SideID())
 		}

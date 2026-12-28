@@ -1,8 +1,6 @@
 import SwiftUI
 
 extension View {
-    /// The head of a long table goes along when the page scrolls, by `travel`
-    /// at most: the way to the last row.
     func staysOnTop(travel: CGFloat) -> some View { modifier(StaysOnTop(travel: travel)) }
 }
 
@@ -16,7 +14,6 @@ private struct StaysOnTop: ViewModifier {
             // Only while it lies over rows; before, it is part of the page.
             // In here the place counts after the move: at the top it is 0.
             .background {
-                // Twice: in the glass theme one layer lets a little through.
                 AcornColor.raised.background(AcornColor.raised)
                     .overlay(alignment: .bottom) { Divider() }
                     .visualEffect { c, g in c.opacity(g.frame(in: .scrollView(axis: .vertical)).minY < 0.5 ? 1 : 0) }

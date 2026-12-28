@@ -25,7 +25,6 @@ extension ChannelState {
 extension Channel {
     var symbol: String { kind == .telegram ? "paperplane.fill" : kind == .slack ? "number" : "envelope.fill" }
     var tint: Color { kind == .telegram ? AcornColor.sky : kind == .slack ? AcornColor.plum : AcornColor.amber }
-    /// The line under the name: who is linked, or which mailbox is read.
     var detail: String {
         switch kind {
         case .telegram:
@@ -43,8 +42,6 @@ extension Channel {
     }
 }
 
-/// Settings › Channels: talk to bots from Telegram and Slack, and let them read mail
-/// sent to them.
 public struct ChannelsView: View {
     @Environment(AcornStore.self) private var store
     @State private var addingTelegram = false
@@ -53,7 +50,6 @@ public struct ChannelsView: View {
 
     struct EmailSheetRequest: Identifiable {
         var channel: Channel?
-        /// A new channel over the API of Zoho, for a mailbox without IMAP.
         var zoho = false
         var id: String { channel?.id ?? (zoho ? "zoho" : "new") }
     }
@@ -105,8 +101,6 @@ public struct ChannelsView: View {
             .accessibilityIdentifier("channels.addEmail")
     }
 }
-
-// MARK: - Card
 
 struct ChannelCard: View {
     var channelId: String
@@ -213,7 +207,6 @@ struct ChannelCard: View {
                 Button("Sign In Again…") { signingIn = true }
                     .buttonStyle(.acornPrimary(small: true))
             }
-            // A test message needs a chat to go to.
             if !c.isChat || c.hasChat {
                 Button(c.isChat ? "Send Test" : "Check Now") { test(c) }
                     .buttonStyle(.acornSecondary(small: true))
@@ -261,8 +254,6 @@ struct ChannelCard: View {
         withAnimation(Motion.expand) { error = e; result = nil }
     }
 }
-
-// MARK: - Email rows
 
 struct EmailCardRows: View {
     var channel: Channel
@@ -337,7 +328,6 @@ struct EmailCardRows: View {
 }
 
 extension EmailInfo {
-    /// When the mailbox was last checked.
     func status(_ c: Channel) -> String {
         guard let at = c.status.checkedAt else { return String(localized: "Not checked yet") }
         return String(localized: "Last checked \(at.formatted(.relative(presentation: .named)))")
@@ -354,16 +344,12 @@ enum PollChoice {
     }
 }
 
-// MARK: - Add or edit email
-
-/// The form for the API of Zoho Mail. Every other mailbox: MailChannelSheet.
 struct EmailSetupSheet: View {
     var channel: Channel?
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     @State private var botId = ""
-    /// Nil for one this app does not know; it stays as it is then.
     @State private var dataCenter: ZohoDataCenter? = .eu
     @State private var clientId = ""
     @State private var secretFromVault = false
@@ -521,7 +507,6 @@ struct EmailSetupSheet: View {
     }
 }
 
-/// Email: a new Zoho code when the old sign-in stopped working.
 struct ZohoSignInSheet: View {
     var channel: Channel
     @Environment(AcornStore.self) private var store

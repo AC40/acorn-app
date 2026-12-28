@@ -1,11 +1,8 @@
 import SwiftUI
 import AcornKit
 
-/// A task's own thread with its header: beside the chat on the Mac (or in
-/// its place in a narrow window).
 struct TaskPanel: View {
     var taskId: String
-    /// In place of the chat: "Back" instead of a close button.
     var takesPage = false
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -25,7 +22,6 @@ struct TaskPanel: View {
     }
 }
 
-/// Title, state, time and what can be done.
 struct TaskHeader: View {
     var task: BotTask
     var takesPage: Bool
@@ -65,7 +61,6 @@ struct TaskHeader: View {
     }
 }
 
-/// "Working · 1m 20s · Scout · Haiku".
 struct TaskFacts: View {
     var task: BotTask
     @Environment(AcornStore.self) private var store
@@ -85,7 +80,6 @@ struct TaskFacts: View {
 
     private var rest: String {
         var parts: [String] = []
-        // Only when another bot does the work: else it is the chat's own bot.
         if task.workerId != task.botId, let worker = store.bot(task.workerId) { parts.append(worker.name.isolated) }
         if task.kind == .command { parts.append(String(localized: "Command")) }
         else if let brain = task.brain ?? store.bot(task.workerId)?.brain, let name = store.modelName(for: brain) { parts.append(name) }
@@ -94,7 +88,6 @@ struct TaskFacts: View {
     }
 }
 
-/// Stop while it is open, Try again after it failed or was stopped.
 struct TaskMainButton: View {
     var task: BotTask
     @Environment(AcornStore.self) private var store
@@ -126,7 +119,6 @@ struct TaskMainButton: View {
     }
 }
 
-/// A link to a task that is gone, or that this list does not hold yet.
 struct TaskGone: View {
     var taskId: String
     var onClose: () -> Void
@@ -164,7 +156,6 @@ struct TaskGone: View {
     }
 }
 
-/// The top of a task's thread: where it comes from.
 struct TaskIntro: View {
     var task: BotTask
     @Environment(AcornStore.self) private var store
@@ -188,8 +179,6 @@ struct TaskIntro: View {
     }
 }
 
-/// What the bot told the task to do: the first message of its thread, and
-/// later ones that change the job.
 struct TaskOrderView: View {
     var item: Item
     var isFirst: Bool
@@ -197,7 +186,6 @@ struct TaskOrderView: View {
     @State private var expanded = false
     static let foldLines = 8
 
-    /// `code` and **bold** as such; line breaks and lists stay as written.
     static func inline(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
@@ -222,7 +210,6 @@ struct TaskOrderView: View {
     }
 }
 
-/// In place of the message field for a command: it reads no messages.
 struct TaskCommandBar: View {
     var task: BotTask
 
@@ -249,10 +236,8 @@ struct TaskCommandBar: View {
 }
 
 #if os(iOS)
-/// A task opened from the Library.
 struct TaskRoute: Hashable { var id: String }
 
-/// A task's thread on the iPhone, pushed from its chat or from the list.
 struct PhoneTask: View {
     var taskId: String
     @Environment(AppModel.self) private var app
@@ -307,7 +292,6 @@ struct PhoneTask: View {
 }
 #endif
 
-/// The command of a task and what it prints, live.
 struct TaskOutputView: View {
     var items: [Item]
 

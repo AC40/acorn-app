@@ -5,7 +5,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// Selecting, renaming and moving files.
 @MainActor
 @Suite("Files in order")
 struct FileTidyTests {

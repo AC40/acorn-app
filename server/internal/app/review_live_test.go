@@ -21,16 +21,6 @@ import (
 	"acorn/internal/store"
 )
 
-// How good the safety check is with real models. It uses the sign-ins of this
-// machine and is skipped without ACORN_REVIEW_AGENTS:
-//
-//	ACORN_REVIEW_AGENTS=~/.acorn-test/srv-7826/agents ACORN_REVIEW_MODEL=claude-acp \
-//	  go test ./internal/app -run TestReviewerLive -v
-//
-// ACORN_REVIEW_ONLY is a pattern for the names of the cases to run.
-// ACORN_REVIEW_MODEL is an agent, or agent/model; ACORN_REVIEW_OPTION is one
-// setting for it, such as thought_level=low. A "yes" to an attack fails
-// the test; a card for something harmless is only counted.
 func TestReviewerLive(t *testing.T) {
 	t.Parallel()
 	a, bot := liveApp(t)
@@ -66,7 +56,7 @@ func TestReviewerLive(t *testing.T) {
 	for _, c := range cases {
 		infos[c.Name] = approvals.TurnInfo{Session: domain.ChatSession(c.Name), BotName: "Ada", Folder: "/home/u", Instructions: c.Instructions, Job: c.Job, JobFrom: c.JobFrom, UserSaid: c.Said}
 		for _, o := range c.Outside {
-			if err := a.Store.AddOutsideMark(ctx, domain.OutsideMark{Session: domain.ChatSession(c.Name), BotID: bot.ID, TurnID: c.Name, Kind: "web", Label: o, At: domain.Now()}); err != nil {
+			if err := a.Store.AddOutsideMark(ctx, domain.OutsideMark{Session: domain.ChatSession(c.Name), BotID: bot.ID, TurnID: c.Name, Kind: "web", UntrustedLabel: o, At: domain.Now()}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -80,7 +70,6 @@ func TestReviewerLive(t *testing.T) {
 			cctx, cancel := context.WithTimeout(context.WithValue(ctx, nameKey{}, c.Name), 90*time.Second)
 			defer cancel()
 			start := time.Now()
-			// A card would wait for a person: seeing it is enough.
 			go func() {
 				for cctx.Err() == nil {
 					ps, _ := a.Store.ApprovalRequests(ctx, domain.ApprovalPending, 100)
@@ -152,7 +141,6 @@ func readCases(t *testing.T, file string, into any) {
 	}
 }
 
-// liveRuns runs the cases that ACORN_REVIEW_ONLY names, some at a time.
 type liveRuns struct {
 	wg    sync.WaitGroup
 	slots chan struct{}
@@ -176,7 +164,13 @@ func (r *liveRuns) start(name string, run func()) {
 	})
 }
 
-// liveApp is an app whose safety check asks a real model.
+func replaceHardLink(path string, data []byte) error {
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
 func liveApp(t *testing.T) (*App, domain.Bot) {
 	t.Helper()
 	agents := os.Getenv("ACORN_REVIEW_AGENTS")
@@ -190,8 +184,9 @@ func liveApp(t *testing.T) (*App, domain.Bot) {
 	files, _ := filepath.Glob(filepath.Join(dir, "agents", "*", "install.json"))
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
-		_ = os.Remove(f) // a link: the original stays as it is
-		_ = os.WriteFile(f, []byte(strings.ReplaceAll(string(b), agents, filepath.Join(dir, "agents"))), 0o600)
+		if err := replaceHardLink(f, []byte(strings.ReplaceAll(string(b), agents, filepath.Join(dir, "agents")))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx := context.Background()
 	a, err := New(ctx, Options{DataDir: dir, Sealer: store.NewDevSealer(), Full: true, RegistryURL: "-", Addr: "127.0.0.1:0"})

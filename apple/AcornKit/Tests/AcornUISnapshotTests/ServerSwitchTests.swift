@@ -6,7 +6,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// The Mac's window while the user changes from one server to another.
 @MainActor
 @Suite("Changing the server", .serialized, .timeLimit(.minutes(3)))
 struct ServerSwitchTests {
@@ -14,7 +13,6 @@ struct ServerSwitchTests {
         ServerAccount(serverURL: URL(string: "http://\(name)-\(UUID().uuidString.lowercased()).example:7777")!, token: name, deviceId: "d", serverName: name)
     }
 
-    /// Where the window keeps its pages.
     private func stage(in v: NSView) -> PageStage.Floor? {
         if let floor = v as? PageStage.Floor { return floor }
         return v.subviews.lazy.compactMap { stage(in: $0) }.first

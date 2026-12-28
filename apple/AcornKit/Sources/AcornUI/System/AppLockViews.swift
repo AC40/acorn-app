@@ -1,15 +1,11 @@
 import AcornKit
 import SwiftUI
 
-/// Over everything while Acorn is locked. No names, no numbers.
 public struct AppLockScreen: View {
     var lock: AppLock
-    /// Only a cover for the app switcher: no button.
     var isCover: Bool
-    /// In the menu bar's small window.
     var isSmall: Bool
 
-    /// In the share sheet, which starts over after the unlocking and asks itself.
     var onUnlock: (() async -> Void)?
 
     public init(lock: AppLock, isCover: Bool = false, isSmall: Bool = false, onUnlock: (() async -> Void)? = nil) {
@@ -28,12 +24,10 @@ public struct AppLockScreen: View {
             }
         }
         #if os(macOS)
-        // It lies over the title bar: the window can still be moved.
         .gesture(WindowDragGesture())
         #endif
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("lock.screen")
-        // Asks as soon as it is up, as the system's own locked apps do.
         .task(id: lock.isLocked) { if !isCover, !isSmall, onUnlock == nil { await lock.unlockIfWanted() } }
     }
 
@@ -64,7 +58,6 @@ public struct AppLockScreen: View {
     }
 }
 
-/// Settings › App Lock.
 struct AppLockSettingsView: View {
     @Environment(AppModel.self) private var app
 
@@ -80,7 +73,6 @@ struct AppLockSettingsForm: View {
     @State private var problem: String?
     @State private var busy = false
 
-    /// The iPhone's page has this name in its bar already.
     #if os(iOS)
     private static let title: String? = nil
     #else
@@ -97,13 +89,11 @@ struct AppLockSettingsForm: View {
             SettingsGroup(Self.title, footer: footer(kind)) {
                 SettingsRow(title: kind == .none || kind == .passcode ? String(localized: "Lock Acorn") : String(localized: "Lock with \(kind.title)"),
                             subtitle: kind == .none ? String(localized: "Set up a \(AuthKind.code.insideSentence) on this \(AuthKind.device) first.") : nil) {
-                    // Changes only after the check: the switch shows what is, not what was tapped.
                     Toggle("Lock Acorn", isOn: Binding(get: { lock.settings.isOn }, set: { on in run { () async throws(AppLock.ChangeError) in try await lock.setOn(on) } }))
                         .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                         .disabled(busy || (kind == .none && !lock.settings.isOn))
                         .accessibilityIdentifier("settings.lock.on")
                 }
-                // Its title names what this device has; search always says "Lock Acorn".
                 .settingsMark(String(localized: "Lock Acorn"))
                 if lock.settings.isOn {
                     VStack(spacing: 0) {

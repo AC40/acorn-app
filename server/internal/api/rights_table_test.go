@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// A new event says who may see it before it can go out to limited devices.
 func TestEveryEventHasRights(t *testing.T) {
 	f, err := parser.ParseFile(token.NewFileSet(), "../events/bus.go", nil, 0)
 	if err != nil {
@@ -50,13 +49,10 @@ func TestRouteTable(t *testing.T) {
 	}
 }
 
-// UnsortedRoutes are the device routes that are missing in the table.
 func (s *Server) UnsortedRoutes() []string {
 	return slices.DeleteFunc(slices.Clone(s.forDevices), func(p string) bool { return rightsOf[p] != "" })
 }
 
-// RoutesNobodyHas are routes of the table that the server does not have. They
-// are typing mistakes: the real route would silently need every right.
 func (s *Server) RoutesNobodyHas() []string {
 	var out []string
 	for p := range rightsOf {

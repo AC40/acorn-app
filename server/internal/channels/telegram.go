@@ -15,11 +15,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// A Telegram channel is a bot made with @BotFather. Acorn asks for its messages
-// (long polling), so Telegram needs no public address of the server. Private
-// chats are linked one by one; the bot is silent to all others.
-
-// tgConfig is the stored setup and state of a Telegram channel.
 type tgConfig struct {
 	TokenSecret string `json:"tokenSecret"`
 	BotUserID   int64  `json:"botUserId,omitempty"`
@@ -30,7 +25,7 @@ type tgConfig struct {
 	linkCode
 	ChatSwitches
 
-	Offset int64 `json:"offset,omitempty"` // next getUpdates offset
+	Offset int64 `json:"offset,omitempty"`
 }
 
 type linkedChat struct {
@@ -39,7 +34,6 @@ type linkedChat struct {
 	LinkedAt time.Time `json:"linkedAt"`
 }
 
-// TelegramInfo is the Telegram part of a channel's public view.
 type TelegramInfo struct {
 	BotUsername string           `json:"botUsername"`
 	BotName     string           `json:"botName"`
@@ -50,8 +44,6 @@ type TelegramInfo struct {
 	ChatSwitches
 }
 
-// TelegramInput sets up a Telegram channel. Give token (pasted) or
-// tokenSecret (the name of a vault secret).
 type TelegramInput struct {
 	Token       *string `json:"token,omitempty"`
 	TokenSecret *string `json:"tokenSecret,omitempty"`
@@ -114,8 +106,6 @@ func (t *tgConfig) unlink(id string) (bool, error) {
 
 func (t *tgConfig) origin(src *domain.MessageSource) place { return place{Chat: src.Ref} }
 
-// noteSecret has nothing to do: a reply in Telegram brings the text of the card
-// along, which says that it asked for a secret.
 func (t *tgConfig) noteSecret(place) bool { return false }
 
 func (t *tgConfig) client(ctx context.Context, s *Service) (*tgClient, error) {
@@ -133,17 +123,15 @@ func (s *Service) tgClient(token string) *tgClient {
 	return &tgClient{http: s.http, base: s.TelegramURL, token: token}
 }
 
-// working shows "typing…" in the chat, for at most 30 minutes.
 func (t *tgConfig) working(s *Service, id string, at place) (done func()) {
-	ctx, done := context.WithTimeout(s.ctx, 30*time.Minute)
+	ctx, done := context.WithTimeout(s.accepting, 30*time.Minute)
 	c, err := t.client(ctx, s)
 	if err != nil {
 		s.Log.Warn("channels: no typing in Telegram", "channel", id, "err", err)
 		return done
 	}
 	s.wg.Go(func() {
-		// The first one goes out even when the turn ends at once.
-		first, stop := context.WithTimeout(s.work, 10*time.Second)
+		first, stop := context.WithTimeout(s.finishing, 10*time.Second)
 		_ = c.typing(first, at)
 		stop()
 		for sleep(ctx, 4500*time.Millisecond) {
@@ -157,7 +145,6 @@ func (t *tgConfig) test(ctx context.Context, s *Service, r record) (bool, string
 	return testChat(ctx, s, r)
 }
 
-// check tries a new token with Telegram.
 func (t *tgConfig) check(ctx context.Context, s *Service, _ string, all Input) (setup, error) {
 	in := all.Telegram
 	if in == nil {
@@ -186,21 +173,16 @@ func (t *tgConfig) check(ctx context.Context, s *Service, _ string, all Input) (
 		t := r.Telegram
 		in.apply(&t.ChatSwitches)
 		if t.BotUserID != me.ID {
-			t.Offset = 0 // each bot counts its updates
+			t.Offset = 0
 		}
 		t.TokenSecret = cred.name
 		t.identify(me)
 	}}, nil
 }
 
-// run polls the Bot API for updates until ctx ends.
 func (t *tgConfig) run(ctx context.Context, s *Service, id string, _ <-chan struct{}) {
-	// The next update to ask for. It goes on also when it cannot be saved:
-	// else the same message comes to the bot again and again.
 	offset := t.Offset
 	fails, identified := 0, false
-	// round asks once for updates and handles them. It returns what is wrong,
-	// for the user.
 	round := func() (problem string) {
 		c, err := t.client(ctx, s)
 		if err != nil {
@@ -237,12 +219,11 @@ func (t *tgConfig) run(ctx context.Context, s *Service, id string, _ <-chan stru
 		}
 		for _, u := range ups {
 			if ctx.Err() != nil {
-				return "" // the next runner takes the rest
+				return ""
 			}
-			// What has begun is finished, also when the runner is stopped.
-			s.handleUpdate(s.work, id, c, u)
+			s.handleUpdate(s.finishing, id, c, u)
 			offset = u.UpdateID + 1
-			if _, err := s.update(s.work, id, false, func(r *record) bool { r.Telegram.Offset = offset; return true }); err != nil {
+			if _, err := s.update(s.finishing, id, false, func(r *record) bool { r.Telegram.Offset = offset; return true }); err != nil {
 				return "Acorn could not save how far it has read: " + err.Error() + "."
 			}
 		}
@@ -265,7 +246,6 @@ func (t *tgConfig) run(ctx context.Context, s *Service, id string, _ <-chan stru
 	}
 }
 
-// tgHuman turns a Bot API error into a sentence for the app.
 func tgHuman(err error) string {
 	var te *tgError
 	if errors.As(err, &te) {
@@ -296,8 +276,6 @@ func (s *Service) handleUpdate(ctx context.Context, id string, c *tgClient, u tg
 	}
 }
 
-// parseCommand splits "/stop@AcornBot arg" into "stop", "arg". It returns
-// "" for text that is not a command for this bot.
 func parseCommand(text, botUsername string) (cmd, arg string) {
 	if !strings.HasPrefix(text, "/") {
 		return "", ""
@@ -310,8 +288,6 @@ func parseCommand(text, botUsername string) (cmd, arg string) {
 	return strings.ToLower(name), strings.TrimSpace(rest)
 }
 
-// handleTGMessage takes a message. Before a chat is linked, only the code of
-// the link counts.
 func (s *Service) handleTGMessage(ctx context.Context, id string, c *tgClient, m *tgMessage) {
 	r, ok := s.get(id)
 	if !ok {
@@ -338,9 +314,8 @@ func (s *Service) handleTGMessage(ctx context.Context, id string, c *tgClient, m
 		return
 	}
 	files := sync.OnceValues(func() ([]domain.AttachmentRef, []string) { return s.tgAttachments(ctx, c, m) })
-	// An answer to a question card ("reply to this message").
 	if re := m.ReplyToMessage; re != nil {
-		if strings.Contains(re.Text, t.words().noSecrets()) { // the words tell it also when the card has ended
+		if strings.Contains(re.Text, t.words().secretCardMarker()) {
 			say(notPassedOn)
 			return
 		}
@@ -355,7 +330,6 @@ func (s *Service) handleTGMessage(ctx context.Context, id string, c *tgClient, m
 	s.deliver(ctx, r, in, "Acorn takes text, photos, files and voice notes.", say)
 }
 
-// linkTelegram links the chat that sent the code.
 func (s *Service) linkTelegram(ctx context.Context, r record, m *tgMessage, say func(string)) {
 	if m.Chat.Type != "private" {
 		say("Only a private chat can be linked to Acorn.")
@@ -375,7 +349,6 @@ func (s *Service) linkTelegram(ctx context.Context, r record, m *tgMessage, say 
 	say("Linked to Acorn. Messages you send here go to " + s.botName(ctx, r.BotID) + ". /stop stops what it is doing, /tasks shows its background tasks.")
 }
 
-// handleTGPress answers a button press on a card.
 func (s *Service) handleTGPress(ctx context.Context, id string, c *tgClient, q *tgCallback) {
 	r, ok := s.get(id)
 	if !ok {
@@ -388,7 +361,6 @@ func (s *Service) handleTGPress(ctx context.Context, id string, c *tgClient, q *
 	_ = c.answerCallback(ctx, q.ID, s.pressed(ctx, id, tgPlace(q.Message.Chat.ID, q.Message.MessageID), q.Data, r.Telegram.words()))
 }
 
-// tgAttachments downloads the files of a message into uploads.
 func (s *Service) tgAttachments(ctx context.Context, c *tgClient, m *tgMessage) ([]domain.AttachmentRef, []string) {
 	type want struct {
 		id, name, mime string
@@ -397,7 +369,7 @@ func (s *Service) tgAttachments(ctx context.Context, c *tgClient, m *tgMessage) 
 	stamp := time.Unix(m.Date, 0).UTC().Format("2006-01-02-150405")
 	var ws []want
 	if n := len(m.Photo); n > 0 {
-		p := m.Photo[n-1] // the largest size
+		p := m.Photo[n-1]
 		ws = append(ws, want{p.FileID, "photo-" + stamp + ".jpg", "image/jpeg", p.FileSize})
 	}
 	add := func(f *tgFileRef, fallback string) {

@@ -2,7 +2,6 @@ import Testing
 import Foundation
 @testable import AcornKit
 
-/// Text with a cursor: "|" marks it, "[" and "]" a selection.
 private func split(_ marked: String) -> (String, NSRange) {
     var text = marked
     if let bar = text.firstIndex(of: "|") {
@@ -34,8 +33,6 @@ private func run(_ marked: String, _ op: (String, NSRange) -> ComposerEdit?) -> 
 
 @Suite("Composer editing")
 struct ComposerEditingTests {
-    // MARK: New lines in lists
-
     @Test func numberedListContinues() {
         #expect(run("1. product recap w/tobi and luca|", ComposerEditing.newLine) == "1. product recap w/tobi and luca\n2. |")
         #expect(run("9) a|", ComposerEditing.newLine) == "9) a\n10) |")
@@ -64,12 +61,10 @@ struct ComposerEditingTests {
     @Test func notAList() {
         #expect(run("hello|", ComposerEditing.newLine) == nil)
         #expect(run("-not a list|", ComposerEditing.newLine) == nil)
-        #expect(run("2024. was a year|", ComposerEditing.newLine) != nil) // a number with a dot and a space is a list in Markdown
-        #expect(run("|- a", ComposerEditing.newLine) == nil)               // cursor before the marker
+        #expect(run("2024. was a year|", ComposerEditing.newLine) != nil)
+        #expect(run("|- a", ComposerEditing.newLine) == nil)
         #expect(run("⟦- a⟧", ComposerEditing.newLine) == nil)
     }
-
-    // MARK: Tab and Shift-Tab
 
     @Test func tabNestsUnderTheItemAbove() {
         #expect(run("- a\n- b|", ComposerEditing.indent) == "- a\n  - b|")
@@ -97,8 +92,6 @@ struct ComposerEditingTests {
         #expect(run("plain|", ComposerEditing.indent) == nil)
     }
 
-    // MARK: Markdown wrapping
-
     @Test func wrapsAndUnwraps() {
         #expect(run("say ⟦hi⟧", { ComposerEditing.toggleWrap(in: $0, selection: $1, marker: "**") }) == "say **⟦hi⟧**")
         #expect(run("say **⟦hi⟧**", { ComposerEditing.toggleWrap(in: $0, selection: $1, marker: "**") }) == "say ⟦hi⟧")
@@ -118,8 +111,6 @@ struct ComposerEditingTests {
         #expect(run("⟦x⟧", { ComposerEditing.wrapSelection(in: $0, selection: $1, typed: "a") }) == nil)
     }
 
-    // MARK: Paste
-
     @Test func addressOverWordsMakesALink() {
         #expect(run("see ⟦the docs⟧", { ComposerEditing.pasteLink(in: $0, selection: $1, pasted: "https://example.com/a?b=1") })
                 == "see [the docs](https://example.com/a?b=1)|")
@@ -127,8 +118,6 @@ struct ComposerEditingTests {
         #expect(run("⟦words⟧", { ComposerEditing.pasteLink(in: $0, selection: $1, pasted: "not a link") }) == nil)
         #expect(run("⟦https://old.example⟧", { ComposerEditing.pasteLink(in: $0, selection: $1, pasted: "https://new.example") }) == nil)
     }
-
-    // MARK: Edits
 
     @Test func smallestEditKeepsEmojiWhole() {
         let e = ComposerEdit.between("a 👍 b", "a 👎 b", selection: NSRange())

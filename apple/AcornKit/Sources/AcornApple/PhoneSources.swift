@@ -4,7 +4,6 @@ import Foundation
 @preconcurrency import HealthKit
 import MapKit
 
-/// Where the iPhone is, asked once per request.
 @MainActor
 public final class PhoneLocation: NSObject, LocationSource, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
@@ -23,7 +22,6 @@ public final class PhoneLocation: NSObject, LocationSource, CLLocationManagerDel
         }
         var p = Place(latitude: spot.coordinate.latitude, longitude: spot.coordinate.longitude, accuracyMeters: spot.horizontalAccuracy.rounded(), at: spot.timestamp,
                       rough: manager.accuracyAuthorization == .reducedAccuracy)
-        // The address is nice to have: do not wait long for it.
         if let request = MKReverseGeocodingRequest(location: spot) {
             let limit = Task {
                 try await Task.sleep(for: .seconds(4))
@@ -54,7 +52,6 @@ public final class PhoneLocation: NSObject, LocationSource, CLLocationManagerDel
     }
 }
 
-/// Daily values from Health. Read only.
 public struct PhoneHealth: HealthSource {
     let store = HKHealthStore()
     public init() {}
@@ -122,8 +119,6 @@ public struct PhoneHealth: HealthSource {
         return try await Self.translate { try await q.result(for: store) }
     }
 
-    /// A night counts for the day it ends on. Watch and iPhone both record
-    /// it, so times that overlap count once.
     private func sleep(_ start: Date, _ end: Date, _ cal: Calendar) async throws -> [String: Double] {
         let asleep = Set(HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue))
         let all = try await samples(HKCategoryType(.sleepAnalysis), start.addingTimeInterval(-43200), end).filter { asleep.contains($0.value) }

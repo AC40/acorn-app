@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// "Duration" for a rule on a card. Nothing with a server whose rules have no end.
 struct RuleEndPicker: View {
     var choices: [RuleEndChoice]
     @Binding var scope: RuleScope?
@@ -19,18 +18,14 @@ struct RuleEndPicker: View {
     }
 
     private func choose(_ id: String) {
-        // "Always" is a rule without an end: then none goes out.
         scope?.end = id == RuleEndChoice.always ? nil : id
-        // The work is of one bot.
         if id == RuleEndChoice.task { scope?.allBots = false }
     }
 }
 
-/// The end of a rule in the rule editor: as it is, or a new one from now.
 struct RuleEndField: View {
     var rule: ApprovalRule?
     var choices: [RuleEndChoice]
-    /// nil: leave it as it is.
     @Binding var end: String?
 
     var body: some View {
@@ -48,6 +43,5 @@ struct RuleEndField: View {
         }
     }
 
-    /// "Always" is how a rule without an end is already.
     private func tag(_ c: RuleEndChoice) -> String? { c.id == RuleEndChoice.always && rule?.ends == nil ? nil : c.id }
 }

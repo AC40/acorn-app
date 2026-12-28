@@ -1,4 +1,3 @@
-// Package caldavtest is a small CalDAV server for tests.
 package caldavtest
 
 import (
@@ -15,41 +14,32 @@ import (
 	"testing"
 )
 
-// Name and password of the only user.
 const (
 	User     = "ada"
 	Password = "app-password"
 	Mail     = "ada@example.com"
 )
 
-// Server keeps calendars in memory. "Home" and "Work" can be changed,
-// "Holidays" cannot, "Tasks" holds no events.
 type Server struct {
 	*httptest.Server
-	mu      sync.Mutex
-	objects map[string]string // path → data
-	tags    map[string]int
-	n       int
-	down    bool
-	pass    string
-	shared  []string
-	on      func(method, path string) Fault
-	// Requests are the methods and paths that came, in order.
+	mu       sync.Mutex
+	objects  map[string]string
+	tags     map[string]int
+	n        int
+	down     bool
+	pass     string
+	shared   []string
+	on       func(method, path string) Fault
 	Requests []string
 }
 
-// Fault changes how one request goes. The zero Fault changes nothing.
 type Fault struct {
-	// Status is the answer instead of the right one.
 	Status int
-	// Done: the server does what was asked all the same.
-	Done bool
+	Done   bool
 }
 
-// Home is where the calendars are.
 const Home = "/dav/calendars/ada/"
 
-// New starts a server that ends with the test.
 func New(t testing.TB) *Server {
 	s := &Server{objects: map[string]string{}, tags: map[string]int{}, pass: Password}
 	s.Server = httptest.NewServer(s)
@@ -57,7 +47,6 @@ func New(t testing.TB) *Server {
 	return s
 }
 
-// Put stores an object as another program does.
 func (s *Server) Put(calendar, name, data string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -69,7 +58,6 @@ func (s *Server) put(p, data string) {
 	s.objects[p], s.tags[p] = data, s.n
 }
 
-// Objects returns the data of all objects of a calendar.
 func (s *Server) Objects(calendar string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,20 +71,14 @@ func (s *Server) Objects(calendar string) []string {
 	return out
 }
 
-// On sets a function that sees each request before the server does. It may
-// wait, and then this request waits.
 func (s *Server) On(f func(method, path string) Fault) { s.mu.Lock(); s.on = f; s.mu.Unlock() }
 
-// Share adds a calendar that belongs to somebody else.
 func (s *Server) Share(name string) { s.mu.Lock(); s.shared = append(s.shared, name); s.mu.Unlock() }
 
-// Down makes every answer an error.
 func (s *Server) Down(v bool) { s.mu.Lock(); s.down = v; s.mu.Unlock() }
 
-// SetPassword changes the password on the server.
 func (s *Server) SetPassword(v string) { s.mu.Lock(); s.pass = v; s.mu.Unlock() }
 
-// Count says how many requests had a method.
 func (s *Server) Count(method string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,7 +130,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "PROPFIND" && !strings.HasSuffix(p, "/") {
-		p += "/" // a folder, however it is written
+		p += "/"
 	}
 	calendar := func(name string) string {
 		if name == "Tasks" {
@@ -179,7 +161,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "PROPFIND" && slices.Contains(names, path.Base(p)) && p == Home+path.Base(p)+"/":
 		multi(w, calendar(path.Base(p)))
 	case r.Method == "REPORT":
-		// A server may give more than was asked for, so this one gives all.
 		if xml.Unmarshal(body, new(struct {
 			XMLName xml.Name `xml:"urn:ietf:params:xml:ns:caldav calendar-query"`
 		})) != nil {

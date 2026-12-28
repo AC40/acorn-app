@@ -10,7 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Two cards that the user answers at the same time both count.
 func TestSiteGateKeepsEveryYes(t *testing.T) {
 	ctx := t.Context()
 	a, err := New(ctx, Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(), Full: true, RegistryURL: "-", AgentHome: t.TempDir(), SandboxMode: sandbox.ModeOff})

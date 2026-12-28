@@ -1,7 +1,3 @@
-// Package connections is what Acorn does with the user's connections (MCP
-// servers): their stored records and what a change of one sets off, who may
-// call them, which secrets go into a call, how a sign-in is kept, and what
-// happens when one has expired. The protocol itself is package gateway.
 package connections
 
 import (
@@ -31,7 +27,6 @@ import (
 	"acorn/internal/vault"
 )
 
-// Deps are what the service needs, all of it.
 type Deps struct {
 	Store     *store.Store
 	Bus       events.Publisher
@@ -44,15 +39,12 @@ type Deps struct {
 	Log       *slog.Logger
 }
 
-// Service is the user's connections: it implements api.ConnectionService and
-// what the gateway asks its owner.
 type Service struct {
 	Deps
 	Gateway *gateway.Service
 	signIns *signIns
 }
 
-// New builds the service and its gateway.
 func New(ctx context.Context, d Deps, o gateway.Options) (*Service, error) {
 	deps.Check("connections", d)
 	c := &Service{Deps: d}
@@ -75,7 +67,6 @@ func (c *Service) TestConnection(ctx context.Context, id string) (domain.Connect
 	return c.applyStatus(ctx, id, st)
 }
 
-// applyStatus stores a gateway status on the connection record.
 func (c *Service) applyStatus(ctx context.Context, id string, st gateway.Status) (domain.Connection, error) {
 	conn, err := c.Store.Connection(ctx, id)
 	if err != nil {
@@ -97,10 +88,10 @@ func (c *Service) applyStatus(ctx context.Context, id string, st gateway.Status)
 		conn.LastError = domain.Ptr(msg)
 	}
 	conn.UpdatedAt = domain.Now()
-	if err := c.Store.UpdateConnection(ctx, conn); err != nil {
+	if err := c.Store.SetConnectionStatus(ctx, conn); err != nil {
 		return conn, err
 	}
-	return conn, nil
+	return c.Store.Connection(ctx, id)
 }
 
 func (c *Service) onStatus(id string, st gateway.Status) {
@@ -111,19 +102,13 @@ func (c *Service) onStatus(id string, st gateway.Status) {
 		c.Bus.Publish(events.TypeConnection, conn)
 	}
 	if st.State == "ok" {
-		c.signIns.signedIn(id) // also when it works again by another way
+		c.signIns.signedIn(id)
 	}
 }
 
-// OAuthStart is the answer of POST /api/connections/{id}/oauth/start.
 type OAuthStart struct {
-	// URL is the sign-in page to open in a browser.
-	URL string `json:"url"`
-	// State names the sign-in (it is also part of URL).
-	State string `json:"state"`
-	// Callback is "server" when the sign-in comes back to this server, or
-	// "loopback" when the app receives it and must call
-	// POST /api/connections/oauth/finish.
+	URL      string `json:"url"`
+	State    string `json:"state"`
 	Callback string `json:"callback"`
 }
 
@@ -166,8 +151,6 @@ func (c *Service) Catalog(ctx context.Context) ([]domain.ConnectionTemplate, err
 	return c.Gateway.Templates(), nil
 }
 
-// --- gateway hooks ---
-
 func (c *Service) hooks() gateway.Hooks {
 	return gateway.Hooks{
 		Lookup:        c.lookup,
@@ -197,7 +180,6 @@ func (c *Service) lookup(ctx context.Context, botID, connID string) (domain.Conn
 	return conn, nil
 }
 
-// Authenticate checks the token of a bot that calls an endpoint of its own.
 func (c *Service) Authenticate(ctx context.Context, botID, token string) error {
 	id, err := c.Tokens.Verify(ctx, token)
 	if err != nil {
@@ -209,8 +191,6 @@ func (c *Service) Authenticate(ctx context.Context, botID, token string) error {
 	return nil
 }
 
-// previewArgs picks the URL, command or path out of tool arguments, for
-// approval rules and the card.
 func previewArgs(raw json.RawMessage) string {
 	var m map[string]any
 	if json.Unmarshal(raw, &m) != nil {
@@ -231,21 +211,19 @@ func (c *Service) turnOf(ctx context.Context, in gateway.ApprovalInput) string {
 	return in.TurnID
 }
 
-// fromOutside fences what a connection returns. A browser is named by the pages
-// it goes to, so that the check knows which sites the bot has read.
 func (c *Service) fromOutside(ctx context.Context, in gateway.ApprovalInput) (begin, end string) {
 	src := outside.Source{Kind: "connection", Label: in.ConnectionName, BotID: in.BotID, TurnID: c.turnOf(ctx, in)}
 	hosts := domain.ReadWebAddresses(in.Args).Hosts
 	if len(hosts) == 0 {
 		c.Approvals.MarkOutside(ctx, src)
-		return outside.Fence(src.Label)
+		return outside.FencePartsWithoutMark(src.Label)
 	}
 	for i, h := range hosts {
 		hosts[i] = strings.ToLower(h)
 		src.Kind, src.Label = "web", hosts[i]
 		c.Approvals.MarkOutside(ctx, src)
 	}
-	return outside.Fence(strings.Join(hosts, ", "))
+	return outside.FencePartsWithoutMark(strings.Join(hosts, ", "))
 }
 
 func (c *Service) approve(ctx context.Context, in gateway.ApprovalInput) (bool, string) {
@@ -266,12 +244,7 @@ func (c *Service) approve(ctx context.Context, in gateway.ApprovalInput) (bool, 
 		}
 		d = c.Approvals.Check(ctx, req)
 	}
-	// {{secret:NAME}} placeholders send a secret value to the connection.
-	// Unless a person just approved this very call (the card showed the
-	// placeholders), that is a secret request of its own: balanced and
-	// careful ask unless a rule allows it.
-	if names := placeholderNames(in.Args); d.Allowed && len(names) > 0 &&
-		(d.Outcome == approvals.OutcomeRule || d.Outcome == approvals.OutcomePreset || d.Outcome == approvals.OutcomeReview) {
+	if names := placeholderNames(in.Args); d.Allowed && len(names) > 0 && !d.ByPerson() {
 		word := "secret"
 		if len(names) > 1 {
 			word = "secrets"
@@ -301,8 +274,6 @@ func (c *Service) approve(ctx context.Context, in gateway.ApprovalInput) (bool, 
 	return false, text
 }
 
-// placeholderNames lists the secrets the gateway would put into args, the
-// same way it expands them (vault.ExpandJSON), sorted.
 func placeholderNames(args json.RawMessage) []string {
 	used := map[string]string{}
 	_, _ = vault.ExpandJSON(context.Background(), args, func(context.Context, string) (string, error) { return "", nil }, used)
@@ -314,7 +285,6 @@ func placeholderNames(args json.RawMessage) []string {
 	return names
 }
 
-// resolveSecret opens a secret for a bot, or for Acorn itself (botID "").
 func (c *Service) resolveSecret(ctx context.Context, botID, name string) (string, error) {
 	if botID == "" {
 		v, err := c.Store.SecretValue(ctx, name, domain.Now())
@@ -338,7 +308,6 @@ func (c *Service) botSecrets(ctx context.Context, botID string) (map[string]stri
 	return c.Store.SecretsOfBot(ctx, bot)
 }
 
-// tokenStore keeps OAuth state sealed on the connection record.
 type tokenStore struct{ st *store.Store }
 
 func (t tokenStore) LoadOAuth(ctx context.Context, id string) (*gateway.OAuthState, error) {
@@ -372,7 +341,6 @@ func (t tokenStore) DeleteOAuth(ctx context.Context, id string) error {
 	return err
 }
 
-// DismissSignIn implements the API's "Not now" on a sign-in card.
 func (c *Service) DismissSignIn(ctx context.Context, itemID string) (domain.Item, error) {
 	return c.signIns.dismiss(ctx, itemID)
 }

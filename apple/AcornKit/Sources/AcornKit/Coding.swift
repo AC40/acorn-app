@@ -1,8 +1,6 @@
 import Foundation
 import os
 
-/// Shared JSON coders for the Acorn protocol (camelCase keys, RFC 3339 dates
-/// with optional fractional seconds of any length).
 public enum AcornJSON {
     public static let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -38,10 +36,8 @@ public enum RFC3339 {
         return string.withUTF8 { quick($0) } ?? slow(string)
     }
 
-    /// Milliseconds, in UTC: "2026-12-18T09:00:00.000Z".
     public static func format(_ date: Date) -> String {
         let ms = (date.timeIntervalSince1970 * 1000).rounded()
-        // The years 1 to 9999.
         guard ms >= -62_135_596_800_000, ms < 253_402_300_800_000 else {
             lock.lock(); defer { lock.unlock() }
             return fractional.string(from: date)
@@ -69,9 +65,6 @@ public enum RFC3339 {
         }
     }
 
-    // MARK: The usual form
-
-    /// "2026-12-18T09:00:00", maybe a fraction, then "Z" or "+01:00". nil for all else.
     private static func quick(_ s: UnsafeBufferPointer<UInt8>) -> Date? {
         guard s.count >= 20, s[4] == UInt8(ascii: "-"), s[7] == UInt8(ascii: "-"), s[10] == UInt8(ascii: "T"), s[13] == UInt8(ascii: ":"), s[16] == UInt8(ascii: ":") else { return nil }
         func number(_ range: Range<Int>) -> Int? {
@@ -85,7 +78,6 @@ public enum RFC3339 {
         guard let y = number(0..<4), let m = number(5..<7), let d = number(8..<10), let h = number(11..<13), let min = number(14..<16), let sec = number(17..<19),
               y >= 1600, (1...12).contains(m), (1...31).contains(d), h < 24, min < 60, sec < 60 else { return nil }
         let day = days(y, m, d)
-        // A day the month does not have.
         guard civil(day) == (y, m, d) else { return nil }
         var i = 19, fraction = 0.0
         if s[i] == UInt8(ascii: ".") {
@@ -114,7 +106,6 @@ public enum RFC3339 {
         return Date(timeIntervalSince1970: Double(whole)).addingTimeInterval(fraction)
     }
 
-    /// Days since 1970 of a date, and back (Howard Hinnant's `days_from_civil` and `civil_from_days`).
     private static func days(_ y: Int, _ m: Int, _ d: Int) -> Int {
         let y = m <= 2 ? y - 1 : y
         let era = (y >= 0 ? y : y - 399) / 400, year = y - era * 400
@@ -130,8 +121,6 @@ public enum RFC3339 {
         let m = mp + (mp < 10 ? 3 : -9)
         return (year + era * 400 + (m <= 2 ? 1 : 0), m, dayOfYear - (153 * mp + 2) / 5 + 1)
     }
-
-    // MARK: All other forms
 
     nonisolated(unsafe) private static let plain: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -163,23 +152,6 @@ public enum RFC3339 {
     }
 }
 
-// MARK: - Lenient decoding
-
-// The app and the server are updated at different times, so an answer can lack
-// a field or have a word that is new. The rule for all types of the protocol:
-//
-// - A field marked `@Lenient` takes its default when it is missing or null.
-//   That is normal and says nothing.
-// - When its value cannot be read, a list keeps the elements that can be, and
-//   anything else takes the default. `UnreadParts` hears of it.
-// - A word that an `OpenEnum` does not know becomes its `unknownValue`.
-//   `UnreadParts` hears of it.
-// - All other fields are needed: without one of them the thing cannot be read.
-//   A list drops it, and a single answer is an error the user sees.
-// - An answer that is itself a list keeps what can be read, too. When that is
-//   nothing, it is an error, because "you have no bots" would be wrong.
-
-/// A type with a natural default, used when a field is missing or null.
 public protocol HasDefaultValue {
     static var defaultValue: Self { get }
 }
@@ -192,7 +164,6 @@ extension Bool: HasDefaultValue { public static var defaultValue: Self { false }
 extension Int: HasDefaultValue { public static var defaultValue: Self { 0 } }
 extension Double: HasDefaultValue { public static var defaultValue: Self { 0 } }
 
-/// A field the app can do without (the rule is above).
 @propertyWrapper
 public struct Lenient<Value: Decodable & HasDefaultValue>: Decodable {
     public var wrappedValue: Value
@@ -229,10 +200,8 @@ extension KeyedDecodingContainer {
     }
 }
 
-/// A list of which a part can be read when the whole cannot.
 protocol PartlyReadable {
     var isEmpty: Bool { get }
-    /// Nil when it is no list at all.
     static func readable(from decoder: any Decoder) -> Self?
 }
 
@@ -248,7 +217,6 @@ extension Dictionary: PartlyReadable where Key == String, Value: Decodable {
     }
 }
 
-/// One element of a list; nil when it cannot be read.
 private struct Attempt<Value: Decodable>: Decodable {
     var value: Value?
     init(from decoder: any Decoder) throws {
@@ -262,7 +230,6 @@ private struct Part<List: PartlyReadable>: Decodable {
 }
 
 extension AcornJSON {
-    /// What can be read of a list that cannot be read as a whole; nil when that is nothing.
     static func readablePart<T>(of type: T.Type, in data: Data) -> T? {
         func read<List: PartlyReadable>(_: List.Type) -> T? {
             guard let list = try? decoder.decode(Part<List>.self, from: data).list, !list.isEmpty else { return nil }
@@ -272,14 +239,10 @@ extension AcornJSON {
     }
 }
 
-/// What this app could not read, each once: in the log, and in the text of
-/// "Save Diagnostics…". Only names of fields, never a value: that may be
-/// something of the user's.
 public enum UnreadParts {
     private static let log = Logger(subsystem: "com.acorn.kit", category: "reading")
     private static let noted = OSAllocatedUnfairLock(initialState: Set<String>())
 
-    /// Such as "Bot.status: unknown word".
     public static var list: [String] { noted.withLock { $0.sorted() } }
 
     static func note(_ error: any Error, reading type: Any.Type) {
@@ -298,9 +261,6 @@ public enum UnreadParts {
         log.error("Not understood: \(text, privacy: .public)")  // stays English
     }
 
-    /// "Bot.status" for `Bot.CodingKeys.status`. Nil for a key that is no
-    /// name in the code: a place in a list, or a key of a dictionary, which
-    /// may be a word of the user.
     private static func field(_ key: any CodingKey) -> String? {
         let mirror = Mirror(reflecting: key)
         guard mirror.displayStyle == .enum, mirror.children.isEmpty else { return nil }
@@ -310,8 +270,6 @@ public enum UnreadParts {
     }
 }
 
-/// A string enum that decodes unknown values to a fallback case instead of
-/// failing, so newer servers do not break older clients.
 public protocol OpenEnum: RawRepresentable, Codable, Hashable, Sendable, HasDefaultValue where RawValue == String {
     static var unknownValue: Self { get }
 }
@@ -321,7 +279,6 @@ extension OpenEnum {
         let c = try decoder.singleValueContainer()
         let raw = try? c.decode(String.self)
         if let known = raw.flatMap(Self.init(rawValue:)) { self = known; return }
-        // The server says "none" with an empty word or null.
         if raw != "", !c.decodeNil() { UnreadParts.note(c.codingPath, "unknown word", reading: Self.self) }  // stays English
         self = .unknownValue
     }

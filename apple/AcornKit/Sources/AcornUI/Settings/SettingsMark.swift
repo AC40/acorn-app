@@ -1,16 +1,11 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// The row or group that a search hit points at, while it glows.
     @Entry var settingsTarget: SettingsSpot? = nil
-    /// Called when that row has a place on the page, and when the place changes.
     @Entry var settingsTargetMoved: () -> Void = {}
-    /// The title of the group a row is in.
     @Entry var settingsGroupTitle: String? = nil
 }
 
-/// Lets a search hit find this row: `SettingsRow` and `SettingsGroup` have it
-/// already, by their title; a row of another kind uses `settingsMark`.
 struct SettingsMark: ViewModifier {
     static let id = "settings.target", page = "settings.page"
     var group: String?
@@ -42,23 +37,16 @@ struct SettingsMark: ViewModifier {
 }
 
 extension View {
-    /// Search in Settings finds this row by its title.
     func settingsMark(_ title: String) -> some View { modifier(SettingsMark(row: title)) }
 }
 
-/// A page of Settings that scrolls to the row a search hit names and lets it
-/// glow for a moment.
 struct SettingsPageScroll<Content: View>: View {
     var target: SettingsSpot?
-    /// Changes with each hit, also when it is the same row again.
     var token: Int
-    /// The reader has scrolled past the large title of the page.
     var isPastHero: Binding<Bool> = .constant(false)
     @ViewBuilder var content: Content
     @State private var shown: SettingsSpot?
-    /// The hit whose row is on the page. Some rows come later, from the server.
     @State private var found: Int?
-    /// The user scrolls: from then on the page stays where they put it.
     @State private var isLeftAlone = false
 
     var body: some View {
@@ -72,7 +60,6 @@ struct SettingsPageScroll<Content: View>: View {
             .onScrollPhaseChange { _, phase in if phase == .interacting { isLeftAlone = true } }
             .onChange(of: token, initial: true) {
                 isLeftAlone = false
-                // The same row again does not move, so it says nothing.
                 if let target, target == shown { show(proxy) }
                 shown = target
             }
@@ -92,9 +79,7 @@ struct SettingsPageScroll<Content: View>: View {
 }
 
 extension AppModel {
-    /// Opens a page of Settings, and shows the row.
     public func openSettings(_ target: SettingsTarget) {
-        // A limited device has no such page: the one that says why.
         let target = store?.shows(target.section) == false ? SettingsTarget(.devices) : target
         settingsTarget = target
         settingsToken += 1
@@ -106,8 +91,6 @@ extension AppModel {
         #endif
     }
 
-    /// Opens a found setting. One in a bot's settings opens for the bot that
-    /// is selected, else for the first.
     public func open(setting: SettingsEntry) {
         switch setting.place {
         case .settings(let target): openSettings(target)
@@ -117,7 +100,6 @@ extension AppModel {
         }
     }
 
-    /// Opens a bot's settings, also from the Settings window.
     func openBotSettings(_ id: String, _ section: BotSettingsSection, row: String? = nil) {
         let request = BotSettingsRequest(botId: id, section: section, spot: row.map { SettingsSpot(row: $0) })
         #if os(macOS)
@@ -134,7 +116,6 @@ extension AppModel {
         botSettings = request
     }
 
-    /// Opens a page of the Library, also from Settings.
     func openLibrary(_ page: LibraryPage) {
         #if os(macOS)
         showMainWindow?()
@@ -146,7 +127,6 @@ extension AppModel {
         selection = .library(page)
     }
 
-    /// Opens the first setting a search finds; false when there is none.
     @discardableResult
     public func openSetting(matching query: String) -> Bool {
         guard let hit = searchSettings(query).first else { return false }

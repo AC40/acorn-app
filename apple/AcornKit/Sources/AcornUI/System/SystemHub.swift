@@ -3,16 +3,15 @@ import AcornKit
 import SwiftUI
 import WidgetKit
 
-/// Connects the app with the system around it: the app lock, the widgets,
-/// the share sheet, Siri and the Live Activity. It watches the app's state
-/// and keeps the shared folder and the shared sign-in up to date.
+public enum SpotlightNames: Equatable, Sendable {
+    case nothing, all(Glance)
+}
+
 @MainActor
 @Observable
 public final class SystemHub {
     public let lock: AppLock
-    /// Shared items that did not reach a bot yet.
     public private(set) var waiting: [ShareItem] = []
-    /// Being sent at this moment.
     public private(set) var sending: Set<String> = []
 
     @ObservationIgnored public let space: SharedSpace
@@ -30,8 +29,7 @@ public final class SystemHub {
     #if os(iOS)
     @ObservationIgnored public let activity: WorkActivityController
     #endif
-    /// Tells Spotlight about bots and routines (set by the app target, where the App Intents live).
-    @ObservationIgnored public var indexForSpotlight: ((Glance?) -> Void)?
+    @ObservationIgnored public var showInSpotlight: ((SpotlightNames) -> Void)?
 
     public init(space: SharedSpace = .current, shared: (any CredentialStore)? = SharedCredentialStore.current,
                 authenticator: any Authenticator = DeviceAuthenticator(), transport: any HTTPTransport = URLSessionTransport(),
@@ -50,7 +48,6 @@ public final class SystemHub {
     public var outbox: ShareOutbox { ShareOutbox(space: space) }
     private var sender: ShareSender { ShareSender(space: space, credentials: app?.credentials ?? shared, transport: transport, files: files) }
 
-    /// Call once at launch. `covers` is false in tests, which have no windows.
     public func start(app: AppModel, covers: Bool = true) {
         self.app = app
         app.system = self
@@ -58,8 +55,7 @@ public final class SystemHub {
             let c = LockCover(lock: lock)
             c.start()
             cover = c
-            // Tests run several at a time and would take each other's files.
-            FilePreviewLoader.removeOld()
+            FilePreviewLoader.removeCopiesOfLastLaunch()
         }
         lock.onChange.append { [weak self] in self?.lockChanged() }
         let nc = NotificationCenter.default
@@ -83,8 +79,6 @@ public final class SystemHub {
         refreshWaiting()
     }
 
-    // MARK: Sign-in and settings
-
     private func trackAccounts() {
         withObservationTracking {
             _ = app?.accounts
@@ -98,8 +92,6 @@ public final class SystemHub {
                 else { outbox.removeAll(account: old.id) }
             }
             lastAccounts = app.accounts
-            // Without the copy only the widgets and the share sheet stop
-            // working; they say so themselves. The app goes on.
             try? shared?.saveAccounts(app.accounts)
             refreshWaiting()
         }
@@ -119,14 +111,14 @@ public final class SystemHub {
         guard s != lastSettings else { return }
         let accountChanged = s.activeAccount != lastSettings?.activeAccount
         lastSettings = s
-        space.write(s, to: .settings)
+        space.writeSettingsFromApp(s)
         if accountChanged {
             lastGlance = nil
             if app.realStore == nil {
                 space.remove(.glance)
                 space.remove(.chats)
                 space.remove(.widgetAnswer)
-                indexForSpotlight?(nil)
+                showInSpotlight?(.nothing)
                 #if os(iOS)
                 activity.end()
                 #endif
@@ -136,16 +128,17 @@ public final class SystemHub {
     }
 
     private func lockChanged() {
-        if lock.hidesOutside {
-            // Nothing readable stays where it can be seen without unlocking.
-            space.remove(.glance)
-            app?.notifier?.hideContent()
-            indexForSpotlight?(nil)
-        }
+        if lock.hidesOutside { removeContentReadableWithoutUnlock() }
         shareSettings()
         lastGlance = nil
         publish()
         reloadWidgets()
+    }
+
+    private func removeContentReadableWithoutUnlock() {
+        space.remove(.glance)
+        app?.notifier?.hideContent()
+        showInSpotlight?(.nothing)
     }
 
     private func reloadWidgets() {
@@ -154,15 +147,12 @@ public final class SystemHub {
         ControlCenter.shared.reloadAllControls()
     }
 
-    // MARK: Widgets
-
     private func trackGlance() {
         withObservationTracking {
             _ = app?.realStore?.glance
             _ = app?.realStore?.hasLoaded
         } onChange: { [weak self] in Task { @MainActor in self?.trackGlance() } }
         guard publishing == nil else { return }
-        // Several events arrive together: one write for all of them.
         publishing = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             self?.publishing = nil
@@ -170,7 +160,6 @@ public final class SystemHub {
         }
     }
 
-    /// Writes what the widgets, the share sheet and Siri show without a server.
     func publish(force: Bool = false) {
         guard let store = app?.realStore, store.hasLoaded, store.streamState == .connected else { return }
         let g = store.glance
@@ -184,12 +173,10 @@ public final class SystemHub {
         if lock.hidesOutside { return }
         space.write(g, to: .glance)
         if changed {
-            indexForSpotlight?(g)
+            showInSpotlight?(.all(g))
             reloadWidgets()
         }
     }
-
-    // MARK: In front or not
 
     private func becameActive() {
         #if os(iOS)
@@ -206,8 +193,6 @@ public final class SystemHub {
         #endif
     }
 
-    // MARK: Shared items
-
     private func trackConnection() {
         let state = withObservationTracking { app?.realStore?.streamState } onChange: { [weak self] in Task { @MainActor in self?.trackConnection() } }
         if state == .connected { sendWaiting() }
@@ -219,18 +204,14 @@ public final class SystemHub {
         if items != waiting { waiting = items }
     }
 
-    /// Items for the server the app shows go into the app's own outbox: they
-    /// wait in their chat, in order with what was written there. The others
-    /// (another server, a bot that is not in the list) stay here.
     private func handOver() {
         guard let store = app?.realStore else { return }
         for item in outbox.items() where item.isWaiting && item.accountId == store.account.id && !sending.contains(item.id) {
             guard let chat = store.chat(item.chatId) else { continue }
-            if store.outbox.adopt(item, from: outbox, owner: chat.id, thread: store.thread(for: chat).threadId) { outbox.noteUse(of: chat.id) }
+            if store.outbox.adopt(item.id, from: outbox, owner: chat.id, thread: store.thread(for: chat).threadId) { outbox.noteUse(of: chat.id) }
         }
     }
 
-    /// Sends what the share sheet could not send.
     public func sendWaiting() {
         guard sendingAll == nil, outbox.items().contains(where: \.isWaiting) else { return }
         sendingAll = Task { [weak self] in
@@ -264,10 +245,7 @@ public final class SystemHub {
     }
 
     #if os(iOS)
-    // MARK: Now and then
 
-    /// iOS woke the app for a moment: send what waits, and bring the widgets
-    /// and the Live Activity up to date.
     public func refreshInBackground() async {
         await sendAll()
         await app?.realStore?.outbox.flush()
@@ -280,7 +258,6 @@ public final class SystemHub {
 }
 
 extension GlanceChat {
-    /// Without what the bot says or does: the picker shows names only.
     var forPicker: GlanceChat {
         GlanceChat(id: id, isGroup: isGroup, name: name, handle: handle, role: role, avatars: avatars, threadId: threadId, activeAt: activeAt, away: away)
     }

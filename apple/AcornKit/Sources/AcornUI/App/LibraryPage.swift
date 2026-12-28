@@ -1,16 +1,12 @@
 import SwiftUI
 
-/// A page of the Library, in the order they are shown. The raw value is the
-/// name it is saved under.
 public enum LibraryPage: String, CaseIterable, Sendable {
     case routines, meetings
-    /// Background tasks of all bots.
     case tasks
     case files, pages, skills, usage
 
     var title: String { name.text }
 
-    /// The title before it is translated. Its key is English in every language.
     var name: LocalizedStringResource {
         switch self {
         case .routines: "Routines"
@@ -44,7 +40,6 @@ public enum LibraryPage: String, CaseIterable, Sendable {
         }
     }
 
-    /// The part of Acorn that can be turned off with this page.
     var feature: Feature? {
         switch self {
         case .routines: .routines
@@ -56,7 +51,6 @@ public enum LibraryPage: String, CaseIterable, Sendable {
         }
     }
 
-    /// What goes on there now, for the number at its row.
     func count(_ store: AcornStore) -> Int {
         switch self {
         case .tasks: store.openTasks.count
@@ -66,7 +60,6 @@ public enum LibraryPage: String, CaseIterable, Sendable {
     }
 }
 
-/// The page itself, or how to turn it on.
 struct LibraryPageView: View {
     var page: LibraryPage
 

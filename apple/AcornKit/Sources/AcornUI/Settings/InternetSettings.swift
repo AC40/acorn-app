@@ -1,9 +1,6 @@
 import AcornKit
 import SwiftUI
 
-// "Use the internet" has three answers: everything, only some websites, or
-// nothing. The choice stands on the Access page of a bot, the list below it.
-
 enum InternetWords {
     static func title(_ p: BotPermissions) -> String {
         switch p.internet ?? .before {
@@ -14,7 +11,6 @@ enum InternetWords {
         }
     }
 
-    /// The line under the name of the ability.
     static func detail(_ p: BotPermissions, _ state: BotInternetState?) -> String {
         switch p.internet ?? .before {
         case .before where !p.network && p.shell: return String(localized: "Web tools are off, but shell commands still have internet access. Choose “Off” to block both.")
@@ -25,7 +21,6 @@ enum InternetWords {
         }
     }
 
-    /// What a plain switch cannot say. nil: the switch says it all.
     static func note(_ p: BotPermissions) -> String? {
         guard p.internet == .sites else { return nil }
         switch p.sites?.count ?? 0 {
@@ -46,14 +41,11 @@ enum InternetWords {
 }
 
 extension AcornStore {
-    /// A bot may use a thing, but not all of it.
     func accessNote(_ item: AccessItem, _ bot: Bot) -> String? {
         item == .ability(.network) ? InternetWords.note(bot.permissions) : nil
     }
 }
 
-/// The three answers for one bot. Shows the wish at once and takes it back
-/// when the server refuses.
 struct InternetPicker: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -61,14 +53,12 @@ struct InternetPicker: View {
 
     var body: some View {
         let p = wish.map { bot.permissions.with(internet: $0) } ?? bot.permissions
-        // A bot from before with everything on is as good as "all".
         let access = p.internet ?? .before
         let chosen = access == .before && p.network ? InternetAccess.all : access
         PopUpPicker(String(localized: "Use the internet"), selection: Binding(get: { chosen }, set: { if $0 != chosen { set($0) } })) {
             Text("All websites").tag(InternetAccess.all)
             Text("Allowed sites only").tag(InternetAccess.sites)
             Text("Off").tag(InternetAccess.off)
-            // Not chosen yet, and commands are off: nothing in the list fits.
             if chosen == .before { Text(InternetWords.title(p)).tag(InternetAccess.before) }
         }
         .accessibilityIdentifier("access.internet.\(bot.handle)")
@@ -83,7 +73,6 @@ struct InternetPicker: View {
     }
 }
 
-/// The websites of a bot that has a list.
 struct BotSitesGroup: View {
     var bot: Bot
     var state: BotInternetState?
@@ -139,7 +128,6 @@ struct AddSitesSheet: View {
     @State private var saving = false
     @State private var error: AcornError?
 
-    /// "github.com, https://docs.python.org/3/" → two. The server checks them.
     static func sites(_ text: String) -> [String] {
         text.split { $0 == "," || $0 == ";" || $0.isWhitespace }.map(String.init)
     }

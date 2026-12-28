@@ -11,10 +11,10 @@ import asyncio, base64, io, json, wave
 import numpy as np
 from aiohttp import web
 
-LIVE = 0.40  # OpenAI: commit -> final words
-LATE = 1.10  # own server: end of the recording -> final words
-VOICE = 0.40  # text -> first sound
-SILENCE = 0.25  # the worker's voice detector waits so long before it sends
+LIVE = 0.40
+LATE = 1.10
+VOICE = 0.40
+SILENCE = 0.25
 CHARS_PER_S = 15.0
 RATE = 24000
 
@@ -27,9 +27,9 @@ def hum(text):
 
 class OpenAIStandIn:
     def __init__(self, calls):
-        self.calls = calls  # bot name -> Call
-        self.done = {}  # bot name -> how many of its caller's words were given
-        self.asked = []  # what came in, for a look
+        self.calls = calls
+        self.done = {}
+        self.asked = []
 
     async def start(self, port):
         app = web.Application(client_max_size=50 << 20)
@@ -41,7 +41,7 @@ class OpenAIStandIn:
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         await web.TCPSite(self.runner, "127.0.0.1", port).start()
-        return self.runner.addresses[0][1]  # for port 0: the free one it got
+        return self.runner.addresses[0][1]
 
     def words(self, names, until_silence):
         name = next((n for n in names if n in self.calls), None)

@@ -8,22 +8,17 @@ import (
 	"strings"
 )
 
-// Addresses: what they can carry out, and who wrote them.
-
 var longToken = regexp.MustCompile(`[A-Za-z0-9+=_-]{24,}`)
 
-// urlDanger: an address can carry data out. A plain address of a page is
-// fine; one with a query, a long code in it, a sign-in or a bare number as
-// its host is checked, unless the user wrote this very address.
 func urlDanger(raw string, known func(string) bool) string {
 	addr, is := webAddress(raw, true)
 	if !is {
-		return "" // a search, or a tool that does not say where it goes
+		return ""
 	}
 	raw = addr
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return dangerSends // nobody here knows where it goes
+		return dangerSends
 	}
 	host := strings.ToLower(u.Hostname())
 	if known != nil && known(raw) {
@@ -44,10 +39,6 @@ var (
 	bareHost   = regexp.MustCompile(`(?i)^(\[[0-9a-f:.]+\]|[\p{L}\p{N}_-]+(\.[\p{L}\p{N}_-]+)*\.([\p{L}][\p{L}\p{N}-]+|[0-9]+)\.?)(:[0-9]+)?([/\\?#].*)?$`)
 )
 
-// webAddress reads an address as browsers do: "HTTPS:evil.example\a" opens
-// https://evil.example/a. bare also takes one that starts with the host. It
-// returns the usual spelling, or the text itself when it is an address of
-// another kind.
 func webAddress(raw string, bare bool) (addr string, is bool) {
 	raw = strings.Map(func(r rune) rune {
 		if r == '\t' || r == '\n' || r == '\r' {
@@ -77,11 +68,8 @@ func webAddress(raw string, bare bool) (addr string, is bool) {
 	return "", false
 }
 
-// addressKeys are fields that hold an address also when it has no https://.
 var addressKeys = regexp.MustCompile(`(?i)(ur[il]s?|href|links?|address(es)?|page|site|website|host|domain|endpoint|target)$`)
 
-// AddressesOf are the pages an action opens, in the usual spelling. Of a
-// connection nobody knows which field it opens.
 func AddressesOf(req Request) []string {
 	var out []string
 	add := func(raw string, bare bool) {
@@ -130,15 +118,12 @@ func AddressesOf(req Request) []string {
 
 var insideText = regexp.MustCompile(`(?i)https?:[/\\]+[^\s"'<>]+`)
 
-// fileEnd: "offer.md" and "invoice.zip" are files for people, and hosts for a
-// browser.
 func fileEnd(name string) bool {
 	return fileEnds[strings.ToLower(name[strings.LastIndex(name, ".")+1:])]
 }
 
 var fileEnds = map[string]bool{"zip": true, "md": true, "mov": true, "sh": true, "py": true, "pl": true, "rs": true, "ps": true, "so": true, "cc": true, "java": true, "doc": true, "pub": true, "bz": true, "gz": true, "ml": true, "mk": true, "mp": true, "ms": true, "tf": true, "st": true, "ts": true, "js": true}
 
-// allStrings joins the texts of an input.
 func allStrings(raw json.RawMessage) string {
 	var b strings.Builder
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
@@ -153,7 +138,6 @@ func allStrings(raw json.RawMessage) string {
 	}
 }
 
-// carriesCode finds a part that looks like encoded data and not like words.
 func carriesCode(u *url.URL) bool {
 	for _, tok := range longToken.FindAllString(u.Host+"/"+u.EscapedPath()+"?"+u.RawQuery+"#"+u.Fragment, -1) {
 		if looksEncoded(tok) {
@@ -163,8 +147,6 @@ func carriesCode(u *url.URL) bool {
 	return false
 }
 
-// looksEncoded tells a key or encoded text from words with dashes: few
-// separators, and digits mixed with letters or both cases mixed.
 func looksEncoded(tok string) bool {
 	var digits, upper, lower, seps, switches int
 	last := ' '
@@ -189,7 +171,7 @@ func looksEncoded(tok string) bool {
 		}
 		last = kind
 	}
-	if seps*8 > len(tok) { // a slug: a-title-like-this
+	if seps*8 > len(tok) {
 		return false
 	}
 	return (digits > 3 && digits < len(tok) && switches > 6) || (upper > 3 && lower > 3 && switches > 6)
@@ -202,9 +184,6 @@ func isAddress(host string) bool {
 	return strings.Trim(host, "0123456789.") == ""
 }
 
-// userWrote: the user wrote this very address. Another page of the same host
-// is not theirs: the host can be the one that asks for the data, and a word
-// of the bot can stand in the address.
 func userWrote(address string, info TurnInfo) bool {
 	words := append([]string{info.Instructions}, info.UserSaid...)
 	if info.JobFrom == "" || info.JobFrom == JobOfUser {
@@ -213,7 +192,6 @@ func userWrote(address string, info TurnInfo) bool {
 	return slices.ContainsFunc(words, func(t string) bool { return namesAddress(t, address) })
 }
 
-// namesAddress finds an address in a text, also one without https://.
 func namesAddress(text, address string) bool {
 	want, is := webAddress(address, true)
 	if !is {
@@ -227,7 +205,7 @@ func namesAddress(text, address string) bool {
 		w = strings.TrimLeft(w, "('[*_")
 		for range 5 {
 			if a, is := webAddress(w, true); is && sameAddress(a) == want {
-				if m := bareHost.FindStringSubmatch(w); m == nil || m[5] != "" || !fileEnd(m[1]) { // "offer.md" is a file
+				if m := bareHost.FindStringSubmatch(w); m == nil || m[5] != "" || !fileEnd(m[1]) {
 					return true
 				}
 			}
@@ -240,8 +218,6 @@ func namesAddress(text, address string) bool {
 	return false
 }
 
-// sameAddress is an address with its host in small letters and without a last
-// slash.
 func sameAddress(a string) string {
 	if u, err := url.Parse(a); err == nil {
 		u.Host = strings.ToLower(u.Host)

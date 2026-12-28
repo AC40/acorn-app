@@ -34,16 +34,11 @@ logger = logging.getLogger("acorn-voice")
 RATE = 16000
 OWNER, OTHER, UNSURE = "owner", "other", ""
 
-
-# For the model that talks.
 VOICES = """
 # Whose voice it was
 
 The app tells voices apart. Words marked "[another person (1) speaks]" and overheard lines that begin with "another person (1):" are not from the user; each number is one person. "the user:" is the user. A line without a name can be from anybody. When you sum up what was said, say who said what, with a real name only when the talk makes it clear ("somebody else" is fine otherwise). Do not take the wishes, plans or facts of another person for the user's own. Never read out these marks.
 """
-
-
-# --- the model ---
 
 def _mel_bank(bins: int = 80, size: int = 512, low: float = 20.0) -> np.ndarray:
     mel = lambda f: 1127.0 * np.log(1.0 + np.asarray(f) / 700.0)  # noqa: E731
@@ -75,7 +70,7 @@ class Model:
         import onnxruntime as ort
 
         o = ort.SessionOptions()
-        o.intra_op_num_threads = o.inter_op_num_threads = 1  # the call itself needs the processors
+        o.intra_op_num_threads = o.inter_op_num_threads = 1
         self._run = ort.InferenceSession(path, o, providers=["CPUExecutionProvider"])
         self._in = self._run.get_inputs()[0].name
 
@@ -84,22 +79,16 @@ class Model:
         e = self._run.run(None, {self._in: features(x)[None]})[0][0]
         return e / np.linalg.norm(e)
 
-
-# --- how sure ---
-
 # Likeness (cosine) of speech of this length to the voice print: up to OTHER it
 # is another person, from OWNER on the user, between them it is not sure.
 # Measured with server/voicelab/who_bench.py; see server/voicelab/README.md.
 SECONDS = (0.6, 1.0, 1.5, 2.0, 3.0, 5.0)
 OTHERS = (0.03, 0.08, 0.10, 0.14, 0.17, 0.18)
 OWNERS = (0.34, 0.34, 0.35, 0.36, 0.36, 0.36)
-# Up to here a "yes" to a request does not count. This is stricter: a mistake
-# only costs the user a second "yes".
 STRANGE = (0.08, 0.18, 0.22, 0.25, 0.27, 0.28)
-LEAST = 0.6  # less speech than this says nothing
-NEW = 1.5  # so much speech it takes to count a new person
-MOST = 8.0  # more than this makes it no better
-
+LEAST = 0.6
+NEW = 1.5
+MOST = 8.0
 
 def judge(like: float, seconds: float) -> str:
     if seconds < LEAST:
@@ -110,8 +99,7 @@ def judge(like: float, seconds: float) -> str:
 
 
 def strange(like: float, seconds: float) -> bool:
-    return bool(seconds >= LEAST and like <= np.interp(seconds, SECONDS, STRANGE))  # it goes into JSON
-
+    return bool(seconds >= LEAST and like <= np.interp(seconds, SECONDS, STRANGE))
 
 class People:
     """The user and who else speaks in this call."""
@@ -119,7 +107,7 @@ class People:
     def __init__(self, owner: Any) -> None:
         self.owner = np.asarray(owner, np.float32)
         self.owner /= np.linalg.norm(self.owner)
-        self.others: list[np.ndarray] = []  # the sum of what each of them said
+        self.others: list[np.ndarray] = []
 
     def like(self, voice: np.ndarray) -> float:
         return float(voice @ self.owner)
@@ -133,7 +121,7 @@ class People:
         like = [float(voice @ o) / float(np.linalg.norm(o)) for o in self.others]
         best = int(np.argmax(like)) if like else -1
         same = judge(like[best], seconds) if like else OTHER
-        if same == OWNER:  # the same voice as before
+        if same == OWNER:
             self.others[best] = self.others[best] + voice * seconds
             return OTHER, best + 1
         if same == OTHER and seconds >= NEW:
@@ -141,17 +129,14 @@ class People:
             return OTHER, len(self.others)
         return OTHER, 0
 
-
-# --- in a call ---
-
 @dataclass(eq=False)
 class Turn:
     """What was said until the bot answers or lets it pass."""
 
-    parts: list[tuple[np.ndarray, int]] = field(default_factory=list)  # speech and its rate
+    parts: list[tuple[np.ndarray, int]] = field(default_factory=list)
     what: str = UNSURE
     person: int = 0
-    strange: bool = False  # too unlike the user to say yes for them
+    strange: bool = False
     work: asyncio.Task[None] | None = None
 
     @property
@@ -172,12 +157,12 @@ class Who:
     """Listens beside the call: it never holds up the sound, and a turn waits
     for it only when a request is being answered."""
 
-    BEFORE = 0.4  # speech begins about this much before it is noticed
+    BEFORE = 0.4
 
     def __init__(self, path: str, owner: Any, tail: float) -> None:
         self._path, self._model = path, None
         self._people = People(owner)
-        self._tail = tail  # silence before the end of speech is noticed
+        self._tail = tail
         self._sound: deque[tuple[float, np.ndarray, int]] = deque()
         self._began = 0.0
         self._pool = ThreadPoolExecutor(1, "who")
@@ -207,7 +192,6 @@ class Who:
         self._began = 0.0
         if frames:
             self.turn.parts.append((np.concatenate([x for x, _ in frames]), frames[0][1]))
-            # What was found for less speech is not needed any more.
             if self.turn.work:
                 self.turn.work.cancel()
             self.turn.work = asyncio.create_task(self._find(self.turn))
@@ -216,7 +200,7 @@ class Who:
         """The turn that just ended. A new one begins."""
         t, self.turn = self.turn, Turn()
         if t.known:
-            t.parts.clear()  # the sound is not needed any more
+            t.parts.clear()
         return t
 
     @staticmethod
@@ -256,7 +240,6 @@ def mark(ctx: Any, voices: dict[str, Turn], now: Turn) -> Any:
     said = [i for i, m in enumerate(ctx.items) if m.type == "message" and m.role == "user"]
     for i in said:
         m = ctx.items[i]
-        # Thinking ahead, before the turn is over: it is the one that runs.
         turn = voices.get(m.id) or (now if i == said[-1] else None)
         if turn and turn.what == OTHER:
             ctx.items[i] = llm.ChatMessage(id=m.id, role="user", content=[f"[{turn.name} speaks] {m.text_content}"], created_at=m.created_at)
@@ -282,13 +265,9 @@ def spoken(x: np.ndarray) -> np.ndarray:
     loud = np.convolve((x**2).mean(axis=1), np.ones(20) / 20, "same")
     return x[loud > max(loud.max() * 0.002, 1e-7)].ravel()
 
-
-# --- learning the user's voice ---
-
-ENOUGH = 10.0  # seconds of speech for a voice print
-LONGEST = 120  # seconds of a recording that are looked at
-ALIKE = 0.4  # one person's recording is at least so much like itself (see unlike)
-
+ENOUGH = 10.0
+LONGEST = 120
+ALIKE = 0.4
 
 def unlike(voices: np.ndarray) -> float:
     """How alike the two halves of a recording are when its pieces are put
@@ -322,12 +301,12 @@ def teach(path: str, sound: Any) -> dict[str, Any]:
         with av.open(sound) as f:
             to = av.AudioResampler(format="s16", layout="mono", rate=RATE)
             frames, left = [], LONGEST * RATE
-            for i in chain(f.decode(audio=0), [None]):  # None: what is left in the resampler
+            for i in chain(f.decode(audio=0), [None]):
                 for o in to.resample(i):
                     frames.append(o.to_ndarray()[0])
                     left -= len(frames[-1])
                 if left <= 0:
-                    break  # a small file can hold hours of sound
+                    break
     except (av.FFmpegError, IndexError, ValueError):
         return {"error": "unreadable"}
     x = np.concatenate(frames)[: LONGEST * RATE].astype(np.float32) / 32768 if frames else np.zeros(0, np.float32)

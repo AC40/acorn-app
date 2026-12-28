@@ -26,7 +26,6 @@ func put(t *testing.T, path, text string) {
 	}
 }
 
-// offered is an open import of a zip with these files.
 func offered(t *testing.T, l *Library, items ...item) Import {
 	t.Helper()
 	f, err := FromZip(t.Context(), zipped(t, items...))
@@ -40,8 +39,6 @@ func offered(t *testing.T, l *Library, items ...item) Import {
 	return in
 }
 
-// A folder that is refused gives back only the room it took: links to one
-// large file must not make room for more than all skills of a source may have.
 func TestLinksMakeNoRoomForMoreSkills(t *testing.T) {
 	t.Parallel()
 	var items []item
@@ -64,9 +61,7 @@ func TestLinksMakeNoRoomForMoreSkills(t *testing.T) {
 	}
 }
 
-// A zip can name the same packed bytes again and again. Links are read no
-// further than a path can be long.
-func TestLinksInAZipAreNotUnpacked(t *testing.T) { // alone: it counts the memory of the whole program
+func TestLinksInAZipAreNotUnpacked(t *testing.T) {
 	items := []item{{"a/SKILL.md", md("a"), 0}, {"a/link0", strings.Repeat("\x00", MaxFileSize), fs.ModeSymlink | 0o777}}
 	data := shareBody(t, zipped(t, items...), "a/link0", 3000)
 	var before, after runtime.MemStats
@@ -81,7 +76,6 @@ func TestLinksInAZipAreNotUnpacked(t *testing.T) { // alone: it counts the memor
 	}
 }
 
-// What counts is what is unpacked, however small the zip is.
 func TestAZipIsUnpackedUpToALimit(t *testing.T) {
 	t.Parallel()
 	data := shareBody(t, zipped(t, item{"a/SKILL.md", md("a"), 0}, item{"a/file0", strings.Repeat("a", 1<<10), 0}), "a/file0", 20)
@@ -115,8 +109,6 @@ func TestZipWithTooManySkills(t *testing.T) {
 	}
 }
 
-// shareBody adds entries to the list of a zip that point to the packed bytes
-// of the entry name.
 func shareBody(t *testing.T, data []byte, name string, n int) []byte {
 	t.Helper()
 	end := bytes.LastIndex(data, []byte("PK\x05\x06"))
@@ -145,8 +137,6 @@ func shareBody(t *testing.T, data []byte, name string, n int) []byte {
 	return append(out, tail...)
 }
 
-// A skill with a SKILL.md that is not valid is still there: an import shows
-// it as installed and can replace it, and nothing is installed without that.
 func TestABrokenSkillIsRepairedByAnImport(t *testing.T) {
 	t.Parallel()
 	l := library(t, nil)
@@ -173,7 +163,6 @@ func TestABrokenSkillIsRepairedByAnImport(t *testing.T) {
 	}
 }
 
-// What goes with the old folder is in the list, also what no import can hold.
 func TestAnUpdateNamesEverythingItRemoves(t *testing.T) {
 	t.Parallel()
 	l := library(t, nil)
@@ -201,7 +190,6 @@ func TestAnUpdateNamesEverythingItRemoves(t *testing.T) {
 	}
 }
 
-// A text from outside is shown with the characters that hide in it.
 func TestHiddenCharactersAreShown(t *testing.T) {
 	t.Parallel()
 	l := library(t, nil)
@@ -214,7 +202,6 @@ func TestHiddenCharactersAreShown(t *testing.T) {
 	if in.Skills[0].Description != "Nice\\u{E0041}" {
 		t.Fatalf("%q", in.Skills[0].Description)
 	}
-	// What is installed is the file as it came.
 	if _, err := l.InstallImport(t.Context(), in.ID, []string{"pdf"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +236,6 @@ func TestAnUpdateThatIsNotValidSaysSo(t *testing.T) {
 	}
 }
 
-// A folder that nobody may write to can be moved away but not removed.
 func TestASkillIsReplacedAlthoughItsOldFolderStays(t *testing.T) {
 	t.Parallel()
 	l := library(t, nil)

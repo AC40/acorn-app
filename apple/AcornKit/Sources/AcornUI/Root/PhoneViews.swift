@@ -1,10 +1,6 @@
 #if os(iOS)
 import SwiftUI
 
-// MARK: - iPhone
-
-/// Tabs: Bots · Inbox · Library · Settings. Four, as in Telegram; the
-/// Library holds what the Mac sidebar groups under the same name.
 struct PhoneTabs: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -34,14 +30,9 @@ struct PhoneTabs: View {
                 NavigationStack(path: $app.phoneSettingsPath) { SettingsList() }.modifier(ErrorsOnTop())
             }
         }
-        // The tab bar stays while the reader scrolls: shrunk to one button it
-        // hides how many bots wait for an answer.
     }
 }
 
-/// The iPhone's tabs, or on an iPad with room a sidebar, the chat and its
-/// details. The sheets are here, over both: one that is open stays open
-/// while the window changes its size.
 public struct PhoneMainView: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -53,13 +44,10 @@ public struct PhoneMainView: View {
         Group {
             if app.isWide { PadMainView() } else { PhoneTabs() }
         }
-        // A page that loaded something once would keep showing it for the next
-        // server. The sheets stay: on an iPad the user changes the server in one.
-        .id(ObjectIdentifier(store))
+        .rebuiltPerServer(store)
         .recordingStrip()
         .modifier(PadAdaptive())
         .chatSheets()
-        // Over the tab bar, and over the message field in a thread.
         .undoToasts(isRoot: true, bottom: 72)
         .overlay(alignment: .bottom) { NoticeToast() }
         .sheet(item: $app.botSettings) { req in BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(app) }
@@ -75,13 +63,11 @@ public struct PhoneMainView: View {
                 .environment(store).environment(app)
         }
         .modifier(SideSheet())
-        // A page opened from a card or a link: full screen, with Share.
         .fullScreenCover(item: Binding(get: { app.phonePage.map(PageRoute.init) }, set: { app.phonePage = $0?.id })) { r in
             NavigationStack { PageView(pageId: r.id, standalone: true).id(r.id) }
                 .modifier(ErrorsOnTop())
                 .environment(store).environment(app)
         }
-        // "Show in Files" on a file a bot sent.
         .sheet(item: $app.filesTarget) { t in
             NavigationStack {
                 FilesView(root: t.root, path: t.path, open: t.open)
@@ -92,24 +78,17 @@ public struct PhoneMainView: View {
     }
 }
 
-// MARK: - Bots
-
-/// The chat list: one row per bot, as in Messages and Telegram.
 struct PhoneBotList: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var query = ""
-    /// What else matches: pages, files, meetings, messages, …
     @State private var search = AppSearch()
-    /// Drag handles on the pins. A long press on a row opens its menu.
     @State private var ordering = EditMode.inactive
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        // The keyboard adds a space after a word it completed: that alone is no search.
         let searches = !query.trimmed.isEmpty
         let found = searches ? store.chats(matching: query) : []
-        // Beside an open page the page has the banner and the errors.
         PadOptional(plain: app.isWide) {
             List {
                 if !searches, UpdateNotice.shared.stage != nil {
@@ -132,7 +111,6 @@ struct PhoneBotList: View {
                 if !searches {
                     let parts = app.chatLayout.parts
                     ForEach(parts) { part in
-                        // One plain list has no title; the page has one.
                         if parts.count > 1, part.kind != .rest || !part.entries.isEmpty {
                             Section {
                                 // A row, not a list header: that one sticks to the top
@@ -152,7 +130,6 @@ struct PhoneBotList: View {
                         }
                     }
                 } else {
-                    // The search finds every bot, also hidden ones.
                     if search.only == nil { ForEach(found) { row($0) }.listSectionSeparator(.hidden) }
                 }
                 if app.isWide, !searches { PadLibraryRows() }
@@ -167,7 +144,6 @@ struct PhoneBotList: View {
             .scrollContentBackground(.hidden)
             .background(AcornColor.canvas)
             .environment(\.editMode, $ordering)
-            // The last pins can go on another device.
             .onChange(of: store.chatList.pins.count) { _, n in if n < 2 { ordering = .inactive } }
             .animation(Motion.standard, value: app.chatLayout.parts.map { [$0.title] + $0.visible.map(\.id) })
             .refreshable { await store.refreshAll() }
@@ -175,9 +151,6 @@ struct PhoneBotList: View {
         }
         .navigationTitle("Bots")
         .scrollDismissesKeyboard(.immediately)
-        // The tab bar comes back while the list slides in. In a swipe back
-        // that is when the finger lets go: until then the thread keeps its
-        // message field, and keeps it when the swipe is given up.
         .background { ReturnWatch { if !app.isWide { withAnimation(.easeOut(duration: 0.25)) { app.botListOnScreen = true } } } }
         .onDisappear { if app.isWide || !app.phonePath.isEmpty { app.botListOnScreen = false } }
         .searchable(text: $query, prompt: "Search")
@@ -228,7 +201,6 @@ struct PhoneBotList: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 8, trailing: 12))
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if part.kind == .pinned {
-            // Rows have handles to drag, and room for very large text.
             ForEach(part.visible) { row($0) }
                 .onMove { app.movePins(shown: part.entries.map(\.id), from: $0, to: $1) }
         } else {
@@ -243,7 +215,6 @@ struct PhoneBotList: View {
     private func row(_ entry: ChatEntry) -> some View {
         let pinned = store.chatList.isPinned(entry.id)
         let muted = store.isMuted(entry.id)
-        // A button, not a navigation link: a chat list has no chevrons.
         let isOpen = app.isWide && app.selection == entry.sidebarItem
         return Group {
             let words = ChatRow(entry: entry, showsUnread: !isOpen || store.keepsUnread(thread: entry.threadId))
@@ -258,7 +229,6 @@ struct PhoneBotList: View {
             }
         }
             .accessibilityAddTraits(.isButton)
-            // As in Messages and Telegram: read and pin on the left, quiet on the right.
             .swipeActions(edge: .leading) {
                 let unread = entry.unreadCount > 0
                 Button { if unread { app.markRead(entry) } else { app.markUnread(entry) } } label: {
@@ -276,7 +246,6 @@ struct PhoneBotList: View {
     }
 }
 
-/// A message found by the search of the bot list.
 struct PhoneHitRow: View {
     var hit: SearchHit
     @Environment(AcornStore.self) private var store
@@ -326,11 +295,6 @@ private struct ReturnWatch: UIViewControllerRepresentable {
     }
 }
 
-// MARK: - Thread
-
-/// A chat. The header floats over it as in Telegram: the round back button,
-/// and a glass capsule with the picture, the name and what goes on. The
-/// capsule opens the page of the bot or the group.
 struct PhoneChat: View {
     var chatId: String
     @Environment(AppModel.self) private var app
@@ -343,15 +307,12 @@ struct PhoneChat: View {
 
     private func page(_ chat: ChatEntry) -> some View {
         MainChrome { ChatThread(chat: chat) }
-            // The name is what the back button of the chat's page says.
             .navigationTitle(chat.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     PhoneChatTitle(chat: chat)
                 }
-                // The system draws the button: its glass then turns into the
-                // buttons of the next page, and answers a touch like the back button.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Find in Thread", systemImage: "magnifyingglass") { app.findToken += 1 }
                         .accessibilityIdentifier("thread.find")
@@ -368,11 +329,6 @@ struct PhoneChat: View {
     }
 }
 
-/// The capsule in the middle of the thread header: the picture, the name, and
-/// under it what goes on ("Idle", "Thinking…", "Working · 2 queued") or, in a
-/// quiet group, its members. One element, not a capsule and a separate button
-/// for the picture. A tap opens the details; while the chat waits for you, a tap
-/// on the words goes to what it waits for.
 private struct PhoneChatTitle: View {
     var chat: ChatEntry
     @Environment(AcornStore.self) private var store
@@ -411,9 +367,6 @@ private struct PhoneChatTitle: View {
     }
 }
 
-/// The page of a bot or a group, pushed from its chat (as a contact's page is
-/// in Telegram): the card, the brain, memory, routines and files, or the
-/// members, each of which opens its own chat.
 private struct PhoneChatPage: View {
     var chatId: String
     @Environment(AcornStore.self) private var store
@@ -427,9 +380,6 @@ private struct PhoneChatPage: View {
     }
 }
 
-// MARK: - Library
-
-/// The pages that the Mac sidebar calls the Library, each with what is new there.
 struct PhoneLibrary: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app

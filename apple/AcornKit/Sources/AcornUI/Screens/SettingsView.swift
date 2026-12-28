@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// The top of a page whose name does not say what it is: its picture, its name
-/// and one line. The other pages have their name in the bar only.
 struct SettingsHero: View {
     var section: SettingsSection
-    /// The room it takes, about: past it the bar shows the name.
     static let height: CGFloat = 96
 
     var body: some View {
@@ -20,17 +17,14 @@ struct SettingsHero: View {
     }
 }
 
-/// Something on this page does not work.
 struct SettingsTroubleDot: View {
     var body: some View {
         Circle().fill(AcornColor.rust).frame(width: 7, height: 7).accessibilityLabel("Needs attention")
     }
 }
 
-/// The row on a page that opens the page under it.
 struct SettingsPageLink: View {
     var section: SettingsSection
-    /// How it is now, at the end of the row: "3", "On".
     var value: String?
     @Environment(AppModel.self) private var app
 
@@ -48,7 +42,6 @@ struct SettingsPageLink: View {
     }
 }
 
-/// One settings section, shared by the Mac Settings window and iPhone.
 public struct SettingsSectionView: View {
     public var section: SettingsSection
     public init(_ section: SettingsSection) { self.section = section }
@@ -95,7 +88,6 @@ public struct SettingsSectionView: View {
     }
 }
 
-/// Settings › Computer Use. The Mac app brings the switches of this Mac.
 struct ThisMacSettings: View {
     @Environment(\.computerSettingsView) private var computerSettingsView
 

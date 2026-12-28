@@ -12,15 +12,15 @@ import asyncio, base64, json
 import numpy as np
 from aiohttp import web
 
-FINAL = 0.20  # commit -> final words
-PARTIAL = 0.35  # word spoken -> it is in a partial
-VOICE = 0.12  # text -> first audio
+FINAL = 0.20
+PARTIAL = 0.35
+VOICE = 0.12
 CHARS_PER_S = 15.0
 
 
 class StandIn:
     def __init__(self):
-        self.calls = {}  # bot name -> Call
+        self.calls = {}
 
     async def start(self, port):
         app = web.Application()
@@ -85,7 +85,7 @@ class StandIn:
                     await asyncio.sleep(VOICE)
                     n = int(rate * len(text) / CHARS_PER_S)
                     t = np.arange(n) / rate
-                    env = 0.55 + 0.45 * np.sin(2 * np.pi * 4 * t)  # syllables
+                    env = 0.55 + 0.45 * np.sin(2 * np.pi * 4 * t)
                     pcm = (np.sin(2 * np.pi * 180 * t) * env * 7000).astype(np.int16)
                     step = int(1000 / CHARS_PER_S)
                     al = {"chars": list(text + " "), "charStartTimesMs": [i * step for i in range(len(text) + 1)], "charDurationsMs": [step] * (len(text) + 1)}

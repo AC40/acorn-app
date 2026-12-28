@@ -1,37 +1,23 @@
 import CryptoKit
 import Foundation
 
-/// Where new versions of Acorn come from: a folder with `VERSION`,
-/// `SHA256SUMS`, its signature, the programs and the apps (tools/release.sh
-/// makes it). The signature covers all of them through their checksums, also
-/// `VERSION`: an old release cannot come back under a new number.
 public struct AcornRelease: Sendable {
     public static let standard = URL(string: "https://github.com/AC40/acorn-app/releases/latest/download")!
     public static let source = URL(string: "https://github.com/AC40/acorn-app")!
-    /// The guides people read before they have an app that can show them.
     public static let guides = URL(string: "https://github.com/AC40/acorn-app/blob/main/docs/")!
 
-    /// The public keys (Ed25519, base64) that sign releases; one signature is
-    /// enough. The same list is in the server's internal/release/signature.go,
-    /// which says how a key changes.
     public static let keys = ["O8KqWtTdfbPvlsO2VOd2oFW9FP56+AJmfh3C1iwGeHg="]
 
-    /// Has only the `VERSION` of the newest nightly version and its signed
-    /// checksums. The files are beside this folder, in "v" and the version.
     public static let nightly = URL(string: "https://github.com/AC40/acorn-app/releases/download/nightly")!
 
     public var folder: URL
     public var keys: [String]
-    /// Takes nightly versions, too ("0.4.5-nightly.1234").
     public var nightlies = false
     public init(folder: URL = Self.standard, keys: [String] = Self.keys) {
         self.folder = folder
         self.keys = keys
     }
 
-    /// The folder of this build. `AcornReleaseURL` in the Info.plist changes it,
-    /// and `AcornReleaseKey` names the key of whoever signs the releases there.
-    /// The page that says what is new in a version.
     public static func notes(of version: String) -> URL { source.appendingPathComponent("releases/tag/v\(version)") }
 
     public static let current: AcornRelease = {
@@ -44,21 +30,18 @@ public struct AcornRelease: Sendable {
 
     private typealias Signed = (version: String, sums: String, folder: URL)
 
-    /// The newest version this device may have, and where its files are.
     private func signed() async throws -> Signed {
         let release = try await signed(in: folder)
-        // Releases from another place have no nightly versions.
         guard nightlies, folder == Self.standard else { return release }
         do {
             let night = try await signed(in: Self.nightly)
             return Self.takes(night.version, over: release.version) ? (night.version, night.sums, Self.files(ofNightly: night.version)) : release
-        } catch let error as AcornError where error.status == 404 { return release } // there is none yet
+        } catch let error as AcornError where error.status == 404 { return release }
     }
 
     static func takes(_ nightly: String, over release: String) -> Bool { night(nightly) != nil && isNewer(nightly, than: release) }
     static func files(ofNightly version: String) -> URL { nightly.deletingLastPathComponent().appendingPathComponent("v\(version)") }
 
-    /// The version and the checksums, after a check of who signed them.
     private func signed(in folder: URL) async throws -> Signed {
         let version = try await data("VERSION", in: folder, limit: 100), sums = try await data("SHA256SUMS", in: folder, limit: 100_000), signature: Data
         do { signature = try await data("SHA256SUMS.sig", in: folder, limit: 100) } catch let error as AcornError where error.status == 404 {
@@ -67,7 +50,6 @@ public struct AcornRelease: Sendable {
         return (try Self.check(version: version, sums: sums, signature: signature, keys: keys), String(decoding: sums, as: UTF8.self), folder)
     }
 
-    /// The version, when one of the keys signed the checksums and it is the one in them.
     static func check(version: Data, sums: Data, signature: Data, keys: [String]) throws -> String {
         let isSigned = keys.contains { key in
             guard let raw = Data(base64Encoded: key), let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw) else { return false }
@@ -83,8 +65,6 @@ public struct AcornRelease: Sendable {
         return text
     }
 
-    /// Downloads one file of the release and compares its checksum. A release
-    /// older than `oldest` is refused, also when it is signed.
     public func download(_ name: String, into folder: URL, oldest: String) async throws -> URL {
         let (version, sums, source) = try await signed()
         guard !Self.isNewer(oldest, than: version) else {
@@ -138,8 +118,6 @@ public struct AcornRelease: Sendable {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// "0.3.0" is newer than "0.2.9", and than every nightly version of 0.3.0.
-    /// What is no version is never newer.
     public static func isNewer(_ a: String, than b: String) -> Bool {
         guard let x = parts(a), let y = parts(b) else { return false }
         guard x == y, let before = night(b) else { return y.lexicographicallyPrecedes(x) }
@@ -148,7 +126,6 @@ public struct AcornRelease: Sendable {
 
     public static func isNightly(_ v: String) -> Bool { night(v) != nil }
 
-    /// The number of a nightly version.
     private static func night(_ v: String) -> Int? {
         guard parts(v) != nil, let mark = v.range(of: "-nightly.") else { return nil }
         let n = v[mark.upperBound...]

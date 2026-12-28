@@ -14,8 +14,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Work that was to go on by itself rests after the server went back to a
-// backup; its card can still be used.
 func TestPlannedWorkRestsAfterABackup(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

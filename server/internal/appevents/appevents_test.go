@@ -22,7 +22,7 @@ func TestFilters(t *testing.T) {
 		{[]domain.Filter{{Field: "label", Op: domain.OpNot, Values: []string{"docs"}}}, true},
 		{[]domain.Filter{{Field: "label", Op: domain.OpNot, Values: []string{"bug"}}}, false},
 		{[]domain.Filter{{Field: "assignee", Values: []string{"anna"}}}, false},
-		{[]domain.Filter{{Field: "title", Op: domain.OpContains, Values: []string{" "}}}, false}, // an empty value must not match all
+		{[]domain.Filter{{Field: "title", Op: domain.OpContains, Values: []string{" "}}}, false},
 	} {
 		if got := e.Matches([]string{"issue.opened"}, c.f); got != c.want {
 			t.Errorf("%+v: %v", c.f, got)
@@ -110,7 +110,6 @@ func TestGitHubWebhook(t *testing.T) {
 	}
 }
 
-// The webhook and the list tell of the same thing: a routine must start once.
 func TestOneKeyForWebhookAndList(t *testing.T) {
 	const repo = `"repository":{"full_name":"a/b"},"sender":{"login":"eve"}`
 	const issue = `{"number":3,"title":"Crash","created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T00:00:00Z","closed_at":"2026-01-02T09:00:00Z"}`

@@ -1,5 +1,3 @@
-// Package mailbox talks to mail servers: it finds them, reads mail over IMAP,
-// moves it, and sends over SMTP. Reading never marks a mail as read.
 package mailbox
 
 import (
@@ -15,44 +13,34 @@ import (
 	"acorn/internal/appevents"
 )
 
-// Account says how to reach a mailbox.
 type Account struct {
-	Address  string // the user's address; also the login when User is empty
+	Address  string
 	User     string
 	Password string
-	Token    string // signs in with XOAUTH2 instead of the password
-	Host     string // "" = guessed from the address
-	Port     int    // 0 = 993
-	Security string // "tls", "starttls" or "none"; "" = by the port
-	// roots check the certificate of the server; nil = those of the system.
-	roots *x509.CertPool
+	Token    string
+	Host     string
+	Port     int
+	Security string
+	roots    *x509.CertPool
 }
 
-// Cursor is how far a folder was read. The zero value means "not yet": the
-// first check then only takes the present end of the folder.
 type Cursor struct {
 	Validity uint32    `json:"validity"`
 	LastUID  uint32    `json:"lastUid"`
 	Checked  time.Time `json:"checked"`
-	// More: the folder has newer mail that the check left for the next one.
-	More bool `json:"-"`
+	More     bool      `json:"-"`
 }
 
 const (
-	timeout = 30 * time.Second
-	// maxPerCheck bounds one check; the rest comes with the next one.
+	timeout     = 30 * time.Second
 	maxPerCheck = 50
 	maxText     = 20_000
 )
 
-// ErrSwitchedOff: Microsoft took the sign-in, but the organization does not
-// allow sending over SMTP for this mailbox. It is an ErrSignIn as well.
 var ErrSwitchedOff = errors.New("sending over SMTP is switched off")
 
-// ErrSignIn: the server refused the name or the password.
 var ErrSignIn = errors.New("the mail server refused the sign-in")
 
-// New is NewMessages for triggers.
 func (c *Conn) New(folder string, cur Cursor, now time.Time) (out []appevents.Mail, failed []uint32, next Cursor, err error) {
 	ms, failed, next, err := c.NewMessages(folder, cur, now)
 	for _, m := range ms {
@@ -61,9 +49,6 @@ func (c *Conn) New(folder string, cur Cursor, now time.Time) (out []appevents.Ma
 	return out, failed, next, err
 }
 
-// NewMessages returns the mail that came into folder after cur, oldest first,
-// and the cursor for the next check. The cursor goes past the mails that the
-// server cannot hand over; failed has their uids.
 func (c *Conn) NewMessages(folder string, cur Cursor, now time.Time) (out []Message, failed []uint32, next Cursor, err error) {
 	st, err := c.Open(folder, false)
 	if err != nil {
@@ -87,8 +72,6 @@ func (c *Conn) NewMessages(folder string, cur Cursor, now time.Time) (out []Mess
 		crit.Uid = new(imap.SeqSet)
 		crit.Uid.AddRange(cur.LastUID+1, 0)
 	} else {
-		// The server numbers the folder anew. What came since the last
-		// check is found by its time.
 		crit.Since = cur.Checked.Add(-24 * time.Hour)
 	}
 	uids, err := c.Search(crit)
@@ -130,8 +113,6 @@ func (c *Conn) event(m Message) appevents.Mail {
 	return e
 }
 
-// Recent returns the newest n mails of a folder, newest first, to show the
-// user what a trigger would have met.
 func (c *Conn) Recent(folder string, n int) ([]appevents.Mail, error) {
 	st, err := c.Open(folder, false)
 	if err != nil || st.Messages == 0 {
@@ -152,7 +133,6 @@ func (c *Conn) Recent(folder string, n int) ([]appevents.Mail, error) {
 	return out, err
 }
 
-// server returns how the mailbox is reached.
 func (a Account) server() (host string, port int, security string) {
 	host, port, security = a.Host, a.Port, a.Security
 	if host == "" {

@@ -18,7 +18,7 @@ func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 func TestPriceOf(t *testing.T) {
 	cases := []struct {
 		model string
-		want  float64 // input price
+		want  float64
 		ok    bool
 	}{
 		{"claude-opus-5-5", 4, true},
@@ -31,12 +31,11 @@ func TestPriceOf(t *testing.T) {
 		{"gpt-5-2025-08-07", 1.25, true},
 		{"claude-opus-5@20260915", 5, true},
 		{"claude-sonnet-4-5-20250929", 3, true},
-		{"claude-opus-4-0", 15, true}, // the other name of claude-opus-4
+		{"claude-opus-4-0", 15, true},
 		{"claude-sonnet-4-0", 3, true},
 		{"claude-3-5-haiku-latest", 0.80, true},
 		{"claude-opus-5.5", 4, true},
 		{"gemini-2.0-flash-001", 0.10, true},
-		// A relative with another name can cost ten times as much.
 		{"gpt-5-pro", 0, false},
 		{"gpt-5-pro-2025-10-06", 0, false},
 		{"o3-pro", 0, false},
@@ -59,23 +58,20 @@ func TestPriceOf(t *testing.T) {
 
 func TestEstimate(t *testing.T) {
 	l := builtIn(t)
-	// Opus 5.5: $4 in, $20 out, $0.20 cache read, $5 cache write per 1M.
-	c, ok := l.estimate("claude-opus-5-5", 1_000_000, 100_000, 2_000_000, 10_000)
+	c, ok := l.estimateSum("claude-opus-5-5", 1_000_000, 100_000, 2_000_000, 10_000)
 	want := 4.0 + 2.0 + 0.4 + 0.05
 	if !ok || !near(c, want) {
 		t.Fatalf("Estimate = %v, %v; want %v", c, ok, want)
 	}
-	// No cache price: cache tokens cost input price.
-	c, _ = l.estimate("gpt-5", 0, 0, 0, 1_000_000)
+	c, _ = l.estimateSum("gpt-5", 0, 0, 0, 1_000_000)
 	if !near(c, 1.25) {
 		t.Fatalf("cache write without a price = %v", c)
 	}
-	if _, ok := l.estimate("unknown-model", 1, 1, 0, 0); ok {
+	if _, ok := l.estimateSum("unknown-model", 1, 1, 0, 0); ok {
 		t.Fatal("unknown model has a price")
 	}
 }
 
-// builtIn is the table of this version, without a list from the internet.
 func builtIn(t *testing.T) *Prices {
 	t.Helper()
 	return NewPrices(PriceDeps{File: filepath.Join(t.TempDir(), "prices.json"), Client: http.DefaultClient, On: func(context.Context) bool { return false }})
@@ -104,19 +100,14 @@ func TestRecordCosts(t *testing.T) {
 	var got []store.UsageRecord
 	s.of.Recorded = func(r store.UsageRecord) { got = append(got, r) }
 
-	// API key, priced model: estimate from the table; input without cache.
 	s.Record(ctx, Event{BotID: "b1", BotName: "Ada", Brain: runtime.Brain{Kind: "api", Provider: "anthropic", Model: "claude-opus-5-5"},
-		Usage: runtime.Usage{InputTokens: 1_500_000, CacheReadTokens: 400_000, CacheWriteTokens: 100_000, OutputTokens: 100_000}})
-	// OpenRouter: the reported cost wins.
+		Usage: runtime.Usage{InputTokensWithCache: 1_500_000, CacheReadTokens: 400_000, CacheWriteTokens: 100_000, OutputTokens: 100_000}})
 	s.Record(ctx, Event{BotID: "b1", BotName: "Ada", Brain: runtime.Brain{Kind: "api", Provider: "openrouter", Model: "openai/gpt-5"},
-		Usage: runtime.Usage{InputTokens: 10, OutputTokens: 10, CostUSD: 0.0123, CostKnown: true, CostSource: "provider"}})
-	// Subscription agent: tokens and the agent's own value, not spend.
+		Usage: runtime.Usage{InputTokensWithCache: 10, OutputTokens: 10, CostUSD: 0.0123, CostKnown: true, CostSource: "provider"}})
 	s.Record(ctx, Event{BotID: "b2", BotName: "Bo", RoutineID: "r1", RoutineName: "Morning", Brain: runtime.Brain{Kind: "acp", AgentID: "claude-acp"},
-		Usage: runtime.Usage{InputTokens: 300, OutputTokens: 20, Model: "claude-sonnet-5-5", CostUSD: 0.5, CostKnown: true, CostSource: "agent"}})
-	// Unpriced API model.
+		Usage: runtime.Usage{InputTokensWithCache: 300, OutputTokens: 20, Model: "claude-sonnet-5-5", CostUSD: 0.5, CostKnown: true, CostSource: "agent"}})
 	s.Record(ctx, Event{BotID: "b2", BotName: "Bo", Brain: runtime.Brain{Kind: "api", Provider: "local", Model: "llama-4"},
-		Usage: runtime.Usage{InputTokens: 5, OutputTokens: 5}})
-	// Nothing used: not stored.
+		Usage: runtime.Usage{InputTokensWithCache: 5, OutputTokens: 5}})
 	s.Record(ctx, Event{BotID: "b2", Brain: runtime.Brain{Kind: "acp", AgentID: "claude-acp"}})
 
 	if len(got) != 4 {
@@ -175,7 +166,6 @@ func TestRecordCosts(t *testing.T) {
 		t.Fatalf("byModel = %+v", rep.ByModel)
 	}
 
-	// One bot only.
 	rep, _ = s.Report(ctx, Query{Range: RangeToday, BotID: "b2"})
 	if rep.Totals.Turns != 2 || len(rep.ByBot) != 1 || rep.ByBot[0].ID != "b2" {
 		t.Fatalf("filtered report = %+v", rep)
@@ -187,7 +177,6 @@ func TestBoundsAndDays(t *testing.T) {
 	if err != nil {
 		t.Skip("no tzdata")
 	}
-	// 23:30 UTC on Dec 18 is 00:30 on Dec 19 in Berlin.
 	now := time.Date(2026, 12, 18, 23, 30, 0, 0, time.UTC)
 	from, to, err := bounds(RangeToday, now, berlin)
 	if err != nil || from.In(berlin).Day() != 19 || to.Sub(from) != 24*time.Hour {
@@ -209,7 +198,6 @@ func TestBoundsAndDays(t *testing.T) {
 		t.Fatalf("bad range err = %v", err)
 	}
 
-	// Records fall into local days; empty days are listed.
 	from, to, _ = bounds(Range7d, now, berlin)
 	cost := 1.0
 	recs := []store.UsageRecord{
@@ -233,7 +221,7 @@ func TestRecordSummarySource(t *testing.T) {
 	s := New(Deps{Store: st, Zone: utc, Notify: noNote, Prices: builtIn(t)})
 	ctx := context.Background()
 	s.Record(ctx, Event{BotID: "b", Brain: runtime.Brain{Kind: "api", Provider: "openai", Model: "gpt-5"},
-		Usage: runtime.Usage{InputTokens: 100, OutputTokens: 10, Source: "summary"}})
+		Usage: runtime.Usage{InputTokensWithCache: 100, OutputTokens: 10, Source: "summary"}})
 	recs, err := st.UsageRecords(ctx, store.UsageFilter{From: time.Unix(0, 0), To: time.Now().Add(time.Hour)})
 	if err != nil || len(recs) != 1 || recs[0].Source != "summary" || recs[0].CostSource != "estimate" {
 		t.Fatalf("recs = %+v %v", recs, err)

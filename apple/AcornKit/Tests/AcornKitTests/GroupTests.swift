@@ -3,7 +3,6 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// Group chats: decoding, the store's lists and events, links and notifications.
 struct GroupTests {
     static let groupJSON = #"""
     {"id":"g1","name":"Trip to Lisbon","memberIds":["bot_pip","bot_scout"],"maxAnswers":3,"threadId":"tg1",
@@ -28,7 +27,6 @@ struct GroupTests {
         if case .groupStatus(let s) = status.event {
             #expect(s.groupId == "g1" && s.status.botId == "bot_scout" && s.status.state == .working && s.status.queueLength == 1)
         } else { Issue.record("group.status") }
-        // A search hit in a group's thread names it; a bot's has no group.
         let hit = try AcornJSON.decoder.decode(SearchHit.self, from: Data(#"""
         {"botId":"bot_pip","threadId":"tg1","itemId":"i1","seq":2,"kind":"assistant_message","author":{"type":"bot","id":"bot_pip","name":"Pip"},
          "snippet":"Lisbon","ranges":[],"createdAt":"2026-12-18T18:31:00Z","groupId":"g1","groupName":"Trip to Lisbon"}
@@ -49,12 +47,10 @@ struct GroupTests {
         #expect(store.groups(of: "bot_scout").map(\.id) == ["g1"])
         #expect(store.group(threadId: "tg1")?.id == "g1")
 
-        // A member's turn: the group's status says who answers; its thread counts as busy.
         store.apply(.groupStatus(GroupStatusEvent(groupId: "g1", status: GroupStatus(state: .thinking, botId: "bot_scout"))))
         #expect(store.group("g1")?.status.botId == "bot_scout")
         #expect(store.isBusy(ownerId: "g1"))
 
-        // A member's answer is news for the group: preview with its name, activity, top of the list.
         let at = Date().addingTimeInterval(3600 * 24 * 365 * 50)
         let answer = Item(id: "a1", threadId: "tg1", seq: 3, turnId: "t9", kind: .assistantMessage,
                           author: Author(type: .bot, id: "bot_scout", name: "Scout"), createdAt: at, status: .done, text: "Flights are cheap.")
@@ -62,11 +58,9 @@ struct GroupTests {
         #expect(store.group("g1")?.lastItemPreview == "Scout: Flights are cheap.")
         #expect(store.group("g1")?.lastActivityAt == at)
 
-        // Reading the thread clears its count.
         store.setRead(botId: "g1", seq: 3, unread: 0)
         #expect(store.group("g1")?.unreadCount == 0)
 
-        // The stand-in lets a bot's thread views show the group.
         let standIn = store.standIn(for: try #require(store.group("g1")))
         #expect(standIn.id == "g1" && standIn.threadId == "tg1" && standIn.name == "Trip to Lisbon" && standIn.status.state == .thinking)
         #expect(store.thread(for: try #require(store.group("g1"))).threadId == "tg1")
@@ -92,8 +86,6 @@ struct GroupTests {
         #expect(link.url.absoluteString == "acorn://group/g1?item=i9")
         #expect(DeepLink(url: link.url) == link)
     }
-
-    // MARK: Notifications
 
     func ctx(focused: String? = nil) -> NotificationPolicy.Context {
         NotificationPolicy.Context(now: testNow, focusedBotId: focused,
@@ -121,7 +113,6 @@ struct GroupTests {
     @Test func openGroupIsQuiet() {
         var p = NotificationPolicy()
         #expect(posts(groupTurn(&p, answer: "Flights are cheap.", c: ctx(focused: "g1"))).isEmpty)
-        // The member's own thread being open does not hide the group's news.
         var q = NotificationPolicy()
         #expect(posts(groupTurn(&q, answer: "Flights are cheap.", c: ctx(focused: "b2"))).count == 1)
     }

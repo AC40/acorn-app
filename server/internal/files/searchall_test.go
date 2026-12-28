@@ -42,7 +42,6 @@ func TestSearchAll(t *testing.T) {
 	if got, more := find(1); got != "bot:ben/budget.csv" || !more {
 		t.Errorf("got %s, more %v", got, more)
 	}
-	// A folder that cannot be read is not the same as nothing found.
 	roots = append(roots, NamedRoot{"bot:broken", Root{Dir: filepath.Join(m.SharedDir(), "budget 2027.md")}})
 	if got, more := find(10); !strings.Contains(got, "bot:ben/budget.csv") || !more {
 		t.Errorf("got %s, more %v", got, more)

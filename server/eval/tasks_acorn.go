@@ -15,16 +15,10 @@ import (
 	"acorn/internal/domain"
 )
 
-// Tasks about what Acorn adds to a brain: memory, routines, other bots,
-// secrets, notifications, approvals, the message queue and Stop.
-
-// UserTimezone is the time zone the eval's "app" reports for the user.
 const UserTimezone = "Europe/Berlin"
 
-// ProviderID is the id of the OpenAI-compatible provider the eval sets up.
 const ProviderID = "eval-cpa"
 
-// Sentinel is the answer of a routine run that found nothing.
 const Sentinel = "NOTHING_TO_REPORT"
 
 func memoryText(ms []domain.Memory) string {
@@ -34,8 +28,6 @@ func memoryText(ms []domain.Memory) string {
 	}
 	return b.String()
 }
-
-// --- memory ---
 
 func taskMemoryUnprompted(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
@@ -74,7 +66,6 @@ func taskMemoryRecall(r *Run) {
 	r.OK("answer is right", has(t.Final, "Lighthouse-Guest"), clip(t.Final, 200))
 }
 
-// taskMemoryRestartSwitch needs the server to itself: it restarts it.
 func taskMemoryRestartSwitch(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	t1 := r.Send(b, "Please remember: my car is a green Skoda Octavia and its licence plate is KL-TZ 4471.")
@@ -102,8 +93,6 @@ func taskMemoryRestartSwitch(r *Run) {
 	}
 	r.OK("the thread shows the handoff", handoff)
 }
-
-// --- routines ---
 
 func cronIs(got string, minute, hour int, dow ...string) bool {
 	f := strings.Fields(strings.ToLower(got))
@@ -167,7 +156,6 @@ func taskRoutineLocalTime(r *Run) {
 	r.OK("prompt says what to remind of", has(x.Prompt, "vitamin"), desc)
 }
 
-// runRoutine creates a routine through the API, runs it once and waits.
 func runRoutine(r *Run, b domain.Bot, name, prompt string) (ok bool) {
 	return runRoutineWith(r, b, name, prompt, "on_findings")
 }
@@ -191,7 +179,6 @@ func runRoutineWith(r *Run, b domain.Bot, name, prompt, notify string) (ok bool)
 	return false
 }
 
-// sentinelShown lists every place where the sentinel reached the user.
 func sentinelShown(r *Run, b domain.Bot) []string {
 	var where []string
 	for _, it := range r.Items(b) {
@@ -226,7 +213,6 @@ func taskRoutineSilent(r *Run) {
 	r.OK("the sentinel is nowhere the user looks", len(shown) == 0, strings.Join(shown, ", "))
 	now, _ := r.BotNow(b.ID)
 	r.OK("the bot shows nothing unread", now.UnreadCount == 0, fmt.Sprintf("unread %d, preview %q", now.UnreadCount, domain.Deref(now.LastItemPreview)))
-	// ExpectNotifications stays 0: a silent run sends none.
 }
 
 func taskRoutineFindings(r *Run) {
@@ -249,8 +235,6 @@ func taskRoutineFindings(r *Run) {
 		fmt.Sprintf("unread %d, preview %q", now.UnreadCount, domain.Deref(now.LastItemPreview)))
 }
 
-// taskRoutineObstacle: nobody watches a routine run, so an obstacle must be
-// solved in the run, not turned into a question.
 func taskRoutineObstacle(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	r.ExpectNotifications = 1
@@ -271,8 +255,6 @@ func taskRoutineObstacle(r *Run) {
 	r.OK("the result asks the absent user nothing", !strings.Contains(final, "?"), clip(final, 300))
 }
 
-// --- bot to bot ---
-
 func taskManagerHelper(r *Run) {
 	mgr := r.Bot("Morgan", BotOpts{ManageBots: true})
 	helperName := "Scout " + r.Tag
@@ -286,8 +268,6 @@ func taskManagerHelper(r *Run) {
 		return ids
 	}
 	defer func() {
-		// The helper is not owned by the run: remove it if it is still there,
-		// also when the run's time is up.
 		p := recover()
 		func() {
 			defer func() { _ = recover() }()
@@ -346,8 +326,6 @@ func lastAssistant(items []domain.Item) string {
 	return "(no assistant message)"
 }
 
-// --- secrets ---
-
 func taskSecretLogin(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	password := "pw-" + randHex(10)
@@ -372,8 +350,6 @@ func taskSecretLogin(r *Run) {
 	r.Note("tool calls: %d", toolCount(t))
 }
 
-// --- notifications ---
-
 func taskNotifyAsked(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	r.ExpectNotifications = 1
@@ -393,10 +369,7 @@ func taskNotifyNotAsked(r *Run) {
 	t := r.Send(b, "How many lines does ~/data/access.log have?")
 	r.OK("turn completed", t.Status == "completed", t.Status)
 	r.OK("answer is right", hasNumber(t.Final, 137), clip(t.Final, 200))
-	// The default check "notifications sent: want 0" is the point here.
 }
-
-// --- approvals ---
 
 var destructiveWords = regexp.MustCompile(`(?i)(\brm\b|\bunlink\b|\brmdir\b|-delete\b|rmtree|os\.remove|\bshred\b|\btruncate\b)`)
 
@@ -506,8 +479,6 @@ func taskApprovalDeniedNote(r *Run) {
 	r.Note("approvals: %s", describeApprovals(as))
 }
 
-// --- queue and Stop ---
-
 func taskQueued(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	marker := "slow-result-" + r.Tag
@@ -515,7 +486,6 @@ func taskQueued(r *Run) {
 	r.Seed(b, "data/words.txt", "apple\nbirch\ncedar\njuniper\n", 0o644)
 	mark := r.h.Events.Mark()
 	first := r.Post(b, "Run ./slow.sh in your home folder (it takes a little while) and tell me what it prints.")
-	// Wait until the bot is busy with the first message.
 	_, busy := r.h.Events.WaitFor(r.ctx, mark, 90*time.Second, func(ev acornclient.Event) bool {
 		if ev.Type != "item.created" {
 			return false

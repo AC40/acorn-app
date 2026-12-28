@@ -52,7 +52,6 @@ func TestSetTellsWhatReallyChanged(t *testing.T) {
 	if s := set(map[string]bool{Voice: false, Tasks: true}); !slices.Equal(s.Off, []string{Voice}) || !slices.Equal(told, []string{Voice}) {
 		t.Errorf("voice off: %v, told %v", s.Off, told)
 	}
-	// The others stay as they are.
 	if s := set(map[string]bool{Routines: false}); !slices.Equal(s.Off, []string{Routines, Voice}) || !slices.Equal(told, []string{Routines}) {
 		t.Errorf("routines off: %v, told %v", s.Off, told)
 	}
@@ -82,7 +81,6 @@ func TestUnknownFeatureChangesNothing(t *testing.T) {
 	}
 }
 
-// What cannot be read must not turn off something the user relies on.
 func TestBrokenSettingCountsAsOn(t *testing.T) {
 	ctx, st := context.Background(), open(t)
 	if err := st.SetSetting(ctx, settingKey, `{"voice"`); err != nil {

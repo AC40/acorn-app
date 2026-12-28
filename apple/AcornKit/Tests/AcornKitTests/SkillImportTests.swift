@@ -12,7 +12,6 @@ import Testing
         #expect(s.files.map(\.change) == [.none, .added, .removed, .none])
     }
 
-    /// The list of skills has neither the files nor the origin.
     @Test func aSkillWithoutFilesStillReads() throws {
         let s = try AcornJSON.decoder.decode(Skill.self, from: Data(#"{"name":"trip"}"#.utf8))
         #expect(s.files == nil && s.origin == nil)
@@ -40,7 +39,6 @@ import Testing
         let list = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).components(separatedBy: "\n")
         #expect(list.contains { $0.hasPrefix("-rwxr-xr-x") && $0.hasSuffix("trip/scripts/run") }, "\(list)")
         #expect(list.contains { $0.hasPrefix("-rw-") && $0.hasSuffix("trip/SKILL.md") }, "\(list)")
-        // A zip goes as it is.
         #expect(try FolderZip.data(of: zip) == Data(contentsOf: zip))
     }
 
@@ -52,7 +50,7 @@ import Testing
         let big = folder.appendingPathComponent("big")
         fm.createFile(atPath: big.path, contents: nil)
         let h = try FileHandle(forWritingTo: big)
-        try h.truncate(atOffset: UInt64(FolderZip.maxBytes) + 1) // sparse: takes no space
+        try h.truncate(atOffset: UInt64(FolderZip.maxBytes) + 1)
         try h.close()
         #expect(throws: AcornError.self) { try FolderZip.data(of: folder) }
     }

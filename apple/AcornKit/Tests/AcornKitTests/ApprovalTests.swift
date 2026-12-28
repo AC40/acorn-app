@@ -5,12 +5,10 @@ import Foundation
 @Suite("Approvals")
 struct ApprovalTests {
     func req(_ id: String, bot: String = "b1", thread: String = "t1", _ more: [String: Any] = [:]) -> ApprovalRequest {
-        // The times follow the length of the id, so that a list has an order.
         approval(id, bot: bot, thread: thread, preview: nil, at: testNow + Double(id.count), more)
     }
 
     @Test func detailsDecode() {
-        // Without a sentence of the server, the title makes one.
         let bare = req("a", ["title": "bot_delete: @poet", "kind": "acorn", "server": "acorn", "tool": "bot_delete"])
         #expect(bare.warnings.isEmpty && bare.ruleChoices.isEmpty && bare.wish == "delete bot: @poet")
         let new = req("a", ["summary": "run a command on the server", "preview": "ls", "expiresAt": "2026-12-20T10:30:00Z",
@@ -19,7 +17,6 @@ struct ApprovalTests {
                             "ruleChoices": [["id": "exact", "title": "Only this command", "match": ["kind": "execute", "pattern": "ls", "exact": true]]]])
         #expect(new.warnings.map(\.kind) == [.irreversible, .other])
         #expect(new.ruleChoices.first?.match.exact == true && new.because?.kind == .preset && new.expiresAt != nil)
-        // The command stays visible even when the sentence holds its letters.
         #expect(new.extraPreview == "ls")
         #expect(req("a", ["kind": "edit", "summary": "change the file ~/a.md", "preview": "/srv/bots/ada/home/a.md"]).extraPreview == nil)
     }
@@ -29,7 +26,6 @@ struct ApprovalTests {
         #expect(a.editableEmail == EmailEdit(to: ["a@x.org"], subject: "Hi", text: "Hello"))
         #expect(req("m", ["input": ["to": ["a@x.org"]]]).editableEmail == nil)
         #expect(EmailEdit.addresses("a@x.org, Bea <b@x.org>;\n c@x.org,") == ["a@x.org", "Bea <b@x.org>", "c@x.org"])
-        // Nothing extra goes out for a plain decision.
         let plain = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(ApprovalDecisionRequest(.deny, answer: "no"))) as? [String: String]
         #expect(plain == ["decision": "deny", "note": "no"])
     }
@@ -42,7 +38,6 @@ struct ApprovalTests {
 
         let card = req("c", ["kind": "question", "questions": [["id": "q1", "text": "Which?", "options": options, "multiple": true],
                                                                ["id": "q2", "text": "When?"], ["id": "q3", "text": "Why?"]]])
-        // The order of the options, not of the clicks; what has no answer is left out.
         let file = AttachmentRef(id: "f", name: "a.txt", mimeType: "text/plain", size: 1, url: "/f")
         let body = card.answerBody(chosen: ["q1": ["b", "a"], "q3": []], texts: ["q2": "Friday", "q3": "  "], files: [file])
         #expect(body.answers == [QuestionAnswer(questionId: "q1", optionIds: ["a", "b"]), QuestionAnswer(questionId: "q2", text: "Friday")])
@@ -56,7 +51,6 @@ struct ApprovalTests {
         var mail = try #require(r.editableEmail)
         #expect(mail.bcc == ["c@x.org"] && mail.files == ["f1"])
         mail.files = []
-        // The server reads "files" as those to keep: none must be said, too.
         let sent = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(mail)) as? [String: Any]
         #expect(sent?["files"] as? [String] == [] && sent?["bcc"] as? [String] == ["c@x.org"])
     }
@@ -78,7 +72,6 @@ struct ApprovalTests {
         let groups = ApprovalGroup.groups([bb, q, other, a, s, group, done])
         #expect(groups.map { $0.requests.map(\.id) } == [["a", "bb"], ["ccc"], ["e"], ["dddd"], ["f"], ["g"]])
         #expect(ApprovalGroup.groups([a]).map(\.id) == ["a"])
-        // Nobody sends a text with "Allow all" that they have not read.
         let mail = req("h", ["kind": "apple", "tool": "mail_send"]), bots = req("i", ["editable": "email"])
         #expect(ApprovalGroup.groups([a, mail, bots, bb]).map { $0.requests.count } == [2, 1, 1])
     }
@@ -87,7 +80,6 @@ struct ApprovalTests {
         let calm = req("a"), undo = req("b", ["warnings": [["kind": "irreversible", "text": "Can't be undone"]]])
         #expect(ApprovalMix.warning([calm, calm]) == nil)
         #expect(ApprovalMix.warning([calm, undo]) == "1 of these 2 needs a closer look: 1× Can't be undone.")
-        // The one that deletes is said first, also when all read a secret.
         let secret: [String: Any] = ["kind": "secret", "text": "Reads the secret"]
         let rm = req("r", ["warnings": [secret, ["kind": "irreversible", "text": "Can't be undone"]]])
         let read = req("s", ["warnings": [secret]])
@@ -105,7 +97,6 @@ struct ApprovalTests {
         var changed = long; changed[10] = "new"
         #expect(TextDiff.lines(long.joined(separator: "\n"), changed.joined(separator: "\n"), context: 1)
             == [.gap(9), .same("10"), .removed("11"), .added("new"), .same("12"), .gap(8)])
-        // Two changes, and a big text stays quick.
         #expect(TextDiff.lines("a\nb\nc\nd\ne", "A\nb\nc\nd\nE", context: 0) == [.removed("a"), .added("A"), .gap(3), .removed("e"), .added("E")])
         let big = (0..<5000).map { "l\($0)" }.joined(separator: "\n"), rev = (0..<5000).map { "m\($0)" }.joined(separator: "\n")
         #expect(TextDiff.lines(big, rev).count == 10000)
@@ -135,7 +126,6 @@ struct RuleEndTests {
         #expect(text(rule()) == nil && !rule().hasEnded())
         let hour = rule(["ends": ["from": "2026-07-01T10:00:00Z", "at": "2026-07-01T11:00:00Z"]])
         #expect(text(hour) == "Ends 11:00" && text(hour, now + 3600) == "Expired")
-        // Midnight is still today.
         #expect(["Ends 0:00", "Ends 00:00"].contains(text(rule(["ends": ["at": "2026-07-02T00:00:00Z"]]))))
         #expect(text(rule(["ends": ["at": "2026-07-03T09:00:00Z"]])) == "Ends Fri 09:00")
         #expect(text(rule(["ends": ["taskId": "t"]])) == "Until task finishes" && text(rule(["ends": ["turnId": "t"]])) == "Until reply finishes")

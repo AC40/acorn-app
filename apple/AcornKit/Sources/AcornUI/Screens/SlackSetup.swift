@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// Make a Slack app from Acorn's manifest, paste its two tokens (or pick
-/// vault secrets), then link the own Slack account with a code.
 struct SlackSetupSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var botId = ""
-    @State private var manifest: SlackManifest?
+    @State private var loaded: LoadedManifest?
     @State private var fromVault = false
     @State private var botToken = ""
     @State private var appToken = ""
@@ -18,8 +16,10 @@ struct SlackSetupSheet: View {
     @State private var manifestError: AcornError?
     @State private var createdId: String?
 
-    /// Pictures: the channel is made.
     init(createdId: String? = nil) { _createdId = State(initialValue: createdId) }
+
+    private struct LoadedManifest { var botId: String; var manifest: SlackManifest }
+    private var manifest: SlackManifest? { loaded.flatMap { $0.botId == botId ? $0.manifest : nil } }
 
     var created: Channel? { createdId.flatMap { id in store.channels.first { $0.id == id } } }
     var usesVault: Bool { fromVault && !store.secrets.isEmpty }
@@ -147,14 +147,12 @@ struct SlackSetupSheet: View {
 
     private func loadManifest() async {
         guard !botId.isEmpty, created == nil else { return }
-        // The one there is belongs to another bot: its name would go into Slack.
-        manifest = nil
+        loaded = nil
         manifestError = nil
         let asked = botId
         do {
             let answer = try await store.api.slackManifest(botId: asked)
-            // The user may have chosen another bot meanwhile, also after Try Again.
-            if asked == botId { manifest = answer }
+            if asked == botId { loaded = LoadedManifest(botId: asked, manifest: answer) }
         } catch {
             if !Task.isCancelled, asked == botId { manifestError = AcornError.from(error) }
         }
@@ -178,7 +176,6 @@ struct SlackSetupSheet: View {
     }
 }
 
-/// The one-time code that links a Slack account.
 struct SlackLinkView: View {
     var code: String
     var expiresAt: Date?

@@ -10,19 +10,15 @@ struct PaletteCommand: Identifiable {
     var icon: PaletteIcon
     var shortcut: String?
     var keywords: String = ""
-    /// A message found by search (drawn as a two-line row).
     var hit: SearchHit?
-    /// "Show More": the palette stays.
     var staysOpen = false
     var run: () -> Void
 
-    /// What VoiceOver says when the arrow keys reach it.
     var spoken: String {
         if let hit { return title + ", " + hit.snippet }
         return [title, subtitle].compactMap { $0 }.joined(separator: ", ")
     }
 
-    /// All the words it is found by.
     var words: String { [title, subtitle ?? "", keywords].joined(separator: " ") }
 
     enum PaletteIcon {
@@ -32,20 +28,16 @@ struct PaletteCommand: Identifiable {
     }
 }
 
-/// ⌘K: jump to bots and run actions, keyboard only.
 struct CommandPalette: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var query = ""
-    /// The row the keyboard is on; nil is the first one. Kept by its id: what
-    /// the server finds later must not move the selection.
     @State private var selected: String?
     @State private var search = AppSearch()
     @FocusState private var focused: Bool
 
     var commands: [PaletteCommand] {
         var list: [PaletteCommand] = []
-        // In the order of the list, with its numbers; hidden and folded ones after them.
         let layout = app.chatLayout
         let numbers = Dictionary(uniqueKeysWithValues: layout.visible.prefix(9).enumerated().map { ($1.id, "⌘\($0 + 1)") })
         let shown = Set(layout.visible.map(\.id))
@@ -81,7 +73,6 @@ struct CommandPalette: View {
         return list
     }
 
-    /// The rows in one list, as the arrow keys walk through them.
     private var items: [PaletteCommand] {
         search.groups.flatMap { g -> [PaletteCommand] in
             guard g.hasMore else { return g.rows }
@@ -97,8 +88,6 @@ struct CommandPalette: View {
 
     private func find() { search.find(query, app: app, store: store, commands: commands) }
 
-    /// The commands that match what is typed, the best one first. A match in
-    /// the title counts more than one in the words around it.
     static func matching(_ query: String, in commands: [PaletteCommand]) -> [PaletteCommand] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return commands }
@@ -112,7 +101,6 @@ struct CommandPalette: View {
             .map(\.command)
     }
 
-    /// The action's name in the palette: as in the menus, with the chat it acts on.
     static func title(_ action: AppAction, _ menu: MenuState) -> String {
         let chat = menu.chat, plain = menu.title(action)
         guard let name = chat?.name else { return plain }
@@ -127,7 +115,6 @@ struct CommandPalette: View {
         case .freshSession: return String(localized: "Start a Fresh Session With \(name)")
         case .focusMessage: return String(localized: "Write a Message to \(name)")
         case .shareBot: return String(localized: "Share \(name) as a File…")
-        // "Pin Ada", "Rename Ada…"
         case .pinChat, .muteChat, .hideChat, .renameChat, .duplicateBot, .exportChat, .stop:
             return plain.hasSuffix("…") ? "\(plain.dropLast()) \(name)…" : "\(plain) \(name)"
         default: return plain
@@ -149,7 +136,6 @@ struct CommandPalette: View {
     var body: some View {
         let items = items
         let index = items.firstIndex { $0.id == selected } ?? 0
-        // The heading of a group stands over its first row.
         let heads = Dictionary(search.groups.enumerated().compactMap { i, g in
             g.rows.first.flatMap { i == 0 && g.kind == .top ? nil : ($0.id, g.kind.title) }
         }, uniquingKeysWith: { a, _ in a })
@@ -216,15 +202,12 @@ struct CommandPalette: View {
             }
             .frame(maxWidth: 600)
             .acornFloating(radius: Radius.panel)
-            // In a small window the palette keeps a margin on every side; the
-            // list gives up rows before the panel leaves the window.
             .padding(.horizontal, 32)
             .padding(.top, 90).padding(.bottom, 32)
         }
         .onAppear {
             if app.paletteMessagesOnly { search.show(only: .messages) }
             find()
-            // The composer usually holds the keyboard; it must let go first.
             #if os(macOS)
             NSApp.keyWindow?.makeFirstResponder(nil)
             #else
@@ -273,7 +256,6 @@ struct CommandPalette: View {
         .contentShape(Rectangle())
     }
 
-    /// Who wrote a found message, in a few words.
     static func who(_ hit: SearchHit) -> String {
         switch hit.kind {
         case .userMessage: String(localized: "You")

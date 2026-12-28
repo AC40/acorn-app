@@ -39,8 +39,6 @@ import AppleFixtures
          "fromDay": .string(from), "toDay": .string(to), "timeZone": .string(zone.identifier), "limit": 200].merging(more) { $1 }
     }
 
-    // MARK: Consent
-
     @Test func switchesAndPermissions() async throws {
         var s = AppleSources()
         s.reminders = MemoryReminders(lists: ["Home"], [ReminderRecord(id: "1", title: "a")])
@@ -52,7 +50,6 @@ import AppleFixtures
         #expect(await code { try await ask(c, "reminders_list") } == "kind_off")
         #expect(await c.turnOn(.reminders) == .granted && p.asked == [.reminders] && changes == 1)
         #expect(await code { try await ask(c, "reminders_list") } == "ok")
-        // The user takes it back in the system settings; nobody tells the app.
         p.states[.reminders] = .denied
         #expect(await code { try await ask(c, "reminders_list") } == "permission_denied")
         #expect(changes == 2 && c.report[.reminders].permission == .denied)
@@ -60,16 +57,12 @@ import AppleFixtures
         #expect(await code { try await ask(c, "reminders_list") } == "kind_off")
         p.answers[.contacts] = .denied
         #expect(await c.turnOn(.contacts) == .denied && !c.report[.contacts].works)
-        // Kinds of another device, and actions of a newer server.
         #expect(await code { try await ask(c, "health") } == "unknown_action")
         #expect(await code { try await ask(c, "photos_list") } == "unknown_action")
         #expect(c.recent.count == 4 && c.recent.allSatisfy { $0.botName == "Pip" && $0.action == "Read reminders" })
-        // The switch survives a new start.
         #expect(AppleDataController(kinds: AppleKind.onMac, sources: s, permissions: p, defaults: defaults).report[.contacts].on)
     }
 
-    /// The settings page looks again every two seconds, also while the
-    /// system's question is open. That must not show or send "not working".
     @Test func nothingIsReportedWhileTheSystemAsks() async {
         let permissions = FakePermissions([:])
         let c = AppleDataController(kinds: AppleKind.onPhone, sources: AppleSources(), permissions: permissions, defaults: defaults)
@@ -115,10 +108,7 @@ import AppleFixtures
         #expect(d["type"] as? String == "apple.status" && (d["data"] as? [String: Any])?["awake"] as? Bool == false)
     }
 
-    // MARK: Calendar
-
     @Test func allDayEventsKeepTheirDayInEveryZone() async throws {
-        // The device is in one zone, the user's Acorn zone is another.
         for (device, user) in [("Pacific/Kiritimati", "America/Los_Angeles"), ("America/Los_Angeles", "Pacific/Kiritimati"), ("Asia/Kathmandu", "Europe/Berlin")] {
             let dz = TimeZone(identifier: device)!, uz = TimeZone(identifier: user)!
             var holiday = event("H", "Holiday", "2026-03-04T00:00", 1440, dz)
@@ -133,7 +123,6 @@ import AppleFixtures
     }
 
     @Test func repeatsAcrossTheClockChange() async throws {
-        // 08:00 in Berlin stays 08:00 when summer time begins on 29 March 2026.
         var s = AppleSources()
         let cal = MemoryCalendar([], [.init(event("E", "Run", "2026-03-27T08:00", 30, berlin), rule: RepeatRule(every: .day, count: 5))], zone: berlin)
         s.calendar = cal
@@ -142,7 +131,6 @@ import AppleFixtures
         guard case .array(let items)? = r["items"] else { Issue.record("no items"); return }
         #expect(items.compactMap { $0["start"]?.stringValue }.map { String($0.prefix(13)) } == ["2026-03-27T07", "2026-03-28T07", "2026-03-29T06", "2026-03-30T06", "2026-03-31T06"])
         #expect(items[0]["repeats"]?.stringValue == "every day, 5 times")
-        // Change one date, delete the rest from another date on.
         let id = items[1]["id"]!
         _ = try await ask(c, "calendar_event_update", ["id": id, "scope": "this", "title": "Swim"])
         let titles = try await ask(c, "calendar_events", range("2026-03-28", "2026-03-29", berlin))
@@ -152,7 +140,6 @@ import AppleFixtures
         #expect(await cal.events(from: .distantPast, to: .distantFuture).map(\.title) == ["Swim"])
     }
 
-    /// The first six pages of a year with so many events: their ids, what comes after them, and the time of the fastest page.
     private func sixPages(of count: Int) async throws -> (ids: [String], next: String, fastest: Duration) {
         let start = time("2026-01-01T00:00", berlin)
         var s = AppleSources()
@@ -174,7 +161,6 @@ import AppleFixtures
         let small = try await sixPages(of: 2_000), huge = try await sixPages(of: 20_000)
         #expect(huge.fastest < .seconds(25), "the server waits no longer for a page")
         #expect(huge.ids.count == 1200 && Set(huge.ids).count == 1200 && !huge.next.isEmpty)
-        // 10 times the events. A step that looks at every other event takes 100 times as long.
         #expect(huge.fastest < small.fastest * 30, "\(small.fastest) for 2,000 events, \(huge.fastest) for 20,000")
     }
 
@@ -190,8 +176,6 @@ import AppleFixtures
         #expect(await code { try await ask(c, "calendar_events", range("2026-03-04", "2026-03-04", berlin, ["calendar": "Nope"])) } == "invalid")
         #expect(await code { try await ask(c, "calendar_events", [:]) } == "invalid")
     }
-
-    // MARK: Others
 
     @Test func reminders() async throws {
         func r(_ id: String, _ change: (inout ReminderRecord) -> Void) -> ReminderRecord {
@@ -239,13 +223,33 @@ import AppleFixtures
         #expect(try await ids("5556677") == ["2"])
     }
 
+    @Test func namesFromContactsNeedTheContactsSwitchAndPermission() async throws {
+        var bo = ContactRecord(id: "1", name: "Bo Ann")
+        bo.phones = [Labeled(label: "", value: "+49 170 1112223")]
+        let permissions = FakePermissions([:])
+        let c = await controller(AppleSources(), permissions)
+        let names = ContactNames(contacts: MemoryContacts([bo])) { await MainActor.run { AppleDataController.sharesContacts(defaults, permissions) } }
+        #expect(await names.name("0170 1112223") == "Bo Ann")
+        c.turnOff(.contacts)
+        #expect(await names.name("0170 1112223") == nil)
+        _ = await c.turnOn(.contacts)
+        #expect(await names.name("0170 1112223") == "Bo Ann")
+        permissions.states[.contacts] = .denied
+        #expect(await names.name("0170 1112223") == nil)
+    }
+
+    @Test func anIdNamesOneDateOfARepeatingEvent() {
+        let first = OccurrenceID(base: "A:B@google.com", date: time("2026-03-28T08:00", berlin)), second = OccurrenceID(base: first.base, date: first.date! + 86400)
+        #expect(first.text != second.text)
+        for id in [first, second, OccurrenceID(base: "A:B@google.com", date: nil), OccurrenceID(base: "plain", date: nil)] { #expect(OccurrenceID(id.text) == id) }
+    }
+
     @Test func longTextsComeInParts() async throws {
         let p = Params(["offset": 5, "limit": 4])
         #expect(AppleActions.part("👨‍👩‍👧bcdefghij", p) == ("fghi", 5, 10))
         #expect(AppleActions.part("abc", p) == ("", 3, 3))
     }
 
-    /// Cursors and numbers come from the model and can be anything.
     @Test(arguments: [("-5~x", ["a", "b"]), ("99999~x", []), ("rubbish", ["a", "b"]), ("1~x", ["b", "c"]), ("9~a", ["b", "c"])])
     func aCursorCanBeAnything(_ cursor: String, _ items: [String]) {
         #expect(page(["a", "b", "c"], limit: 2, cursor: cursor, id: \.self).items == items)
@@ -258,7 +262,6 @@ import AppleFixtures
 
     @Test(arguments: [
         RepeatRule(every: .day, interval: 3, count: 5), RepeatRule(every: .week, interval: 2, weekdays: [2, 7]),
-        // Days of 23 and 25 hours: the clock changes in Berlin.
         RepeatRule(every: .month, until: Day("2026-03-29")), RepeatRule(every: .year, until: Day("2026-10-25")),
     ]) func rulesGoToTheSystemAndBack(_ rule: RepeatRule) {
         for zone in ["Europe/Berlin", "Pacific/Kiritimati", "America/Los_Angeles"].map({ TimeZone(identifier: $0)! }) {
@@ -273,7 +276,6 @@ import AppleFixtures
     }
 
     @Test func daysAndNights() {
-        // In São Paulo the clock once jumped at midnight: the day began at 01:00.
         let sp = TimeZone(identifier: "America/Sao_Paulo")!
         #expect(Day("2018-11-04")!.start(in: sp) == time("2018-11-04T01:00", sp))
         #expect(Day("2026-13-01") == nil && Day("today") == nil)

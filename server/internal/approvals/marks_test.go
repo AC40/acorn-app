@@ -25,29 +25,22 @@ func TestMarksFollowTheWords(t *testing.T) {
 	want(task, false)
 	s.MarkSession(ctx, chat, outside.Source{Kind: "mail", Senders: []string{"eve@evil.example"}, BotID: b.ID})
 
-	// Another session that reads its words has read the mail too.
 	s.PassMarks(ctx, chat, task, b.ID)
 	want(task, true)
 	want(chat, true)
 
-	// A session that starts empty loses its marks, and the name under which its
-	// words are kept has them.
 	s.KeepMarks(ctx, chat, before)
 	want(chat, false)
 	want(before, true)
-	// What stood under that name before is replaced.
 	s.KeepMarks(ctx, chat, before)
 	want(before, false)
 
-	// A file that the bot wrote can hold such words, in any later session.
 	if !s.MarkKept(ctx, later, outside.Source{Kind: "file", Label: "notes.md", BotID: b.ID}) {
 		t.Error("the bot has read outside text")
 	}
 	want(later, true)
 }
 
-// The name of a sender that is made to look like two addresses stays one, and two
-// mails that differ in their senders alone are two marks.
 func TestSendersOfAMarkAreNoText(t *testing.T) {
 	t.Parallel()
 	s, _, b := newService(t)
@@ -65,5 +58,47 @@ func TestSendersOfAMarkAreNoText(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"anna@muster.example, eve@evil.example", "niels@hotels.example"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestASessionCountsAsMarkedWhenItsMarksCannotBeRead(t *testing.T) {
+	t.Parallel()
+	s, b, db := brokenStore(t)
+	ctx := t.Context()
+	chat, task := domain.ChatSession(b.ID), domain.TaskSession(b.ID, "t")
+	info := TurnInfo{Session: chat}
+	s.Engine.(*fakeEngine).turn = func(context.Context, string, string, string) TurnInfo { return info }
+	s.addMark(ctx, domain.OutsideMark{Session: chat, BotID: b.ID, Kind: "mail", UntrustedLabel: "x"})
+	mustExec(t, db, `UPDATE outside_marks SET senders = 'broken'`)
+	if _, err := s.marks(ctx, chat); err == nil {
+		t.Fatal("the marks can be read")
+	}
+	if !s.Marked(ctx, chat) {
+		t.Error("Marked: clean")
+	}
+	if from, _ := s.Reading(ctx, b.ID, ""); len(from) == 0 {
+		t.Error("Reading: clean")
+	}
+	if from, _ := s.marksFor(ctx, domain.SafetySettings{Strict: true}, info, Request{}); len(from) == 0 {
+		t.Error("marksFor: clean")
+	}
+	if s.PassMarks(ctx, chat, task, b.ID); !s.Marked(ctx, task) {
+		t.Error("PassMarks: the other session is clean")
+	}
+	mustExec(t, db, `ALTER TABLE outside_marks RENAME TO gone`)
+	if _, ok := s.ReadOutside(ctx, b.ID); !ok {
+		t.Error("ReadOutside: the bot is clean")
+	}
+}
+
+func TestMarksStayWhenTheyCannotBeCopied(t *testing.T) {
+	t.Parallel()
+	s, b, db := brokenStore(t)
+	chat := domain.ChatSession(b.ID)
+	s.MarkSession(t.Context(), chat, outside.Source{Kind: "mail", Senders: []string{"eve@evil.example"}, BotID: b.ID})
+	mustExec(t, db, `CREATE TRIGGER full BEFORE INSERT ON outside_marks BEGIN SELECT RAISE(ABORT, 'full'); END`)
+	s.KeepMarks(t.Context(), chat, domain.BeforeFresh(b.ID))
+	if !s.Marked(t.Context(), chat) {
+		t.Error("the session lost its marks, and nobody else has them")
 	}
 }

@@ -20,13 +20,12 @@ func TestCallsAreCountedOnce(t *testing.T) {
 		return []CallUse{
 			{Kind: "stt", Model: "scribe_v3_live", Seconds: 3600 * part},
 			{Kind: "tts", Model: "eleven_flash_v2_5", Characters: n(10_000)},
-			// Of many calls: the higher price for one long prompt is not meant.
 			{Kind: "llm", Model: "anthropic/claude-haiku-5.5", InputTokens: n(1_000_000), CacheReadTokens: n(200_000), OutputTokens: n(100_000)},
 			{Kind: "llm", Model: "somebody/unknown", InputTokens: n(100)},
 			{Kind: "stt", Model: "silent"},
 		}
 	}
-	for _, part := range []float64{0.5, 1, 1} { // each report replaces the one before
+	for _, part := range []float64{0.5, 1, 1} {
 		if err := x.RecordCall(ctx, call, uses(part)); err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +45,6 @@ func TestCallsAreCountedOnce(t *testing.T) {
 	if rep.ByModel[0].Name != "Flash v2.5 (speaking)" || len(rep.ByModel) != 4 {
 		t.Errorf("%+v", rep.ByModel)
 	}
-	// Known spending: the note at 80 % comes, and a new call may not start.
 	if len(x.notes) != 1 || x.stops("ada", 0) != "goes on" {
 		t.Errorf("%q", x.notes)
 	}
@@ -61,7 +59,6 @@ func TestCallsAreCountedOnce(t *testing.T) {
 	}
 }
 
-// Every voice and talker the settings offer has a price.
 func TestCallPrices(t *testing.T) {
 	l := builtIn(t)
 	for _, u := range []CallUse{
@@ -75,8 +72,6 @@ func TestCallPrices(t *testing.T) {
 	}
 }
 
-// A use that nobody can count must show up in the log of the voice worker, not
-// be missing from the costs.
 func TestAReportThatCannotBeCountedIsRefused(t *testing.T) {
 	x := newSpending(t)
 	call := Call{ID: "vs_1", BotID: "ada", BotName: "ADA", Started: x.now}

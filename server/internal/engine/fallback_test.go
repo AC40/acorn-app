@@ -73,7 +73,6 @@ func TestFallbackTakesOverAndGoesBack(t *testing.T) {
 	if got.FallbackNow == nil || got.Brain.AgentID != "fake" {
 		t.Fatalf("bot %+v", got.FallbackNow)
 	}
-	// While the limit lasts, the own brain is not asked and nothing is written again.
 	s.say(b, "second task")
 	s.waitFor("second", func() bool { return count(s.items(b), domain.KindTurnSummary) == 3 && s.idle(b) })
 	if m, _ := handoffs(t, s.items(b)); len(m) != 1 || fakeTurns.Load() != 2 {

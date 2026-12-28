@@ -14,7 +14,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Export writes a meeting as a file: md, txt, srt, vtt or json.
 func (s *Service) Export(ctx context.Context, id, format string) (name, contentType string, body []byte, err error) {
 	format = cmp.Or(format, "md")
 	write, ok := exports[format]
@@ -33,8 +32,6 @@ func (s *Service) Export(ctx context.Context, id, format string) (name, contentT
 	return fileName(at.Format(time.DateOnly)+" "+r.Title) + "." + format, write.contentType, []byte(write.fn(r.Meeting, segs, at)), nil
 }
 
-// exports are the formats of a file. at is when the meeting began, where the
-// user lives.
 var exports = map[string]struct {
 	contentType string
 	fn          func(m domain.Meeting, segs []domain.MeetingSegment, at time.Time) string
@@ -133,7 +130,6 @@ func asJSON(m domain.Meeting, segs []domain.MeetingSegment, _ time.Time) string 
 	return b.String()
 }
 
-// nameIn gives the names of a meeting's speakers as they stand there.
 func nameIn(m domain.Meeting) func(speakerID string) string {
 	return func(id string) string {
 		if sp := m.Speaker(id); sp != nil {

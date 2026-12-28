@@ -3,14 +3,12 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// The system camera, for one photo.
 struct CameraPicker: UIViewControllerRepresentable {
     var onPhoto: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
     static var isAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
 
-    /// Asks once; false when the user said no, now or before.
     static func allowed() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: true
@@ -44,7 +42,6 @@ struct CameraPicker: UIViewControllerRepresentable {
 }
 
 extension AcornError {
-    /// "Open Settings" is offered with it.
     static let cameraDenied = AcornError(code: "camera_denied", message: String(localized: "Acorn may not use the camera."),
                                          hint: String(localized: "Turn on Camera for Acorn in Settings, then try again."))
 }

@@ -17,8 +17,6 @@ struct QueueTests {
         store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: status)))
     }
 
-    /// The list follows the server's queue; messages it does not know yet
-    /// (just sent) come last, in thread order.
     @Test func queuedFollowsTheServersOrder() async throws {
         let store = Fixtures.store()
         await Fixtures.load(store, threadsFor: ["scout"])
@@ -34,8 +32,6 @@ struct QueueTests {
         #expect(thread.queued.map(\.id) == ["q-c", "q-a"] + others + ["q-b"])
     }
 
-    /// A waiting message moves to the end of the thread when its turn
-    /// starts (the server gives it a new seq).
     @Test func messageMovesWhenItsSeqChanges() async throws {
         let store = Fixtures.store()
         await Fixtures.load(store, threadsFor: ["scout"])
@@ -64,8 +60,6 @@ struct QueueTests {
         #expect(BusyDelivery.now.effective(canSteer: false) == .now)
     }
 
-    /// A steer the running turn took shows in the thread at once; one it
-    /// could not take waits in the queue.
     @Test(arguments: [("done", false), ("queued", true)])
     func steeredMessage(status: String, waits: Bool) async throws {
         let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer", status: status))
@@ -84,8 +78,6 @@ struct QueueTests {
         #expect(thread.items.filter { $0.clientId == id }.count == 1)
     }
 
-    /// Once the bot has worked for a while a message is answered beside the
-    /// work: it goes into the thread, not into the queue for a moment.
     @Test func messageToAFreeChatDoesNotQueue() async throws {
         let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer"))
         await store.refreshAll()
@@ -112,7 +104,6 @@ struct QueueTests {
         #expect(!old.free && old.answers.isEmpty)
     }
 
-    /// Queue is the default and sends no `deliver`.
     @Test func queueSendsNoDeliver() async throws {
         let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer"))
         await store.refreshAll()

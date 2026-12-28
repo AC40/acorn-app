@@ -1,16 +1,13 @@
 import AcornKit
 import SwiftUI
 
-/// Which cell of a table is selected, and what is being typed. It lives
-/// outside the cells, so a change from elsewhere never takes the text away.
 @Observable
 final class DataGridModel {
     struct Cell: Hashable { var row: String; var column: String }
     struct Editing: Equatable {
         var cell: Cell
         var text: String
-        /// What the cell held when the user began.
-        var seen: JSONValue?
+        let valueAtStart: JSONValue?
         var problem: String?
     }
 
@@ -19,17 +16,13 @@ final class DataGridModel {
 
     enum Step { case up, down, left, right }
 
-    /// Short values are typed in the cell; the others are chosen beside it.
     static func isTyped(_ c: PageColumn) -> Bool { [.text, .number, .person, .link].contains(c.type) }
 
-    /// Saves what was typed. Text that does not fit stays in the field, with
-    /// the reason: then the answer is false, and nothing else may be opened.
     func commit(to table: PageTableStore) -> Bool {
-        // Nothing typed: nothing to save, whatever changed elsewhere.
-        if let e = editing, let c = table.info.columns.first(where: { $0.id == e.cell.column }), Self.isTyped(c), e.text != DataCells.editText(c, e.seen) {
+        if let e = editing, let c = table.info.columns.first(where: { $0.id == e.cell.column }), Self.isTyped(c), e.text != DataCells.editText(c, e.valueAtStart) {
             do {
                 let v = try DataCells.parse(c, e.text)
-                table.edit(e.cell.row, [c.id: v ?? .null], seen: [c.id: e.seen ?? .null])
+                table.edit(e.cell.row, [c.id: v ?? .null], seen: [c.id: e.valueAtStart ?? .null])
             } catch {
                 editing?.problem = error.message
                 return false
@@ -39,7 +32,6 @@ final class DataGridModel {
         return true
     }
 
-    /// Selects the next cell, or the first one when none is selected. False at the edge.
     func move(_ s: Step, rows: [String], columns: [String]) -> Bool {
         guard let top = rows.first, let left = columns.first else { return false }
         guard let at = selected, let y = rows.firstIndex(of: at.row), let x = columns.firstIndex(of: at.column) else {
@@ -59,10 +51,6 @@ final class DataGridModel {
     }
 }
 
-/// A table with fixed rows and a first column that stays in place. It draws
-/// only the rows on screen, so 2,000 rows scroll like 20. Mac: click selects,
-/// double-click, Return or typing edits, arrows and Tab move. iPhone: a tap
-/// edits, on the first column it opens the row.
 struct DataTableView: View {
     var table: PageTableStore
     var ref: DataViewRef
@@ -85,7 +73,6 @@ struct DataTableView: View {
     private static let inlineRows = 12
     #endif
 
-    /// Where the reader is; not drawn, so it is no view state.
     final class Place { var y: CGFloat = 0; var height: CGFloat = 600 }
 
     enum Line: Identifiable, Equatable {
@@ -136,7 +123,6 @@ struct DataTableView: View {
                     .onScrollGeometryChange(for: Range<Int>.self) { g in
                         place.y = g.contentOffset.y
                         place.height = g.containerSize.height
-                        // In steps, so scrolling changes the state only now and then.
                         let step = 12
                         let from = max(0, Int(g.contentOffset.y / rowHeight) - step) / step * step
                         let to = (Int((g.contentOffset.y + g.containerSize.height) / rowHeight) + 2 * step) / step * step
@@ -165,9 +151,6 @@ struct DataTableView: View {
         .accessibilityLabel("Table \(table.info.title), \(result.rows.count) rows")
     }
 
-    // MARK: Layout
-
-    /// Column widths; when there is room to spare, text columns take it.
     private var laidOut: [Laid] {
         var w = result.widths
         let total = w.reduce(0, +)
@@ -176,7 +159,6 @@ struct DataTableView: View {
             let takers = wide.isEmpty ? Array(columns.indices) : wide
             for i in takers { w[i] += (width - total) / CGFloat(takers.count) }
         } else if width > 0, !w.isEmpty {
-            // The first column stays in place: leave room to see the others.
             w[0] = min(w[0], max(110, width * 0.44))
         }
         return zip(columns, w).map { Laid(column: $0, width: $1) }
@@ -219,7 +201,6 @@ struct DataTableView: View {
         }
     }
 
-    /// The lines on screen, at their place in a column as high as all of them.
     private func stack(_ lines: [Line], _ shown: Range<Int>, _ height: CGFloat, @ViewBuilder _ line: @escaping (Line) -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines[shown]) { l in
@@ -230,16 +211,12 @@ struct DataTableView: View {
         .frame(height: height, alignment: .top)
     }
 
-    /// Rows added or taken away above the reader do not move what they read.
     private func keepPlace(_ old: [Line], _ new: [Line]) {
         let top = Int(place.y / rowHeight)
         guard top > 0, old.indices.contains(top), let now = new.firstIndex(where: { $0.id == old[top].id }), now != top else { return }
-        // Sorting again is a new list, not a shift.
         guard abs(now - top) <= abs(new.count - old.count) else { return }
         position.scrollTo(y: place.y + CGFloat(now - top) * rowHeight)
     }
-
-    // MARK: Header
 
     private func header(_ c: PageColumn, _ width: CGFloat) -> some View {
         let sort = context[ref].sort ?? result.plan.sort.first
@@ -263,8 +240,6 @@ struct DataTableView: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .accessibilityLabel(isOn ? "\(c.name), column, sorted" : "\(c.name), column").accessibilityHint("Sorts the table")
     }
-
-    // MARK: Cells
 
     private func cell(_ r: PageDataRow, _ c: PageColumn, _ width: CGFloat, isFirst: Bool) -> some View {
         let id = DataGridModel.Cell(row: r.id, column: c.id)
@@ -295,7 +270,6 @@ struct DataTableView: View {
                         openButton(r)
                     }
                     #else
-                    // A phone is narrow: the name may take two lines, and a tap on it opens the row.
                     DataValueView(column: c, value: value, lines: isFirst ? 2 : 1)
                     #endif
                 }
@@ -352,8 +326,6 @@ struct DataTableView: View {
         }
     }
 
-    // MARK: Editing
-
     private func select(_ id: DataGridModel.Cell) {
         guard commit() else { return }
         model.selected = id
@@ -370,23 +342,20 @@ struct DataTableView: View {
             Haptics.selection()
             return
         }
-        // Long texts open the row.
         if c.type == .text, let s = value?.stringValue, s.contains("\n") || s.count > 160 {
             context.sheet = .row(table, r.id)
             return
         }
-        model.editing = .init(cell: id, text: typed ?? DataCells.editText(c, value), seen: value)
+        model.editing = .init(cell: id, text: typed ?? DataCells.editText(c, value), valueAtStart: value)
     }
 
     private func save(_ r: PageDataRow, _ c: PageColumn, _ value: JSONValue?) {
-        let seen = model.editing?.seen
+        let valueAtStart = model.editing?.valueAtStart
         model.editing = nil
-        table.edit(r.id, [c.id: value ?? .null], seen: [c.id: seen ?? .null])
+        table.edit(r.id, [c.id: value ?? .null], seen: [c.id: valueAtStart ?? .null])
         focused = true
     }
 
-    /// Saves what was typed and gives the keyboard back to the table. False:
-    /// the text does not fit, and the user is still in the field.
     private func commit() -> Bool {
         guard model.editing != nil else { return true }
         guard model.commit(to: table) else {
@@ -399,7 +368,6 @@ struct DataTableView: View {
         return true
     }
 
-    /// Return and Tab in a field: the next cell, when the text could be saved.
     private func commit(then next: DataGridModel.Step) {
         guard commit() else { return }
         #if os(macOS)
@@ -412,16 +380,12 @@ struct DataTableView: View {
         focused = true
     }
 
-    /// The field lost the keyboard (a click elsewhere, the keyboard went away).
     private func leaveField() {
         guard let e = model.editing, !commit() else { return }
         context.data.notice = PageDataNotice(.failed, String(localized: "“\(e.text.prefix(40))” was not saved. \(model.editing?.problem ?? "")"))
         model.editing = nil
     }
 
-    // MARK: Keys (Mac)
-
-    /// Selects the next cell and scrolls to it. False at the edge of the table.
     @discardableResult
     private func step(_ s: DataGridModel.Step) -> Bool {
         let lines = lines
@@ -440,8 +404,6 @@ struct DataTableView: View {
 
     private func key(_ k: GridKeys.Key) -> Bool {
         guard model.editing == nil else { return false }
-        // An arrow at the edge ends here, or it would scroll the page. Tab goes on
-        // to what comes after the table.
         if case .move(let s) = k { step(s); return true }
         if case .tab(let s) = k { return model.selected != nil && step(s) }
         guard let at = model.selected, let r = table.row(at.row), let c = columns.first(where: { $0.id == at.column }) else { return false }
@@ -475,7 +437,6 @@ private struct CellTap: ViewModifier {
     }
 }
 
-/// The keyboard of a table on the Mac.
 private struct GridKeys: ViewModifier {
     enum Key {
         case move(DataGridModel.Step), tab(DataGridModel.Step), edit, open, clear, deleteRow, leave

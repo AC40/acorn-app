@@ -17,8 +17,6 @@ import (
 
 var macDay = time.Date(2031, 3, 3, 9, 0, 0, 0, time.UTC)
 
-// testMac is a Mac with two inbox mails and two sent ones, and a list of what
-// changed on it.
 func testMac() (*mac, *[]string) {
 	did := &[]string{}
 	m := &mac{now: func() time.Time { return macDay }, did: func(kind month.ActionKind, text, event string) {
@@ -31,8 +29,6 @@ func testMac() (*mac, *[]string) {
 	return m, did
 }
 
-// ask sends one request as the server does and returns the answer as JSON
-// values, or the error code.
 func ask(t *testing.T, m *mac, action string, p map[string]any) (map[string]any, string) {
 	t.Helper()
 	raw, _ := json.Marshal(p)
@@ -103,8 +99,6 @@ func TestMailIsReadInPieces(t *testing.T) {
 	}
 }
 
-// Events, reminders and contacts are made, read, changed and deleted, and the
-// record of the month hears of each change.
 func TestEntriesOfTheMac(t *testing.T) {
 	for _, c := range []struct {
 		noun, prefix   string
@@ -143,7 +137,7 @@ func TestEntriesOfTheMac(t *testing.T) {
 			if !m.Made(id) {
 				t.Error("an entry that the assistant made does not count as its own")
 			}
-			if c.did[2] == "" { // the app has no deleting of contacts
+			if c.did[2] == "" {
 				if _, code := ask(t, m, c.noun+"_delete", map[string]any{"id": id}); code != "unknown_action" {
 					t.Errorf("delete: %q", code)
 				}
@@ -217,7 +211,6 @@ func TestUnknownActionIsRefused(t *testing.T) {
 	}
 }
 
-// What the fake mail server hands out is a mail that a parser reads back.
 func TestMailIsValid(t *testing.T) {
 	m := macMail{ID: "m7", At: macDay, From: macPerson{"Jörg Müller", "joerg@example.com"}, To: macPerson{"Jonas", "jonas@example.com"},
 		Subject: "Angebot für die Küche", Text: "Grüße\nJörg", Headers: map[string]string{"Reply-To": "other@example.com"}}

@@ -13,7 +13,6 @@ import (
 
 var kinds = []string{domain.FeedbackNotUseful, domain.FeedbackSooner, domain.FeedbackAlways, domain.FeedbackNote}
 
-// Teach keeps a lesson in the user's words.
 func (s *Service) Teach(ctx context.Context, botID, kind, text string) (domain.Lesson, error) {
 	l := domain.Lesson{ID: domain.NewID(), BotID: botID, Kind: kind, Text: domain.Truncate(strings.TrimSpace(text), 300), CreatedAt: s.Now()}
 	if !slices.Contains(kinds, kind) || l.Text == "" {
@@ -26,8 +25,6 @@ func (s *Service) Teach(ctx context.Context, botID, kind, text string) (domain.L
 	return l, nil
 }
 
-// Judge takes the user's feedback on something they were told. The second
-// one on the same thing takes the place of the first; "" takes it back.
 func (s *Service) Judge(ctx context.Context, toldID, kind, note string) (domain.Told, error) {
 	t, err := s.Store.Told(ctx, toldID)
 	if err != nil {
@@ -45,12 +42,8 @@ func (s *Service) Judge(ctx context.Context, toldID, kind, note string) (domain.
 	return t, nil
 }
 
-// aboutTold starts the id of a lesson that the user made by feedback on a
-// message. The rest is the id of the message.
 const aboutTold = "told-"
 
-// lessonOf is the text of a lesson about a message: the note of the user and
-// the title, or without a note the message.
 func lessonOf(t domain.Told, note string) string {
 	if note == "" {
 		return domain.Truncate(t.Title+": "+t.Text, 300)
@@ -60,9 +53,6 @@ func lessonOf(t domain.Told, note string) string {
 
 func about(t domain.Told) string { return " (about: " + domain.Truncate(t.Title, 80) + ")" }
 
-// lessons writes the lessons for the system prompt. Only the user makes a
-// lesson, but the bot wrote the message that it is about, maybe from a mail:
-// words of it must not read as a rule of the user, so they are in messages.
 func (s *Service) lessons(ctx context.Context, botID string) (rules, messages string, err error) {
 	l, err := s.Store.Lessons(ctx, botID, maxLessons)
 	if err != nil {
@@ -100,5 +90,4 @@ func (s *Service) lessons(ctx context.Context, botID string) (rules, messages st
 
 func oneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 
-// ruleID is a short id of a lesson, for the model.
 func ruleID(l domain.Lesson) string { return "r" + strings.ToLower(l.ID[max(0, len(l.ID)-5):]) }

@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// Words and pictures for a kind of Apple data, in one place.
 struct AppleKindInfo {
     var title: String
     var symbol: String
     var tint: Color
-    /// What a bot can do with it, one line each.
     var can: [String]
-    /// What always needs the person's OK.
     var asks: String
-    /// Things to say to a bot.
     var examples: [String]
 
     static func of(_ kind: AppleKind) -> AppleKindInfo {
@@ -67,7 +63,6 @@ private enum ThisDevice {
 }
 
 extension AppleKindState {
-    /// One line under the kind's name.
     var line: String {
         guard on else { return String(localized: "Off") }
         switch permission {
@@ -79,14 +74,12 @@ extension AppleKindState {
     }
 }
 
-/// Which kind the sheet is about, and for which bot it was opened.
 struct AppleKindRequest: Identifiable, Hashable {
     var kind: AppleKind
     var botId: String?
     var id: String { kind.rawValue + (botId ?? "") }
 }
 
-/// What bots asked this device for lately.
 struct AppleRecentGroup: View {
     @Environment(AcornStore.self) private var store
 
@@ -103,10 +96,6 @@ struct AppleRecentGroup: View {
     }
 }
 
-// MARK: - Turn on
-
-/// Explains a kind, lets the user choose the bots, then asks the system.
-/// The same sheet repairs a permission that is missing.
 struct AppleTurnOnSheet: View {
     var kind: AppleKind
     var botId: String?
@@ -118,13 +107,9 @@ struct AppleTurnOnSheet: View {
 
     private var info: AppleKindInfo { .of(kind) }
     private var host: (any AppleDataHost)? { store.appleHost }
-    /// This device can share the kind. Else only the bots are chosen here.
     private var offered: Bool { host?.kinds.contains(kind) == true }
     private var state: AppleKindState { !offered ? AppleKindState(on: false, permission: .notAsked) : host?.report[kind] ?? AppleKindState(on: false, permission: .notAsked) }
-    /// Reading works, but the Mac's second switch (Automation) is off.
     private var noSend: Bool { state.works && host?.sendPermission(kind) == .denied }
-    /// Not while the system's own question is on the screen: until the answer
-    /// is there, nothing is missing.
     private var broken: Bool { !working && (state.on && !state.permission.canRead || noSend) }
     private static let settingsButton = ThisDevice.system == "macOS" ? String(localized: "Open System Settings") : String(localized: "Open Settings")
     private static let openStep = String(localized: "Tap **Open Settings**. If you do not see Acorn's page, tap **Apps**, then **Acorn**.")
@@ -211,7 +196,6 @@ struct AppleTurnOnSheet: View {
         }
     }
 
-    /// What the system shows after "Turn On".
     private var nextStep: String? {
         switch kind {
         case .calendar: String(localized: "\(ThisDevice.system) will ask for access. Choose Allow Full Access.")
@@ -296,9 +280,6 @@ struct AppleTurnOnSheet: View {
     }
 }
 
-// MARK: - One bot
-
-/// Things to ask a bot that may use Apple apps.
 struct AppleExamples: View {
     var bot: Bot
     @Environment(AppModel.self) private var app

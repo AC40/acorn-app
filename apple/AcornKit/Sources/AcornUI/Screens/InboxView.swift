@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// What waits for the owner, across all bots. From top to bottom: requests
-/// that need an answer, new notes (open, to read and answer here), then the
-/// notes already read, one line each, by day.
 public struct InboxView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-    /// Answers sent from here, by note, so that the note says so while the page is open.
     @State private var replies: [String: String] = [:]
     @State private var shownStacks = Self.pageSize
 
@@ -66,13 +62,10 @@ public struct InboxView: View {
         .accessibilityIdentifier("inbox")
     }
 
-    // MARK: Sections
-
     private func header(waiting: Int, new: Int, isEmpty: Bool) -> some View {
         PageHeader(String(localized: "Inbox"), isEmpty ? nil : Self.summary(waiting: waiting, new: new))
     }
 
-    /// The state of the inbox in one line.
     static func summary(waiting: Int, new: Int) -> String {
         let requests = waiting == 1 ? String(localized: "1 request needs you") : String(localized: "\(waiting) requests need you")
         let notes = new == 1 ? String(localized: "1 new note") : String(localized: "\(new) new notes")
@@ -129,7 +122,6 @@ public struct InboxView: View {
         }
     }
 
-    /// The first `limit` entries, still by day.
     static func firstStacks(_ limit: Int, of days: [InboxDay]) -> [InboxDay] {
         var left = limit
         var result: [InboxDay] = []
@@ -146,22 +138,15 @@ public struct InboxView: View {
     }
 }
 
-/// How many notes are built. The first frame has those that can be on screen;
-/// the others follow, twice as many with each step. Once all are there it is
-/// over: a note that comes later must not take one away, or what is being
-/// typed in it is lost.
 struct InboxBuild {
     private(set) var count = 8
 
     mutating func grow(to wanted: Int) {
         if count < wanted { count *= 2 }
-        // With no notes yet, the first ones that load still come in steps.
         if wanted > 0, count >= wanted { count = .max }
     }
 }
 
-/// One entry of the inbox: a note, or the runs of one routine with the newest
-/// on top. New ones are open; read ones are one line that opens in place.
 struct NoteCard: View {
     var stack: InboxStack
     var isNew: Bool
@@ -174,7 +159,6 @@ struct NoteCard: View {
     @State private var isReplying = false
     @State private var hovering = false
 
-    /// The Mac has small buttons; a thumb needs tall ones.
     #if os(macOS)
     private static let isPointer = true
     private static let quiet = AcornIconButtonStyle.acornBar
@@ -184,7 +168,6 @@ struct NoteCard: View {
     #endif
     private static let avatarSize: CGFloat = 30
     private static let padding: CGFloat = 12
-    /// Where the text starts: under the title, right of the avatar.
     static let textInset: CGFloat = padding + avatarSize + 12
 
     init(stack: InboxStack, isNew: Bool, replies: Binding<[String: String]>) {
@@ -196,15 +179,12 @@ struct NoteCard: View {
 
     private var note: AcornNotification { stack.newest }
     private var bot: Bot? { store.bot(note.botId) }
-    /// A note of the server itself (its disk, its backups), not of a bot.
     private var isFromServer: Bool { (note.botId ?? "").isEmpty }
 
-    /// The page that a note of the server names ("Settings › Connections"). The server writes English.
     private var settingsPage: SettingsSection {
         SettingsSection.named(in: note.body) ?? .backup
     }
 
-    /// The server titles the note of a failed run "<routine> failed".
     private var isFailure: Bool {
         store.routines.contains { $0.botId == note.botId && note.title == "\($0.name) failed" }
     }
@@ -223,14 +203,11 @@ struct NoteCard: View {
         }
         .onHover { hovering = $0 }
         #if os(iOS)
-        // The menu lifts the entry off its card: it needs a ground of its own.
         .acornSurface(stroke: .clear)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         #endif
         .contextMenu { menu }
     }
-
-    // MARK: Header
 
     private var header: some View {
         Button { Motion.toggle(opening: !isOpen) { isOpen.toggle() } } label: {
@@ -261,7 +238,6 @@ struct NoteCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint(isOpen ? "Closes the note" : "Opens the note")
         .overlay(alignment: .topTrailing) {
-            // In place of the time while the pointer is on a closed row.
             if hovering, !isOpen, bot != nil {
                 Button { open(note) } label: { Image(systemName: "arrow.up.forward") }
                     .buttonStyle(.acornIcon(size: 26))
@@ -284,7 +260,6 @@ struct NoteCard: View {
 
     private var time: some View {
         Group {
-            // Read notes are under their day, so the clock time says more.
             if isNew { RelativeTime(note.createdAt) } else { Text(note.createdAt, format: .dateTime.hour().minute()) }
         }
         .font(.acornCaption).monospacedDigit().foregroundStyle(AcornColor.inkSecondary)
@@ -297,7 +272,6 @@ struct NoteCard: View {
         if isOpen {
             Text(botName).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
         } else {
-            // As much as two lines can show; VoiceOver reads no more either.
             let start = String((replies[note.id].map { String(localized: "You: \($0)") } ?? PlainText.fromMarkdown(note.body)).prefix(180))
             (Text(botName).foregroundStyle(AcornColor.ink) + Text(start.isEmpty ? "" : "  \(start)").foregroundStyle(AcornColor.inkSecondary))
                 .font(.acornCallout).multilineTextAlignment(.leading)
@@ -309,8 +283,6 @@ struct NoteCard: View {
         }
     }
 
-    // MARK: Details
-
     private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
             text(of: note)
@@ -320,7 +292,6 @@ struct NoteCard: View {
             }
             if isReplying, let bot {
                 QuickReplyField(String(localized: "Reply to \(bot.name)…")) { text in
-                    // One answer settles all runs of the entry.
                     let answered = stack
                     try await store.reply(to: answered.newest, text: text, settling: answered.unreadIds)
                     replies[answered.newest.id] = text
@@ -342,7 +313,6 @@ struct NoteCard: View {
 
     @ViewBuilder private var actions: some View {
         if bot != nil || isNew || isFromServer {
-            // On a narrow card "Mark as Read" is only its symbol.
             ViewThatFits(in: .horizontal) {
                 actionRow(words: true)
                 actionRow(words: false)
@@ -412,8 +382,6 @@ struct NoteCard: View {
         }
     }
 
-    // MARK: Actions
-
     @ViewBuilder private var menu: some View {
         if bot != nil {
             Button("Open in Chat", systemImage: "bubble.left") { open(note) }
@@ -431,7 +399,6 @@ struct NoteCard: View {
         Task { await store.markNotificationsRead(ids) }
     }
 
-    /// Opens the chat at what the note is about.
     private func open(_ note: AcornNotification) {
         guard let bot else { return }
         if isNew { markRead() }

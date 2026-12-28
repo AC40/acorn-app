@@ -10,7 +10,6 @@ import AppIntents
 // system looks up a `BotEntity` again before it runs an intent, and does
 // nothing when there is no bot chosen or it cannot ask the server.
 
-/// The app's side. Nil in the widgets' process, where no control ever runs.
 @MainActor enum ControlDoor {
     static var open: (@MainActor (ControlRequest) -> Void)?
 }
@@ -53,7 +52,6 @@ struct TalkControlIntent: AppIntent {
     static let supportedModes: IntentModes = .foreground
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
-    /// Empty: the bot that was active last.
     @Parameter(title: "Bot", default: "") var bot: String
 
     init() {}
@@ -71,7 +69,6 @@ struct AskControlIntent: AppIntent {
     static let supportedModes: IntentModes = .foreground
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
 
-    /// Empty: the bot that was active last.
     @Parameter(title: "Bot", default: "") var bot: String
 
     init() {}
@@ -106,7 +103,6 @@ struct RecordTalkIntent: OpenIntent {
     }
 }
 
-/// Which bot a control is for.
 struct ControlBotIntent: ControlConfigurationIntent {
     static let title: LocalizedStringResource = "Choose Bot"
     static let description = IntentDescription("The bot this control is for.")

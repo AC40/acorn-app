@@ -16,10 +16,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// cachingAPI behaves like Anthropic's prompt cache: a mark writes the start of
-// the request up to it, and a later request reads the longest start it finds
-// at one of its marks or up to 20 blocks before. Its answers call a tool as
-// long as calls is not used up.
 type cachingAPI struct {
 	mu     sync.Mutex
 	seen   map[string]bool
@@ -101,8 +97,6 @@ func runTurn(t *testing.T, r *Runtime, text string) {
 	}
 }
 
-// Every step, every turn and the summary read all that was sent before from
-// the cache; the cost counts what was read and written.
 func TestPromptCacheOverStepsAndTurns(t *testing.T) {
 	api := &cachingAPI{calls: 2}
 	srv := httptest.NewServer(api)
@@ -114,7 +108,7 @@ func TestPromptCacheOverStepsAndTurns(t *testing.T) {
 				return float64(u.InputTokens-u.CacheReadTokens-u.CacheWriteTokens) + float64(u.CacheReadTokens)/10, true
 			}})
 		work := t.TempDir()
-		os.Mkdir(filepath.Join(work, "<a>"), 0o755) // what the calls list
+		os.Mkdir(filepath.Join(work, "<a>"), 0o755)
 		r.Open(context.Background(), runtime.SessionConfig{WorkDir: work, SystemPrompt: system}, h)
 		return r
 	}
@@ -149,14 +143,12 @@ func TestPromptCacheOverStepsAndTurns(t *testing.T) {
 	if diff := got - want; diff > 0.001 || diff < -0.001 {
 		t.Errorf("cost %v, want %v", got, want)
 	}
-	// A session with other memories still reads the tools.
 	open("You are Pip. You know more now.").Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: "x"}}})
 	if last := api.usage[len(api.usage)-1]; last.CacheReadTokens == 0 {
 		t.Error("the tools were not read from the cache")
 	}
 }
 
-// A question that nothing goes on from is not written to the cache.
 func TestOneShotIsNotCached(t *testing.T) {
 	api := &cachingAPI{}
 	srv := httptest.NewServer(api)
@@ -169,8 +161,6 @@ func TestOneShotIsNotCached(t *testing.T) {
 	}
 }
 
-// After a compaction no thinking from before it is sent: it is bound to the
-// messages that are gone, and the API would refuse the request.
 func TestCompactionDropsThinking(t *testing.T) {
 	r := NewRuntime(runtime.Brain{Model: "claude-opus-5-6"}, RuntimeOptions{})
 	r.history = []Message{
@@ -186,8 +176,6 @@ func TestCompactionDropsThinking(t *testing.T) {
 	}
 }
 
-// A model that calls a tool instead of writing the summary is asked again
-// without tools.
 func TestSummaryAsksAgainWithoutTools(t *testing.T) {
 	api := &cachingAPI{}
 	srv := httptest.NewServer(api)

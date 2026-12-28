@@ -1,13 +1,9 @@
 import AcornTangram
 import SwiftUI
 
-/// The Acorn mark: the tangram acorn in the colors of the app icon. The one
-/// drawing of it, used in onboarding, settings, the lock screen, the menu bar
-/// window and the app icon.
 struct AcornMark: View {
     static let look = AppIconChoice.acorn.mark
     var showsFace: Bool
-    /// Other colors only for the other app icons.
     var look = Self.look
 
     init(showsFace: Bool = true) { self.showsFace = showsFace }
@@ -34,16 +30,14 @@ struct AcornMark: View {
 }
 
 #if os(macOS)
-/// The acorn in one color for the menu bar. The system tints it.
 @MainActor enum AcornGlyph {
     static let plain = image(dot: false), waiting = image(dot: true)
 
     private static func image(dot: Bool) -> NSImage {
-        let side = 18.0, drawn = 20.5 // the tangram keeps room for its shadow, which a glyph does not have
+        let side = 18.0, drawn = 20.5
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
             func stamp(_ path: CGPath, gap: Double) {
-                // Clears a line around the shape, so that it stands apart from what is behind.
                 c.setBlendMode(.clear)
                 c.setLineWidth(gap * 2)
                 c.setLineJoin(.round)
@@ -67,8 +61,6 @@ struct AcornMark: View {
 }
 #endif
 
-/// The app icon artwork (used by the icon renderer tool and About): the
-/// acorn bot on a tile, cream unless another icon was chosen.
 struct AcornAppIcon: View {
     enum Style { case iOS, macOS }
     var style: Style = .iOS
@@ -90,8 +82,6 @@ struct AcornAppIcon: View {
                 ZStack {
                     LinearGradient(colors: choice.tile.colors, startPoint: choice.tile.start, endPoint: choice.tile.end)
                     RadialGradient(colors: [choice.tile.shine, choice.tile.shine.opacity(0)], center: UnitPoint(x: 0.3, y: 0.18), startRadius: 0, endRadius: tile * 0.7)
-                    // The tangram draws its own shadow on the ground and keeps room around
-                    // itself. Larger than the tile, the acorn fills 87 % of its height.
                     AcornMark(look: choice.mark)
                         .frame(width: tile * 1.03, height: tile * 1.03)
                         .offset(y: tile * 0.006)

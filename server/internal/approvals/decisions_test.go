@@ -8,7 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// What a preset allowed can become a rule, when that changes something.
 func TestRuleFromDecision(t *testing.T) {
 	t.Parallel()
 	s, st, b := newService(t)
@@ -39,7 +38,6 @@ func TestRuleFromDecision(t *testing.T) {
 	if d := s.Check(ctx, req); d.Allowed || d.Outcome != OutcomeRule {
 		t.Errorf("after the rule: %+v", d)
 	}
-	// An allow rule would lose against the one that blocks.
 	if _, err := s.RuleFromDecision(ctx, id, domain.ActionAllow, domain.RuleScope{}); !errors.Is(err, ErrNoRule) {
 		t.Errorf("a rule that changes nothing: %v", err)
 	}

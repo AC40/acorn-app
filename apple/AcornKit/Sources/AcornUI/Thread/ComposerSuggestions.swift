@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Acorn's own slash commands. They run in the app; nothing is sent.
 enum AcornCommand: String, CaseIterable, Identifiable {
     case model, effort, dictate, voice, side, compact, fresh, routine, stop, memory, files, settings, attach, new, help
     var id: String { rawValue }
@@ -30,7 +29,6 @@ enum AcornCommand: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What may follow the name.
     var argumentHint: String? {
         switch self {
         case .model: return String(localized: "model")
@@ -75,7 +73,6 @@ enum AcornCommand: String, CaseIterable, Identifiable {
     }
 }
 
-/// One row of the suggestion menu.
 struct Suggestion: Identifiable {
     enum Icon {
         case symbol(String, Color)
@@ -100,9 +97,7 @@ struct Suggestion: Identifiable {
     var id: String
     var title: String
     var subtitle: String
-    /// Small text at the end of the row: a hint, a handle.
     var trailing: String?
-    /// The model or level the bot has now.
     var isCurrent = false
     var icon: Icon
     var action: Action
@@ -115,19 +110,16 @@ struct SuggestionGroup: Identifiable {
     var items: [Suggestion]
 }
 
-/// A file found for `@`, with the root it is in.
 struct IndexedFile: Hashable {
     var root: FileRoot
     var entry: FileEntry
 }
 
-/// Builds the menu for what is typed at the cursor.
 struct SuggestionBuilder {
     var store: AcornStore
     var bot: Bot
     var voiceAvailable: Bool
     var files: [IndexedFile]
-    /// In a group `@` lists its members.
     var kind: ThreadKind
 
     func isAvailable(_ c: AcornCommand) -> Bool {
@@ -152,7 +144,6 @@ struct SuggestionBuilder {
                 return Suggestion(id: "acorn:" + c.rawValue, title: "/" + c.rawValue, subtitle: c.summary(bot: bot), trailing: c.argumentHint,
                                   icon: .symbol(c.symbol, c.tint), action: .acorn(c), score: s)
             }
-            // An agent command with the name of one of Acorn's would never be reached.
             let agent = (kind.group != nil ? [] : store.agentCommands[bot.id] ?? []).filter { AcornCommand.named($0.name) == nil }.compactMap { c -> Suggestion? in
                 guard let s = FuzzyMatch.score(q, c.name) else { return nil }
                 return Suggestion(id: "agent:" + c.name, title: "/" + c.name, subtitle: c.description, trailing: c.hint,
@@ -187,7 +178,6 @@ struct SuggestionBuilder {
         }
     }
 
-    /// Best first, unless nothing is typed (then the list's own order).
     private func sorted(_ list: [Suggestion], keepOrder: Bool) -> [Suggestion] {
         keepOrder ? list : list.enumerated().sorted { ($0.element.score, -$0.offset) > ($1.element.score, -$1.offset) }.map(\.element)
     }
@@ -222,7 +212,6 @@ struct SuggestionBuilder {
                               subtitle: folder.isEmpty ? place : "\(place) · \(folder)",
                               icon: .symbol(FileIcon.symbol(name: f.entry.name, mime: f.entry.mimeType ?? "", isDir: f.entry.isDir), f.entry.isDir ? AcornColor.accent : AcornColor.inkSecondary),
                               action: .mention(Mention(kind: .file, id: Mention.fileId(root: f.root, path: f.entry.path), label: f.entry.name)),
-                              // Files near the top of a folder come first when nothing is typed.
                               score: s * 10 - rel.filter { $0 == "/" }.count)
         }
         let routines = (store.has(.routines) ? store.routines : []).compactMap { r -> Suggestion? in
@@ -250,8 +239,6 @@ struct SuggestionBuilder {
                 SuggestionGroup(title: String(localized: "Skills"), items: top(skills))].filter { !$0.items.isEmpty }
     }
 
-    /// `@` in a group: everyone, then the members in order (the lead first).
-    /// A named member answers; the others stay quiet unless asked.
     private func memberGroups(_ q: String, _ group: BotGroup) -> [SuggestionGroup] {
         var rows: [Suggestion] = []
         if let s = FuzzyMatch.score(q, any: ["everyone", "all"]) {
@@ -269,7 +256,6 @@ struct SuggestionBuilder {
         return list.isEmpty ? [] : [SuggestionGroup(title: String(localized: "Members"), items: list)]
     }
 
-    /// The favorites, then the models of every ready brain, the bot's own source first.
     private func modelGroups(_ q: String) -> [SuggestionGroup] {
         let current = bot.brain
         var sources: [(name: String, base: Brain, models: [ModelInfo])] =
@@ -283,7 +269,6 @@ struct SuggestionBuilder {
                 guard let s = FuzzyMatch.score(q, any: [m.name, m.id, source.name + " " + m.name]) else { return nil }
                 var brain = source.base
                 brain.model = m.id
-                // Keep the options the new model also has.
                 brain.options = m.kept(current.options)
                 let row = Suggestion(id: "model:\(brain.kind.rawValue):\(brain.sourceId ?? ""):\(m.id)", title: m.name,
                                      subtitle: m.description ?? source.name, isCurrent: current.sameSource(as: brain) && current.model == m.id,
@@ -311,14 +296,12 @@ struct SuggestionBuilder {
         return rows.isEmpty ? [] : [SuggestionGroup(title: level.option.name, items: sorted(rows, keepOrder: q.isEmpty))]
     }
 
-    /// The one model that `/model words` names best, or nil when two are as good.
     func bestModel(_ words: String) -> Brain? {
         let rows = modelGroups(words).flatMap(\.items).sorted { $0.score > $1.score }
         guard let first = rows.first, rows.dropFirst().first?.score != first.score, case .brain(let brain) = first.action else { return nil }
         return brain
     }
 
-    /// What the menu says when nothing matches.
     func emptyText(for trigger: ComposerTrigger) -> (title: String, hint: String?) {
         let q = trigger.query
         switch trigger.kind {
@@ -341,9 +324,7 @@ struct SuggestionBuilder {
         }
     }
 
-    /// Whether the menu has anything to say for this trigger (some arguments are free text).
     func shows(_ trigger: ComposerTrigger) -> Bool {
-        // Most words after a colon are no emoji name: say nothing then.
         if trigger.kind == .emoji { return !EmojiNames.search(trigger.query, limit: 1).isEmpty }
         guard case .argument(let name) = trigger.kind else { return true }
         switch AcornCommand.named(name) {
@@ -353,17 +334,12 @@ struct SuggestionBuilder {
     }
 }
 
-// MARK: - Menu
-
-/// The suggestion menu above the message field: grouped rows, a highlight
-/// the arrow keys move, a click or tap chooses.
 struct SuggestionMenu: View {
     #if os(macOS)
     static let showsHighlight = true
     #else
     static let showsHighlight = false
     #endif
-    /// The menu's corner, and how far its rows stay from its edge.
     static let radius = Radius.panel
     static let inset: CGFloat = 4
     var groups: [SuggestionGroup]
@@ -392,7 +368,6 @@ struct SuggestionMenu: View {
                             .foregroundStyle(AcornColor.inkTertiary)
                             .padding(.horizontal, 12).padding(.top, group.id == groups.first?.id ? 6 : 10).padding(.bottom, 3)
                         ForEach(group.items) { item in
-                            // Touch has no highlight to move: a row is chosen by tapping it.
                             SuggestionRow(item: item, highlighted: Self.showsHighlight && item.id == highlighted)
                                 .id(item.id)
                                 .onTapGesture { onChoose(item) }
@@ -409,7 +384,6 @@ struct SuggestionMenu: View {
                 guard let id else { return }
                 proxy.scrollTo(id)
                 #if os(macOS)
-                // The keyboard stays in the message field, so say what is chosen.
                 if let item = groups.lazy.flatMap(\.items).first(where: { $0.id == id }) { Speak.now(item.title) }
                 #endif
             }
@@ -435,8 +409,6 @@ struct SuggestionRow: View {
             }
             Spacer(minLength: 6)
             if let t = item.isCurrent ? String(localized: "current") : item.trailing {
-                // A long hint of an agent's command gives way first; it must not
-                // make the menu wider than the message field.
                 let short = t.count <= 16
                 Text(t).font(.acornMicro).foregroundStyle(item.isCurrent ? AcornColor.accent : AcornColor.inkTertiary).lineLimit(1)
                     .fixedSize(horizontal: short, vertical: false).layoutPriority(short ? 0 : -1)
@@ -446,7 +418,6 @@ struct SuggestionRow: View {
             #endif
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        // Concentric with the menu's corner: the first and last rows sit in it.
         .background(highlighted ? AcornColor.accentSoft : .clear,
                     in: RoundedRectangle(cornerRadius: Radius.inside(SuggestionMenu.radius, inset: SuggestionMenu.inset), style: .continuous))
         .contentShape(Rectangle())
@@ -473,9 +444,6 @@ struct SuggestionRow: View {
     }
 }
 
-// MARK: - Help
-
-/// `/help`: what the three keys do and every command.
 struct ComposerHelpSheet: View {
     var bot: Bot
     var builder: SuggestionBuilder

@@ -5,30 +5,20 @@ import UIKit
 import AppKit
 #endif
 
-/// The real logo of an agent, a model provider or a connected service.
-///
-/// The files are in `Resources/Logos`, made by `Tools/make-logos.mjs` from
-/// the ACP agent registry, lobehub/lobe-icons (MIT) and simple-icons (CC0).
-/// Logos are trademarks of their owners; Acorn shows them only to name the
-/// service.
 struct BrandLogo: Hashable {
-    /// File name without ".png" and without the ".t" mark.
     var name: String
-    /// One colour: drawn in the text colour so it reads in light and dark.
     var isTemplate: Bool
 
     var image: Image? { BrandLogos.image(self) }
 }
 
 enum BrandLogos {
-    /// Every logo in the bundle, by name.
     private static let all: [String: BrandLogo] = {
         var out: [String: BrandLogo] = [:]
         for url in Bundle.module.urls(forResourcesWithExtension: "png", subdirectory: "Logos") ?? [] {
             var name = url.deletingPathExtension().lastPathComponent
             let template = name.hasSuffix(".t")
             if template { name.removeLast(2) }
-            // A colour version wins over a one-colour version of the same name.
             if out[name] == nil || !template { out[name] = BrandLogo(name: name, isTemplate: template) }
         }
         return out
@@ -52,10 +42,6 @@ enum BrandLogos {
         return image
     }
 
-    // MARK: Brains
-
-    /// Brand logos that are better known than the registry's one-colour mark
-    /// of the same agent, by registry id.
     private static let agentBrands: [String: String] = [
         "claude-acp": "claude", "codex-acp": "codex", "gemini": "gemini", "cursor": "cursor", "github-copilot-cli": "githubcopilot",
         "opencode": "opencode", "opencode-v2": "opencode", "amp-acp": "amp", "junie": "junie", "kiro": "kiro", "devin": "devin",
@@ -63,10 +49,7 @@ enum BrandLogos {
         "minimax-code": "minimax", "mistral-vibe": "mistral", "grok-build": "grok",
     ]
 
-    /// Words in a provider's id, name or address, and the logo they mean.
-    /// The first match wins, so the more specific words come first.
     private static let providerWords: [(String, String)] = [
-        // The API provider gets Anthropic's own mark, so it does not look like the Claude agent beside it.
         ("openrouter", "openrouter"), ("anthropic", "anthropic"), ("claude", "claude"), ("azure", "azure"), ("bedrock", "bedrock"),
         ("vertex", "vertexai"), ("gemini", "gemini"), ("google", "gemini"), ("generativelanguage", "gemini"), ("groq", "groq"),
         ("grok", "grok"), ("x.ai", "xai"), ("xai", "xai"), ("mistral", "mistral"), ("deepseek", "deepseek"), ("together", "together"),
@@ -81,12 +64,10 @@ enum BrandLogos {
         let id = id.lowercased()
         if let brand = agentBrands[id], let logo = all[brand] { return logo }
         if let logo = all["acp-" + id] { return logo }
-        // An agent that is not in the registry: go by the words in its id.
         return words(in: id, providerWords)
     }
 
     static func provider(id: String, kind: ProviderKind?, name: String?, baseURL: String?) -> BrandLogo? {
-        // The address says most about a custom provider, then its name, then its kind.
         if let host = baseURL.flatMap({ URL(string: $0)?.host() }), let logo = words(in: host.lowercased(), providerWords) { return logo }
         if let logo = words(in: ((name ?? "") + " " + id).lowercased(), providerWords) { return logo }
         switch kind {
@@ -98,11 +79,8 @@ enum BrandLogos {
         }
     }
 
-    // MARK: Connections
-
     private static let serviceWords: [(String, String)] = [
         ("executor", "site-executor"), ("onkernel", "site-kernel"), ("kernel", "site-kernel"), ("playwright", "site-playwright"),
-        // GitHub's own MCP server is at api.githubcopilot.com: it is GitHub, not Copilot.
         ("github", "github"), ("gitlab", "si-gitlab"), ("bitbucket", "si-bitbucket"),
         ("notion", "notion"), ("linear", "si-linear"), ("resend", "si-resend"), ("brave", "brave"), ("sentry", "si-sentry"),
         ("supabase", "si-supabase"), ("posthog", "si-posthog"), ("gmail", "si-gmail"), ("google drive", "si-googledrive"),
@@ -123,7 +101,6 @@ enum BrandLogos {
         ("openai", "openai"), ("anthropic", "claude"), ("claude", "claude"), ("gemini", "gemini"),
     ]
 
-    /// Plain tools without a brand: a symbol and a colour.
     private static let toolWords: [(String, String, String)] = [
         ("imap", "envelope.fill", "#3B82F6"), ("mail", "envelope.fill", "#3B82F6"), ("filesystem", "folder.fill", "#D99A3B"),
         ("files", "folder.fill", "#D99A3B"), ("fetch", "globe", "#2FA39B"), ("search", "magnifyingglass", "#7C6CD9"),
@@ -133,9 +110,7 @@ enum BrandLogos {
         ("calendar", "calendar", "#E0533A"), ("weather", "cloud.sun.fill", "#3B9BD9"),
     ]
 
-    /// The logo for a connection, from its name and its address or command.
     static func service(name: String, detail: String?) -> BrandLogo? {
-        // The address or command names the service; the name is the user's own word for it.
         if let detail, let logo = words(in: detail.lowercased(), serviceWords) { return logo }
         return words(in: name.lowercased(), serviceWords)
     }
@@ -153,18 +128,12 @@ enum BrandLogos {
     }
 }
 
-/// A logo drawn at a size. Up to 20 points it is the bare mark; larger, it
-/// sits on a soft tile, like an app icon.
 struct LogoMark: View {
     var logo: BrandLogo
     var size: CGFloat
-    /// Service logos carry brand colours picked for a light ground (many are
-    /// black), so their tile stays light in dark mode.
     var lightTile = false
     @Environment(\.colorScheme) private var scheme
 
-    /// Marks in colour whose main part is black: nothing of them is left on
-    /// the dark tile.
     private static let blackMarks: Set<String> = ["kimi", "aws"]
     private var isLight: Bool { lightTile || (scheme == .dark && Self.blackMarks.contains(logo.name)) }
 

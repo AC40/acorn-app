@@ -1,10 +1,8 @@
 import AcornKit
 import SwiftUI
 
-/// The Live Activity on the Lock Screen.
 public struct WorkActivityView: View {
     var state: WorkState
-    /// Nothing was heard from the server for a while.
     var isStale: Bool
 
     public init(state: WorkState, isStale: Bool) {
@@ -27,7 +25,6 @@ public struct WorkActivityView: View {
     }
 }
 
-/// The bot's face; Acorn's mark when the app lock hides who it is.
 public struct WorkFace: View {
     var state: WorkState
     var size: CGFloat
@@ -42,11 +39,9 @@ public struct WorkFace: View {
     }
 }
 
-/// The time it works, or a sign that it needs the user or is done.
 public struct WorkTrailing: View {
     var state: WorkState
     var isStale: Bool
-    /// The room for the time. The island gets as wide as this on both sides.
     var width: CGFloat
     public init(state: WorkState, isStale: Bool, width: CGFloat = 56) {
         self.state = state
@@ -59,7 +54,6 @@ public struct WorkTrailing: View {
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(AcornColor.moss).accessibilityLabel("Done")
         case .working:
             if isStale { Image(systemName: "questionmark.circle").foregroundStyle(AcornColor.inkTertiary).accessibilityLabel("Not up to date") } else {
-                // Counts by itself, and stops when nobody can say that it is still true.
                 Text(timerInterval: state.startedAt...state.seenAt.addingTimeInterval(WorkState.life), countsDown: false, showsHours: true)
                     .font(.subheadline.monospacedDigit()).foregroundStyle(AcornColor.accent).multilineTextAlignment(.trailing)
                     .lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: width, alignment: .trailing)
@@ -89,7 +83,6 @@ public enum WorkText {
 }
 
 #if os(iOS)
-/// Settings › Notifications: the Live Activity, and what it cannot do.
 struct LiveActivitySetting: View {
     @AppStorage(WorkActivityController.key) private var isOn = true
     @Environment(AppModel.self) private var app

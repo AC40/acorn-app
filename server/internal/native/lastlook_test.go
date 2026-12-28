@@ -10,7 +10,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// scripted is a model that answers from a list and records what it was sent.
 type scripted struct {
 	replies []ChatResponse
 	seen    [][]Message
@@ -59,8 +58,6 @@ func lastUserText(msgs []Message) string {
 	return m.Role + ": " + m.TextOf()
 }
 
-// A model that stops after a failed command is asked once whether a way is
-// left. When it goes on, the user gets the new result.
 func TestLastLookMakesTheModelTryAgain(t *testing.T) {
 	h := &host{}
 	p, res := runScript(t, h, RuntimeOptions{},
@@ -79,7 +76,6 @@ func TestLastLookMakesTheModelTryAgain(t *testing.T) {
 	}
 }
 
-// When nothing is left to try, the question and its answer leave no trace.
 func TestLastLookAnswerIsHidden(t *testing.T) {
 	h := &host{}
 	p, res := runScript(t, h, RuntimeOptions{},
@@ -95,9 +91,6 @@ func TestLastLookAnswerIsHidden(t *testing.T) {
 	}
 }
 
-// When the model works on after the question and then only says ALL_DONE,
-// it is asked for the answer: the user must hear how it ended, and ALL_DONE
-// stays hidden.
 func TestLastLookAsksForTheAnswerAfterMoreWork(t *testing.T) {
 	h := &host{}
 	p, res := runScript(t, h, RuntimeOptions{},
@@ -117,8 +110,6 @@ func TestLastLookAsksForTheAnswerAfterMoreWork(t *testing.T) {
 	}
 }
 
-// A history that is made shorter just when the question is asked: the question
-// still leaves no trace, and the answer that the user has stands.
 func TestLastLookWithACompaction(t *testing.T) {
 	h := &host{}
 	p := &scripted{replies: []ChatResponse{bash("t1", "head -c 9000 /dev/zero | tr '\\0' x; exit 3"), say("It failed. " + strings.Repeat("why ", 2500)), say("SUMMARY"), say("ALL_DONE")}}
@@ -133,28 +124,22 @@ func TestLastLookWithACompaction(t *testing.T) {
 	}
 }
 
-// The question is asked at most once per turn, only after a call that ran
-// and failed.
 func TestLastLookLimits(t *testing.T) {
-	// Once: the second stop of the same turn ends it.
 	p, res := runScript(t, &host{}, RuntimeOptions{},
 		bash("t1", "exit 3"), say("failed"), bash("t2", "exit 4"), say("still failed"))
 	if res.FinalText != "still failed" || len(p.seen) != 4 {
 		t.Errorf("once: final %q after %d calls", res.FinalText, len(p.seen))
 	}
-	// A turn without a failure is not questioned.
 	p, _ = runScript(t, &host{}, RuntimeOptions{}, bash("t1", "echo ok"), say("done"))
 	if len(p.seen) != 2 {
 		t.Errorf("no failure: %d calls", len(p.seen))
 	}
-	// A denied call is not a failure to work around.
 	p, _ = runScript(t, &host{answer: "reject_once"}, RuntimeOptions{}, bash("t1", "rm -rf x"), say("You denied it."))
 	if len(p.seen) != 2 {
 		t.Errorf("denied: %d calls", len(p.seen))
 	}
 }
 
-// A failure of an earlier turn does not make a later, clean turn be questioned.
 func TestLastLookCountsPerTurn(t *testing.T) {
 	p := &scripted{replies: []ChatResponse{bash("t1", "exit 3"), say("failed"), say("ALL_DONE"), say("hello")}}
 	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p})
@@ -168,7 +153,6 @@ func TestLastLookCountsPerTurn(t *testing.T) {
 	if len(p.seen) != 4 {
 		t.Fatalf("%d calls", len(p.seen))
 	}
-	// The hidden exchange is not in the history of the next turn.
 	for _, m := range p.seen[3] {
 		if strings.Contains(m.TextOf(), "Check from Acorn") || strings.Contains(m.TextOf(), "ALL_DONE") {
 			t.Errorf("history keeps the hidden exchange: %s", m.TextOf())

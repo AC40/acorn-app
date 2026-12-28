@@ -14,7 +14,6 @@ type access struct {
 	Bots       []domain.Bot
 }
 
-// The other devices show who may use a connection, so they hear of the change.
 func TestAChangeOfAccessReachesTheApps(t *testing.T) {
 	h := newHarness(t, nil)
 	a := h.createBot("Ann", nil)
@@ -55,10 +54,8 @@ func TestAccessOfConnection(t *testing.T) {
 			t.Fatalf("may use it: %v, want %v", got, want)
 		}
 	}
-	// Off for one bot really takes it away, though it was open to all.
 	has(set(a.ID, false), b.ID)
 	has(set(a.ID, true), a.ID, b.ID)
-	// "All bots" off takes it from every bot, also from one that comes later.
 	out := set("", false)
 	has(out)
 	if out.Connection.BotIDs == nil {
@@ -66,7 +63,6 @@ func TestAccessOfConnection(t *testing.T) {
 	}
 	has(set(b.ID, true), b.ID)
 	has(set(b.ID, false))
-	// A bot that lists the connection itself.
 	h.do("PATCH", "/api/bots/"+a.ID, map[string]any{"connectionIds": []string{c.ID}}, 200, nil)
 	has(set(b.ID, true), a.ID, b.ID)
 	has(set(a.ID, false), b.ID)
@@ -108,7 +104,6 @@ func TestAccessOfSecret(t *testing.T) {
 	set("", true, a.ID, b.ID)
 }
 
-// A new secret for a bot that chooses its secrets is one it may use.
 func TestNewSecretForABotWithAList(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -120,8 +115,6 @@ func TestNewSecretForABotWithAList(t *testing.T) {
 	}
 }
 
-// The two lists change together or not at all: a bot whose own list cannot be
-// written does not leave the secret changed.
 func TestAccessChangesWholeOrNotAtAll(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -140,8 +133,6 @@ func TestAccessChangesWholeOrNotAtAll(t *testing.T) {
 	}
 }
 
-// A new name is no change of who may use the secret: a bot that gave it up in
-// its own list does not get it back.
 func TestRenamedSecretKeepsItsBots(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

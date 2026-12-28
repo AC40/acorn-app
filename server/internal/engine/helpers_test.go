@@ -33,10 +33,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// What the tests of this package share: a server on an empty folder (env), one
-// that can be stopped and started again (srv), and short words for what a user
-// does and sees.
-
 type env struct {
 	t      *testing.T
 	ctx    context.Context
@@ -50,7 +46,6 @@ type env struct {
 	other  *fakeruntime.Factory
 }
 
-// sink records what the engine reports about routine runs.
 type sink struct {
 	mu     sync.Mutex
 	finals []string
@@ -61,7 +56,7 @@ func (s *sink) RetryRun(context.Context, string, func(string)) (domain.RoutineRu
 	return domain.RoutineRun{}, errors.New("the test has no routines")
 }
 
-func (s *sink) SetRunItem(ctx context.Context, runID, itemID string) {}
+func (s *sink) SetRunItemLocked(ctx context.Context, runID, itemID string) {}
 
 func (s *sink) FinishRun(ctx context.Context, runID string, res routines.RunResult) {
 	s.mu.Lock()
@@ -78,8 +73,6 @@ func (s *sink) last() (string, int) {
 	return s.finals[len(s.finals)-1], len(s.finals)
 }
 
-// testDeps are the services of an engine on the folder dir. ref is where the
-// approvals find it.
 func testDeps(st *store.Store, bus *events.Bus, ref *engine.Ref, dir string) engine.Deps {
 	w := threads.New(st, bus)
 	appr := approvals.New(approvals.Deps{Store: st, Bus: bus, Writer: w, Engine: ref,
@@ -129,7 +122,6 @@ func newEnvCfg(t *testing.T, script fakeruntime.Script, routines engine.RoutineS
 	return &env{t: t, ctx: ctx, dir: dir, store: st, bus: bus, appr: deps.Approvals, eng: eng, groups: groups.New(st, bus, deps.Approvals, eng), fake: fake, other: other}
 }
 
-// srv is a server that can be stopped and started again on the same data.
 type srv struct {
 	*env
 	routines *routines.Service
@@ -150,7 +142,7 @@ func startSrv(t *testing.T, dir string, script fakeruntime.Script, cfg func(*eng
 		fake:  &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script, SummaryText: "SUMMARY FROM OLD BRAIN", Resume: true, SetModelOK: true},
 		other: &fakeruntime.Factory{Kind: "api", AgentID: "other"}}}
 	s.routines = routines.New(routines.Deps{Store: st, Bus: bus, Notify: deps.Notify, Engine: ref,
-		Env: struct{ routines.WatchEnv }{}, Apps: struct{ routines.EventSource }{}, // these tests have no such triggers
+		Env: struct{ routines.WatchEnv }{}, Apps: struct{ routines.EventSource }{},
 		Sender: func(context.Context, string, domain.EventConfig, appevents.Event) string { return "" }})
 	c := engine.Config{Factories: []runtime.Factory{s.fake, s.other}, BaseURL: "http://127.0.0.1:7777", CancelGrace: time.Second, ResumeDelay: 20 * time.Millisecond, ResumeStart: 10 * time.Millisecond}
 	if cfg != nil {
@@ -206,7 +198,6 @@ func (e *env) idle(b domain.Bot) bool {
 	return st.State == domain.StateIdle && st.QueueLength == 0 && st.CurrentTurnID == nil
 }
 
-// say sends a message and does not wait for the answer.
 func (e *env) say(b domain.Bot, text string) domain.Item {
 	e.t.Helper()
 	it, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: text})
@@ -216,7 +207,6 @@ func (e *env) say(b domain.Bot, text string) domain.Item {
 	return it
 }
 
-// talk sends messages one after another, each after the answer to the last.
 func (e *env) talk(b domain.Bot, texts ...string) {
 	e.t.Helper()
 	n := count(e.items(b), domain.KindTurnSummary)
@@ -226,8 +216,6 @@ func (e *env) talk(b domain.Bot, texts ...string) {
 	}
 }
 
-// send posts a user message and waits for its turn; it returns the text the
-// brain got.
 func (e *env) send(b domain.Bot, m engine.MessageInput) (domain.Item, runtime.PromptRequest) {
 	e.t.Helper()
 	before := count(e.items(b), domain.KindTurnSummary)
@@ -240,7 +228,6 @@ func (e *env) send(b domain.Bot, m engine.MessageInput) (domain.Item, runtime.Pr
 	return it, ps[len(ps)-1]
 }
 
-// promptTexts are the texts of all prompts the bot's brain got.
 func (e *env) promptTexts() []string {
 	var out []string
 	for _, r := range e.fake.Runtimes() {
@@ -282,7 +269,6 @@ func count(items []domain.Item, kind domain.ItemKind) int {
 	return n
 }
 
-// last is the newest item of a kind in the chat of a bot; there must be one.
 func (e *env) last(b domain.Bot, kind domain.ItemKind) domain.Item {
 	e.t.Helper()
 	items := e.items(b)
@@ -295,7 +281,6 @@ func (e *env) last(b domain.Bot, kind domain.ItemKind) domain.Item {
 	return domain.Item{}
 }
 
-// lastAssistant is the newest answer of a bot in its chat, "" before the first.
 func (e *env) lastAssistant(b domain.Bot) string {
 	e.t.Helper()
 	if count(e.items(b), domain.KindAssistantMessage) == 0 {
@@ -326,7 +311,6 @@ func (e *env) group(members ...domain.Bot) domain.Group {
 	return g
 }
 
-// marks are the labels of what a session has read of others, sorted.
 func (e *env) marks(session domain.Session) []string {
 	e.t.Helper()
 	ms, err := e.store.OutsideMarks(e.ctx, session, time.Time{})
@@ -335,14 +319,12 @@ func (e *env) marks(session domain.Session) []string {
 	}
 	var out []string
 	for _, m := range ms {
-		out = append(out, m.Label)
+		out = append(out, m.UntrustedLabel)
 	}
 	slices.Sort(out)
 	return out
 }
 
-// inStore changes the database behind the back of the server. Tests make it
-// fail this way: a trigger that refuses a row, a table that is gone.
 func (e *env) inStore(statements string) {
 	e.t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(e.dir, "a.db"))
@@ -355,8 +337,6 @@ func (e *env) inStore(statements string) {
 	}
 }
 
-// readStore reads one row past the server, for a test that has broken what the
-// server reads.
 func (e *env) readStore(query string, into ...any) {
 	e.t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(e.dir, "a.db"))
@@ -369,7 +349,6 @@ func (e *env) readStore(query string, into ...any) {
 	}
 }
 
-// answer ends a turn with one message.
 func answer(r *fakeruntime.Runtime, text string) (runtime.TurnResult, error) {
 	r.Say(text)
 	return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: text}, nil

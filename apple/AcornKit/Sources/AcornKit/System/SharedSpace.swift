@@ -3,16 +3,11 @@ import Foundation
 import Security
 #endif
 
-/// The folder the app shares with its extensions (share sheet, widgets).
-/// It holds small JSON files and the items waiting in the share sheet's
-/// outbox. **Never a token**: that stays in the keychain (`SharedCredentials`).
+public protocol TokenFreeContent: Encodable {}
+
 public struct SharedSpace: Sendable, Hashable {
     public let root: URL
-    /// False when this build has no app group: the app then uses a folder of
-    /// its own, and the extensions see nothing.
     public let isShared: Bool
-    /// The app's own copy of the settings. The app group can come and go with
-    /// the way a build is signed, and the app lock must not go off with it.
     let ownCopy: URL?
 
     public init(root: URL, isShared: Bool = true, ownCopy: URL? = nil) {
@@ -21,12 +16,9 @@ public struct SharedSpace: Sendable, Hashable {
         self.ownCopy = ownCopy
     }
 
-    /// Info.plist key with the name of the app group (it differs per platform).
     public static let groupKey = "AcornAppGroup"
-    /// Info.plist key with the keychain group of the shared sign-in (iOS).
     public static let keychainGroupKey = "AcornKeychainGroup"
 
-    /// The app group of this process, as its Info.plist names it.
     public static let current: SharedSpace = {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         let own = support.appendingPathComponent("Acorn/Shared", isDirectory: true)
@@ -51,20 +43,12 @@ public struct SharedSpace: Sendable, Hashable {
         #endif
     }
 
-    /// The JSON files. Each has one kind of writer, so nobody overwrites the
-    /// change of another process.
     public enum File: String, Sendable {
-        /// The app writes it: account, colors, lock settings.
         case settings
-        /// Any process writes it: when the user last had Acorn open.
         case lastSeen = "last-seen"
-        /// Any process writes it: what was shared with whom.
         case recents
-        /// App and widgets write it: what the widgets show without a server.
         case glance
-        /// App and share sheet write it: the names of the bots and groups.
         case chats
-        /// The widgets write it: what became of the last tap on a button.
         case widgetAnswer = "widget-answer"
     }
 
@@ -77,23 +61,31 @@ public struct SharedSpace: Sendable, Hashable {
     }
 
     @discardableResult
-    public func write(_ value: some Encodable, to file: File) -> Bool {
+    public func write(_ value: some TokenFreeContent, to file: File) -> Bool {
+        guard let data = try? AcornJSON.encoder.encode(value) else { return false }
+        return put(data, in: file)
+    }
+
+    @discardableResult
+    public func writeSettingsFromApp(_ settings: SharedSettings) -> Bool {
+        guard let data = try? AcornJSON.encoder.encode(settings), put(data, in: .settings) else { return false }
+        if let ownCopy {
+            try? makeFolder(ownCopy)
+            try? data.write(to: ownCopy.appendingPathComponent(File.settings.rawValue + ".json"), options: Self.writing)
+        }
+        return true
+    }
+
+    private func put(_ data: Data, in file: File) -> Bool {
         do {
             try makeFolder(root)
-            let data = try AcornJSON.encoder.encode(value)
             try data.write(to: url(file), options: Self.writing)
-            if file == .settings, let ownCopy {
-                try? makeFolder(ownCopy)
-                try? data.write(to: ownCopy.appendingPathComponent(file.rawValue + ".json"), options: Self.writing)
-            }
             return true
         } catch { return false }
     }
 
     public func remove(_ file: File) { try? FileManager.default.removeItem(at: url(file)) }
 
-    /// Readable once the device was unlocked after a restart: a widget on
-    /// the Lock Screen needs it.
     static var writing: Data.WritingOptions {
         #if os(iOS)
         [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
@@ -103,19 +95,14 @@ public struct SharedSpace: Sendable, Hashable {
     }
 
     func makeFolder(_ url: URL) throws {
-        // Only this user may look inside.
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 }
 
-/// What the extensions must know about the app. No secrets.
 public struct SharedSettings: Codable, Hashable, Sendable {
-    /// `ServerAccount.id` of the server the app shows.
     public var activeAccount: String?
     public var theme: String?
-    /// "system", "light" or "dark".
     public var appearance: String?
-    /// The text size chosen on the Mac, in per cent.
     public var textScale: Int?
     @Lenient public var lock: AppLockSettings
 

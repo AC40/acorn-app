@@ -10,7 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// A bot with "Manage bots" cannot mint a bot with more rights than its own.
 func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -31,7 +30,6 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 	if _, err := a.Bots.Update(ctx, creator.ID, domain.BotInput{ApprovalPreset: &careful, SecretIDs: domain.Some([]string{"s-MINE"})}); err != nil {
 		t.Fatal(err)
 	}
-	// careful asks for bot_create; a rule lets this test go on.
 	if err := a.Store.CreateRule(ctx, domain.ApprovalRule{ID: "r1", Match: domain.RuleMatch{Server: "acorn", Tool: "bot_create"},
 		Action: domain.ActionAllow, CreatedAt: now}); err != nil {
 		t.Fatal(err)
@@ -39,7 +37,6 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 	ts, _ := a.BotTools.ToolsFor(ctx, creator.ID)
 	create := find(ts, "bot_create")
 
-	// Asking for everything gets only what the creator has.
 	res := call(t, ctx, create, creator.ID, map[string]any{"name": "Child", "role": "r", "instructions": "i",
 		"approvalPreset": "autonomous",
 		"permissions":    map[string]bool{"manageBots": true, "useComputer": true, "shell": true, "network": true, "messageBots": true}})
@@ -64,7 +61,6 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 		t.Errorf("connections %v, want none", child.ConnectionIDs)
 	}
 
-	// Defaults: no manageBots, secrets narrowed by an explicit list.
 	res = call(t, ctx, create, creator.ID, map[string]any{"name": "Child2", "role": "r", "instructions": "i", "secrets": []string{}})
 	if res.IsError {
 		t.Fatalf("create 2: %s", text(res))
@@ -74,7 +70,6 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 		t.Errorf("child2: %+v secrets %v", c2.Permissions, c2.SecretIDs)
 	}
 
-	// Secrets and connections the creator may not use are refused.
 	for _, args := range []map[string]any{
 		{"name": "Bad", "role": "r", "instructions": "i", "secrets": []string{"OTHER"}},
 		{"name": "Bad", "role": "r", "instructions": "i", "connectionIds": []string{"c-private"}},
@@ -93,8 +88,6 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 	}
 }
 
-// A new bot is balanced unless something else is asked for, and never looser
-// than the bot that makes it.
 func TestBotCreateGivesNoLooserPreset(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -118,7 +111,6 @@ func TestBotCreateGivesNoLooserPreset(t *testing.T) {
 	}
 }
 
-// A bot that opens only some websites cannot make one that opens more.
 func TestBotCreateKeepsTheWebsites(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)

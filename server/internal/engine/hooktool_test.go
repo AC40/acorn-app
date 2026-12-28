@@ -14,7 +14,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// An agent that asks through "acorn hook" is held to the same rules.
 func TestCheckTool(t *testing.T) {
 	t.Parallel()
 	var e *env
@@ -57,14 +56,11 @@ func TestCheckTool(t *testing.T) {
 			t.Errorf("call %d: %q, want %q", i+1, got, want)
 		}
 	}
-	// The agent has read the reason: no second message about it.
 	if n := len(e.fake.Last().Prompts()); n != 1 {
 		t.Errorf("%d prompts", n)
 	}
 }
 
-// A new version of the agent can bring a tool that acts under a name that
-// Acorn does not know.
 func TestCheckToolAsksAboutAnUnknownTool(t *testing.T) {
 	t.Parallel()
 	var e *env

@@ -1,8 +1,5 @@
 import Foundation
 
-/// One key press with modifiers, parsed from strings like "cmd+shift+t", "enter",
-/// "esc", "up", "f5", "ctrl+alt+delete" or "cmd+,". Several presses can be given
-/// separated by spaces: "cmd+a cmd+c".
 public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
     public struct Modifiers: OptionSet, Sendable, Hashable {
         public let rawValue: Int
@@ -20,7 +17,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
         case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20
         case capsLock, help
 
-        /// macOS virtual key code (Carbon kVK_*).
         public var keyCode: UInt16 {
             switch self {
             case .enter: return 36
@@ -62,7 +58,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
             }
         }
 
-        /// Arrows, Home/End, Page keys and F-keys carry the "function" flag on macOS.
         var impliesFunctionFlag: Bool {
             switch self {
             case .up, .down, .left, .right, .home, .end, .pageUp, .pageDown, .forwardDelete, .help: return true
@@ -73,7 +68,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
 
     public enum Key: Sendable, Equatable {
         case special(Special)
-        /// A printable character, lowercase for letters.
         case character(Character)
     }
 
@@ -103,8 +97,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
         }
         return s
     }
-
-    // MARK: Parsing
 
     public enum ParseError: Error, Equatable, LocalizedError {
         case empty
@@ -152,18 +144,15 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
         return m
     }()
 
-    /// Parses one or more combos separated by spaces.
     public static func parseSequence(_ text: String) throws -> [KeyCombo] {
         let parts = text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).map(String.init)
         guard !parts.isEmpty else { throw ParseError.empty }
         return try parts.map(parse)
     }
 
-    /// Parses a single combo like "cmd+shift+t".
     public static func parse(_ text: String) throws -> KeyCombo {
         let raw = text.trimmingCharacters(in: .whitespaces)
         guard !raw.isEmpty else { throw ParseError.empty }
-        // Split on "+" (or "-" between names, as in "ctrl-c"), keeping a literal "+" key ("cmd++").
         var tokens: [String]
         if raw == "+" {
             tokens = ["+"]
@@ -186,7 +175,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
             let lower = token.lowercased()
             let isLast = i == tokens.count - 1
             if let m = modifierNames[lower] {
-                // "shift" alone, or "cmd+shift": a modifier as the key is not useful.
                 if isLast { throw ParseError.onlyModifiers(raw) }
                 modifiers.insert(m)
                 continue
@@ -195,7 +183,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
             if let k = keyNames[lower] {
                 key = k
             } else if token.count == 1, let c = token.first {
-                // "cmd+T" means cmd+t: Shift is only added when it is written out.
                 key = .character(c.isLetter ? Character(c.lowercased()) : c)
             } else {
                 throw ParseError.unknownKey(token)
@@ -205,9 +192,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
         return KeyCombo(key, modifiers: modifiers)
     }
 
-    // MARK: Key codes
-
-    /// US ANSI key positions for characters, and which ones need Shift.
     static let ansiKeyCodes: [Character: UInt16] = [
         "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
         "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
@@ -220,9 +204,6 @@ public struct KeyCombo: Sendable, Equatable, CustomStringConvertible {
         "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/", "~": "`",
     ]
 
-    /// The virtual key code and final modifiers to post.
-    /// - Parameter layout: finds the key for a character in the current keyboard layout
-    ///   (returns key code and whether Shift is needed). Falls back to US ANSI.
     public func resolved(layout: ((Character) -> (UInt16, Bool)?)? = nil) -> (keyCode: UInt16, modifiers: Modifiers)? {
         switch key {
         case .special(let sp):

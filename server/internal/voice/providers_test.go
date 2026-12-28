@@ -18,7 +18,6 @@ import (
 	"acorn/internal/store"
 )
 
-// ownServer lets a server of the user hear and speak, at the address base.
 func ownServer(t *testing.T, s *Service, st *store.Store, base string) {
 	t.Helper()
 	if err := st.PutProvider(t.Context(), domain.Provider{ID: string(ByServer), Kind: domain.ProviderVoiceServer, Name: "Own server", BaseURL: base, Enabled: true}, nil); err != nil {
@@ -36,8 +35,6 @@ func hint(err error) string {
 	return ""
 }
 
-// What is wrong with the user's server is said, and not that something has to
-// be chosen: its lists are what a choice is made from.
 func TestTheUsersServerSaysWhatIsWrong(t *testing.T) {
 	answers := func(status int) string {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
@@ -73,8 +70,6 @@ func TestTheUsersServerSaysWhatIsWrong(t *testing.T) {
 	}
 }
 
-// One list can fail alone. Then nothing is guessed: the server would refuse a
-// model or a voice that nobody chose.
 func TestAListThatFailsStopsTheRequest(t *testing.T) {
 	for _, broken := range []string{"/v1/models", "/v1/audio/voices"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +91,6 @@ func TestAListThatFailsStopsTheRequest(t *testing.T) {
 	}
 }
 
-// A server without lists gets the names that OpenAI's own API takes.
 func TestAServerWithoutLists(t *testing.T) {
 	model := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,8 +112,6 @@ func TestAServerWithoutLists(t *testing.T) {
 	}
 }
 
-// The settings show whether a key works. That is asked like everything else is:
-// at the same address, with the same guard.
 func TestCheckKey(t *testing.T) {
 	var asked string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +119,7 @@ func TestCheckKey(t *testing.T) {
 		if strings.HasSuffix(asked, "wrong") {
 			w.WriteHeader(401)
 		} else if r.URL.Path == "/v1/models" {
-			w.WriteHeader(404) // it has no list, but it is there
+			w.WriteHeader(404)
 		}
 	}))
 	defer srv.Close()
@@ -150,7 +142,6 @@ func TestCheckKey(t *testing.T) {
 	}
 }
 
-// slow answers after a while.
 type slow time.Duration
 
 func (d slow) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -163,8 +154,6 @@ func (d slow) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 }
 
-// Whisper on a small machine needs many minutes for a long memo, but nobody
-// waits so long for a sentence.
 func TestALongRecordingHasTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := endpointOf(ByServer, "http://nas:8000", "")
@@ -180,7 +169,6 @@ func TestALongRecordingHasTime(t *testing.T) {
 	})
 }
 
-// The words of the user go only to the address they chose.
 func TestSpeechFollowsNoRedirect(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("it went to another address") }))
 	defer other.Close()
@@ -192,8 +180,6 @@ func TestSpeechFollowsNoRedirect(t *testing.T) {
 	}
 }
 
-// The call can end while the last words are made. Their connection must not
-// stay open for nobody.
 func TestAConnectionEndsWithItsCall(t *testing.T) {
 	ended := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +210,6 @@ func TestAConnectionEndsWithItsCall(t *testing.T) {
 	}
 }
 
-// The server closes the store when Run is back.
 func TestTheEndWaitsForTheStepsBeside(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := newVoice(t, LiveKit{})

@@ -1,0 +1,14 @@
+[
+ {"name": "an answer", "place": "bot", "trigger": "user", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": false, "news": true},
+ {"name": "in a group", "place": "group", "trigger": "group", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": false, "news": true},
+ {"name": "what tasks found", "place": "bot", "trigger": "task_results", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": false, "news": true},
+ {"name": "what tasks found for somebody else", "place": "bot", "trigger": "task_results", "status": "completed", "text": "Done", "forUser": false, "quiet": false, "failed": false, "news": false},
+ {"name": "of a routine", "place": "bot", "trigger": "routine", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": false, "news": false},
+ {"name": "to another bot", "place": "bot", "trigger": "bot", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": false, "news": false},
+ {"name": "in a task", "place": "task", "trigger": "user", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": false, "news": false},
+ {"name": "stopped by the user", "place": "bot", "trigger": "user", "status": "cancelled", "text": "Do", "forUser": true, "quiet": false, "failed": false, "news": false},
+ {"name": "ended with an error", "place": "bot", "trigger": "user", "status": "error", "text": "Do", "forUser": true, "quiet": false, "failed": false, "news": false},
+ {"name": "after an error, which is news of its own", "place": "bot", "trigger": "user", "status": "completed", "text": "Done", "forUser": true, "quiet": false, "failed": true, "news": false},
+ {"name": "nothing said", "place": "bot", "trigger": "user", "status": "completed", "text": " \n", "forUser": true, "quiet": false, "failed": false, "news": false},
+ {"name": "said without a sound", "place": "bot", "trigger": "user", "status": "completed", "text": "Done", "forUser": true, "quiet": true, "failed": false, "news": false}
+]

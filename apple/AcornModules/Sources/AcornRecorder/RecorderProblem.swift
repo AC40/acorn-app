@@ -1,21 +1,17 @@
 import Foundation
 
-/// A problem with recording, in words for the user.
 public enum RecorderProblem: Error, Equatable, Sendable, LocalizedError {
     case microphoneDenied
     case noMicrophone
     case microphoneFailed(String)
     case soundDenied
     case soundFailed(String)
-    /// Calls are recorded on the Mac only.
     case onlyOnMac
     case busy
     case notRecording
     case diskFull
     case diskFailed(String)
-    /// The recording is not on this device.
     case missing
-    /// Nothing was recorded that can be played.
     case empty
 
     public var errorDescription: String? {
@@ -53,7 +49,6 @@ public enum RecorderProblem: Error, Equatable, Sendable, LocalizedError {
         }
     }
 
-    /// Where the user can fix it.
     public var settingsURL: URL? {
         switch self {
         #if os(macOS)
@@ -66,10 +61,8 @@ public enum RecorderProblem: Error, Equatable, Sendable, LocalizedError {
         }
     }
 
-    /// Any error of the call's sound as one of ours.
     static func sound(_ error: any Error) -> RecorderProblem { error as? RecorderProblem ?? .soundFailed(error.localizedDescription) }
 
-    /// Any error of the file system as one of ours.
     static func disk(_ error: any Error) -> RecorderProblem {
         if let p = error as? RecorderProblem { return p }
         let e = error as NSError

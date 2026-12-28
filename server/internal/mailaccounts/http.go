@@ -10,7 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// inWords puts an error into words for the user.
 func inWords(err error) error {
 	var ue *UserError
 	switch {
@@ -26,11 +25,8 @@ func inWords(err error) error {
 	return err
 }
 
-// Handler serves /api/mail for the apps. The caller checks the device token.
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// handle limits the time and writes the answer. A nil answer means the
-	// overview.
 	handle := func(pattern string, f func(ctx context.Context, r *http.Request) (int, any, error)) {
 		mux.Handle(pattern, httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 			ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)

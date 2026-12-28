@@ -5,8 +5,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// Pictures of Meetings in every state, at the sizes that are tight.
-/// `ACORN_MEETING_LOOKS=all` draws every theme and the larger text.
 @MainActor
 @Suite("Meeting pictures", .serialized, .pictures)
 struct MeetingSnapshots {
@@ -21,7 +19,6 @@ struct MeetingSnapshots {
 
     private var all: Bool { ProcessInfo.processInfo.environment["ACORN_MEETING_LOOKS"] == "all" }
 
-    /// Each look of the app.
     private func looks(_ name: String, _ size: CGSize, settle: Double = 0.9, @ViewBuilder _ view: () -> some View) async {
         var list: [(String, AcornTheme, CGFloat, Snapshot.Schemes)] = [("", .acorn, 1, .both)]
         if all { list += [("-quiet", .quiet, 1, .both), ("-glass", .glass, 1, .both), ("-text", .acorn, 1.2, .light)] }
@@ -167,7 +164,6 @@ struct MeetingSnapshots {
         }
     }
 
-    /// The card of a deleted meeting stays in the chat and leads to a page that says so.
     @Test func deleted() async throws {
         let (app, store, _) = await stage()
         let id = "mtg_deleted"

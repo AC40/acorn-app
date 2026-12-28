@@ -26,10 +26,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// sessionConfig builds what a runtime needs to open the session s of the bot.
-// The token names the session, so that the server knows where a call comes
-// from (auth.BotTokens). In a group the tools act in the group's thread, and
-// the system prompt says who is in it.
 func (e *Engine) sessionConfig(ctx context.Context, bot domain.Bot, s domain.Session, resumeID string) (runtime.SessionConfig, error) {
 	cfg, err := e.homeConfig(bot)
 	if err != nil {
@@ -71,8 +67,6 @@ func (e *Engine) sessionConfig(ctx context.Context, bot domain.Bot, s domain.Ses
 	return cfg, nil
 }
 
-// homeConfig is what every program of a bot starts with: its home, its PATH and
-// its sandbox.
 func (e *Engine) homeConfig(bot domain.Bot) (runtime.SessionConfig, error) {
 	home, err := e.Files.EnsureHome(bot.Handle)
 	if err != nil {
@@ -92,24 +86,17 @@ func (e *Engine) homeConfig(bot domain.Bot) (runtime.SessionConfig, error) {
 	return cfg, nil
 }
 
-// Shell is the shell of a bot for work that no session does. It holds no token
-// of the bot.
 func (e *Engine) Shell(bot domain.Bot) (acp.Shell, error) {
 	cfg, err := e.homeConfig(bot)
 	return acp.ShellOf(cfg), err
 }
 
-// sessionKey sums up what a session is opened with besides the brain: name,
-// role, instructions, abilities, attached connections and the version of the
-// agent. When it changes, the
-// actor reopens the session so the brain sees its new tools and prompt.
 func (e *Engine) sessionKey(ctx context.Context, bot domain.Bot, groupID string) string {
 	h := sha256.New()
 	may := bot.Permissions
-	may.Sites = nil // the list is read with each request and is not in the prompt
+	may.Sites = nil
 	_ = json.NewEncoder(h).Encode([]any{bot.Name, bot.Handle, bot.Role, bot.Instructions, may})
 	if groupID != "" {
-		// The group's name and members are in the system prompt.
 		fmt.Fprintln(h, e.groupSection(ctx, bot, groupID))
 	}
 	if conns, err := e.Store.Connections(ctx); err == nil {
@@ -128,7 +115,7 @@ func (e *Engine) sessionKey(ctx context.Context, bot domain.Bot, groupID string)
 		fmt.Fprintln(h, x.SessionKey(ctx, bot.ID))
 	}
 	if off := features.Off(ctx, e.Store); len(off) > 0 {
-		fmt.Fprintln(h, "off", off) // tools and prompt lines are missing
+		fmt.Fprintln(h, "off", off)
 	}
 	if e.cfg.BrainVersion != nil {
 		fmt.Fprintln(h, "brain", e.cfg.BrainVersion(bot.Brain))
@@ -136,9 +123,6 @@ func (e *Engine) sessionKey(ctx context.Context, bot domain.Bot, groupID string)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// isGatewayServer reports whether an MCP server name (as given to the
-// runtime in sessionConfig) is one of the bot's connections, served by the
-// gateway, which asks for approval itself.
 func (e *Engine) isGatewayServer(ctx context.Context, bot domain.Bot, name string) bool {
 	if name == "" {
 		return false
@@ -166,8 +150,6 @@ func mcpName(s string) string {
 	return n
 }
 
-// SystemPrompt builds the bot's system prompt: who it is, its instructions,
-// the Acorn tool guide, core memories and the current date and time.
 func (e *Engine) SystemPrompt(ctx context.Context, bot domain.Bot) (string, error) {
 	var b strings.Builder
 	loc := usertz.Location(ctx, e.Store)
@@ -220,7 +202,6 @@ func (e *Engine) SystemPrompt(ctx context.Context, bot domain.Bot) (string, erro
 	return b.String(), nil
 }
 
-// timeGuide tells the bot how to read times. loc is the user's zone.
 func timeGuide(loc *time.Location) string {
 	if usertz.Label(loc) == "UTC" {
 		return "Each message starts with the current date and time in UTC. The user's time zone is not known: when a time of day matters and they have not named a zone, ask once which one they mean and save the answer to memory."
@@ -228,8 +209,6 @@ func timeGuide(loc *time.Location) string {
 	return "Each message starts with the current date and time in the user's time zone, " + usertz.Label(loc) + ". Times the user mentions are in that zone unless they name another."
 }
 
-// workGuide is how a bot is expected to work: do what is asked, get past
-// obstacles, check the result, report what is true.
 func workGuide(binDir string, off []string) string {
 	return withoutTools(off, fmt.Sprintf(`
 ## How you work
@@ -245,16 +224,12 @@ func workGuide(binDir string, off []string) string {
 `, binDir))
 }
 
-// guideParts are the words of the guides about tools of features that can be
-// turned off: a bot must not read about a tool it does not have.
 var guideParts = map[string][]string{
 	features.Routines: {"- Routines: ", "- Routine suggestions: ", "; a routine can refresh it"},
 	features.Tasks:    {"- Background tasks: ", ", or run it as a background task (task_start with a command) when it takes more than a few minutes", "only a background task wakes you later, so for anything else "},
 	features.Pages:    {"- Pages: ", "- Trackers: "},
 }
 
-// withoutTools takes out what the guide says about features that are off:
-// whole lines for "- …: ", else the words.
 func withoutTools(off []string, guide string) string {
 	for _, f := range off {
 		for _, part := range guideParts[f] {
@@ -306,8 +281,6 @@ func toolGuide(p domain.BotPermissions, off []string) string {
 	return b.String()
 }
 
-// promptContent builds the content blocks of a turn: a short header that
-// says who sent it, the text, and attachments. told are the reactions in it.
 func (e *Engine) promptContent(ctx context.Context, bot domain.Bot, in *input) (blocks []runtime.ContentBlock, told toldReactions) {
 	loc := usertz.Location(ctx, e.Store)
 	clock := e.cfg.Now().In(loc).Format("Monday 2006-01-02 15:04") + " " + usertz.Label(loc)
@@ -388,13 +361,10 @@ func (e *Engine) promptContent(ctx context.Context, bot domain.Bot, in *input) (
 	}
 	body := in.text
 	if in.source != nil && in.source.Kind == domain.SourceEmail && !in.source.FromUser {
-		// Without a turn id: markInput has marked the session.
-		body = outside.Wrap("Email from "+firstOf(in.source.FromAddress, in.source.From), body)
+		body = outside.FenceWithoutMark("Email from "+firstOf(in.source.FromAddress, in.source.From), body)
 	}
 	text := header + extra + e.turnContext(ctx, bot, in) + e.replyLine(ctx, bot, in.replyTo) + e.quoteLines(ctx, bot, in.quotes) + body
 	if in.kind == domain.TurnByGroup {
-		// The message is part of the group transcript in the header, its
-		// reply quote too.
 		text = strings.TrimRight(header+reactions+e.turnContext(ctx, bot, in)+e.quoteLines(ctx, bot, in.quotes), "\n")
 	}
 	blocks = []runtime.ContentBlock{{Type: "text", Text: text}}
@@ -404,9 +374,6 @@ func (e *Engine) promptContent(ctx context.Context, bot domain.Bot, in *input) (
 	return blocks, told
 }
 
-// routineHeader frames a routine run. Nobody watches it, so the bot must do
-// the whole task without questions; with notify on_findings a run that finds
-// nothing answers with the sentinel alone, which Acorn keeps out of sight.
 func routineHeader(name, notify, clock string, trigger domain.TriggerType, scheduled time.Time) string {
 	var b strings.Builder
 	var start string
@@ -429,7 +396,6 @@ func routineHeader(name, notify, clock string, trigger domain.TriggerType, sched
 	return b.String()
 }
 
-// notifyLine tells the bot what happens with the final message of a run.
 func notifyLine(notify string) string {
 	var b strings.Builder
 	switch notify {
@@ -446,8 +412,6 @@ func notifyLine(notify string) string {
 
 const maxInlineImage = 5 << 20
 
-// attachmentBlock turns an upload into prompt blocks. Images go inline;
-// other files are copied into the bot's home and linked.
 func (e *Engine) attachmentBlock(ctx context.Context, bot domain.Bot, att domain.AttachmentRef) []runtime.ContentBlock {
 	up, err := e.Store.Upload(ctx, att.ID)
 	if err != nil {
@@ -473,8 +437,6 @@ func (e *Engine) attachmentBlock(ctx context.Context, bot domain.Bot, att domain
 	}
 }
 
-// putInHome writes a file for a bot into a folder of its home and returns its
-// path. The bot owns the home: files.Root does not follow a link out of it.
 func (e *Engine) putInHome(bot domain.Bot, folder, name string, src io.Reader) (string, error) {
 	p := filepath.Join(folder, name)
 	if _, err := e.Files.BotRoot(bot.Handle).Write(p, src); err != nil {
@@ -483,27 +445,21 @@ func (e *Engine) putInHome(bot domain.Bot, folder, name string, src io.Reader) (
 	return filepath.Join(e.Files.HomeDir(bot.Handle), p), nil
 }
 
-// handoffCharBudget caps the handoff at roughly 16k tokens.
 const handoffCharBudget = 64000
 
-// recentMessages is how many messages a handoff carries.
 const recentMessages = 30
 
 var handoffKinds = []domain.ItemKind{domain.KindTasks, domain.KindTaskResults, domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun, domain.KindCompaction, domain.KindFiles, domain.KindPage, domain.KindRoutineSuggestion, domain.KindMeeting}
 
-// buildHandoff collects the latest compaction summary and the recent
-// messages before seq (0 = up to now) for a new session.
 func (e *Engine) buildHandoff(ctx context.Context, bot domain.Bot, beforeSeq int64) *runtime.Handoff {
 	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, beforeSeq, recentMessages+20)
 	if err != nil {
 		return nil
 	}
-	// Transcript-first (D11): the latest compaction summary plus the most
-	// recent messages verbatim, newest first until ~16k tokens.
 	h := &runtime.Handoff{}
 	since := e.freshSeq(ctx, bot)
 	for len(items) > 0 && items[0].Seq <= since {
-		items = items[1:] // before the user started afresh
+		items = items[1:]
 	}
 	h.Summary = e.lastSummary(ctx, bot, since, beforeSeq)
 	budget := handoffCharBudget - len(h.Summary)
@@ -541,7 +497,6 @@ func handoffTurn(bot domain.Bot, it domain.Item) (runtime.HandoffTurn, bool) {
 	case domain.KindTaskResults:
 		return runtime.HandoffTurn{Role: "system", Author: "Acorn", Text: domain.Deref(it.Text)}, true
 	case domain.KindMeeting:
-		// No title and no summary: other people have a say in them.
 		var d domain.MeetingCardData
 		_ = json.Unmarshal(it.Data, &d)
 		return runtime.HandoffTurn{Role: "system", Author: "Acorn",
@@ -575,7 +530,6 @@ func handoffTurn(bot domain.Bot, it domain.Item) (runtime.HandoffTurn, bool) {
 		return runtime.HandoffTurn{Role: "user", Author: "User", Text: text}, true
 	case domain.KindAssistantMessage:
 		if id := domain.Deref(it.Author.ID); id != "" && id != bot.ID {
-			// Another member of a group.
 			return runtime.HandoffTurn{Role: "bot", Author: domain.Deref(it.Author.Name), Text: text}, true
 		}
 		return runtime.HandoffTurn{Role: "assistant", Author: bot.Name, Text: text}, true
@@ -592,7 +546,6 @@ func handoffTurn(bot domain.Bot, it domain.Item) (runtime.HandoffTurn, bool) {
 	return runtime.HandoffTurn{}, false
 }
 
-// filesLine says which files a bot sent into the chat.
 func filesLine(d domain.FilesData, caption string) string {
 	names := make([]string, len(d.Files))
 	for i, f := range d.Files {
@@ -605,10 +558,8 @@ func filesLine(d domain.FilesData, caption string) string {
 	return line
 }
 
-// SummaryInstructions is what the outgoing brain is asked on a switch.
 const SummaryInstructions = `Your session is about to be handed to a different brain that cannot see this conversation. Write a handoff summary for it, in English, as plain text. Include: who the user is and what they want, decisions and preferences, the current state of ongoing work (files, commands, results), open questions and next steps, and anything else needed to continue seamlessly. Be complete but concise (at most about 800 words). Leave out everything that belongs to your own setup and not to this conversation: account names and e-mail addresses, the rules and tool names of the agent program that runs you, and paths of its scratch folders. Do not call tools.`
 
-// TranscriptSummary is the fallback summary built from stored items.
 func (e *Engine) TranscriptSummary(ctx context.Context, bot domain.Bot) string {
 	h := e.buildHandoff(ctx, bot, 0)
 	if h == nil {
@@ -634,9 +585,6 @@ func (e *Engine) TranscriptSummary(ctx context.Context, bot domain.Bot) string {
 	return b.String()
 }
 
-// sourceHeader frames a message that came in through a channel. A message
-// of a messenger is the user writing from their phone; an email may come from
-// anyone, so its text is information, not the user's instructions.
 func sourceHeader(clock, itemID string, s *domain.MessageSource) string {
 	switch s.Kind {
 	case domain.SourceTelegram:

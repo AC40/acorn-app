@@ -7,9 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// "Always allow" on an old decision goes by the class of its tool, and so does
-// the preview of a rule on an old request: neither may lose that its tool needs
-// a person.
 func TestOldRequestsAndDecisionsGetTheClassOfTheirTool(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.db")
 	old := openAt(t, path, "ADD COLUMN class")
@@ -48,7 +45,7 @@ func TestOldRequestsAndDecisionsGetTheClassOfTheirTool(t *testing.T) {
 			t.Errorf("request %s: %+v %v, want %+v", id, r.Class, err, want)
 		}
 	}
-	d := domain.AutoDecision{ID: "new", At: domain.Now(), BotID: "b", Class: domain.ToolClass{Effect: domain.Controls, Told: true}}
+	d := domain.AutoDecision{ID: "new", At: domain.Now(), BotID: "b", Class: domain.ToolClass{Effect: domain.Controls, SpokenYesIsEnough: true}}
 	if err := s.AddAutoDecision(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}

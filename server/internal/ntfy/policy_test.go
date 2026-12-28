@@ -1,7 +1,9 @@
 package ntfy
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -11,9 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// The rules have a twin in AcornKit/NotificationPolicyTests.swift.
-
-// chats: Clover with her thread, the group Family, and a task of Clover.
 func chats(t *testing.T) *store.Store {
 	t.Helper()
 	st, now := openStore(t), domain.Now()
@@ -29,7 +28,6 @@ func chats(t *testing.T) *store.Store {
 	return st
 }
 
-// say puts the items of a turn into a thread.
 func say(t *testing.T, st *store.Store, thread, turn string, items ...domain.Item) {
 	t.Helper()
 	for _, it := range items {
@@ -54,8 +52,8 @@ func TestAnswersThatAreNews(t *testing.T) {
 		name   string
 		turn   turnEvent
 		items  []domain.Item
-		source domain.ChannelKind // the channel the message came through
-		link   string             // "" = no news
+		source domain.ChannelKind
+		link   string
 	}{
 		{"an answer", turnEvent{ThreadID: "home", Trigger: domain.TurnByUser}, []domain.Item{spoken("i1", "Let me look", nil), spoken("i2", "Done", nil)}, "", "acorn://bot/clover?item=i2"},
 		{"in a group", turnEvent{ThreadID: "group", Trigger: domain.TurnByGroup}, []domain.Item{spoken("i1", "Done", nil)}, "", "acorn://group/family?item=i1"},
@@ -98,7 +96,6 @@ func TestAnswersThatAreNews(t *testing.T) {
 	}
 }
 
-// Many turns whose end was missed do not push out the ones that run.
 func TestRunningTurnsAreRemembered(t *testing.T) {
 	st := chats(t)
 	say(t, st, "home", "mine", spoken("i1", "Done", nil))
@@ -149,7 +146,6 @@ func TestNotesThatAreNews(t *testing.T) {
 		}
 	}
 
-	// Each time that it comes back it is news.
 	var p policy
 	for i := range 2 {
 		n := domain.Notification{ID: "n", CreatedAt: hour, ReturnedAt: at(time.Duration(i) * time.Second)}
@@ -173,7 +169,7 @@ func TestRequestsAndErrorsThatAreNews(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		ev   events.Event
-		want string // what the message says without its text, "" = no news
+		want string
 	}{
 		{"an approval", event(events.TypeApprovalRequest, ask(approvals.KindExecute)), "Clover in Family needs your approval"},
 		{"a question", event(events.TypeApprovalRequest, ask(approvals.KindQuestion)), "Clover in Family asks you something"},
@@ -189,6 +185,37 @@ func TestRequestsAndErrorsThatAreNews(t *testing.T) {
 		n, ok := p.news(t.Context(), st, c.ev)
 		if ok != (c.want != "") || ok && n.private() != c.want {
 			t.Errorf("%s: %v %+v", c.name, ok, n)
+		}
+	}
+}
+
+func TestTurnsThatAreNewsAreTheSameInTheApps(t *testing.T) {
+	raw, err := os.ReadFile("../../../apple/AcornKit/Tests/Contract/news-turns.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turns []struct {
+		Name, Place, Text            string
+		Trigger                      domain.TurnTrigger
+		Status                       domain.TurnStatus
+		ForUser, Quiet, Failed, News bool
+	}
+	if err := json.Unmarshal(raw, &turns); err != nil || len(turns) == 0 {
+		t.Fatal(err, len(turns))
+	}
+	for _, c := range turns {
+		st := chats(t)
+		thread := map[string]string{"bot": "home", "group": "group", "task": "work"}[c.Place]
+		items := []domain.Item{spoken("a", c.Text, map[string]bool{"quiet": c.Quiet})}
+		if c.Failed {
+			items = append(items, domain.Item{ID: "e", Kind: domain.KindError, Status: domain.ItemDone})
+		}
+		say(t, st, thread, "turn", items...)
+		var p policy
+		turn := turnEvent{ThreadID: thread, BotID: "clover", TurnID: "turn", Trigger: c.Trigger, Status: c.Status, ForUser: &c.ForUser}
+		p.news(t.Context(), st, event(events.TypeTurnStarted, turn))
+		if _, ok := p.news(t.Context(), st, event(events.TypeTurnCompleted, turn)); ok != c.News {
+			t.Errorf("%s: %v", c.Name, ok)
 		}
 	}
 }

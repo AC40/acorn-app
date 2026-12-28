@@ -2,7 +2,6 @@ import AcornKit
 import Charts
 import SwiftUI
 
-/// Rows added up by one column: bars, a line or a pie.
 struct DataChartView: View {
     var spec: DataViewSpec
     var plan: DataViewPlan
@@ -20,7 +19,6 @@ struct DataChartView: View {
             VStack(alignment: .leading, spacing: 10) {
                 let about = plan.y.map { String(localized: "\($0.name) by \(x.name)") } ?? String(localized: "Rows by \(x.name)")
                 HStack {
-                    // Not twice, when the view is named like this already.
                     Text(about.caseInsensitiveCompare(spec.title ?? "") == .orderedSame ? String(localized: "Total \(text(points.reduce(0) { $0 + $1.value }))") : about).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                     Spacer()
                     if let p = selected(sums) {
@@ -46,19 +44,15 @@ struct DataChartView: View {
 
     private func text(_ v: Double) -> String { DataCells.number(v, unit: plan.y?.unit) }
 
-    /// A choice has its own color; what stands for no single value is gray.
     private func tint(_ p: DataSums.Point) -> Color {
         p.option?.tint ?? (p.isRest || plan.x?.type == .choice ? AcornColor.inkTertiary : AcornColor.accent)
     }
-
-    // MARK: Drawing
 
     @ViewBuilder private func axes(_ sums: DataSums) -> some View {
         let points = sums.points
         let dated = points.allSatisfy { $0.day != nil }
         let unit: Calendar.Component = sums.monthly ? .month : .day
         let on = selected(sums)
-        // One way to write all the numbers of an axis: 5k and 10k, never 5.000 and 10k.
         let short = (points.map { abs($0.value) }.max() ?? 0) >= 10_000
         let chart = Chart(points) { p in
             if dated, let day = p.day {
@@ -85,7 +79,6 @@ struct DataChartView: View {
             if dated { AxisMarks(values: .automatic(desiredCount: 6)) { _ in AxisValueLabel(format: sums.monthly ? .dateTime.month(.abbreviated) : .dateTime.day().month(.abbreviated)) } } else {
                 AxisMarks { v in
                     AxisValueLabel {
-                        // Long names take two lines instead of running into each other.
                         if let name = v.as(String.self) {
                             Text(name).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
                                 .frame(width: points.count > 12 || width == 0 ? nil : max(30, (width - 44) / CGFloat(points.count) - 4))

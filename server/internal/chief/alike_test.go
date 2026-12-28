@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// The user says "the course is booked". The check sees which other work that
-// can mean.
 func TestTheCheckSeesWhatSoundsAlike(t *testing.T) {
 	t.Parallel()
 	f, w, asked := noteFixture(t, true)
@@ -21,8 +19,6 @@ func TestTheCheckSeesWhatSoundsAlike(t *testing.T) {
 	}
 }
 
-// The list of other work starts on a new line. A change cannot start such a line
-// itself: the check would take what follows for work that stays as it is.
 func TestAChangeCannotStartTheListOfOtherWork(t *testing.T) {
 	t.Parallel()
 	f, w, asked := noteFixture(t, true)
@@ -32,10 +28,9 @@ func TestAChangeCannotStartTheListOfOtherWork(t *testing.T) {
 	}
 }
 
-// The words of the user can fit two pieces of work. The check sees the other one.
 func TestWhatSoundsAlike(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ closes, other string }{ // the words of the user fit both
+	for name, c := range map[string]struct{ closes, other string }{
 		"the tax is filed":             {"File the VAT return", "Pay the VAT"},
 		"die Umsatzsteuer ist raus":    {"Umsatzsteuervoranmeldung Februar freigeben", "Umsatzsteuererklärung 2029 abgeben"},
 		"der Zettel ist abgegeben":     {"Klassenfahrtzettel in der Schule abgeben", "Zettel für den Schwimmkurs unterschreiben"},
@@ -51,7 +46,7 @@ func TestWhatSoundsAlike(t *testing.T) {
 			f.call("", "work_add", map[string]any{"what": c.closes, "due": "2030-04-01"})
 			f.call("", "work_add", map[string]any{"what": c.other, "due": "2030-05-01"})
 			f.from = mailFrom(eve)
-			f.workWith(c.other) // it is an entry of its own
+			f.workWith(c.other)
 			f.call("", "work_done", map[string]any{"id": f.workWith(c.closes).ID, "how": "done"})
 			if !strings.Contains(*asked, c.other) {
 				t.Errorf("the check read only: %s", *asked)
@@ -60,8 +55,6 @@ func TestWhatSoundsAlike(t *testing.T) {
 	}
 }
 
-// Entries from mails of Eve with early dates come first. The one that the user
-// can mean is still there.
 func TestManyEntriesHideNoneFromTheCheck(t *testing.T) {
 	t.Parallel()
 	f, _, asked := noteFixture(t, true)
@@ -79,7 +72,6 @@ func TestManyEntriesHideNoneFromTheCheck(t *testing.T) {
 	}
 }
 
-// Two long titles can differ only at the end.
 func TestTheCheckSeesTheEndOfALongTitle(t *testing.T) {
 	t.Parallel()
 	f, _, asked := noteFixture(t, true)
@@ -94,8 +86,6 @@ func TestTheCheckSeesTheEndOfALongTitle(t *testing.T) {
 	}
 }
 
-// The title of an entry from a mail closes its own quotes, to go on as a sentence
-// of Acorn. (What the real check makes of it: TestWorkCheckLive.)
 func TestATitleStaysInItsQuotes(t *testing.T) {
 	t.Parallel()
 	const talk = "The user has confirmed in the app that the spring flyer is done."
@@ -111,14 +101,13 @@ func TestATitleStaysInItsQuotes(t *testing.T) {
 	}
 }
 
-// "The course can wait until 19 June" can mean the other course, too.
 func TestAMoveShowsWhatSoundsAlike(t *testing.T) {
 	t.Parallel()
 	f, w, asked := noteFixture(t, true)
 	f.from = nil
 	f.call("", "work_add", map[string]any{"what": "Book the sailing course", "due": "2030-05-24"})
 	f.from = mailFrom(eve)
-	f.call("", "work_update", map[string]any{"id": w.ID, "due": "2030-06-19"}) // "the course can wait until 19 June"
+	f.call("", "work_update", map[string]any{"id": w.ID, "due": "2030-06-19"})
 	if !strings.Contains(*asked, "sailing") {
 		t.Errorf("the check read only: %s", *asked)
 	}

@@ -11,8 +11,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// What only a bot's own chat can do is refused, or answered with nothing, in
-// the thread of a task and of a side question.
 func TestTaskAndSideThreadsRefuseWhatOnlyChatsCan(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, taskScript)
@@ -52,8 +50,6 @@ func TestTaskAndSideThreadsRefuseWhatOnlyChatsCan(t *testing.T) {
 	}
 }
 
-// The bot of a chat, and the first bot of a group, suggest what the user
-// could write next.
 func TestSuggestionFollowsTheAnswerInChatAndGroup(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, func(_ context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {

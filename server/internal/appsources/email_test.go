@@ -11,7 +11,7 @@ import (
 )
 
 type inbox struct {
-	Mail // the rest is not asked
+	Mail
 	list []appevents.Mail
 	cur  mailbox.Cursor
 }
@@ -20,8 +20,6 @@ func (b inbox) NewMail(context.Context, string, string, mailbox.Cursor) ([]appev
 	return b.list, b.cur, nil
 }
 
-// The date in a mail is what its sender wrote: an old one is new mail all the
-// same, and the event shows it.
 func TestNewMailWithAnOldDate(t *testing.T) {
 	t.Parallel()
 	old, now := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)

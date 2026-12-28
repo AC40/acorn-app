@@ -18,17 +18,12 @@ import (
 	"acorn/internal/tools"
 )
 
-// accountMailbox is the setup and state of an email channel on a mail account.
 type accountMailbox struct {
-	MailAccountID string `json:"mailAccountId,omitempty"`
-	// Cursor is how far the folder was read.
-	Cursor mailbox.Cursor `json:"cursor,omitzero"`
-	// UnmovedMails are mails that still have to go to the bot's folder.
-	UnmovedMails []mailNumber `json:"unmovedMails,omitempty"`
+	MailAccountID string         `json:"mailAccountId,omitempty"`
+	Cursor        mailbox.Cursor `json:"cursor,omitzero"`
+	UnmovedMails  []mailNumber   `json:"unmovedMails,omitempty"`
 }
 
-// mailNumber is the number of a mail in its folder, in one numbering of the
-// server.
 type mailNumber struct {
 	Validity uint32 `json:"validity"`
 	UID      uint32 `json:"uid"`
@@ -79,7 +74,6 @@ func (s *Service) checkMailAccount(ctx context.Context, e *emailConfig, in *Emai
 	}}, nil
 }
 
-// MailArrived makes the channels of a mail account look at once.
 func (s *Service) MailArrived(accountID string) {
 	for _, r := range s.all() {
 		if r.Enabled && r.Email != nil && r.Email.MailAccountID == accountID {
@@ -88,8 +82,6 @@ func (s *Service) MailArrived(accountID string) {
 	}
 }
 
-// pollAccount delivers what came into the folder since the last look. Mail
-// that was there before the channel is left alone.
 func (s *Service) pollAccount(ctx context.Context, r record) error {
 	e := r.Email
 	accounts, err := s.Store.MailAccounts(ctx)
@@ -108,7 +100,6 @@ func (s *Service) pollAccount(ctx context.Context, r record) error {
 		return err
 	}
 	cur := e.Cursor
-	// What does not keep the mail from the bot.
 	trouble := s.moveFromAccount(ctx, r.ID, folder)
 	for range 20 {
 		list, next, err := s.Mail.ChannelNew(ctx, e.MailAccountID, folder, cur)
@@ -122,8 +113,6 @@ func (s *Service) pollAccount(ctx context.Context, r record) error {
 				return err
 			}
 		}
-		// The time alone is written now and then; it matters only when the
-		// server numbers the folder anew, and Seen knows what came twice.
 		if !e.Primed || next.LastUID != cur.LastUID || next.Validity != cur.Validity || next.Checked.Sub(e.Cursor.Checked) > time.Hour {
 			if _, err := s.update(ctx, r.ID, !e.Primed, func(r *record) bool {
 				r.Email.Primed, r.Email.Cursor = true, next
@@ -142,8 +131,6 @@ func (s *Service) pollAccount(ctx context.Context, r record) error {
 
 var errNotMoved = errors.New("a mail could not be moved")
 
-// accountMail delivers one mail when it is for the bot. A mail that is not for
-// the bot, or that the bot sent itself, stays as it is.
 func (s *Service) accountMail(ctx context.Context, id string, m mailbox.Message, folder string, validity uint32, own []string) error {
 	r, ok := s.get(id)
 	if !ok {
@@ -179,13 +166,12 @@ func (s *Service) accountMail(ctx context.Context, id string, m mailbox.Message,
 			return err
 		}
 	}
-	if err := s.handled(ctx, id, m.Key, from, skip, func(e *emailConfig) { e.UnmovedMails = append(e.UnmovedMails, mailNumber{validity, m.UID}) }); err != nil {
+	if err := s.markHandledBeforeMove(ctx, id, m.Key, from, skip, func(e *emailConfig) { e.UnmovedMails = append(e.UnmovedMails, mailNumber{validity, m.UID}) }); err != nil {
 		return err
 	}
 	return s.moveFromAccount(ctx, id, folder)
 }
 
-// moveFromAccount moves what was handled to the bot's folder.
 func (s *Service) moveFromAccount(ctx context.Context, id, folder string) error {
 	to := ""
 	return moveMails(ctx, s, id, func(e *emailConfig) *[]mailNumber { return &e.UnmovedMails }, func(e *emailConfig, m mailNumber) (err error) {
@@ -195,14 +181,13 @@ func (s *Service) moveFromAccount(ctx context.Context, id, folder string) error 
 		if err == nil {
 			err = s.Mail.ChannelMove(ctx, e.MailAccountID, folder, m.Validity, m.UID, to)
 		}
-		if err != nil && !errors.Is(err, mailaccounts.ErrMoved) { // that one is not there any more: nothing to do
+		if err != nil && !errors.Is(err, mailaccounts.ErrMoved) {
 			return fmt.Errorf("%w to %q: %w", errNotMoved, e.Folder, err)
 		}
 		return nil
 	})
 }
 
-// plainAddrs takes the addresses out of "Anna <anna@example.com>", lowercase.
 func plainAddrs(l []string) []string {
 	out := make([]string, len(l))
 	for i, v := range l {
@@ -232,14 +217,10 @@ func (s *Service) deliverAccountMail(ctx context.Context, r record, m mailbox.Me
 	if d := m.Date.UTC(); !m.Date.IsZero() {
 		src.Date = &d
 	}
-	// Whose address stands on a mail proves nothing. Only a mail that lies in
-	// the user's own sent folder counts as their word.
 	src.FromUser = mine && s.Mail.WroteThis(ctx, m)
 	return s.deliverMail(ctx, r.BotID, content, src)
 }
 
-// sendFromAccount asks the user, sends the mail that they allowed through the
-// mail account, and tells the bot how it went. src is the mail it answers.
 func (s *Service) sendFromAccount(ctx context.Context, call tools.Call, r record, title, reason string, m approvals.Email, src *domain.MessageSource) tools.Result {
 	m.ReplyTo = r.Email.answersTo()
 	var to *mailaccounts.ChannelAnswer
@@ -254,7 +235,6 @@ func (s *Service) sendFromAccount(ctx context.Context, call tools.Call, r record
 	if why != "" {
 		return tools.Text(why)
 	}
-	// The user may have taken an hour, and changed the channel meanwhile.
 	now, ok := s.get(r.ID)
 	if !ok || !now.Enabled || now.Email.MailAccountID != r.Email.MailAccountID {
 		return tools.Error(changedMeanwhile)

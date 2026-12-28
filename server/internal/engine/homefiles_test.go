@@ -12,8 +12,6 @@ import (
 	"acorn/internal/files"
 )
 
-// The server puts files into the home of a bot, and the bot owns that folder:
-// it can turn a part of it into a link that leads out of its sandbox.
 func TestFilesForABotDoNotFollowItsLinks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

@@ -4,7 +4,6 @@ import AppKit
 import CoreAudio
 import Foundation
 
-/// Reading Core Audio objects. None of this opens a device or needs a permission.
 enum CA {
     static let system = AudioObjectID(kAudioObjectSystemObject)
 
@@ -48,7 +47,6 @@ enum CA {
     static func hasInput(_ id: AudioObjectID) -> Bool { !ids(id, kAudioDevicePropertyStreams, kAudioDevicePropertyScopeInput).isEmpty }
 }
 
-/// Listens to properties until it goes away.
 final class CAListener: @unchecked Sendable {
     private var items: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     private let queue: DispatchQueue
@@ -73,17 +71,14 @@ final class CAListener: @unchecked Sendable {
     deinit { removeAll() }
 }
 
-/// A process that uses sound, with the app it belongs to.
 package struct AudioProcess: Equatable, Sendable {
     var object: AudioObjectID
     var pid: pid_t
-    /// The app a person knows: for a helper of a browser it is the browser.
     package var app: String
     package var name: String
     package var input: Bool
     package var output: Bool
 
-    /// All of them now.
     package static func all() -> [AudioProcess] { CA.ids(CA.system, kAudioHardwarePropertyProcessObjectList).compactMap(read) }
 
     static func read(_ id: AudioObjectID) -> AudioProcess? {
@@ -94,19 +89,15 @@ package struct AudioProcess: Equatable, Sendable {
                             output: CA.value(id, kAudioProcessPropertyIsRunningOutput, UInt32(0)) == 1)
     }
 
-    /// The microphones a process uses.
     var inputDevices: [AudioObjectID] { CA.ids(object, kAudioProcessPropertyDevices, kAudioDevicePropertyScopeInput) }
 }
 
-/// Finds the app of a helper process: Chrome's sound is in "Google Chrome
-/// Helper", Safari's in a process of WebKit.
 enum AppOwner {
     private typealias Responsible = @convention(c) (pid_t) -> pid_t
     private static let responsible: Responsible? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: Responsible.self) }
 
     static func of(_ pid: pid_t, bundle: String) -> (bundle: String, name: String) {
         for p in [responsible?(pid) ?? pid, pid] where p > 0 {
-            // The outermost app around the program.
             if let path = path(p), let url = outermost(path), let b = Bundle(url: url), let id = b.bundleIdentifier {
                 return (id, name(b, url))
             }
@@ -135,20 +126,16 @@ enum AppOwner {
     }
 }
 
-/// Reads the sound that comes in from one device, with Core Audio's own time
-/// stamps, on a queue (not on the real-time thread, which must never wait).
 final class DeviceReader: @unchecked Sendable {
     private let device: AudioObjectID
     private var proc: AudioDeviceIOProcID?
     private var used: Set<Int> = []
 
-    /// `last`: only the last buffer (a tap comes after the streams of a device).
     init(_ device: AudioObjectID, last: Bool = false, queue: DispatchQueue, onSound: @escaping @Sendable (Sound) -> Void) throws {
         self.device = device
         guard let rate = CA.value(device, kAudioDevicePropertyNominalSampleRate, Double(0)), rate > 0 else {
             throw RecorderProblem.soundFailed(String(localized: "The device gives no sample rate."))
         }
-        // The way from the air to the first sample, as the device tells it.
         let latency = Double(CA.value(device, kAudioDevicePropertyLatency, kAudioDevicePropertyScopeInput, UInt32(0)) ?? 0) / rate
         let status = AudioDeviceCreateIOProcIDWithBlock(&proc, device, queue) { [weak self] now, input, time, _, _ in
             guard let self else { return }

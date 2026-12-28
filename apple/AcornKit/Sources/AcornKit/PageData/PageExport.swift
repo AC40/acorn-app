@@ -1,18 +1,13 @@
 import Foundation
 
-/// Page data in files: a view block as a Markdown table, a table as CSV, an
-/// HTML page with a copy of its data.
 public enum PageExport {
     public typealias Table = (info: PageCollection, rows: [PageDataRow])
 
-    /// The rows a view block shows.
     public static func rows(_ spec: DataViewSpec, _ plan: DataViewPlan, _ t: Table) -> [PageDataRow] {
         let all = DataQuery.run(t.rows, columns: t.info.columns, filters: plan.filters, sort: plan.sort)
         return spec.limit.map { Array(all.prefix($0)) } ?? all
     }
 
-    /// The Markdown of a page with every view as a plain table, so the file
-    /// says the same without Acorn. Other text stays as it is.
     public static func markdown(_ text: String, table: (String?) -> Table?) -> String {
         var out: [String] = [], block: [String] = [], fence: String?, isBlock = false
         for line in text.components(separatedBy: "\n") {
@@ -35,7 +30,7 @@ public enum PageExport {
             }
             out.append(line)
         }
-        if isBlock, let fence { out += [fence + PageBlock.language] + block } // never closed: as it was
+        if isBlock, let fence { out += [fence + PageBlock.language] + block }
         return out.joined(separator: "\n")
     }
 
@@ -63,11 +58,9 @@ public enum PageExport {
         s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>")
     }
 
-    /// Comma-separated values, readable by Numbers and Excel.
     public static func csv(_ info: PageCollection, _ rows: [PageDataRow]) -> String {
         let columns = info.liveColumns
         func field(_ s: String) -> String {
-            // A text that a spreadsheet would run as a formula gets a quote mark.
             var s = s
             if let c = s.first, "=+@\t\r".contains(c) || c == "-" && Double(s) == nil { s = "'" + s }
             return s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
@@ -77,7 +70,6 @@ public enum PageExport {
         return lines.joined(separator: "\r\n") + "\r\n"
     }
 
-    /// An HTML page as a file: with a read-only copy of its data, when it has any.
     public static func html(_ html: String, tables: [Table]) -> String {
         guard !tables.isEmpty else { return html }
         return PageSandbox.insertInHead(html, PageBridge.snapshotScript(tables.map { ($0.info, $0.rows) }))

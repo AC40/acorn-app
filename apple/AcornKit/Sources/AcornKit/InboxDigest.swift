@@ -1,10 +1,7 @@
 import Foundation
 
-/// Notes with the same title from the same bot: the runs of one routine.
-/// The inbox shows them as one entry, the newest first.
 public struct InboxStack: Identifiable, Hashable, Sendable {
     public let id: String
-    /// Newest first, never empty.
     public let notes: [AcornNotification]
 
     public var newest: AcornNotification { notes[0] }
@@ -12,9 +9,7 @@ public struct InboxStack: Identifiable, Hashable, Sendable {
     public var unreadIds: [String] { notes.filter { !$0.read }.map(\.id) }
 }
 
-/// The read notes of one day.
 public struct InboxDay: Identifiable, Hashable, Sendable {
-    /// The start of the day.
     public let date: Date
     public let stacks: [InboxStack]
     public var id: Date { date }
@@ -25,15 +20,12 @@ public struct InboxDay: Identifiable, Hashable, Sendable {
     }
 }
 
-/// How the inbox orders its notes: new ones first, whatever their day, then
-/// the read ones by day.
 public struct InboxDigest: Hashable, Sendable {
     public let new: [InboxStack]
     public let earlier: [InboxDay]
 
     public init(_ notes: [AcornNotification], calendar: Calendar = .current) {
         let sorted = notes.sorted { $0.createdAt > $1.createdAt }
-        // A note whose snooze is over is new again: it stands where it came back.
         new = Self.stacks(sorted.filter { !$0.read }.sorted { $0.sortDate > $1.sortDate }, prefix: "new")
         var days: [(date: Date, notes: [AcornNotification])] = []
         for note in sorted where note.read {
@@ -43,7 +35,6 @@ public struct InboxDigest: Hashable, Sendable {
         earlier = days.map { InboxDay(date: $0.date, stacks: Self.stacks($0.notes, prefix: "\(Int($0.date.timeIntervalSince1970))")) }
     }
 
-    /// `prefix` keeps the id of a stack the same when a newer note joins it.
     private static func stacks(_ notes: [AcornNotification], prefix: String) -> [InboxStack] {
         struct Key: Hashable { var bot: String?; var title: String }
         var order: [Key] = []
@@ -58,9 +49,6 @@ public struct InboxDigest: Hashable, Sendable {
 }
 
 extension AcornStore {
-    /// Answers a note in its bot's thread. The bot gets the text of the note
-    /// as the quoted part: a routine's note points at the marker of its run,
-    /// which has no text of its own. Then `settling` (else the note) counts as read.
     public func reply(to note: AcornNotification, text: String, settling ids: [String]? = nil) async throws {
         guard let bot = bot(note.botId) else {
             throw AcornError(code: "bot_deleted", message: String(localized: "This bot was deleted, so it cannot get your reply."))
@@ -69,12 +57,9 @@ extension AcornStore {
         let quote = said.isEmpty ? note.title : said
         var ref: ReplyRef?
         var message = text
-        // The answer goes to the bot's own chat. It cannot point at an item of
-        // another thread (a note from a group), nor at one that is gone.
         if let item = note.itemId, (try? await api.item(item))?.threadId == bot.threadId {
             ref = ReplyRef(itemId: item, seq: 0, author: Author(type: .bot, id: bot.id, name: bot.name), quote: quote)
         } else {
-            // No message to point at.
             message = "> \(note.title)\n\n\(text)"
         }
         try thread(for: bot).post(MessageDraft(text: message, replyTo: ref))

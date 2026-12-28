@@ -45,7 +45,6 @@ func TestAttachFile(t *testing.T) {
 		d.Files[1].MimeType != "image/png" || d.Files[0].URL != "/api/uploads/"+d.Files[0].ID {
 		t.Fatalf("files %+v", d.Files)
 	}
-	// The chat keeps a copy: changing the original does not change it.
 	os.WriteFile(filepath.Join(home, "out", "report.md"), []byte("# Report v2, rewritten"), 0o644)
 	up, err := a.Store.Upload(ctx, d.Files[0].ID)
 	if err != nil {
@@ -54,18 +53,15 @@ func TestAttachFile(t *testing.T) {
 	if got, _ := os.ReadFile(up.Path); string(got) != "# Report v1" {
 		t.Fatalf("copy changed: %q", got)
 	}
-	// Sent files are news: unread and in the preview.
 	got, _ := a.Store.Bot(ctx, b.ID)
 	if got.UnreadCount != 1 || domain.Deref(got.LastItemPreview) != "This week's numbers" {
 		t.Fatalf("unread %d preview %v", got.UnreadCount, got.LastItemPreview)
 	}
-	// Found by search: file names and caption.
 	hits, _, err := a.Store.SearchItems(ctx, "team.csv", store.SearchFilter{})
 	if err != nil || len(hits) != 1 || hits[0].ItemID != it.ID || hits[0].Kind != domain.KindFiles {
 		t.Fatalf("search %+v %v", hits, err)
 	}
 
-	// Refused: other bots' folders, escapes, folders, missing files, too many. Nothing is sent then.
 	for _, args := range []map[string]any{
 		{"path": filepath.Join(a.Files.HomeDir(o.Handle), "private.txt")},
 		{"path": "../" + o.Handle + "/home/private.txt"},
@@ -84,7 +80,6 @@ func TestAttachFile(t *testing.T) {
 		t.Fatalf("refused calls sent files: %d items", len(items))
 	}
 
-	// Only the caption-less form: the preview names the file.
 	call(t, ctx, at, b.ID, map[string]any{"path": "chart.png"})
 	got, _ = a.Store.Bot(ctx, b.ID)
 	if domain.Deref(got.LastItemPreview) != "Sent chart.png" {
@@ -131,7 +126,6 @@ func TestPageTools(t *testing.T) {
 	if !strings.Contains(text(r), `status · "Status" · html · version 2`) {
 		t.Fatalf("list: %s", text(r))
 	}
-	// page_delete goes through approvals like other deletes; here a rule allows it.
 	if err := a.Store.CreateRule(ctx, domain.ApprovalRule{ID: "r1", BotID: &b.ID, Match: domain.RuleMatch{Server: "acorn", Tool: "page_delete"},
 		Action: domain.ActionAllow, CreatedAt: domain.Now()}); err != nil {
 		t.Fatal(err)

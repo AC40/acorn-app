@@ -31,7 +31,7 @@ func (s *Server) patchSafetySettings(w http.ResponseWriter, r *http.Request) err
 	var in struct {
 		Review *string         `json:"review"`
 		Strict *bool           `json:"strict"`
-		Brain  json.RawMessage `json:"brain"` // null = back to the bot's own
+		Brain  json.RawMessage `json:"brain"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -68,7 +68,6 @@ func (s *Server) patchSafetySettings(w http.ResponseWriter, r *http.Request) err
 	return s.getSafetySettings(w, r)
 }
 
-// listDecisions: GET /api/decisions?botId&by&decision&q&limit&before=<at>_<id>
 func (s *Server) listDecisions(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f := domain.AutoDecisionFilter{BotID: q.Get("botId"), By: q.Get("by"), Decision: domain.RuleAction(q.Get("decision")), Query: q.Get("q")}
@@ -88,7 +87,7 @@ func (s *Server) listDecisions(w http.ResponseWriter, r *http.Request) error {
 		t := time.UnixMilli(n)
 		f.Before, f.BeforeID = &t, id
 	}
-	f.Limit = limit + 1 // one more shows whether there is a next page
+	f.Limit = limit + 1
 	list, err := s.Store.AutoDecisions(r.Context(), f)
 	if err != nil {
 		return err
@@ -112,7 +111,6 @@ func (s *Server) getDecision(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// overruleApproval lets the user allow what the safety check blocked.
 func (s *Server) overruleApproval(w http.ResponseWriter, r *http.Request) error {
 	if err := s.mayDecide(r, domain.DecisionAllowOnce); err != nil {
 		return err

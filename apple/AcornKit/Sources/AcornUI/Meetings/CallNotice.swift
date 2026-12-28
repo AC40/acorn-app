@@ -3,8 +3,6 @@ import Foundation
 import Observation
 import UserNotifications
 
-/// "A call started in Slack": the Mac's offer to take notes, for a user who
-/// looks at the call and not at Acorn. In Acorn itself the strip asks.
 extension LocalNotifier {
     static let takeNotesAction = "acorn.call.take", notNowAction = "acorn.call.no", callNotice = "acorn.call"
 
@@ -15,7 +13,6 @@ extension LocalNotifier {
         ], intentIdentifiers: [], options: [])
     }
 
-    /// Follows the recorder; it registers itself again after each change.
     func trackCall() {
         let call = withObservationTracking { app?.recordings.recorder?.call } onChange: { [weak self] in
             Task { @MainActor in self?.trackCall() }

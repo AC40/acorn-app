@@ -9,7 +9,6 @@ import (
 	"acorn/internal/mailbox/mailtest"
 )
 
-// inbox returns a mailbox at a server and a connection to it.
 func inbox(t *testing.T) (*mailtest.User, *Conn) {
 	t.Helper()
 	s := mailtest.New(t)
@@ -38,7 +37,6 @@ func TestNewMailComesOnce(t *testing.T) {
 	if err != nil || len(ms) != 2 || ms[0].Subject != "Invoice 7" || ms[1].Subject != "Grüße" || ms[0].ID != "1@x.test" || ms[0].Text != "Hello" {
 		t.Fatalf("got %+v %v", ms, err)
 	}
-	// A check that was not saved (a crash) gives the same mails again.
 	if again, _, _, _ := c.New("", cur, now); len(again) != 2 || again[0].ID != ms[0].ID {
 		t.Fatalf("again %+v", again)
 	}

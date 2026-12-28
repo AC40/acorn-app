@@ -16,8 +16,6 @@ func testLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 func pid() string { return strconv.Itoa(os.Getpid()) }
 
-// fakeSecurity keeps one item in a file, like the keychain does for Claude
-// Code, and one of another program that a bot must never get.
 func fakeSecurity(t *testing.T, item string) (prog, store string) {
 	dir := t.TempDir()
 	store = filepath.Join(dir, "item")
@@ -73,7 +71,6 @@ func TestKeychainGivesOnlyTheClaudeSignIn(t *testing.T) {
 	if a := ask("find-generic-password -w -a op -s gh:github.com\n", "-i"); a.Code == 0 {
 		t.Errorf("through -i: %+v", a)
 	}
-	// A renewed sign-in, as Claude Code writes it. The user's MCP sign-ins stay.
 	for _, long := range []string{"new", strings.Repeat("n", 5000)} {
 		line := `add-generic-password -U -a "op" -s "Claude Code-credentials" -X "` + hex.EncodeToString([]byte(`{"claudeAiOauth":{"accessToken":"`+long+`"}}`)) + "\"\n"
 		if a := ask(line, "-i"); a.Code != 0 {
@@ -84,7 +81,6 @@ func TestKeychainGivesOnlyTheClaudeSignIn(t *testing.T) {
 			t.Fatalf("stored: %.200s", b)
 		}
 	}
-	// The tokens and their times change, nothing else, and none gets lost.
 	write(t, store, `{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","subscriptionType":"max"}}`)
 	for value, want := range map[string]string{
 		`{"claudeAiOauth":{"accessToken":"x"}}`:                                                     "",
@@ -132,7 +128,7 @@ func TestKeychainFallsBackToTheFile(t *testing.T) {
 
 func TestKeychainOverItsSocket(t *testing.T) {
 	prog, _ := fakeSecurity(t, signIn)
-	data, err := os.MkdirTemp("", "kc") // short: a socket's path may have 104 characters
+	data, err := os.MkdirTemp("", "kc")
 	if err != nil {
 		t.Fatal(err)
 	}

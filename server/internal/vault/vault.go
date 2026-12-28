@@ -1,13 +1,3 @@
-// Package vault encrypts secret values at rest and keeps secret values out of
-// text that goes back to a model.
-//
-// Encryption: AES-256-GCM. The master key comes from the environment variable
-// ACORN_MASTER_KEY (base64, 32 bytes) or from the key file data/master.key
-// (base64 text, mode 0600, created on first use).
-//
-// Sealed format: 0x01 | keyID (4 bytes) | nonce (12 bytes) | ciphertext+tag.
-// keyID is the first 4 bytes of SHA-256(key). It tells a value of another key
-// from a damaged one.
 package vault
 
 import (
@@ -24,16 +14,13 @@ import (
 	"strings"
 )
 
-// Sealer encrypts and decrypts small values (secret values, OAuth tokens).
 type Sealer interface {
 	Seal(plaintext []byte) ([]byte, error)
 	Open(sealed []byte) ([]byte, error)
 }
 
-// EnvMasterKey is the environment variable that holds the base64 master key.
 const EnvMasterKey = "ACORN_MASTER_KEY"
 
-// KeyFileName is the key file name inside the data folder.
 const KeyFileName = "master.key"
 
 const (
@@ -41,24 +28,19 @@ const (
 	keyIDLen  = 4
 	nonceLen  = 12
 	headerLen = 1 + keyIDLen + nonceLen
-	// KeySize is the master key size in bytes (AES-256).
-	KeySize = 32
+	KeySize   = 32
 )
 
 var (
-	// ErrWrongKey means the value was sealed with another key than this one.
 	ErrWrongKey = errors.New("vault: value was sealed with another master key")
-	// ErrCorrupt means the sealed value is damaged or was changed.
-	ErrCorrupt = errors.New("vault: sealed value is damaged or was changed")
+	ErrCorrupt  = errors.New("vault: sealed value is damaged or was changed")
 )
 
-// AESGCM is a Sealer with one key.
 type AESGCM struct {
 	aead  cipher.AEAD
 	keyID [keyIDLen]byte
 }
 
-// New returns a sealer for a 32-byte key.
 func New(key []byte) (*AESGCM, error) {
 	if len(key) != KeySize {
 		return nil, fmt.Errorf("vault: master key must be %d bytes, got %d", KeySize, len(key))
@@ -74,7 +56,6 @@ func New(key []byte) (*AESGCM, error) {
 	return &AESGCM{aead: aead, keyID: KeyID(key)}, nil
 }
 
-// KeyID returns the 4-byte id stored in front of sealed values.
 func KeyID(key []byte) [keyIDLen]byte {
 	sum := sha256.Sum256(key)
 	var id [keyIDLen]byte
@@ -82,7 +63,6 @@ func KeyID(key []byte) [keyIDLen]byte {
 	return id
 }
 
-// GenerateKey returns a new random 32-byte key.
 func GenerateKey() ([]byte, error) {
 	k := make([]byte, KeySize)
 	if _, err := rand.Read(k); err != nil {
@@ -91,7 +71,6 @@ func GenerateKey() ([]byte, error) {
 	return k, nil
 }
 
-// Seal encrypts plaintext.
 func (s *AESGCM) Seal(plaintext []byte) ([]byte, error) {
 	out := make([]byte, headerLen, headerLen+len(plaintext)+s.aead.Overhead())
 	out[0] = formatV1
@@ -100,11 +79,9 @@ func (s *AESGCM) Seal(plaintext []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	// The header is authenticated as additional data.
 	return s.aead.Seal(out, nonce, plaintext, out[:1+keyIDLen]), nil
 }
 
-// Open decrypts a value from Seal.
 func (s *AESGCM) Open(sealed []byte) ([]byte, error) {
 	if len(sealed) < headerLen+s.aead.Overhead() || sealed[0] != formatV1 {
 		return nil, ErrCorrupt
@@ -119,9 +96,6 @@ func (s *AESGCM) Open(sealed []byte) ([]byte, error) {
 	return pt, nil
 }
 
-// CurrentKey returns the master key in use without making one: from
-// ACORN_MASTER_KEY (fromEnv), else from dataDir/master.key. A missing key
-// file gives an error that wraps fs.ErrNotExist.
 func CurrentKey(dataDir string) (key []byte, fromEnv bool, err error) {
 	if v := strings.TrimSpace(os.Getenv(EnvMasterKey)); v != "" {
 		key, err = decodeKey(v)
@@ -134,8 +108,6 @@ func CurrentKey(dataDir string) (key []byte, fromEnv bool, err error) {
 	return key, false, err
 }
 
-// LoadKey is CurrentKey, but it makes the key file (mode 0600) when there is
-// no key yet.
 func LoadKey(dataDir string) ([]byte, error) {
 	k, _, err := CurrentKey(dataDir)
 	if !errors.Is(err, fs.ErrNotExist) {
@@ -146,7 +118,7 @@ func LoadKey(dataDir string) ([]byte, error) {
 	}
 	path := filepath.Join(dataDir, KeyFileName)
 	if err := writeKeyFile(path, k); err != nil {
-		if errors.Is(err, fs.ErrExist) { // another process won the race
+		if errors.Is(err, fs.ErrExist) {
 			return readKeyFile(path)
 		}
 		return nil, err
@@ -154,7 +126,6 @@ func LoadKey(dataDir string) ([]byte, error) {
 	return k, nil
 }
 
-// Load returns a sealer for the master key (see LoadKey).
 func Load(dataDir string) (*AESGCM, error) {
 	k, err := LoadKey(dataDir)
 	if err != nil {

@@ -4,9 +4,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The part of the server that knows where the copies go, with its rules: a
-/// change is stored at once, a saved sign-in goes when its place changes, and
-/// copies that are on need everything to reach their place.
 private final class CopyPlaceServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var status: OffsiteStatus
@@ -17,10 +14,8 @@ private final class CopyPlaceServer: HTTPTransport, @unchecked Sendable {
     init(_ status: OffsiteStatus) { self.status = status }
 
     var refusesTest: Bool { get { lock.withLock { _refusesTest } } set { lock.withLock { _refusesTest = newValue } } }
-    /// It answers the test and then nothing more.
     var goesAwayAtTest: Bool { get { lock.withLock { _isAway } } set { lock.withLock { _isAway = newValue } } }
     var now: OffsiteStatus { lock.withLock { status } }
-    /// The password of the copies that was set last.
     var copiesPassword: String? { lock.withLock { password } }
     private var isGone = false
 
@@ -102,7 +97,6 @@ struct OffsiteChangeTests {
         #expect(store.backups?.offsite?.host == "box.local")
     }
 
-    /// The folder does not cost the sign-in, and neither does a key.
     @Test func aPlaceThatDoesNotWorkLeavesTheOldOneAsItWas() async throws {
         for (old, new) in [(try Self.nas(), Self.patch { $0.folder = "other" }),
                            (try Self.nas { $0.signIn = .key; $0.hasLogin = false; $0.publicKey = "k" }, Self.patch { $0.host = "box.local"; $0.signIn = .password; $0.login = "x" })] {
@@ -112,7 +106,6 @@ struct OffsiteChangeTests {
                 try await store.moveOffsite(from: old, to: new, password: "a new password")
             }
             #expect(server.now.placePatch == old.placePatch && server.now.on)
-            // The copies keep their password too.
             #expect(server.copiesPassword == nil)
         }
     }
@@ -123,11 +116,9 @@ struct OffsiteChangeTests {
         #expect(old.losesLogin(with: new))
         let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: new, password: nil) }
         #expect(error?.message == "No answer." && error?.hint?.contains("Offsite backups to backup@nas.local are paused") == true)
-        // Never on with a place that nobody has tried.
         #expect(server.now.placePatch == old.placePatch && !server.now.on)
     }
 
-    /// The second try starts from a place that has lost its sign-in already.
     @Test func aLostSignInIsSaidAfterEachTry() async throws {
         let old = try Self.nas(), new = Self.patch { $0.host = "box.local"; $0.login = "x" }
         let (server, store) = Self.start(old)
@@ -139,7 +130,6 @@ struct OffsiteChangeTests {
         #expect(server.now.placePatch == old.placePatch && !server.now.on && !server.now.hasLogin)
     }
 
-    /// A new password for the same place takes the seat of the old one.
     @Test func aNewSignInForTheSamePlaceIsSaid() async throws {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
@@ -155,7 +145,6 @@ struct OffsiteChangeTests {
         #expect(error?.hint?.contains("Couldn’t revert to backup@nas.local") == true)
     }
 
-    /// What the server refuses changes nothing, so nothing has to go back.
     @Test func aRefusedChangeCostsNothing() async throws {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
@@ -170,7 +159,6 @@ struct OffsiteChangeTests {
         try await store.makeOffsiteKey(from: old, form: Self.patch { $0.host = "half" })
         #expect(server.now.publicKey != nil && server.now.placePatch == old.placePatch && server.now.on && server.now.hasLogin)
 
-        // A storage has its sign-in in the same place as SFTP.
         let s3 = try Self.nas { $0.kind = .s3; $0.endpoint = "https://s3.example.com"; $0.bucket = "mine"; $0.accessKey = "a" }
         let (other, second) = Self.start(s3)
         #expect(s3.losesLogin(with: s3.keyPatch))
@@ -178,7 +166,6 @@ struct OffsiteChangeTests {
         #expect(other.now.publicKey != nil && other.now.placePatch == s3.placePatch && !other.now.on)
     }
 
-    /// The user goes to the other server with the key and comes back later.
     @Test func theFirstPlaceIsKeptWithItsKey() async throws {
         let none = try Self.nas { $0.on = false; $0.host = ""; $0.hasPassword = false; $0.hasLogin = false }
         let (server, store) = Self.start(none)
@@ -206,7 +193,6 @@ struct SettingsSetupTests {
         #expect(NewPassword(text: "long enough", again: "long enough").isReady)
     }
 
-    /// Each switch sends its own field, for the kind of its channel.
     @Test func aSwitchOfAChannelChangesOnlyItself() throws {
         func sent(_ i: ChannelInput) throws -> String { String(decoding: try AcornJSON.encoder.encode(i), as: UTF8.self) }
         let fields: [(ChatSwitch, String)] = [(.notifications, "sendNotifications"), (.approvals, "sendApprovals"), (.answers, "mirrorAll"), (.allBots, "notifyAllBots")]
@@ -219,7 +205,6 @@ struct SettingsSetupTests {
         }
     }
 
-    /// The pages leave these groups out on a limited device.
     @Test func searchOnALimitedDeviceFindsOnlyWhatItHas() async {
         let store = Fixtures.store()
         await Fixtures.load(store, threadsFor: [])
@@ -233,12 +218,10 @@ struct SettingsSetupTests {
         #expect(groups().isSuperset(of: everything))
         store.deviceRights = .chat
         #expect(groups().isDisjoint(with: everything) && app.searchSettings("address", limit: .max).contains { $0.title == "Addresses" })
-        // The page of the rules is there for one thing only.
         store.deviceRights = .approve
         #expect(app.searchSettings("approval", limit: .max).filter { if case .settings(let t) = $0.place { t.section == .rules } else { false } }.map(\.title) == ["Face ID for high-risk requests"])
     }
 
-    /// A sheet that needs the services can say why they are not there.
     @Test func calendarServicesThatCannotBeReadAreAnError() async throws {
         let server = ScriptedServer()
         server.on("GET /api/calendars", 500, #"{"error":{"code":"internal","message":"No."}}"#)

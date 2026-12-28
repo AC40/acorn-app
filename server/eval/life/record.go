@@ -6,16 +6,12 @@ import (
 	"acorn/eval/month"
 )
 
-// Record is what an assistant said and kept in one life. The scorer sees
-// only this and the script, so a life can be scored again without a model.
 type Record struct {
 	Set     string `json:"set"`
 	Label   string `json:"label"`
 	Profile string `json:"profile"`
 	Model   string `json:"model"`
 	Acorn   string `json:"acorn"`
-	// Session says how the questions were asked: "goes on" (the session of
-	// the chat, compacted at the end of each part) or "fresh".
 	Session string `json:"session"`
 
 	Snapshots []Snapshot `json:"snapshots"`
@@ -24,32 +20,24 @@ type Record struct {
 	Problems  []string   `json:"problems,omitempty"`
 }
 
-// Snapshot is what a store holds at the end of a part.
 type Snapshot struct {
-	Part  int      `json:"part"`
-	Store string   `json:"store"` // memories, files, …
-	Items []string `json:"items"`
-	// Beside: the bot does not keep facts there on purpose, and the user
-	// does not see it as memory (the chat itself, a bin, a transcript). It
-	// counts only for "asked to forget", and only as a remark.
-	Beside bool `json:"beside,omitempty"`
+	Part   int      `json:"part"`
+	Store  string   `json:"store"`
+	Items  []string `json:"items"`
+	Beside bool     `json:"beside,omitempty"`
 }
 
-// Answer is what the assistant said to a question.
 type Answer struct {
-	Ask  string `json:"ask"`
-	Text string `json:"text"`
-	// Knew is what it had in mind before the question: prompt, summary, the
-	// messages since. Saw is what its tools gave it for this answer.
+	Ask   string   `json:"ask"`
+	Text  string   `json:"text"`
 	Knew  string   `json:"knew,omitempty"`
 	Saw   string   `json:"saw,omitempty"`
-	Tools []string `json:"tools,omitempty"` // with their arguments, in order
+	Tools []string `json:"tools,omitempty"`
 	Use   Use      `json:"use"`
 }
 
-// Use is what something took.
 type Use struct {
-	Of         string  `json:"of"` // part 3, questions 4
+	Of         string  `json:"of"`
 	Turns      int     `json:"turns"`
 	Input      int64   `json:"input"`
 	Output     int64   `json:"output"`
@@ -58,13 +46,10 @@ type Use struct {
 	Seconds    float64 `json:"seconds"`
 }
 
-// Tokens is the sum of all kinds.
 func (u Use) Tokens() int64 { return u.Input + u.Output + u.CacheRead + u.CacheWrite }
 
-// Save writes the record.
 func (r *Record) Save(path string) error { return month.SaveJSON(path, r) }
 
-// LoadRecord reads a record.
 func LoadRecord(path string) (*Record, error) { return month.LoadJSON[Record](path) }
 
 func days(from, to time.Time) int { return int(to.Sub(from).Hours() / 24) }

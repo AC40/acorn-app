@@ -1,11 +1,3 @@
-// Package simclock builds an Acorn server whose clock a test can move.
-//
-// Nothing in the product knows about it. `go build -overlay` swaps the
-// standard library's time.go for a copy with an offset, and adds one file to
-// cmd/acorn (clock.go.txt) that sets the offset from a pipe held by the
-// parent process. So every time.Now, time.Since and time.Until of the server
-// moves, also in code that is not written yet, and a normal build has neither
-// the offset nor a way to set it.
 package simclock
 
 import (
@@ -21,8 +13,6 @@ import (
 //go:embed clock.go.txt
 var clockFile string
 
-// Patch returns the text of the standard library's time.go with an offset.
-// It fails when a Go version has other code at one of the places.
 func Patch(src string) (string, error) {
 	for _, r := range []struct{ old, new string }{
 		{"import (\n", "import (\n\t\"sync/atomic\"\n"},
@@ -48,31 +38,18 @@ func SimSet(sec int64) { simOffset.Store(sec) }
 `, nil
 }
 
-// Swap replaces a piece of a file of the product in the test build.
 type Swap struct {
 	File, Old, New string
-	// Optional: older versions do not have the place.
-	Optional bool
+	Optional       bool
 }
 
-// Loops are the places of the product that sleep until the next thing is due.
-// A sleeping loop does not see that the clock was moved, so in the test build
-// each looks at the clock five times a second. This changes when a loop looks
-// and never what it does. A new scheduler that sleeps longer than a second
-// belongs here.
-var Loops = []Swap{
+var LoopsThatSleepOverASecond = []Swap{
 	{File: "internal/routines/routines.go", Old: "const maxSleep = time.Minute", New: "const maxSleep = 200 * time.Millisecond"},
-	// The disk keeps the real time.
-	{File: "internal/approvals/marks.go", Old: "func wallNow() time.Time { return time.Now() }", New: "func wallNow() time.Time { return time.Now().Add(-time.Duration(time.SimOffset()) * time.Second) }", Optional: true},
+	{File: "internal/approvals/marks.go", Old: "func fileSystemNow() time.Time { return time.Now() }", New: "func fileSystemNow() time.Time { return time.Now().Add(-time.Duration(time.SimOffset()) * time.Second) }", Optional: true},
 }
 
-// fence is what keeps a bot under test away from the real account behind the
-// shared Claude sign-in (internal/agents/profiles.go). A version without it
-// must not live an invented month.
-const fence = `"tools": claudeTools, "disallowedTools": claudeAccountTools`
+const realAccountFence = `"tools": claudeTools, "disallowedTools": claudeAccountTools`
 
-// Build compiles cmd/acorn of the module in serverDir with a movable clock.
-// more holds what another test changes besides.
 func Build(serverDir, out string, more ...Swap) error {
 	root, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
@@ -96,11 +73,11 @@ func Build(serverDir, out string, more ...Swap) error {
 	if err != nil {
 		return err
 	}
-	if p, err := os.ReadFile(filepath.Join(dir, "internal", "agents", "profiles.go")); err != nil || !strings.Contains(string(p), fence) {
+	if p, err := os.ReadFile(filepath.Join(dir, "internal", "agents", "profiles.go")); err != nil || !strings.Contains(string(p), realAccountFence) {
 		return fmt.Errorf("simclock: this version offers its bots the tools of the real Claude account; it must not run here")
 	}
 	files := map[string]string{std: patched, filepath.Join(dir, "cmd", "acorn", "zz_simclock.go"): clockFile}
-	for _, l := range append(append([]Swap{}, Loops...), more...) {
+	for _, l := range append(append([]Swap{}, LoopsThatSleepOverASecond...), more...) {
 		p := filepath.Join(dir, filepath.FromSlash(l.File))
 		src, err := os.ReadFile(p)
 		if err != nil {
@@ -111,7 +88,7 @@ func Build(serverDir, out string, more ...Swap) error {
 			continue
 		}
 		if n != 1 {
-			return fmt.Errorf("simclock: %s has %d places like %q, want 1; adapt Loops", l.File, n, l.Old)
+			return fmt.Errorf("simclock: %s has %d places like %q, want 1; adapt LoopsThatSleepOverASecond", l.File, n, l.Old)
 		}
 		files[p] = strings.Replace(string(src), l.Old, l.New, 1)
 	}

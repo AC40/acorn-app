@@ -5,10 +5,8 @@ import (
 	"strings"
 )
 
-// ProtocolVersion is the ACP major version this client speaks.
 const ProtocolVersion = 1
 
-// Meta is the free-form _meta object.
 type Meta map[string]any
 
 type Implementation struct {
@@ -27,17 +25,12 @@ type AuthCapabilities struct {
 }
 
 type ClientCapabilities struct {
-	FS       FileSystemCapabilities `json:"fs"`
-	Terminal bool                   `json:"terminal"`
-	Auth     AuthCapabilities       `json:"auth"`
-	// Subagents says that Acorn shows an agent's subagents as sessions of
-	// their own (see subagent.go).
-	Subagents *struct{} `json:"subagents,omitempty"`
-	// Session says what the client understands about sessions: with
-	// compaction the agent reports a compaction as compaction_update, not as
-	// text or a made-up tool call.
-	Session *ClientSessionCapabilities `json:"session,omitempty"`
-	Meta    Meta                       `json:"_meta,omitempty"`
+	FS        FileSystemCapabilities     `json:"fs"`
+	Terminal  bool                       `json:"terminal"`
+	Auth      AuthCapabilities           `json:"auth"`
+	Subagents *struct{}                  `json:"subagents,omitempty"`
+	Session   *ClientSessionCapabilities `json:"session,omitempty"`
+	Meta      Meta                       `json:"_meta,omitempty"`
 }
 
 type ClientSessionCapabilities struct {
@@ -58,8 +51,6 @@ type MCPCapabilities struct {
 	HTTP bool `json:"http"`
 }
 
-// SessionCapabilities lists optional session features. Each present
-// (non-null) key means "supported".
 type SessionCapabilities struct {
 	SystemPrompt *struct {
 		Mode *struct {
@@ -69,7 +60,6 @@ type SessionCapabilities struct {
 	Close json.RawMessage `json:"close,omitempty"`
 }
 
-// supported reads such a key.
 func supported(key json.RawMessage) bool { return len(key) > 0 && string(key) != "null" }
 
 type AgentAuthCapabilities struct {
@@ -85,20 +75,16 @@ type AgentCapabilities struct {
 	Auth                AgentAuthCapabilities `json:"auth"`
 }
 
-// AuthMethod is an "agent" auth method (call authenticate) or a "terminal"
-// one (run the agent binary with Args/Env in a terminal for the user).
 type AuthMethod struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Description string            `json:"description,omitempty"`
-	Type        string            `json:"type,omitempty"` // "" (agent) | "terminal"
+	Type        string            `json:"type,omitempty"`
 	Args        []string          `json:"args,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Meta        Meta              `json:"_meta,omitempty"`
 }
 
-// IsTerminal reports whether the method is a terminal sign-in. Older agents
-// advertise it via _meta["terminal-auth"].
 func (m AuthMethod) IsTerminal() bool {
 	if m.Type == "terminal" {
 		return true
@@ -107,8 +93,6 @@ func (m AuthMethod) IsTerminal() bool {
 	return ok
 }
 
-// TerminalCommand returns the args/env of a terminal sign-in. For the legacy
-// _meta["terminal-auth"] form it also returns a command override.
 func (m AuthMethod) TerminalCommand() (command string, args []string, env map[string]string) {
 	if m.Type == "terminal" {
 		return "", m.Args, m.Env
@@ -140,12 +124,9 @@ type InitializeResponse struct {
 	ProtocolVersion   int               `json:"protocolVersion"`
 	AgentCapabilities AgentCapabilities `json:"agentCapabilities"`
 	AuthMethods       []AuthMethod      `json:"authMethods"`
-	// Meta holds extensions; claude-agent-acp and codex-acp advertise
-	// steering here as {"steering": {"supported": true}}.
-	Meta Meta `json:"_meta,omitempty"`
+	Meta              Meta              `json:"_meta,omitempty"`
 }
 
-// SupportsSteering reports whether the agent takes _session/steering.
 func (r InitializeResponse) SupportsSteering() bool {
 	st, ok := r.Meta["steering"].(map[string]any)
 	if !ok {
@@ -155,22 +136,14 @@ func (r InitializeResponse) SupportsSteering() bool {
 	return v
 }
 
-// SteerMethod is the ACP extension request that hands a message to the
-// running turn (claude-agent-acp, codex-acp).
 const SteerMethod = "_session/steering"
 
-// SteerRequest asks the agent to inject prompt into the running turn. With
-// idleBehavior "promptRequired" an agent with no running turn answers
-// {"outcome":"promptRequired"} and starts nothing; the client then sends a
-// normal session/prompt.
 type SteerRequest struct {
 	SessionID string         `json:"sessionId"`
 	Prompt    []ContentBlock `json:"prompt"`
 	Meta      Meta           `json:"_meta,omitempty"`
 }
 
-// SteerResponse: outcome is "injected", "promptRequired", "startedNewTurn"
-// or "failed".
 type SteerResponse struct {
 	Outcome string `json:"outcome"`
 }
@@ -180,7 +153,7 @@ type AuthenticateRequest struct {
 }
 
 type AuthStatusResponse struct {
-	State string `json:"state"` // authenticated|unauthenticated|not_required|unknown
+	State string `json:"state"`
 }
 
 type EnvVariable struct {
@@ -193,8 +166,6 @@ type HTTPHeader struct {
 	Value string `json:"value"`
 }
 
-// MCPServer is the wire form: http ({type:"http", name, url, headers}) or
-// stdio ({name, command, args, env}).
 type MCPServer struct {
 	Type    string        `json:"type,omitempty"`
 	Name    string        `json:"name"`
@@ -205,7 +176,6 @@ type MCPServer struct {
 	Env     []EnvVariable `json:"env,omitempty"`
 }
 
-// MarshalJSON emits the fields required by the variant.
 func (s MCPServer) MarshalJSON() ([]byte, error) {
 	if s.Type == "http" {
 		h := s.Headers
@@ -262,8 +232,6 @@ type SessionModeState struct {
 	AvailableModes []SessionMode `json:"availableModes"`
 }
 
-// ModelInfoWire is one model in the (pre-config-option) "models" state that
-// some agents still return.
 type ModelInfoWire struct {
 	ModelID     string `json:"modelId"`
 	Name        string `json:"name"`
@@ -275,29 +243,23 @@ type SessionModelState struct {
 	AvailableModels []ModelInfoWire `json:"availableModels"`
 }
 
-// ConfigSelectOption is one value of a select config option.
 type ConfigSelectOption struct {
 	Value       string `json:"value"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 }
 
-// ConfigOption is a session config option (select or boolean).
 type ConfigOption struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Category    string `json:"category,omitempty"` // mode|model|model_config|speed|thought_level|...
-	Type        string `json:"type"`               // select|boolean
-	// CurrentValue is a string for select and a bool for boolean.
-	CurrentValue json.RawMessage `json:"currentValue"`
-	// Options is the flattened list of select values (groups are flattened
-	// on decode).
-	Options []ConfigSelectOption `json:"-"`
-	RawOpts json.RawMessage      `json:"options,omitempty"`
+	ID           string               `json:"id"`
+	Name         string               `json:"name"`
+	Description  string               `json:"description,omitempty"`
+	Category     string               `json:"category,omitempty"`
+	Type         string               `json:"type"`
+	CurrentValue json.RawMessage      `json:"currentValue"`
+	Options      []ConfigSelectOption `json:"-"`
+	RawOpts      json.RawMessage      `json:"options,omitempty"`
 }
 
-// UnmarshalJSON flattens grouped select options.
 func (o *ConfigOption) UnmarshalJSON(b []byte) error {
 	type alias ConfigOption
 	var a alias
@@ -329,7 +291,6 @@ func (o *ConfigOption) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Current returns the current value as a string ("true"/"false" for booleans).
 func (o ConfigOption) Current() string {
 	var s string
 	if json.Unmarshal(o.CurrentValue, &s) == nil {
@@ -345,7 +306,6 @@ func (o ConfigOption) Current() string {
 	return strings.Trim(string(o.CurrentValue), `"`)
 }
 
-// SessionResponse answers session/new, and session/load (without SessionID).
 type SessionResponse struct {
 	SessionID     string             `json:"sessionId"`
 	Modes         *SessionModeState  `json:"modes,omitempty"`
@@ -353,7 +313,6 @@ type SessionResponse struct {
 	ConfigOptions []ConfigOption     `json:"configOptions,omitempty"`
 }
 
-// ContentBlock is a prompt or message content block.
 type ContentBlock struct {
 	Type     string `json:"type"`
 	Text     string `json:"text,omitempty"`
@@ -363,7 +322,6 @@ type ContentBlock struct {
 	Name     string `json:"name,omitempty"`
 }
 
-// MarshalJSON keeps required fields present for each variant.
 func (c ContentBlock) MarshalJSON() ([]byte, error) {
 	switch c.Type {
 	case "text":
@@ -424,7 +382,7 @@ type SetModelRequest struct {
 type SetConfigOptionRequest struct {
 	SessionID string `json:"sessionId"`
 	ConfigID  string `json:"configId"`
-	Type      string `json:"type,omitempty"` // "boolean" for boolean options
+	Type      string `json:"type,omitempty"`
 	Value     any    `json:"value"`
 }
 
@@ -432,21 +390,18 @@ type SetConfigOptionResponse struct {
 	ConfigOptions []ConfigOption `json:"configOptions"`
 }
 
-// SessionNotification is the params of session/update.
 type SessionNotification struct {
 	SessionID string          `json:"sessionId"`
 	Update    json.RawMessage `json:"update"`
 }
 
-// ToolCallLocation is a file location touched by a tool call.
 type ToolCallLocation struct {
 	Path string `json:"path"`
 	Line *int   `json:"line,omitempty"`
 }
 
-// ToolCallContent is content produced by a tool call.
 type ToolCallContent struct {
-	Type       string        `json:"type"` // content|diff|terminal
+	Type       string        `json:"type"`
 	Content    *ContentBlock `json:"content,omitempty"`
 	Path       string        `json:"path,omitempty"`
 	OldText    *string       `json:"oldText,omitempty"`
@@ -454,7 +409,6 @@ type ToolCallContent struct {
 	TerminalID string        `json:"terminalId,omitempty"`
 }
 
-// ToolCallFields is the union of tool_call and tool_call_update fields.
 type ToolCallFields struct {
 	ToolCallID string             `json:"toolCallId"`
 	Title      *string            `json:"title,omitempty"`
@@ -467,8 +421,6 @@ type ToolCallFields struct {
 	RawOutput  json.RawMessage    `json:"rawOutput,omitempty"`
 	Meta       Meta               `json:"_meta,omitempty"`
 }
-
-// Session update payloads, decoded per "sessionUpdate" kind.
 
 type updateKind struct {
 	Kind string `json:"sessionUpdate"`
@@ -484,7 +436,7 @@ type PlanUpdateWire struct {
 
 type PlanUpdateV2 struct {
 	Plan struct {
-		Type    string          `json:"type"` // items|markdown
+		Type    string          `json:"type"`
 		Entries []PlanEntryWire `json:"entries"`
 		Content string          `json:"content"`
 	} `json:"plan"`
@@ -505,8 +457,6 @@ type ConfigOptionUpdate struct {
 type UsageUpdate struct {
 	Used int `json:"used"`
 	Size int `json:"size"`
-	// Cost is the session's cost so far (a running total), when the agent
-	// knows it.
 	Cost *struct {
 		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
@@ -520,7 +470,7 @@ type NoticeUpdate struct {
 }
 
 type CompactionUpdate struct {
-	Status  string          `json:"status"` // in_progress | completed | failed | cancelled
+	Status  string          `json:"status"`
 	Error   string          `json:"error"`
 	Summary json.RawMessage `json:"summary"`
 }
@@ -534,13 +484,10 @@ type PlanEntryWire struct {
 type AvailableCommand struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	// Input is set when the command takes text after its name.
-	Input *struct {
+	Input       *struct {
 		Hint string `json:"hint"`
 	} `json:"input,omitempty"`
 }
-
-// Permission requests.
 
 type PermissionOption struct {
 	OptionID string `json:"optionId"`
@@ -555,15 +502,13 @@ type RequestPermissionRequest struct {
 }
 
 type PermissionOutcome struct {
-	Outcome  string `json:"outcome"` // cancelled|selected
+	Outcome  string `json:"outcome"`
 	OptionID string `json:"optionId,omitempty"`
 }
 
 type RequestPermissionResponse struct {
 	Outcome PermissionOutcome `json:"outcome"`
 }
-
-// File system.
 
 type ReadTextFileRequest struct {
 	SessionID string `json:"sessionId"`
@@ -581,8 +526,6 @@ type WriteTextFileRequest struct {
 	Path      string `json:"path"`
 	Content   string `json:"content"`
 }
-
-// Terminals.
 
 type CreateTerminalRequest struct {
 	SessionID       string        `json:"sessionId"`

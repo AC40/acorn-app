@@ -11,9 +11,6 @@ import (
 	"acorn/internal/gateway"
 )
 
-// foreignSites are the websites a call wants a connection to open: a browser
-// or a page reader is a way to the internet too. The service of the
-// connection itself is not one of them, the user connected it.
 func (c *Service) foreignSites(ctx context.Context, in gateway.ApprovalInput) domain.WebAddresses {
 	to := domain.ReadWebAddresses(in.Args)
 	if len(to.Hosts) == 0 {

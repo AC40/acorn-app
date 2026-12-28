@@ -16,17 +16,11 @@ import (
 	"acorn/internal/tools"
 )
 
-// --- the server side of a mail ---
-
 var (
-	// ErrMoved: the mail is no longer where it was found.
 	ErrMoved    = errors.New("the folder was made new on the server")
 	errGoneMail = errorf("The mail is no longer where it was. Look for it again with mailbox_search.")
 )
 
-// present opens a folder, for a change with write, and returns which of the
-// mails are still there. The numbers of mails hold only as long as the folder
-// is the same one.
 func (s *Service) present(ctx context.Context, c *mailbox.Conn, account, folder string, uids []uint32, write bool) ([]uint32, error) {
 	l, err := s.copy.folders(ctx, account)
 	if err != nil {
@@ -53,7 +47,6 @@ func (s *Service) present(ctx context.Context, c *mailbox.Conn, account, folder 
 	return c.Search(crit)
 }
 
-// listFolders asks the server for its folders and notes them in the copy.
 func (s *Service) listFolders(ctx context.Context, c *mailbox.Conn, account string) ([]folderState, error) {
 	fs, err := c.Folders()
 	if err != nil {
@@ -65,7 +58,6 @@ func (s *Service) listFolders(ctx context.Context, c *mailbox.Conn, account stri
 	return s.copy.folders(ctx, account)
 }
 
-// makeFolder makes a folder and returns it as the server lists it.
 func (s *Service) makeFolder(ctx context.Context, c *mailbox.Conn, account, name string) (folderState, error) {
 	f := folderState{Folder: mailbox.Folder{Name: name}}
 	if err := c.Create(name); broken(err) {
@@ -80,7 +72,6 @@ func (s *Service) makeFolder(ctx context.Context, c *mailbox.Conn, account, name
 	return f, err
 }
 
-// ensureRole finds the folder with a role, or makes one with a name.
 func (s *Service) ensureRole(ctx context.Context, c *mailbox.Conn, account, role, name string) (folderState, error) {
 	l, err := s.listFolders(ctx, c, account)
 	if err != nil {
@@ -92,9 +83,6 @@ func (s *Service) ensureRole(ctx context.Context, c *mailbox.Conn, account, role
 	return s.makeFolder(ctx, c, account, beside(l, name))
 }
 
-// openToAdd opens a folder whose mails go into the copy. When the server gave
-// its mails new numbers, the old ones are forgotten and the worker copies the
-// folder again.
 func (s *Service) openToAdd(ctx context.Context, c *mailbox.Conn, account string, f folderState) error {
 	st, err := c.Open(f.Name, false)
 	if err != nil || f.Validity == st.Validity {
@@ -107,7 +95,6 @@ func (s *Service) openToAdd(ctx context.Context, c *mailbox.Conn, account string
 	return err
 }
 
-// flag sets or takes flags of mails, in every folder that has them.
 func (s *Service) flag(ctx context.Context, account string, ms []storedMail, flags map[string]bool) error {
 	by := map[string][]uint32{}
 	for _, m := range ms {
@@ -156,8 +143,6 @@ func (s *Service) flag(ctx context.Context, account string, ms []storedMail, fla
 	return err
 }
 
-// target finds the folder that a word means. create is set when the folder
-// has to be made.
 func target(l []folderState, to string) (f folderState, create bool, err error) {
 	to = strings.TrimSpace(to)
 	role := strings.ToLower(to)
@@ -174,7 +159,6 @@ func target(l []folderState, to string) (f folderState, create bool, err error) 
 		}
 		return i >= 0
 	}
-	// A folder with exactly this name wins over the meaning of the word.
 	if i := slices.IndexFunc(l, func(x folderState) bool { return x.Name == to }); i >= 0 {
 		return l[i], false, nil
 	}
@@ -204,8 +188,6 @@ func target(l []folderState, to string) (f folderState, create bool, err error) 
 	return f, false, errorf("There is no folder %q. There are: %s.", domain.Truncate(to, 60), strings.Join(firstFew(names, 40), ", "))
 }
 
-// beside names a new folder the way the server wants it: some servers keep
-// all folders inside the inbox.
 func beside(l []folderState, name string) string {
 	inside, outside := "", false
 	for _, f := range l {
@@ -224,7 +206,6 @@ func beside(l []folderState, name string) string {
 	return name
 }
 
-// source is where a mail is taken from.
 func source(m storedMail, to folderState) (place, bool) {
 	var best place
 	rank := func(p place) int {
@@ -254,10 +235,9 @@ func source(m storedMail, to folderState) (place, bool) {
 
 type moved struct {
 	n      int
-	behind bool // the server kept the old ones, marked as deleted
+	behind bool
 }
 
-// moveMails moves mails of an account and keeps the copy in step.
 func (s *Service) moveMails(ctx context.Context, account string, ms []storedMail, to string) (out moved, err error) {
 	err = s.with(ctx, account, func(c *mailbox.Conn) error {
 		l, err := s.listFolders(ctx, c, account)
@@ -311,8 +291,6 @@ func (s *Service) moveMails(ctx context.Context, account string, ms []storedMail
 	return out, err
 }
 
-// recopy finds moved mails in their new folder, so that the bot can still use
-// their ids.
 func (s *Service) recopy(ctx context.Context, c *mailbox.Conn, account string, dst folderState, want []string) error {
 	if err := s.openToAdd(ctx, c, account, dst); err != nil {
 		return err
@@ -331,9 +309,6 @@ func (s *Service) recopy(ctx context.Context, c *mailbox.Conn, account string, d
 	return err
 }
 
-// --- mailbox_move and mailbox_mark ---
-
-// sameAccount loads mails that must all be in one account.
 func (s *Service) sameAccount(ctx context.Context, call tools.Call, list []string) ([]storedMail, domain.MailAccount, error) {
 	var acc domain.MailAccount
 	if len(list) == 0 {
@@ -366,7 +341,6 @@ func mails(n int) string {
 	return fmt.Sprintf("%d mails", n)
 }
 
-// about lists mails on a card.
 func about(ms []storedMail) string {
 	var b strings.Builder
 	for i, m := range ms {
@@ -423,7 +397,6 @@ func (s *Service) toolMove(ctx context.Context, call tools.Call, a struct {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
-	// The folder that was on the card, also when the names changed since.
 	to := dst.Name
 	if !slices.ContainsFunc(l, func(f folderState) bool { return f.Name == to }) {
 		to = a.To

@@ -7,8 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Whoever takes the internet away from a bot, the connections it has open are
-// checked against what is stored.
 func TestNewPermissionsCheckTheOpenConnections(t *testing.T) {
 	f := setup(t)
 	b := f.bot(t, "Ada")
@@ -21,8 +19,6 @@ func TestNewPermissionsCheckTheOpenConnections(t *testing.T) {
 	if _, err := f.Update(t.Context(), b.Handle, domain.BotInput{Permissions: &p}); err != nil || !slices.Equal(f.eng.checked, []domain.InternetMode{domain.InternetOff}) {
 		t.Fatalf("no internet: %v %v", f.eng.checked, err)
 	}
-	// The permissions are stored first, so a fault of what comes after them
-	// does not leave the connections open.
 	if _, err := f.st.DB().Exec(`ALTER TABLE instruction_versions RENAME TO instruction_versions_away`); err != nil {
 		t.Fatal(err)
 	}

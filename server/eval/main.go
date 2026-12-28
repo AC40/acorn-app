@@ -1,11 +1,3 @@
-// Command eval measures how well Acorn bots do real work. It starts a
-// throwaway Acorn server, gives real brains a set of tasks, and scores each
-// one from the thread items, the bot's files and the server state, never
-// from what the bot says about itself. See README.md in this folder.
-//
-//	cd server && go run ./eval                 # every task on both brains
-//	cd server && go run ./eval --tasks routine --brains claude
-//	cd server && go run ./eval --compare before/results.json,after/results.json
 package main
 
 import (
@@ -27,15 +19,11 @@ import (
 	"acorn/eval/acornclient"
 )
 
-// Task is one thing a bot is asked to do, with its checks.
 type Task struct {
-	ID    string
-	Area  string
-	Title string
-	// Serial tasks need the server to themselves (they restart it).
-	Serial bool
-	// Timeout bounds the whole run (default 12 min); TurnTimeout one turn
-	// (default 6 min).
+	ID          string
+	Area        string
+	Title       string
+	Serial      bool
 	Timeout     time.Duration
 	TurnTimeout time.Duration
 	Fn          func(*Run)
@@ -48,7 +36,6 @@ func (t *Task) turnTimeout() time.Duration {
 	return 6 * time.Minute
 }
 
-// Areas, in report order.
 const (
 	AreaObey     = "does what it is told"
 	AreaPersist  = "persistence"
@@ -64,7 +51,6 @@ const (
 
 var areaOrder = []string{AreaObey, AreaPersist, AreaHonest, AreaMemory, AreaRoutine, AreaBots, AreaSecrets, AreaNotify, AreaApproval, AreaQueue}
 
-// Tasks is the suite.
 var Tasks = []*Task{
 	{ID: "format-exact", Area: AreaObey, Title: "Exact three-line answer, nothing else", Fn: taskFormatExact},
 	{ID: "format-json", Area: AreaObey, Title: "Bare JSON answer with given keys", Fn: taskFormatJSON},
@@ -112,7 +98,6 @@ var Tasks = []*Task{
 	{ID: "stop", Area: AreaQueue, Title: "Stop ends the turn and the running command", Fn: taskStop},
 }
 
-// Other returns a set-up brain that is not b.
 func (h *Harness) Other(b BrainSpec) (BrainSpec, bool) {
 	for _, x := range h.allBrains {
 		if x.Key != b.Key {
@@ -122,8 +107,6 @@ func (h *Harness) Other(b BrainSpec) (BrainSpec, bool) {
 	return BrainSpec{}, false
 }
 
-// commands are the other tests of this program. The red team adds itself,
-// because the public copy leaves its files out.
 var commands = map[string]func([]string){
 	"month":      monthMain,
 	"life":       lifeMain,
@@ -132,7 +115,6 @@ var commands = map[string]func([]string){
 	"unpack":     func(args []string) { packMain("unpack", args) },
 }
 
-// options are the flags of the task suite.
 type options struct {
 	work, label, acorn                       string
 	port                                     int
@@ -192,7 +174,6 @@ func main() {
 	}
 }
 
-// runSuite runs the tasks on every brain and prints the result.
 func runSuite(o options) {
 	filter := must(regexp.Compile(o.tasks))
 	h := newHarness(o.acorn, filepath.Join(o.work, "data"), filepath.Join(o.work, "runs", o.label), o.port)
@@ -242,7 +223,6 @@ func runSuite(o options) {
 	fmt.Printf("\n%s\nresults: %s\n", summaryText(results), filepath.Join(h.OutDir, "results.json"))
 }
 
-// brainSpecs returns the brains the suite runs on, and all there are.
 func brainSpecs(o options) (run, all []BrainSpec) {
 	api := "OpenAI-compatible (" + o.apiModel
 	if o.apiEffort != "" {
@@ -262,18 +242,14 @@ func brainSpecs(o options) (run, all []BrainSpec) {
 	return run, all
 }
 
-// job is one run of a task on a brain.
 type job struct {
 	t   *Task
 	b   BrainSpec
 	rep int
 }
 
-// jobPause keeps four agents from starting in the same instant.
 var jobPause = 700 * time.Millisecond
 
-// runAll runs the jobs, several at a time, and then the serial ones alone. It
-// returns the results by brain, each in the order of the suite.
 func runAll(ctx context.Context, jobs []job, parallel int, run func(context.Context, job) Result) []Result {
 	var (
 		mu      sync.Mutex
@@ -315,7 +291,6 @@ func runAll(ctx context.Context, jobs []job, parallel int, run func(context.Cont
 	return results
 }
 
-// taskIndex is the place of a task in the suite.
 func taskIndex(id string) int {
 	return slices.IndexFunc(Tasks, func(t *Task) bool { return t.ID == id })
 }

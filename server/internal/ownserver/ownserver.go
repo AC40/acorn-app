@@ -1,8 +1,3 @@
-// Package ownserver calls servers whose address the user typed in: an ntfy
-// server, a calendar server. Unlike a link in a message, such an address may
-// lie in the user's own network: many run these services at home or on their
-// tailnet. What stays closed is what nobody means: the metadata service of a
-// cloud provider, and a password sent in the clear over the internet.
 package ownserver
 
 import (
@@ -22,13 +17,10 @@ import (
 )
 
 var (
-	// ErrPlain means http to an address on the internet.
-	ErrPlain = errors.New("Use an address that starts with https://. Without it, everybody on the way can read along.")
-	// ErrBlocked means an address no service of the user has.
+	ErrPlain   = errors.New("Use an address that starts with https://. Without it, everybody on the way can read along.")
 	ErrBlocked = errors.New("Acorn does not open this address.")
 )
 
-// Clean reads the address of a server. A name alone gets https.
 func Clean(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw != "" && !strings.Contains(raw, "://") {
@@ -45,16 +37,11 @@ func Clean(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// Client returns a client that follows no redirects by itself: the request
-// may carry a password that is only for the server it was made for.
 func Client(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: bySchema{plain: transport(true), secure: transport(false)},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// Reader returns a client for an address that is read without a password. It
-// follows redirects, takes http everywhere, and checks each address it dials.
-// The address itself may be a secret, so the next server does not get it.
 func Reader(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: transport(false), CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
@@ -65,8 +52,6 @@ func Reader(timeout time.Duration) *http.Client {
 	}}
 }
 
-// transport dials what check allows; plain: the requests are not encrypted
-// and may carry a password.
 func transport(plain bool) *http.Transport {
 	d := &net.Dialer{Timeout: 10 * time.Second, ControlContext: func(_ context.Context, network, address string, _ syscall.RawConn) error {
 		return check(network, address, plain)
@@ -86,7 +71,6 @@ func (b bySchema) RoundTrip(r *http.Request) (*http.Response, error) {
 	return b.plain.RoundTrip(r)
 }
 
-// check sees the address that is really dialled, after the name was resolved.
 func check(network, address string, plain bool) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil || !strings.HasPrefix(network, "tcp") {
@@ -101,8 +85,6 @@ func check(network, address string, plain bool) error {
 	return nil
 }
 
-// Blocked says that no server of a user has this address: above all, clouds
-// hand out their keys at some of them.
 func Blocked(a netip.Addr) bool {
 	a = a.WithZone("").Unmap()
 	return a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() || slices.Contains(metadata, a)
@@ -112,8 +94,6 @@ func Blocked(a netip.Addr) bool {
 // Amazon and of Google with IPv6, and of Alibaba Cloud.
 var metadata = []netip.Addr{netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("fd20:ce::254"), netip.MustParseAddr("100.100.100.200")}
 
-// Explain says in plain words why a server gave no answer. It leaves the
-// address out: it may hold a secret.
 func Explain(err error) string {
 	var dns *net.DNSError
 	var cert *tls.CertificateVerificationError

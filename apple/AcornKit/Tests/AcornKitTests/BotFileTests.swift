@@ -8,7 +8,6 @@ import Testing
         let s = try AcornJSON.decoder.decode(BotShare.self, from: Data(json.utf8))
         #expect(s.findings(for: BotShareChoice()).map(\.text) == ["a"])
         #expect(s.findings(for: BotShareChoice(routines: ["r1"], skills: ["s1"])).map(\.text) == ["a", "b", "d"])
-        // A kind this app does not know is shown as the worst one.
         #expect(s.findings.last?.kind == .secret && s.findings.last?.isInSkill == true)
     }
 
@@ -23,7 +22,7 @@ import Testing
         FileManager.default.createFile(atPath: url.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: url) }
         let h = try FileHandle(forWritingTo: url)
-        try h.truncate(atOffset: UInt64(BotFile.maxBytes) + 1) // sparse: takes no space
+        try h.truncate(atOffset: UInt64(BotFile.maxBytes) + 1)
         try h.close()
         #expect(throws: AcornError.self) { try BotFile.data(of: url) }
     }

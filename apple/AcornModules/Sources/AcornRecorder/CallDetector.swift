@@ -1,12 +1,8 @@
 import Foundation
 
-/// A call that goes on on this Mac.
 public struct DetectedCall: Sendable, Equatable, Identifiable {
-    /// The bundle id of the app; use it for `CallSound.app`.
     public var app: String
-    /// "Zoom", "Google Chrome".
     public var name: String
-    /// A call in a web page: the app does not tell which service it is.
     public var isBrowser: Bool
     public var id: String { app }
 
@@ -22,9 +18,7 @@ public enum CallEvent: Sendable, Equatable {
     case ended(DetectedCall)
 }
 
-/// Apps that make calls.
 public enum CallApps {
-    /// Bundle ids and the names people use.
     static let apps: [String: String] = [
         "us.zoom.xos": "Zoom",
         "com.microsoft.teams2": "Teams",
@@ -73,10 +67,8 @@ public enum CallApps {
         "ai.perplexity.comet", "com.openai.atlas", "com.sigmaos.sigmaos.macos",
     ]
 
-    /// Web pages that were installed as apps ("Google Meet" from Chrome or Safari).
     private static let pages = ["com.google.Chrome.app.", "com.microsoft.edgemac.app.", "com.brave.Browser.app.", "com.apple.Safari.WebApp.", "org.chromium.Chromium.app."]
 
-    /// nil: an app that does not make calls (dictation, recorders, music, Acorn).
     public static func call(app: String, name: String) -> DetectedCall? {
         if let known = apps[app] { return DetectedCall(app: app, name: known, isBrowser: false) }
         if browsers.contains(app) || pages.contains(where: app.hasPrefix) { return DetectedCall(app: app, name: name, isBrowser: true) }
@@ -84,26 +76,18 @@ public enum CallApps {
     }
 }
 
-/// Decides from what apps do with sound when a call starts and ends.
 struct CallDetector {
     struct App: Equatable {
         var app: String
         var name: String
-        /// Uses the microphone.
         var input: Bool
-        /// Plays sound.
         var output: Bool
     }
 
-    /// A short use of the microphone is no call: a test in the settings, a
-    /// voice message. Web pages also dictate and search by voice.
     static let appStart = 3.0
     static let browserStart = 8.0
-    /// Changing the microphone or going to another room is no end.
     static let end = 6.0
-    /// Some apps let the microphone go while the user is muted.
     static let muted = 90.0
-    /// A web page that plays on (music in another tab) says nothing.
     static let browserMuted = 25.0
 
     private struct Watch {
@@ -115,10 +99,8 @@ struct CallDetector {
     }
     private var watched: [String: Watch] = [:]
 
-    /// The calls that go on now.
     var calls: [DetectedCall] { watched.values.filter(\.told).map(\.call).sorted { $0.app < $1.app } }
 
-    /// `next`: look again at this time even when nothing changes; nil: no need.
     mutating func update(_ apps: [App], now: Double) -> (events: [CallEvent], next: Double?) {
         var events: [CallEvent] = []
         var next: Double?
@@ -140,7 +122,6 @@ struct CallDetector {
                 if !input { watched[id] = nil; continue }
                 let need = w.call.isBrowser ? Self.browserStart : Self.appStart
                 if now - w.since >= need {
-                    // A call also plays the others; a page that only listens dictates.
                     if output || !w.call.isBrowser { w.told = true; events.append(.started(w.call)) } else { again(now + 5) }
                 } else { again(w.since + need) }
             } else if input {

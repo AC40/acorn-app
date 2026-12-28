@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func TestAComputerThatSleepsAtNightUpdatesByDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Tick(ctx)
-	now = at(5, 9) // not yet a day and three more
+	now = at(5, 9)
 	r.ticks(ctx, 100)
 	if r.launched != 0 {
 		t.Fatal("too early")
@@ -161,12 +162,11 @@ func TestTheTimerOfRootWaitsForTheServer(t *testing.T) {
 	if v, ok := awaitWord(ctx, r.DataDir, r.now, 0); !ok || v != "0.4.0" {
 		t.Fatal(v, ok)
 	}
-	// The server was replaced and the old version came back.
 	r.afterTimer(ctx)
 	if _, ok := ReadWord(r.DataDir); ok || r.seen(ctx).Tries != 1 || len(r.told) != 1 || !strings.Contains(r.told[0], "did not work") {
 		t.Fatalf("%+v %q", r.seen(ctx), r.told)
 	}
-	r.tellTimer(true, true, "0.3.0") // this is the version that runs now
+	r.tellTimer(true, true, "0.3.0")
 	r.afterTimer(ctx)
 	if len(r.told) != 2 || !strings.Contains(r.told[1], "was updated") {
 		t.Fatalf("%q", r.told)
@@ -188,7 +188,6 @@ func TestTheTimerDoesNotWaitForNothing(t *testing.T) {
 	if v, ok := awaitWord(t.Context(), dir, clock, 0); ok || now.Sub(at(1, 4)) > 5*time.Minute {
 		t.Fatal(v, now)
 	}
-	// Root follows no link that the owner of the folder made.
 	secret := filepath.Join(t.TempDir(), "secret")
 	if err := errors.Join(os.WriteFile(secret, []byte(`{"version":"9.9.9","ready":true}`), 0o600), os.Symlink(secret, wordPath(dir))); err != nil {
 		t.Fatal(err)
@@ -225,6 +224,30 @@ func TestWhoUpdatesAtNight(t *testing.T) {
 		}
 		if w.CanAuto != c.canAuto || w.Nightly != c.nightly || w.AutoBefore != c.before || (w.AutoHint != "") != c.hint || (w.AutoCommand != "") != c.hint {
 			t.Errorf("%s: %+v", name, w)
+		}
+	}
+}
+
+func TestTheTimerOfTheInstallerStartsAtNight(t *testing.T) {
+	script, err := os.ReadFile("../../../deploy/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`OnCalendar=\*-\*-\* (\d\d:\d\d)\\nRandomizedDelaySec=(\d+)min`).FindStringSubmatch(string(script))
+	if m == nil {
+		t.Fatal("no timer in install.sh")
+	}
+	first, err := time.ParseInLocation("15:04", m[1], time.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delay, err := time.ParseDuration(m[2] + "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []time.Time{first, first.Add(delay)} {
+		if !night(start) {
+			t.Errorf("root asks at %s, when the server does not give its word", start.Format("15:04"))
 		}
 	}
 }

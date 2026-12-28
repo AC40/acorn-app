@@ -1,7 +1,3 @@
-// Real-run check of background mode (docs/DECISIONS.md D29) that never disturbs the user:
-// a window of this process sits far off screen, the process never activates, and
-// every action goes through ComputerExecutor exactly as bot requests do.
-// Run: swift run ComputerSelfTest   (exit code 0 = all checks passed)
 import AppKit
 import AcornComputer
 
@@ -11,7 +7,6 @@ final class Target: NSObject {
     @objc func entered() { returns += 1 }
 }
 
-/// Counts its context menu and shows none.
 final class MenuButton: NSButton {
     override func accessibilityPerformShowMenu() -> Bool { (target as? Target)?.menus += 1; return true }
 }
@@ -101,8 +96,6 @@ Task { @MainActor in
         check(err(await run("window_screenshot", ["app": "Finder"]))?.code == .screenRecordingDenied, "window_screenshot needs Screen Recording")
     }
 
-    // Acorn sends input only to the target process, never to the shared pointer.
-    // Someone working on the Mac moves it, so a moved pointer is only a note.
     if NSEvent.mouseLocation == pointer {
         check(true, "the pointer did not move")
     } else {

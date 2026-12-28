@@ -18,7 +18,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Parts of a recording.
 const (
 	PartMix    = "mix"
 	PartMe     = "me"
@@ -37,7 +36,6 @@ func cleanType(t string) string {
 	return strings.ToLower(t)
 }
 
-// PartPath is the file of a part ("" when its type is not known).
 func (s *Service) PartPath(id, part, contentType string) string {
 	ext := extensions[cleanType(contentType)]
 	if ext == "" {
@@ -46,9 +44,6 @@ func (s *Service) PartPath(id, part, contentType string) string {
 	return filepath.Join(s.Dir(id), part+ext)
 }
 
-// finish takes a call that is over to its end: the sound, the lines, the
-// notes. Each step can run again, so a restart or "Try again" goes on where
-// it stopped.
 func (s *Service) finish(ctx context.Context, r store.MeetingRecord, f *follower) time.Duration {
 	if r.Audio == nil {
 		if r.Source == domain.MeetingBot {
@@ -65,21 +60,18 @@ func (s *Service) finish(ctx context.Context, r store.MeetingRecord, f *follower
 	_, _ = s.change(ctx, r.ID, func(r *store.MeetingRecord) error { r.Detail = "Writing the transcript"; return nil })
 	s.transcript(ctx, r.ID, false)
 	if ctx.Err() != nil {
-		return 0 // goes on after the restart
+		return 0
 	}
 	s.closeMeeting(ctx, r.ID)
 	return 0
 }
 
-// fromBot brings the sound and the last lines from Attendee. Without done, the
-// meeting is looked at again after wait, or it has ended (0).
 func (s *Service) fromBot(ctx context.Context, r store.MeetingRecord, f *follower) (wait time.Duration, done bool) {
 	j := s.joiner()
 	if j == nil {
 		s.end(ctx, r.ID, problem("joiner_not_set_up", "The recording could not be fetched, because joining calls was turned off.", "Set it up again, then try again.", true))
 		return 0, false
 	}
-	// "Try again" starts the wait anew.
 	since := r.UpdatedAt
 	if r.EndedAt != nil && r.EndedAt.After(since) {
 		since = *r.EndedAt
@@ -94,13 +86,11 @@ func (s *Service) fromBot(ctx context.Context, r store.MeetingRecord, f *followe
 			return s.soon(), false
 		}
 	case b.State == attendee.Leaving || b.State == attendee.PostProcessing:
-		// It still saves the recording. The last lines come in meanwhile.
 		s.lines(ctx, r, j, b, f)
 		if waited < 20*time.Minute {
 			return s.Poll, false
 		}
 	default:
-		// Acorn could not reach it for a while and gave up, but the call goes on.
 		_, _ = s.insist(ctx, r.ID, func(r *store.MeetingRecord) error {
 			if r.State == domain.MeetingProcessing {
 				r.State, r.Detail, r.EndedAt = domain.MeetingLive, "Live", nil
@@ -146,7 +136,6 @@ func (s *Service) fromBot(ctx context.Context, r store.MeetingRecord, f *followe
 	return 0, err == nil
 }
 
-// closeMeeting ends the work on a meeting, and lets the bot write the notes.
 func (s *Service) closeMeeting(ctx context.Context, id string) {
 	r, err := s.insist(ctx, id, func(r *store.MeetingRecord) error {
 		if r.State != domain.MeetingProcessing {
@@ -181,11 +170,8 @@ func (s *Service) closeMeeting(ctx context.Context, id string) {
 	s.tell(ctx, id, r.Title, body)
 }
 
-// saveMix puts the sound of a call into the meeting's folder. load writes it
-// to a path and says what it is; put notes what else is known then. It works
-// for deleted meetings too, because they can come back.
 func (s *Service) saveMix(ctx context.Context, id string, load func(path string) (kind string, err error), put func(r *store.MeetingRecord)) error {
-	defer s.lock(id + "/audio")() // a restored meeting is fetched from two sides
+	defer s.lock(id + "/audio")()
 	if r, err := s.Store.AnyMeeting(ctx, id); err != nil || r.Audio != nil {
 		return err
 	}
@@ -213,12 +199,11 @@ func (s *Service) saveMix(ctx context.Context, id string, load func(path string)
 		return nil
 	})
 	if errors.Is(err, store.ErrNotFound) {
-		_ = s.Drop(id) // deleted for good during the download
+		_ = s.Drop(id)
 	}
 	return err
 }
 
-// download writes a recording to a new file.
 func (s *Service) download(ctx context.Context, from *attendee.Client, f attendee.File, path string) error {
 	w, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -230,7 +215,6 @@ func (s *Service) download(ctx context.Context, from *attendee.Client, f attende
 	return errors.Join(err, w.Close())
 }
 
-// fetch brings the recording from Attendee.
 func (s *Service) fetch(ctx context.Context, r store.MeetingRecord, j *joiner) error {
 	const kind = "audio/mpeg"
 	var f attendee.File
@@ -251,8 +235,6 @@ func (s *Service) fetch(ctx context.Context, r store.MeetingRecord, j *joiner) e
 	})
 }
 
-// roomLeft makes sure that a file fits on the disk of the data folder and
-// leaves a gigabyte free.
 func (s *Service) roomLeft(need int64) error {
 	d, err := backup.ReadDisk(s.DataDir)
 	if err != nil {
@@ -265,15 +247,12 @@ func (s *Service) roomLeft(need int64) error {
 	return nil
 }
 
-// audioFile is a file that a download goes to. It leaves room on the disk,
-// because the database is there too.
 type audioFile struct {
 	f *os.File
 	s *Service
 	n int64
 }
 
-// Expect is asked before the first byte, when the size is known.
 func (a *audioFile) Expect(size int64) error { return a.s.roomLeft(size) }
 
 func (a *audioFile) Write(p []byte) (int, error) {
@@ -288,8 +267,6 @@ func (a *audioFile) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// lastLines takes over the whole transcript of a bot once more: the start of
-// the audio is known now, and late lines are there.
 func (s *Service) lastLines(ctx context.Context, r store.MeetingRecord, j *joiner) {
 	for range 30 {
 		b, err := j.client.Bot(ctx, r.Work.JoinerID)
@@ -318,8 +295,6 @@ func (s *Service) lastLines(ctx context.Context, r store.MeetingRecord, j *joine
 	})
 }
 
-// mp3Duration reads the length of an mp3 with a constant bit rate from its
-// size and first frame, or from its Xing header (0 = not known).
 func mp3Duration(path string) int64 {
 	f, err := os.Open(path)
 	if err != nil {

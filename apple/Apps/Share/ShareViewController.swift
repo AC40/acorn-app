@@ -2,8 +2,6 @@ import AcornKit
 import AcornUI
 import SwiftUI
 
-/// The share sheet of the iPhone, the iPad and the Mac. The content is
-/// `ShareSheetView` (AcornUI); this only connects it with the system.
 #if os(macOS)
 final class ShareViewController: NSViewController {
     private let model = ShareSheetModel()
@@ -34,7 +32,6 @@ final class ShareViewController: UIViewController {
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(host.view)
         host.didMove(toParent: self)
-        // A swipe down closes it too: what waits then is kept (see `ShareSheetModel.send`).
         begin()
     }
 }

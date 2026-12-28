@@ -2,7 +2,6 @@ import AcornBlob
 import SwiftUI
 import WebKit
 
-/// Lets the page view reach its web view (for PDF export).
 @MainActor
 final class PageWebHandle {
     weak var webView: WKWebView?
@@ -13,9 +12,6 @@ final class PageWebHandle {
     }
 }
 
-/// An HTML page in a sandbox (see `PageSandbox`): scripts run inside it;
-/// it has no network and no cookies or storage that outlive the view. Its one
-/// way to the app is `PageBridgeHost`, for the page's own data. Links come back to the page view, which asks first.
 struct PageWebView: View {
     var html: String
     var handle: PageWebHandle
@@ -43,7 +39,6 @@ struct PageWebView: View {
 
     private static var compiled: WKContentRuleList?
 
-    /// The compiled list that blocks every network and file load. Without it no HTML of a bot is shown.
     static func blockRules() async throws -> WKContentRuleList {
         if let compiled { return compiled }
         guard let list = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "acorn-page-sandbox",
@@ -69,7 +64,6 @@ struct PageWebView: View {
     }
 }
 
-/// The web view of an HTML page. It exists only with the network blocked.
 struct SandboxWebView {
     var rules: WKContentRuleList
     var html: String
@@ -84,8 +78,6 @@ struct SandboxWebView {
         bridge?.web = web
         web.navigationDelegate = coordinator
         web.uiDelegate = coordinator
-        // A page draws its own background, white unless it says otherwise,
-        // as in a browser: its text colours assume one.
         #if os(macOS)
         web.allowsMagnification = true
         web.pageZoom = TextScale.current
@@ -104,7 +96,6 @@ struct SandboxWebView {
 
         init(onLink: @escaping (PageSandbox.Decision) -> Void) { self.onLink = onLink }
 
-        /// Shows html; a new version keeps the reader's place.
         func show(_ html: String) {
             guard html != shown, let web else { return }
             let first = shown == nil
@@ -120,8 +111,6 @@ struct SandboxWebView {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             let decision = PageSandbox.decide(action.request.url)
-            // The page itself and anchors in it load; everything else is the
-            // reader's choice (asked by the page view) or blocked.
             if decision == .allow { return .allow }
             if action.navigationType == .linkActivated || action.targetFrame?.isMainFrame == true {
                 onLink(decision)
@@ -139,7 +128,6 @@ struct SandboxWebView {
             }
         }
 
-        /// window.open and target=_blank: treated like a link, never a new view.
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                      windowFeatures: WKWindowFeatures) -> WKWebView? {
             let decision = PageSandbox.decide(action.request.url)

@@ -14,25 +14,19 @@ import (
 	"acorn/internal/store"
 )
 
-// ErrorCode tells the app which part of the form an error is about.
 type ErrorCode string
 
-// The codes of a UserError.
 const (
-	CodeAddress     ErrorCode = "address"
-	CodePassword    ErrorCode = "password"
-	CodeServers     ErrorCode = "servers"
-	CodeSending     ErrorCode = "sending"
-	CodeMicrosoft   ErrorCode = "microsoft"
-	CodeUnsupported ErrorCode = "unsupported"
-	CodeInvalid     ErrorCode = "invalid_input"
-	// CodeAdminApproval: the organization lets only an administrator approve
-	// programs that read mail. That is the rule at Microsoft unless the
-	// organization chose another one.
+	CodeAddress       ErrorCode = "address"
+	CodePassword      ErrorCode = "password"
+	CodeServers       ErrorCode = "servers"
+	CodeSending       ErrorCode = "sending"
+	CodeMicrosoft     ErrorCode = "microsoft"
+	CodeUnsupported   ErrorCode = "unsupported"
+	CodeInvalid       ErrorCode = "invalid_input"
 	CodeAdminApproval ErrorCode = "admin_approval"
 )
 
-// UserError is something the user can put right.
 type UserError struct {
 	Code ErrorCode
 	Msg  string
@@ -45,27 +39,20 @@ func bad(code ErrorCode, hint, format string, a ...any) error {
 	return &UserError{Code: code, Msg: fmt.Sprintf(format, a...), Hint: hint}
 }
 
-// Lookup is what Acorn finds out about an address before the password.
 type Lookup struct {
-	Address string `json:"address"`
-	// Provider names the service ("Gmail", "Firma Mail").
-	Provider string `json:"provider"`
-	// Found is false when the servers are only a guess.
-	Found bool   `json:"found"`
-	Auth  string `json:"auth"`
-	// PasswordURL and Steps lead to an app password; Note is one more hint.
+	Address     string            `json:"address"`
+	Provider    string            `json:"provider"`
+	Found       bool              `json:"found"`
+	Auth        string            `json:"auth"`
 	PasswordURL string            `json:"passwordUrl,omitempty"`
 	Steps       []string          `json:"steps,omitempty"`
 	Note        string            `json:"note,omitempty"`
 	User        string            `json:"user,omitempty"`
 	IMAP        domain.MailServer `json:"imap"`
 	SMTP        domain.MailServer `json:"smtp"`
-	// Problem says why the address cannot be added, or what is missing.
-	Problem string `json:"problem,omitempty"`
-	// AdminURL is where an administrator of the organization approves Acorn.
-	AdminURL string `json:"adminUrl,omitempty"`
-	// Existing is the account when the address is there already.
-	Existing string `json:"existing,omitempty"`
+	Problem     string            `json:"problem,omitempty"`
+	AdminURL    string            `json:"adminUrl,omitempty"`
+	Existing    string            `json:"existing,omitempty"`
 }
 
 func checkAddress(addr string) (string, error) {
@@ -76,7 +63,6 @@ func checkAddress(addr string) (string, error) {
 	return addr, nil
 }
 
-// Lookup finds the servers of an address and what the user needs for it.
 func (s *Service) Lookup(ctx context.Context, address string) (Lookup, error) {
 	address, err := checkAddress(address)
 	if err != nil {
@@ -98,7 +84,6 @@ func (s *Service) Lookup(ctx context.Context, address string) (Lookup, error) {
 	return l, err
 }
 
-// known finds the account of an address.
 func (s *Service) known(ctx context.Context, address string) (domain.MailAccount, bool, error) {
 	all, err := s.Store.MailAccounts(ctx)
 	if err != nil {
@@ -111,7 +96,6 @@ func (s *Service) known(ctx context.Context, address string) (domain.MailAccount
 	return all[i], true, nil
 }
 
-// Input adds an account or changes one. Fields that are nil stay as they are.
 type Input struct {
 	Address  *string            `json:"address"`
 	Name     *string            `json:"name"`
@@ -120,9 +104,8 @@ type Input struct {
 	Password *string            `json:"password"`
 	IMAP     *domain.MailServer `json:"imap"`
 	SMTP     *domain.MailServer `json:"smtp"`
-	// Sending: "on" (default) or "off" for reading only.
-	Sending *string   `json:"sending"`
-	BotIDs  *[]string `json:"botIds"`
+	Sending  *string            `json:"sending"`
+	BotIDs   *[]string          `json:"botIds"`
 }
 
 func checkServer(m domain.MailServer, what string) (domain.MailServer, error) {
@@ -171,8 +154,6 @@ func trim(p *string) string {
 	return strings.TrimSpace(*p)
 }
 
-// Add signs in to a mailbox and keeps it. The same address again renews the
-// account that is there, so that its triggers and bots go on.
 func (s *Service) Add(ctx context.Context, in Input) (domain.MailAccount, error) {
 	var a domain.MailAccount
 	address, err := checkAddress(trim(in.Address))
@@ -209,8 +190,6 @@ func (s *Service) Add(ctx context.Context, in Input) (domain.MailAccount, error)
 	return s.keep(ctx, a, []byte(pw), set)
 }
 
-// accountFor returns the account of an address, or a new one that is not
-// stored yet.
 func (s *Service) accountFor(ctx context.Context, address string) (domain.MailAccount, error) {
 	a, ok, err := s.known(ctx, address)
 	if err == nil && !ok {
@@ -219,7 +198,6 @@ func (s *Service) accountFor(ctx context.Context, address string) (domain.MailAc
 	return a, err
 }
 
-// find skips the search when both servers are given.
 func (s *Service) find(ctx context.Context, address string, in Input) mailbox.Setup {
 	if in.IMAP != nil && in.SMTP != nil {
 		p, _ := mailbox.ByHost(in.IMAP.Host)
@@ -236,8 +214,6 @@ func (s *Service) find(ctx context.Context, address string, in Input) mailbox.Se
 	return f
 }
 
-// Update changes an account. New servers and passwords are tried first; when
-// they do not work nothing is changed.
 func (s *Service) Update(ctx context.Context, id string, in Input) (domain.MailAccount, error) {
 	a, err := s.Store.MailAccount(ctx, id)
 	if err != nil {
@@ -302,26 +278,25 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (domain.MailA
 	}
 	a, err = s.change(ctx, id, secret, func(cur *domain.MailAccount) {
 		if !entered && cur.Auth != domain.MailAuthPassword {
-			set(cur) // it signs in at Microsoft by now: a password is of no use
+			set(cur)
 			return
 		}
 		sending, hint := cur.Sending, cur.Hint
 		signedIn(cur, a)
 		if sending != was {
-			cur.Sending = sending // switched in the meantime
+			cur.Sending = sending
 		}
 		if !entered {
-			cur.Hint = hint // the stored password stays; it can be a newer one
+			cur.Hint = hint
 		}
 		set(cur)
 	})
 	if err == nil && !entered {
-		s.restart(id) // the servers can be others
+		s.restart(id)
 	}
 	return a, err
 }
 
-// settings checks the plain settings of an input and returns what sets them.
 func (s *Service) settings(ctx context.Context, in Input) (func(a *domain.MailAccount), error) {
 	var bots []string
 	if in.BotIDs != nil {
@@ -349,13 +324,10 @@ func (s *Service) settings(ctx context.Context, in Input) (func(a *domain.MailAc
 	}, nil
 }
 
-// signedIn takes over what a sign-in that worked has found out.
 func signedIn(cur *domain.MailAccount, a domain.MailAccount) {
 	cur.Auth, cur.User, cur.Hint, cur.IMAP, cur.SMTP, cur.Sending = a.Auth, a.User, a.Hint, a.IMAP, a.SMTP, a.Sending
 }
 
-// keep stores an account after a sign-in, new or known. secret is its
-// password or token.
 func (s *Service) keep(ctx context.Context, a domain.MailAccount, secret []byte, set func(*domain.MailAccount)) (domain.MailAccount, error) {
 	known, err := s.change(ctx, a.ID, secret, func(cur *domain.MailAccount) { signedIn(cur, a); set(cur) })
 	if !errors.Is(err, store.ErrNotFound) {
@@ -370,27 +342,25 @@ func (s *Service) keep(ctx context.Context, a domain.MailAccount, secret []byte,
 	return a, nil
 }
 
-// change sets something in a stored account, and its password or token when
-// secret is not nil. A sign-in before it takes a while, so set must only touch
-// what the call is about.
 func (s *Service) change(ctx context.Context, id string, secret []byte, set func(*domain.MailAccount)) (domain.MailAccount, error) {
-	unlock := func() {}
-	if secret != nil {
-		unlock = s.ms.lock(id)
-	}
-	a, err := s.Store.UpdateMailAccount(ctx, id, secret, func(a *domain.MailAccount) error {
-		set(a)
-		a.UpdatedAt = s.Now()
-		return nil
-	})
-	unlock() // before the worker restarts: it may wait for the lock
+	a, err := s.saveChange(ctx, id, secret, set)
 	if err == nil {
 		s.changed(ctx, id, secret != nil)
 	}
 	return a, err
 }
 
-// changed tells the worker and the apps about new settings.
+func (s *Service) saveChange(ctx context.Context, id string, secret []byte, set func(*domain.MailAccount)) (domain.MailAccount, error) {
+	if secret != nil {
+		defer s.ms.lock(id)()
+	}
+	return s.Store.UpdateMailAccount(ctx, id, secret, func(a *domain.MailAccount) error {
+		set(a)
+		a.UpdatedAt = s.Now()
+		return nil
+	})
+}
+
 func (s *Service) changed(ctx context.Context, id string, newSignIn bool) {
 	if newSignIn {
 		s.clearTold(ctx, id)
@@ -401,7 +371,6 @@ func (s *Service) changed(ctx context.Context, id string, newSignIn bool) {
 	s.publish(ctx)
 }
 
-// try signs in to both servers.
 func (s *Service) try(ctx context.Context, a *domain.MailAccount, pw string, f mailbox.Setup) (string, error) {
 	var err error
 	if a.IMAP, err = checkServer(f.IMAP, "reading"); err != nil {
@@ -409,7 +378,6 @@ func (s *Service) try(ctx context.Context, a *domain.MailAccount, pw string, f m
 	}
 	p := f.Provider
 	if p.PasswordURL != "" {
-		// App passwords are shown in groups with spaces.
 		if short := strings.ReplaceAll(pw, " ", ""); len(short) == 16 {
 			pw = short
 		}
@@ -454,8 +422,6 @@ func (s *Service) try(ctx context.Context, a *domain.MailAccount, pw string, f m
 	return pw, nil
 }
 
-// senders are the ways to sign in for sending: the login of the mailbox, then
-// the address, which some providers want here.
 func senders(a mailbox.Account) []mailbox.Account {
 	out := []mailbox.Account{a}
 	if a.User != "" && a.User != a.Address {
@@ -495,7 +461,6 @@ func signInError(err error, p mailbox.Provider, srv domain.MailServer, from stri
 
 var errUnchanged = errors.New("nothing to change")
 
-// setSending changes how an account sends, if it is still as it was.
 func (s *Service) setSending(ctx context.Context, id, from, to string) {
 	_, err := s.Store.UpdateMailAccount(ctx, id, nil, func(a *domain.MailAccount) error {
 		if a.Sending != from {
@@ -509,9 +474,6 @@ func (s *Service) setSending(ctx context.Context, id, from, to string) {
 	}
 }
 
-// setUpSending looks whether an account that could not send can do it by now:
-// an administrator can switch it on at Microsoft. Until it works, the account
-// only reads.
 func (s *Service) setUpSending(ctx context.Context, a domain.MailAccount) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
@@ -527,8 +489,6 @@ func (s *Service) setUpSending(ctx context.Context, a domain.MailAccount) {
 	}
 }
 
-// Delete forgets an account, its password and its copy. The account goes
-// first: a call that comes while its worker ends must not start a new one.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.Store.DeleteMailAccount(ctx, id); err != nil {
 		return err
@@ -540,7 +500,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-// Check tries the connection now and returns how the account does.
 func (s *Service) Check(ctx context.Context, id string) (Status, error) {
 	if _, err := s.Store.MailAccount(ctx, id); err != nil {
 		return Status{}, err
@@ -555,7 +514,6 @@ func (s *Service) Check(ctx context.Context, id string) (Status, error) {
 	return Status{State: StateOffline}, nil
 }
 
-// SetKeepDays changes how far back the copy goes.
 func (s *Service) SetKeepDays(ctx context.Context, days int) error {
 	if !slices.Contains(KeepChoices, days) {
 		return bad(CodeInvalid, "", "Choose 30, 90, 180 or 365 days.")
@@ -572,26 +530,21 @@ func (s *Service) SetKeepDays(ctx context.Context, days int) error {
 	return nil
 }
 
-// AccountView is an account with how it does.
 type AccountView struct {
 	domain.MailAccount
 	Provider string `json:"provider,omitempty"`
 	Status   Status `json:"status"`
-	// Mails is how many mails the copy has.
-	Mails int `json:"mails"`
+	Mails    int    `json:"mails"`
 }
 
-// Overview is all the app shows in Settings › Connections.
 type Overview struct {
 	Accounts    []AccountView `json:"accounts"`
 	KeepDays    int           `json:"keepDays"`
 	KeepChoices []int         `json:"keepChoices"`
 	Microsoft   MicrosoftView `json:"microsoft"`
-	// Channels tells the apps that an email channel can use these accounts.
-	Channels bool `json:"channels"`
+	Channels    bool          `json:"channels"`
 }
 
-// Overview lists the accounts.
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	ov := Overview{Accounts: []AccountView{}, KeepDays: s.KeepDays(ctx), KeepChoices: KeepChoices, Microsoft: s.ms.view(ctx), Channels: true}
 	all, err := s.Store.MailAccounts(ctx)
@@ -609,7 +562,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 }
 
 func (s *Service) view(ctx context.Context, a domain.MailAccount, bots []domain.Bot) AccountView {
-	a.BotIDs = slices.DeleteFunc(slices.Clone(a.BotIDs), func(id string) bool { // bots in the trash
+	a.BotIDs = slices.DeleteFunc(slices.Clone(a.BotIDs), func(id string) bool {
 		return !slices.ContainsFunc(bots, func(b domain.Bot) bool { return b.ID == id })
 	})
 	v := AccountView{MailAccount: a, Status: s.status(a.ID)}
@@ -626,7 +579,6 @@ func (s *Service) view(ctx context.Context, a domain.MailAccount, bots []domain.
 	return v
 }
 
-// View returns one account as the app shows it.
 func (s *Service) View(ctx context.Context, id string) (AccountView, error) {
 	a, err := s.Store.MailAccount(ctx, id)
 	if err != nil {

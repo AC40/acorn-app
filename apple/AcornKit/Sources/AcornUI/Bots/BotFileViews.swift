@@ -2,19 +2,13 @@ import AcornKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// A bot as a file: giving one away, and taking one from somebody else. Both
-// show everything first.
-
-/// The import sheet, with the file it was opened for.
 public struct BotFilePick: Identifiable, Hashable, Sendable {
-    /// Nil: the user chooses it in the sheet.
     public var url: URL?
     public var id: String { url?.absoluteString ?? "" }
 
     static let type = UTType(filenameExtension: BotFile.ending) ?? .data
 }
 
-/// Takes a bot file that is dropped on a list of bots.
 struct BotFileDrop: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -32,7 +26,6 @@ struct BotFileDrop: ViewModifier {
     }
 }
 
-/// A row with a switch, as in Access.
 private struct BotFileSwitch: View {
     var icon: String?
     var tint = AcornColor.accent
@@ -48,13 +41,10 @@ private struct BotFileSwitch: View {
 }
 
 extension Binding where Value == Set<String> {
-    /// A switch for one of them.
     fileprivate func has(_ id: String) -> Binding<Bool> {
         Binding<Bool>(get: { wrappedValue.contains(id) }, set: { if $0 { wrappedValue.insert(id) } else { wrappedValue.remove(id) } })
     }
 }
-
-// MARK: - Giving one away
 
 struct ShareBotSheet: View {
     var botId: String
@@ -96,7 +86,7 @@ struct ShareBotSheet: View {
         #if os(macOS)
         String(localized: "Cancel")
         #else
-        String(localized: "Done") // the share sheet lies over this one, which stays
+        String(localized: "Done")
         #endif
     }
 
@@ -149,7 +139,6 @@ struct ShareBotSheet: View {
         }
     }
 
-    /// First, since it is what the user should look at.
     @ViewBuilder private func findings(_ share: BotShare) -> some View {
         let found = share.findings(for: choice)
         let texts = found.filter { !$0.isInSkill }, skills = found.filter(\.isInSkill)
@@ -179,7 +168,6 @@ struct ShareBotSheet: View {
         error = nil
         do {
             let found = try await store.api.botShare(botId)
-            // What the bot does and what its texts name; pages only when chosen.
             choice = BotShareChoice(routines: Set(found.routines.map(\.id)), skills: Set(found.skills.filter(\.used).map(\.name)))
             share = found
         } catch { self.error = AcornError.from(error) }
@@ -194,9 +182,8 @@ struct ShareBotSheet: View {
                 let data = try await store.api.shareBot(botId, choice)
                 let file = try FileExport.temporaryFile(data, name: share.fileName.isEmpty ? "Bot.\(BotFile.ending)" : share.fileName)
                 #if os(macOS)
-                dismiss() // the panel is a window of its own
+                dismiss()
                 #endif
-                // The sheet may be gone by then, so the window under it says what went wrong.
                 do { try await FileExport.saveOrShare(file) } catch { store.report(error) }
             } catch { self.error = AcornError.from(error) }
             working = false
@@ -204,7 +191,6 @@ struct ShareBotSheet: View {
     }
 }
 
-/// What looks private, and where it stands.
 private struct FindingRows: View {
     var findings: [BotShare.Finding]
     @State private var all = false
@@ -244,11 +230,8 @@ extension BotShare.Finding.Kind {
     }
 }
 
-// MARK: - Taking one
-
 struct ImportBotSheet: View {
     var pick: BotFilePick
-    /// It is there; the sheet closes.
     var done: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -270,13 +253,9 @@ struct ImportBotSheet: View {
         _source = State(initialValue: source)
     }
 
-    /// Where a bot comes from.
     enum Source: CaseIterable {
-        /// A bot file of Acorn, or the export of a Hermes agent.
         case file
-        /// A bot of Grok (its marketplace page or its share link), or a Hermes agent on GitHub.
         case link
-        /// Any bot, which describes itself.
         case ask
 
         var title: String {
@@ -319,7 +298,6 @@ struct ImportBotSheet: View {
         .interactiveDismissDisabled(installing)
         .onDisappear {
             opening?.cancel()
-            // Not wanted: the server need not keep it. After an import it is gone already.
             guard let id = offer?.id else { return }
             Task { [api = store.api] in try? await api.closeBotFile(id) }
         }
@@ -382,7 +360,6 @@ struct ImportBotSheet: View {
         }
     }
 
-    /// Ask the bot, paste its answer: as for memories (`MemoryImportSheet`).
     private var fromBot: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -437,7 +414,6 @@ struct ImportBotSheet: View {
         read { api in try await Self.offer { try await api.openBotAnswer(answer) } closing: { id in _ = try? await api.closeBotFile(id) } }
     }
 
-    /// Asks the server what is in a source, and shows it.
     private func read(_ ask: @escaping (APIClient) async throws -> BotImport?) {
         error = nil
         opening = Task {
@@ -448,15 +424,10 @@ struct ImportBotSheet: View {
         }
     }
 
-    /// Nil when the sheet was closed meanwhile. The question goes on to its
-    /// end then: only the answer has the id to tell the server that nobody
-    /// wants this file.
     static func offer(in data: Data, api: APIClient) async throws -> BotImport? {
         try await offer { try await api.openBotFile(data) } closing: { id in _ = try? await api.closeBotFile(id) }
     }
 
-    /// The same for any source: `ask` opens it, `closing` tells the server that
-    /// nobody wants it.
     static func offer(_ ask: @escaping @Sendable () async throws -> BotImport, closing: @escaping @Sendable (String) async -> Void) async throws -> BotImport? {
         let found = try await Task { try await ask() }.value
         guard Task.isCancelled else { return found }
@@ -464,8 +435,6 @@ struct ImportBotSheet: View {
         return nil
     }
 
-    /// AirDrop and other apps leave a copy in this one folder of Acorn. A
-    /// folder of the user can have the same name.
     static func isCopyForAcorn(_ url: URL, documents: URL = .documentsDirectory) -> Bool {
         url.deletingLastPathComponent().resolvingSymlinksInPath().path == documents.appending(path: "Inbox").resolvingSymlinksInPath().path
     }
@@ -481,7 +450,6 @@ struct ImportBotSheet: View {
         error = nil
         var yes = yes
         yes.name = yes.name.trimmed
-        // The review said that these take the place of others.
         yes.replace = Set((offer.skills?.skills ?? []).filter { $0.installed && yes.skills.contains($0.name) }.map(\.name))
         Task {
             do {
@@ -499,8 +467,6 @@ struct ImportBotSheet: View {
     }
 }
 
-/// Everything in a bot file, and what of it the user wants. It is from a
-/// stranger: what lets it do something is off until the user turns it on.
 struct BotFileReview: View {
     var offer: BotImport
     @Binding var yes: BotInstall
@@ -510,7 +476,6 @@ struct BotFileReview: View {
     @State private var reading: SkillReading?
     @State private var page: BotImport.Page?
     @State private var showsAllMemories = false
-    /// How many memories show before "Show More".
     static let memoriesShown = 6
 
     var body: some View {
@@ -564,8 +529,6 @@ struct BotFileReview: View {
         }
     }
 
-    /// Where a bot from elsewhere comes from, and who made it. A file of Acorn
-    /// needs no word.
     static func origin(_ source: BotImport.Source) -> String? {
         let author = source.author.flatMap { $0.isEmpty ? nil : $0 }
         switch source.kind {
@@ -591,12 +554,10 @@ struct BotFileReview: View {
     }
 
     static func brainNote(_ offer: BotImport, name: String?) -> String? {
-        // Only a file of Acorn can name one.
         guard let name else { return offer.source.kind == .acorn ? String(localized: "No brain specified in file.") : nil }
         return offer.brainReady ? String(localized: "Created with \(name).") : String(localized: "Created with \(name) (not configured here). Choose another.")
     }
 
-    /// With a list of websites the bot gets the internet only for those.
     static func detail(_ a: BotAbility, _ asked: BotPermissions) -> String {
         guard a == .network, asked.internet == .sites else { return a.detail }
         guard let sites = asked.sites, !sites.isEmpty else { return String(localized: "Every website only after you allowed it.") }
@@ -604,7 +565,6 @@ struct BotFileReview: View {
         return String(localized: "Only \(names.formatted(.list(type: .and))). It asks you before it opens another website.")
     }
 
-    /// The abilities it asks for, then connections and secrets.
     @ViewBuilder private var access: some View {
         let abilities = BotAbility.allCases.filter { offer.permissions[$0] }
         if !abilities.isEmpty {
@@ -654,7 +614,6 @@ struct BotFileReview: View {
         }
     }
 
-    /// What the bot knew where it was. A long list shows its first lines.
     @ViewBuilder private var memories: some View {
         if !offer.memories.isEmpty {
             let shown = showsAllMemories ? offer.memories : Array(offer.memories.prefix(Self.memoriesShown))

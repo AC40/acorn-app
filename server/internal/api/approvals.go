@@ -44,7 +44,6 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// askAgain gives an ended request back to its bot.
 func (s *Server) askAgain(w http.ResponseWriter, r *http.Request) error {
 	ar, err := s.Engine.AskAgain(r.Context(), r.PathValue("id"))
 	if err != nil {

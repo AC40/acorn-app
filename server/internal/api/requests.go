@@ -9,15 +9,11 @@ import (
 	"time"
 )
 
-// slowFrom is the time from which a request stands in the log.
 const slowFrom = time.Second
 
-// logged writes slow and failed requests down: the pattern of the route, never
-// the address with its ids and words. The answer has the id of the request, so
-// that a line can be found again.
 func (s *Server) logged(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Upgrade") != "" { // a live connection has no end to wait for
+		if r.Header.Get("Upgrade") != "" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -43,7 +39,6 @@ func (s *Server) logged(next http.Handler) http.Handler {
 	})
 }
 
-// route is the pattern that took the request ("GET /api/bots/{id}").
 func route(r *http.Request) string {
 	if r.Pattern == "" {
 		return "none"
@@ -51,13 +46,10 @@ func route(r *http.Request) string {
 	return r.Pattern
 }
 
-// mayBeSlow: calls of agents wait for tools and for the user, so their time
-// says nothing about the server.
 func mayBeSlow(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/api/internal/")
 }
 
-// statusWriter remembers how the answer began.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
@@ -79,7 +71,6 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-// ReadFrom keeps the direct way from a file to the network.
 func (w *statusWriter) ReadFrom(r io.Reader) (int64, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
@@ -87,5 +78,4 @@ func (w *statusWriter) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(w.ResponseWriter, r)
 }
 
-// Flush is for handlers that ask for http.Flusher.
 func (w *statusWriter) Flush() { _ = http.NewResponseController(w.ResponseWriter).Flush() }

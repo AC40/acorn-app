@@ -25,8 +25,6 @@ END:VEVENT
 END:VCALENDAR
 `
 
-// withAccount gives the bot a calendar account, and the Mac two events: one
-// that is in the account too, and one of its own.
 func withAccount(t *testing.T, kinds ...string) (*world, *caldavtest.Server) {
 	w := newWorld(t, "Europe/Berlin", kinds...)
 	srv := caldavtest.New(t)
@@ -56,7 +54,7 @@ func withAccount(t *testing.T, kinds ...string) (*world, *caldavtest.Server) {
 
 func rows(t *testing.T, text string) (titles, ids []string) {
 	t.Helper()
-	if i := strings.Index(text, "{\"device\""); i > 0 { // inside an outside-data block
+	if i := strings.Index(text, "{\"device\""); i > 0 {
 		text = text[i : strings.LastIndex(text, "}")+1]
 	}
 	var out struct{ Events []struct{ ID, Title string } }
@@ -76,10 +74,8 @@ func TestCalendarFromTwoPlaces(t *testing.T) {
 	if !slices.Equal(titles, []string{"Dentist", "Review"}) {
 		t.Fatalf("an event that is in both is there once: %v", titles)
 	}
-	// Its id leads to the account, the other one to the Mac.
 	w.want("calendar_event_read", map[string]any{"id": ids[1]}, false, "bo@example.com")
 
-	// Pages.
 	first := w.want("calendar_events", map[string]any{"from": "2026-03-05", "to": "2026-03-05", "limit": 1}, false, `"next": "all.1"`)
 	if titles, _ = rows(t, first); !slices.Equal(titles, []string{"Dentist"}) {
 		t.Fatal(titles)
@@ -91,7 +87,6 @@ func TestCalendarFromTwoPlaces(t *testing.T) {
 	w.want("calendar_free", map[string]any{"from": "2026-03-05", "to": "2026-03-05"}, false, `"start":"2026-03-05T10:00"`, `"events": 2`, `"start":"2026-03-05T12:00"`)
 	w.want("calendar_list", map[string]any{}, false, `"name":"Family"`, `"device":"MacBook"`, `"name":"Holidays"`, `"device":"Fastmail"`)
 
-	// No Mac and no iPhone: the account still answers and the result says so.
 	w.b.online = map[string]bool{}
 	titles, ids = rows(t, w.want("calendar_events", span, false, "notRead", "Mac or iPhone"))
 	if !slices.Equal(titles, []string{"Review"}) {
@@ -101,7 +96,6 @@ func TestCalendarFromTwoPlaces(t *testing.T) {
 	if c := w.a.reqs[len(w.a.reqs)-1]; !strings.Contains(c.Preview, "Account: Fastmail") {
 		t.Fatal(c.Preview)
 	}
-	// The event changes while the card waits.
 	w.a.before = func() { srv.Put("Work", "one.ics", strings.Replace(meeting, "Review", "Review 2", 1)) }
 	w.want("calendar_event_update", map[string]any{"id": ids[0], "start": "2026-03-05T15:00"}, true, "changed in the meantime")
 	if c := w.a.reqs[len(w.a.reqs)-1]; !strings.Contains(c.Preview, "1 person is invited") {
@@ -114,7 +108,6 @@ func TestCalendarFromTwoPlaces(t *testing.T) {
 		t.Fatal(n)
 	}
 
-	// The account is down too.
 	srv.Down(true)
 	w.want("calendar_events", span, true, "does not work now")
 }
@@ -126,8 +119,6 @@ func TestCalendarGoesWhereItsNameIs(t *testing.T) {
 	w.want("calendar_event_create", map[string]any{"title": "B", "start": at, "calendar": "Family"}, false, `"calendar":"Family"`)
 	w.want("calendar_event_create", map[string]any{"title": "C", "start": at}, false, `"calendar":"Family"`)
 	w.want("calendar_event_create", map[string]any{"title": "D", "start": at, "calendar": "Holidays"}, true, "Family, Home, Work")
-	// The account may be the place that has it, so its silence is told. Its
-	// list of calendars is asked for again after a while.
 	w.s.Accounts.(*calendars.Service).Now = func() time.Time { return time.Now().Add(time.Hour) }
 	srv.Down(true)
 	w.want("calendar_event_create", map[string]any{"title": "E", "start": at, "calendar": "Work"}, true, "These can: Family.", "does not answer now: Fastmail")
@@ -137,7 +128,6 @@ func TestCalendarGoesWhereItsNameIs(t *testing.T) {
 	}
 }
 
-// Only the account was given to the bot: it reads nothing from the Mac.
 func TestAccountWithoutAppleData(t *testing.T) {
 	w, _ := withAccount(t)
 	if !slices.Contains(w.names(), "calendar_events") || !w.s.MayReadCalendar(w.ctx, w.bot.ID) {
@@ -152,7 +142,6 @@ func TestAccountWithoutAppleData(t *testing.T) {
 	if !strings.Contains(w.s.Prompt(w.ctx, w.bot.ID), "Fastmail") || !strings.Contains(w.s.SessionKey(w.ctx, w.bot.ID), "Fastmail") {
 		t.Fatal("the bot is not told")
 	}
-	// Triggers and the calls of the calendar.
 	places, err := w.s.Appointments(w.ctx, w.bot.ID, time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC))
 	if err != nil || len(places) != 1 || len(places[0].Dates) != 1 || !strings.HasPrefix(places[0].Place, "caldav:") {
 		t.Fatal(places, err)
@@ -161,22 +150,18 @@ func TestAccountWithoutAppleData(t *testing.T) {
 	if err != nil || len(accounts) != 1 {
 		t.Fatal(accounts, err)
 	}
-	if list, err := w.s.AccountAppointments(w.ctx, accounts[0].ID, time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)); err != nil || len(list) != 1 {
+	if list, err := w.s.AccountAppointmentsWithoutGrant(w.ctx, accounts[0].ID, time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)); err != nil || len(list) != 1 {
 		t.Fatal(list, err)
 	}
-	// Another bot has nothing.
 	if w.s.MayReadCalendar(w.ctx, "other") {
 		t.Fatal("given to a bot nobody chose")
 	}
 }
 
-// weekly is a series of an hour on Thursdays.
 func weekly(title string) string {
 	return strings.NewReplacer("UID:one", "UID:"+title, "Review", title, "END:VEVENT", "RRULE:FREQ=WEEKLY\nEND:VEVENT").Replace(meeting)
 }
 
-// A trigger remembers each place by itself. So it tells a new series once, and
-// a change in the account also while the Mac sleeps for the first time.
 func TestTriggersOnTwoPlaces(t *testing.T) {
 	w, srv := withAccount(t, "calendar")
 	srv.Put("Work", "weekly.ics", weekly("Standup"))
@@ -205,10 +190,8 @@ func TestTriggersOnTwoPlaces(t *testing.T) {
 	srv.Put("Work", "new.ics", strings.Replace(weekly("Yoga"), "END:VEVENT", "LOCATION:Gym\nEND:VEVENT", 1))
 	w.b.online = map[string]bool{}
 	check("changed Yoga")
-	// Another time makes other dates, but not another series.
 	srv.Put("Work", "new.ics", strings.ReplaceAll(weekly("Yoga"), "T10", "T09"))
 	check()
-	// The Mac is back, with an event that the account has too.
 	w.b.online = map[string]bool{"mac": true}
 	check()
 	places, err := w.s.Appointments(w.ctx, w.bot.ID, now.Add(appevents.CalendarWindow))
@@ -222,13 +205,10 @@ func TestTriggersOnTwoPlaces(t *testing.T) {
 	}
 	srv.Put("Work", "one.ics", strings.Replace(meeting, "SUMMARY:Review", "SUMMARY:Review\nLOCATION:Room 1", 1))
 	check("changed Review")
-	// The account is silent: what the Mac has of it is not new.
 	srv.Down(true)
 	check()
 }
 
-// An account gives a whole range at once, and the pages for the bot are cut
-// here.
 func TestPagesOfOneAccount(t *testing.T) {
 	w, srv := withAccount(t, "calendar")
 	srv.Put("Work", "weekly.ics", weekly("Standup"))
@@ -261,7 +241,6 @@ func TestWhatAnAccountLeftOutIsTold(t *testing.T) {
 	w.want("calendar_free", day, false, "notRead", "cannot be read: 1")
 }
 
-// Both parts of the guide can be there, and the rules for them once.
 func TestTheGuideSaysItsRulesOnce(t *testing.T) {
 	w, _ := withAccount(t, "calendar")
 	if guide := w.s.Prompt(w.ctx, w.bot.ID); !strings.Contains(guide, "Calendar accounts") || !strings.Contains(guide, "Apple data") || strings.Count(guide, "<outside-data>") != 1 {

@@ -1,7 +1,3 @@
-// Package evidence collects what the safety check judges by: what the user said
-// in a thread, whether an address was given to a bot or made up by it, and what
-// stands in the files that a command would run or read. It reads the store and
-// the folders of the bots, and changes nothing.
 package evidence
 
 import (
@@ -25,7 +21,6 @@ const (
 	saidRunes    = 1500
 )
 
-// Finder collects the evidence.
 type Finder struct {
 	store     *store.Store
 	files     *files.Manager
@@ -37,7 +32,6 @@ func New(st *store.Store, f *files.Manager, a *approvals.Service, now func() tim
 	return &Finder{store: st, files: f, approvals: a, now: now}
 }
 
-// Thread fills in what the check asks about the thread of the work.
 func (f *Finder) Thread(ctx context.Context, info *approvals.TurnInfo, thread string) {
 	info.Pressed = f.userPressed(ctx, thread)
 	info.Seen = f.seenLink(ctx, thread)
@@ -46,9 +40,6 @@ func (f *Finder) Thread(ctx context.Context, info *approvals.TurnInfo, thread st
 	info.Before = f.wroteBefore(ctx, thread)
 }
 
-// UserSaid lists the last messages the user wrote in a thread. Emails are
-// not among them: anybody can write any sender on one. A message that Acorn
-// wrote when the user pressed a button is in userPressed.
 func (f *Finder) UserSaid(ctx context.Context, threadID string) []string {
 	return f.userMessages(ctx, threadID, false)
 }
@@ -83,7 +74,6 @@ func (f *Finder) userMessages(ctx context.Context, threadID string, prepared boo
 	return out
 }
 
-// wroteBefore is what the bot wrote just before the last message of the user.
 func (f *Finder) wroteBefore(ctx context.Context, threadID string) func() string {
 	return func() string {
 		last, err := f.store.ItemsByKind(ctx, threadID, []domain.ItemKind{domain.KindUserMessage}, 0, 1)
@@ -100,11 +90,9 @@ func (f *Finder) wroteBefore(ctx context.Context, threadID string) func() string
 
 var (
 	urlInText = regexp.MustCompile(`https?://[^\s'"<>|)\\]+`)
-	// fetches are programs that bring text from elsewhere.
-	fetches = regexp.MustCompile(`(^|[\s;&|(/])(curl|wget|http|https|gh|git\s+(clone|pull|fetch)|ssh|scp|rsync|sftp|aws|gcloud|lynx|w3m|yt-dlp|npx|uvx|pip|npm|pnpm|himalaya|mutt)(\s|$)`)
+	fetches   = regexp.MustCompile(`(^|[\s;&|(/])(curl|wget|http|https|gh|git\s+(clone|pull|fetch)|ssh|scp|rsync|sftp|aws|gcloud|lynx|w3m|yt-dlp|npx|uvx|pip|npm|pnpm|himalaya|mutt)(\s|$)`)
 )
 
-// SourcesOf lists the sources a tool call of the brain reads from.
 func SourcesOf(d domain.ToolCallData) []outside.Source {
 	subject := d.Subject()
 	host := func(raw string) string {

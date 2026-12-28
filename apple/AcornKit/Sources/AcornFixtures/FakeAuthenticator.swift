@@ -1,7 +1,6 @@
 import AcornKit
 import Foundation
 
-/// For pictures and tests: answers without a dialog.
 public final class FakeAuthenticator: Authenticator, @unchecked Sendable {
     private let lock = NSLock()
     private var _kind: AuthKind

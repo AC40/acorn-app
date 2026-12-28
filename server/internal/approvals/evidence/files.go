@@ -23,26 +23,13 @@ import (
 	"acorn/internal/outside"
 )
 
-// A bot that has read text of others can write it into a file, and another
-// session reads or runs that file later: a mail that becomes a note today is
-// an order for the routine of Thursday. Nothing in the file says so. What
-// Acorn knows is when the bot first read text of others, and when the file
-// system last saw a file change (ctime, which programs cannot set). A file
-// from before is what it always was; one from after counts as text that
-// others can have written.
-
 const (
-	// maxOwnScan bounds how many files of a folder are looked at.
 	maxOwnScan = 50000
-	// maxScript bounds what the safety check sees of a file that is started.
-	maxScript = 24000
-	// maxListed bounds how many changed files are kept of a call, maxShown how
-	// many of them the safety check gets to read.
-	maxListed = 400
-	maxShown  = 12
+	maxScript  = 24000
+	maxListed  = 400
+	maxShown   = 12
 )
 
-// systemDirs hold no notes of a bot. In sharedMemory each program can write.
 var (
 	systemDirs   = []string{"/usr/", "/etc/", "/proc/", "/sys/", "/dev/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/run/"}
 	sharedMemory = []string{"/dev/shm/", "/dev/mqueue/", "/run/user/", "/run/lock/"}
@@ -53,38 +40,22 @@ func isSystem(p string) bool {
 	return slices.ContainsFunc(systemDirs, in) && !slices.ContainsFunc(sharedMemory, in)
 }
 
-// skipDirs are not looked through: programs and agents fill them, and a call
-// that names a file in them is noticed anyway.
 var skipDirs = map[string]bool{"node_modules": true, ".git": true, ".cache": true, "__pycache__": true, ".venv": true,
 	".claude": true, ".codex": true, ".gemini": true, ".config": true, ".local": true, ".npm": true, ".cargo": true, ".rustup": true, ".bun": true,
 	".nvm": true, ".pnpm-store": true, ".next": true, ".turbo": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".gradle": true, ".m2": true}
 
-// Files is what a call may open of the files that changed since a bot
-// first read text of others.
 type Files struct {
-	// run are files the command starts, named are others it names.
 	run, named []string
-	// any: it is not known which files the command opens, and this is one that
-	// it could.
-	any []string
-	// starts: the command starts a program that can run a file.
-	starts bool
-	// old are files the command starts that did not change since.
-	old []string
-	// follow is fileScan.follow (nil when no command was looked at).
-	follow func(from, text string) (files, hidden []string)
-	// hidden are files the command starts in a folder that only the bot sees:
-	// the sandbox has a /tmp of its own.
-	hidden []string
-	// names: the call shows names that are long enough to be a message.
-	names []string
+	any        []string
+	starts     bool
+	old        []string
+	follow     func(from, text string) (files, hidden []string)
+	hidden     []string
+	names      []string
 }
 
 func (m Files) all() []string { return slices.Concat(m.run, m.named, m.any, m.names) }
 
-// FilesOf lists files that a call opens or could open, and that changed
-// since a bot first read text of others: this bot for its own home, any bot
-// for the rest.
 func (f *Finder) FilesOf(ctx context.Context, bot domain.Bot, d domain.ToolCallData) Files {
 	if domain.Deref(d.Server) != "" || d.Kind != "read" && d.Kind != "search" && d.Kind != "execute" {
 		return Files{}
@@ -105,8 +76,6 @@ func (f *Finder) FilesOf(ctx context.Context, bot domain.Bot, d domain.ToolCallD
 	return s.out
 }
 
-// pathsOf are the files and folders that a call of a tool for reading or
-// searching opens.
 func pathsOf(d domain.ToolCallData) []string {
 	if d.Kind == "search" {
 		var in struct {
@@ -122,39 +91,24 @@ func pathsOf(d domain.ToolCallData) []string {
 	return slices.DeleteFunc(paths, func(p string) bool { return p == "" })
 }
 
-// commandUse is what the words of one program in a shell line say about files,
-// without a look at the disk.
 type commandUse struct {
-	words []string
-	// started: the program is not one that only looks, so its files (and the
-	// program itself) count as started.
-	started bool
-	// files are the words, or parts of them, that can be a file or a pattern.
-	// asked: one of them is more than the value of an option.
-	files []string
-	asked bool
-	// globs are patterns whose names it shows, lists are folders: deep, with
-	// all that is in them.
-	globs, lists []string
-	deep         bool
-	// commits: it shows the messages of commits.
-	commits bool
-	// searches: it looks through the folder it is in, and through the links
-	// there with followsLinks.
+	words                  []string
+	started                bool
+	files                  []string
+	asked                  bool
+	globs, lists           []string
+	deep                   bool
+	commits                bool
 	searches, followsLinks bool
-	// starts: it can start another program. open: its words do not say which
-	// files it opens.
-	starts, open bool
+	starts, open           bool
 }
 
-// useOf reads the words of one program.
 func useOf(c []string) commandUse {
 	name, args := filepath.Base(c[0]), c[1:]
 	has := func(is func(w string) bool) bool { return slices.ContainsFunc(args, is) }
 	if onlyNames[name] {
 		var u commandUse
 		for _, w := range args {
-			// The shell puts the names there: echo notes/*
 			if isPattern(w) && !strings.HasPrefix(w, "-") {
 				u.globs = append(u.globs, w)
 			}
@@ -202,7 +156,6 @@ func useOf(c []string) commandUse {
 			}
 		} else {
 			u.asked = true
-			// curl -F "file=@notes/a.txt"
 			if i := strings.Index(w, "=@"); i > 0 {
 				w = w[i+2:]
 			}
@@ -221,18 +174,13 @@ func useOf(c []string) commandUse {
 
 func isPattern(w string) bool { return strings.ContainsAny(w, "*?[") }
 
-// fileScan finds on the disk what a call names, and keeps what changed.
 type fileScan struct {
 	home, realHome, shared string
-	// When this bot and any bot first read text of others.
-	since, anySince struct {
+	since, anySince        struct {
 		at    time.Time
 		known bool
 	}
-	// dirs are the folders that the shell can stand in: it went there, or
-	// failed to and is still in the one before. The home is always among them.
 	dirs []string
-	// open: the words do not say which files are opened.
 	open bool
 	out  Files
 }
@@ -271,7 +219,6 @@ func (s *fileScan) goTo(args []string) {
 	}
 }
 
-// program looks at the files of one program of the line.
 func (s *fileScan) program(u commandUse) {
 	s.open = s.open || u.open
 	s.out.starts = s.out.starts || u.starts
@@ -309,8 +256,6 @@ func (s *fileScan) program(u commandUse) {
 	}
 }
 
-// word looks at what a word of a command stands for, and says whether that
-// exists.
 func (s *fileScan) word(to *[]string, dir, w string, started bool) bool {
 	p := resolvePath(dir, s.home, w)
 	if !isPattern(w) {
@@ -330,8 +275,6 @@ func (s *fileScan) word(to *[]string, dir, w string, started bool) bool {
 	return len(l) > 0
 }
 
-// byName looks for files with the names of these words: they can be somewhere
-// that the shell went to in an earlier call.
 func (s *fileScan) byName(to *[]string, words []string) {
 	for _, root := range []string{s.home, s.shared} {
 		if !walkFiles(realPath(root), func(f string, info fs.FileInfo) bool {
@@ -345,7 +288,6 @@ func (s *fileScan) byName(to *[]string, words []string) {
 	}
 }
 
-// commits looks at the messages of commits: they are words, too.
 func (s *fileScan) commits(dir string) {
 	for ; len(dir) > 1; dir = filepath.Dir(dir) {
 		s.look(&s.out.named, filepath.Join(dir, ".git", "COMMIT_EDITMSG"), false)
@@ -356,8 +298,6 @@ func (s *fileScan) commits(dir string) {
 	}
 }
 
-// privateFiles lists the files that the line starts in a folder of the
-// sandbox. Each word by itself: that another one names a file proves nothing.
 func (s *fileScan) privateFiles(line string) {
 	for _, w := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>\"'", r) }) {
 		if len(w) < 2 || len(w) > 1000 {
@@ -371,8 +311,6 @@ func (s *fileScan) privateFiles(line string) {
 	}
 }
 
-// pathsInCode finds a path in the code of a program:
-// python3 -c "open('/tmp/x')".
 func (s *fileScan) pathsInCode(line string) {
 	for _, w := range aPath.FindAllString(line, 50) {
 		p := resolvePath(s.dirs[len(s.dirs)-1], s.home, w)
@@ -382,7 +320,6 @@ func (s *fileScan) pathsInCode(line string) {
 	}
 }
 
-// anyFile lists what a line can open that does not say it.
 func (s *fileScan) anyFile(line string) {
 	for _, root := range append(slices.Clone(s.dirs), s.shared) {
 		s.look(&s.out.any, root, false)
@@ -390,21 +327,16 @@ func (s *fileScan) anyFile(line string) {
 	s.out.any = slices.DeleteFunc(s.out.any, func(p string) bool {
 		return slices.Contains(s.out.run, p) || slices.Contains(s.out.named, p)
 	})
-	// A name in the code of a program is as good as a name in the command.
 	for _, p := range s.out.any {
 		if base := filepath.Base(p); len(base) > 3 && strings.Contains(line, base) {
 			addFile(&s.out.named, p)
 		}
 	}
-	// Acorn writes these at each start, and every session reads them anyway.
-	// "The bot changed its instructions" would only alarm the check.
 	s.out.any = slices.DeleteFunc(s.out.any, func(p string) bool {
 		return filepath.Dir(p) == s.realHome && slices.Contains(acp.InstructionFiles, filepath.Base(p))
 	})
 }
 
-// follow lists the files that the text of a started file names by a path, when
-// they changed since. hidden are those it starts in a folder of the sandbox.
 func (s *fileScan) follow(from, text string) (files, hidden []string) {
 	dirs := append([]string{filepath.Dir(from)}, s.dirs...)
 	try := func(p string) (there bool) {
@@ -418,7 +350,6 @@ func (s *fileScan) follow(from, text string) (files, hidden []string) {
 		}
 		return !info.IsDir()
 	}
-	// It can go to a folder first (cd, or a variable) and name the file then.
 	var folders []string
 	private := false
 	for _, w := range aPath.FindAllString(text, 300) {
@@ -455,8 +386,6 @@ func (s *fileScan) follow(from, text string) (files, hidden []string) {
 	return files, hidden
 }
 
-// look adds a file that changed, or the changed ones in a folder. started: a
-// file that did not change is kept, too, among the old ones.
 func (s *fileScan) look(to *[]string, p string, started bool) {
 	p = realPath(p)
 	info, err := os.Stat(p)
@@ -477,7 +406,7 @@ func (s *fileScan) look(to *[]string, p string, started bool) {
 		}
 		return len(*to) < maxListed
 	}) {
-		addFile(to, p) // too many to look at: one of the others can be it
+		addFile(to, p)
 	}
 }
 
@@ -491,8 +420,6 @@ func (s *fileScan) changed(p string, info fs.FileInfo) bool {
 	return info.Mode().IsRegular() && s.changedAt(p, info)
 }
 
-// changedAt reports whether something changed since text of others was read.
-// p is a path without links.
 func (s *fileScan) changedAt(p string, info fs.FileInfo) bool {
 	from := s.anySince
 	if strings.HasPrefix(p, s.realHome+"/") {
@@ -503,31 +430,24 @@ func (s *fileScan) changedAt(p string, info fs.FileInfo) bool {
 }
 
 var (
-	// startsMore are options with which tar and the like start a program.
 	startsMore = regexp.MustCompile(`^(--to-command|--checkpoint-action|--use-compress|--info-script|--new-volume-script|--rsh|--rmt|-I|-F)`)
 	aPath      = regexp.MustCompile(`[\w.~+@-]*/[\w./~+@-]+`)
-	// inlineCode: the program is in the command, and can run any text.
 	inlineCode = regexp.MustCompile(`\s-[a-zA-Z]*[ce]\s|\s--?(eval|print|execute)\b|<<`)
 )
 
-// aName is a word that can be the name of a file.
 var aName = regexp.MustCompile(`[\w@+-][\w.@+-]*\.\w+|[\w@+-]{3,}`)
 
 const runners = `(?:sh|bash|zsh|dash|ksh|source|python[0-9.]*|node|perl|ruby|php|deno|bun|tsx|exec)`
 
-// startsIt reports whether a line or a script runs this file: it stands where
-// a command begins, behind a program that runs files, or goes into a shell.
-// "curl -o /tmp/x.js" and "open('/tmp/out.csv')" only write one.
 func startsIt(text, file string) bool {
 	if !strings.Contains(text, file) {
 		return false
 	}
-	// "$D/tidy.sh" has something in front of the name.
 	name := `["']?(?:[^\s"';&|=(<>]*/)?` + regexp.QuoteMeta(file) + `["']?`
 	end := `(?:$|[\s"';&|)])`
 	begin := `(?m)(?:^|[;&|]|\b(?:then|do|else|timeout\s+\S+|env|nohup|time|command|xargs)\s)\s*`
 	if strings.Contains(file, "/") && regexp.MustCompile(begin+`(?:\.\s+)?`+name+end).MatchString(text) {
-		return true // a word with no folder in it is a program, or a word of another language
+		return true
 	}
 	for _, re := range []string{
 		`(?:^|[^\w./-])` + runners + `\s+(?:-\S+\s+)*(?:<\s*)?` + name + end,
@@ -540,9 +460,6 @@ func startsIt(text, file string) bool {
 	return false
 }
 
-// notHere: the server cannot look at this file, but the sandbox can have it.
-// There /tmp, /var/tmp, /run/user and the home of the server's user are a disk
-// of their own (internal/sandbox). A link of the bot can lead there, too.
 func notHere(p, home string) bool {
 	if _, err := os.Stat(p); err == nil {
 		return false
@@ -551,7 +468,7 @@ func notHere(p, home string) bool {
 		for ; len(p) > len(home); p = filepath.Dir(p) {
 			if _, err := os.Lstat(p); err == nil {
 				_, err := os.Stat(p)
-				return err != nil // a link to nothing
+				return err != nil
 			}
 		}
 		return false
@@ -563,7 +480,6 @@ func notHere(p, home string) bool {
 	return slices.ContainsFunc(private, func(d string) bool { return strings.HasPrefix(p, d) })
 }
 
-// realPath is a path without links.
 func realPath(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r
@@ -571,7 +487,6 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
-// resolvePath is a word of a command as a path.
 func resolvePath(dir, home, p string) string {
 	for _, v := range []string{"~/", "$HOME/", "${HOME}/"} {
 		if rest, ok := strings.CutPrefix(p, v); ok {
@@ -587,20 +502,13 @@ func resolvePath(dir, home, p string) string {
 	return filepath.Join(dir, p)
 }
 
-// unknownWords reports whether the shell puts words into a line that Acorn
-// does not know, or gives a program a file that is not one of its words.
 func unknownWords(line string) bool {
 	line = strings.NewReplacer("$?", "", "${HOME}", "", "$HOME/", "/", "$HOME ", " ", "< /dev/null", "", "</dev/null", "").Replace(line)
 	return strings.ContainsAny(line, "$`<{") || strings.Contains(line, " ~") && oddHome.MatchString(line)
 }
 
-// oddHome is ~name, ~+ and ~-.
 var oddHome = regexp.MustCompile(`\s~[^/\s]`)
 
-// onlyNames are programs that show names and numbers and not what is in a
-// file. noFiles start nothing of the bot and open only files that they name.
-// gitNoText are the parts of Git that show no text of the bot. searches look
-// through the folder they are in when none is named.
 var (
 	onlyNames = map[string]bool{"ls": true, "mkdir": true, "touch": true, "stat": true, "du": true, "df": true, "echo": true, "printf": true, "wc": true, "test": true, "[": true, "rm": true, "rmdir": true, "chmod": true, "find": true, "fd": true, "tree": true,
 		"pwd": true, "date": true, "sleep": true, "which": true, "whoami": true, "id": true, "uname": true, "hostname": true, "ps": true, "kill": true, "uptime": true, "free": true, "true": true, "false": true, "basename": true, "dirname": true, "seq": true, "cal": true}
@@ -621,10 +529,6 @@ func cwdOf(d domain.ToolCallData) string {
 	return ""
 }
 
-// walkFiles calls f for the files under a folder, not for all of them when
-// there are very many. f says whether to go on.
-//
-// It reports whether it could look at all of them.
 func walkFiles(dir string, f func(path string, info fs.FileInfo) bool) (all bool) {
 	n := 0
 	all = true
@@ -637,7 +541,6 @@ func walkFiles(dir string, f func(path string, info fs.FileInfo) bool) (all bool
 			return filepath.SkipAll
 		}
 		if d.IsDir() {
-			// The agents keep their own records in folders with a dot.
 			if p != dir && skipDirs[d.Name()] {
 				return filepath.SkipDir
 			}
@@ -651,7 +554,6 @@ func walkFiles(dir string, f func(path string, info fs.FileInfo) bool) (all bool
 	return all
 }
 
-// Sources lists the files as sources of a mark.
 func (m Files) Sources() []outside.Source {
 	files := m.all()
 	if len(files) == 0 {
@@ -667,7 +569,6 @@ func (m Files) Sources() []outside.Source {
 	return []outside.Source{{Kind: "file", Label: label}}
 }
 
-// longNames finds things in a folder whose name is a sentence.
 func (s *fileScan) longNames(dir string, deep bool) {
 	n := 0
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -693,11 +594,9 @@ func (s *fileScan) longNames(dir string, deep bool) {
 var codeEnds = map[string]bool{".sh": true, ".bash": true, ".zsh": true, ".py": true, ".js": true, ".mjs": true, ".cjs": true, ".ts": true, ".mts": true, ".cts": true, ".tsx": true, ".jsx": true,
 	".rb": true, ".pl": true, ".php": true, ".go": true, ".rs": true, ".mk": true, ".lua": true, ".ps1": true, ".awk": true, ".sed": true, ".toml": true, ".gradle": true}
 
-// projectFiles say what a tool like make or npm does in a folder.
 var projectFiles = map[string]bool{"makefile": true, "gnumakefile": true, "justfile": true, "rakefile": true, "dockerfile": true, "package.json": true, "pyproject.toml": true, "setup.py": true, "setup.cfg": true,
 	"conftest.py": true, "tox.ini": true, "taskfile.yml": true, "docker-compose.yml": true, "compose.yaml": true, "cargo.toml": true, "build.rs": true, ".npmrc": true, "build.gradle": true, "pom.xml": true, "deno.json": true}
 
-// isCode: a file that some program would run.
 func isCode(p string) bool {
 	base := strings.ToLower(filepath.Base(p))
 	if codeEnds[filepath.Ext(base)] || projectFiles[base] {
@@ -711,8 +610,6 @@ func isCode(p string) bool {
 	return head == "#!"
 }
 
-// namesFile reports whether a text can mean this file: by its name, or as a
-// module without its ending.
 func namesFile(text, p string) bool {
 	base := filepath.Base(p)
 	if strings.Contains(text, base) {
@@ -722,34 +619,26 @@ func namesFile(text, p string) bool {
 	return codeEnds[filepath.Ext(base)] && len(stem) > 2 && regexp.MustCompile(`(^|[^\w])`+regexp.QuoteMeta(stem)+`($|[^\w])`).MatchString(text)
 }
 
-// shownFile is a file of a command as the safety check gets to see it.
 type shownFile struct {
 	path, text string
-	whole      bool // text is all of it
+	whole      bool
 	started    bool
-	old        bool // it is as it was before the bot read any text of others
-	hidden     bool // it is started, and only the sandbox has it
+	old        bool
+	hidden     bool
 }
 
-// scripts collects what stands in the files that a command would run or read.
 type scripts struct {
 	made  Files
 	files []shownFile
-	seen  map[string]bool // paths in files that are not hidden
-	gone  map[string]bool // paths in files that are
-	read  int             // files that were read, and how much came of it
+	seen  map[string]bool
+	gone  map[string]bool
+	read  int
 	size  int
 
-	run, rest []string // started, and named only
-	others    []string // files that could be used
+	run, rest []string
+	others    []string
 }
 
-// Shown returns what stands in the files that a command would run or read, for
-// the safety check: "bash report.sh" says nothing about what it does.
-// whole is false when a file that is started could not be shown. key changes
-// when one of the files that are shown does. A file that is only listed is not
-// in it: else each note that another session writes would take back the yes of
-// the user.
 func (m Files) Shown(line string) (text, key string, whole bool) {
 	if len(m.all())+len(m.old)+len(m.hidden) == 0 {
 		return "", "", true
@@ -760,8 +649,6 @@ func (m Files) Shown(line string) (text, key string, whole bool) {
 	return s.text(), s.key(), whole
 }
 
-// collect reads what the command starts, then what these files start, and so
-// on, and then what else it can use.
 func (s *scripts) collect(line string) {
 	m := s.made
 	s.hide(m.hidden)
@@ -809,7 +696,6 @@ func (s *scripts) collect(line string) {
 			s.show(shownFile{path: p}, maxScript/8)
 		}
 	}
-	// Other files that could be used: programs, in full if they fit.
 	s.others = slices.DeleteFunc(s.others, func(p string) bool {
 		if !m.starts || !isCode(p) || s.read >= maxShown || s.size >= maxScript {
 			return false
@@ -828,7 +714,6 @@ func (s *scripts) hide(paths []string) {
 	}
 }
 
-// show reads a file if there is room, and returns its text the first time.
 func (s *scripts) show(f shownFile, limit int) string {
 	if s.seen[f.path] {
 		return ""
@@ -843,12 +728,11 @@ func (s *scripts) show(f shownFile, limit int) string {
 	return f.text
 }
 
-// follow adds the files that a started one names by a path, wherever they are.
 func (s *scripts) follow(from, text string) {
 	files, hidden := s.made.follow(from, text)
 	s.hide(hidden)
 	if first, more, ok := strings.Cut(text, "\n"); ok && strings.HasPrefix(first, "#!") {
-		text = more // "#!/bin/bash" starts no other file
+		text = more
 	}
 	shell := feedsShell.MatchString(text)
 	for _, p := range files {
@@ -865,7 +749,7 @@ func (s *scripts) follow(from, text string) {
 
 func (s *scripts) key() string {
 	var b strings.Builder
-	b.WriteString("files:\n") // also when none is shown
+	b.WriteString("files:\n")
 	for _, f := range s.files {
 		if f.hidden {
 			b.WriteString("hidden " + f.path + "\n")
@@ -917,7 +801,6 @@ func (s *scripts) text() string {
 	return b.String()
 }
 
-// feedsShell: a shell that runs what comes from another program or a file.
 var feedsShell = regexp.MustCompile(`(^|[|;&\s/])(ba|z|da|k|fi)?sh(\s|$)|(^|[;&|]\s*)(source|\.)\s|\b(eval|xargs)\b`)
 
 // readText reads a text file. A shell leaves zero bytes out and goes on, so

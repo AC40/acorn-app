@@ -30,7 +30,6 @@ struct EventTriggerTests {
         }
         func values(_ text: String) -> [String] { EventDraft.Filter(field: "subject", op: .contains, text: text).values }
         #expect(values(#""Invoice, final", bill"#) == ["Invoice, final", "bill"])
-        // Quotes that do not hold a whole value are letters like others.
         #expect(values(#""open, "a" b, c"#) == [#""open"#, #""a" b"#, "c"])
     }
 

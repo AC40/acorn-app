@@ -9,10 +9,8 @@ import (
 	"acorn/internal/httpx"
 )
 
-// tryText is said and written down by a test.
 const tryText = "Hello, this is a test of your voice settings."
 
-// TryHalf is how one side of a test went.
 type TryHalf struct {
 	Provider SpeechProvider `json:"provider"`
 	OK       bool           `json:"ok"`
@@ -21,18 +19,13 @@ type TryHalf struct {
 	Hint     string         `json:"hint,omitempty"`
 }
 
-// Trial is a test of the chosen providers.
 type Trial struct {
 	Speaking  TryHalf `json:"speaking"`
 	Listening TryHalf `json:"listening"`
-	// Heard is what the listening side wrote down.
-	Heard string `json:"heard"`
-	// Audio is what was spoken.
-	Audio []byte `json:"audio,omitempty"`
+	Heard     string  `json:"heard"`
+	Audio     []byte  `json:"audio,omitempty"`
 }
 
-// Try lets the speaking provider say a sentence and the listening one write
-// it down. The sentence is English, whatever language is set.
 func (s *Service) Try(ctx context.Context) (Trial, error) {
 	set, err := s.Settings(ctx)
 	if err != nil {

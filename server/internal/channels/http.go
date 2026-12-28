@@ -8,7 +8,6 @@ import (
 
 var errNotFound = httpx.Err(404, "not_found", "This channel does not exist.", "Reload the list of channels.")
 
-// Handler serves /api/channels (mount it with device auth).
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	handle := func(pattern string, h httpx.HandlerFunc) { mux.Handle(pattern, h) }

@@ -1,12 +1,10 @@
 import AcornKit
 import SwiftUI
 
-/// Settings › Server › Bot Limits: what each bot may take of the server.
 struct LimitSettingsView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var error: AcornError?
-    /// Why there are no numbers yet. The page asks again by itself.
     @State private var loadError: AcornError?
 
     var body: some View {
@@ -25,7 +23,6 @@ struct LimitSettingsView: View {
             }
         }
         .task {
-            // The numbers move while the page is open.
             while !Task.isCancelled {
                 do { try await store.loadBotLimits(); loadError = nil } catch { if !Task.isCancelled { loadError = AcornError.from(error) } }
                 try? await Task.sleep(for: .seconds(5))
@@ -65,7 +62,6 @@ struct LimitSettingsView: View {
     }
 }
 
-/// The limits of one bot, at the end of its Access page.
 struct BotLimitsGroup: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -90,12 +86,10 @@ struct BotLimitsGroup: View {
     }
 }
 
-/// The rows, for all bots or for one. `below` is what holds when nothing is chosen here.
 private struct LimitRows: View {
     var state: BotLimitsState
     var own: BotLimits
     var below: BotLimits
-    /// The name of the choice that sets nothing.
     var standard: String
     var save: (BotLimits) -> Void
 
@@ -132,7 +126,6 @@ private struct LimitRows: View {
     private func row(_ title: LocalizedStringResource, _ subtitle: LocalizedStringResource, _ key: WritableKeyPath<BotLimits, Int64?>, _ choices: [Int64], _ text: @escaping (Int64) -> String) -> some View {
         let word = { (n: Int64?) in n.map { $0 == 0 ? String(localized: "No limit") : text($0) } ?? "\(standard) (\((below[keyPath: key] ?? 0) == 0 ? String(localized: "no limit") : text(below[keyPath: key]!)))" }
         let shown = own[keyPath: key]
-        // A value that was set elsewhere is a choice too.
         let all = Set(choices + [shown].compactMap { $0 }.filter { $0 != 0 }).sorted()
         return SettingsRow(title: title.text, subtitle: subtitle.text) {
             PopUpPicker(title.text, selection: Binding(get: { shown }, set: { n in change { $0[keyPath: key] = n } })) {
@@ -154,7 +147,6 @@ private struct LimitRows: View {
 enum LimitWords {
     static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .memory) }
 
-    /// The steps that make sense on a machine: never more than it has.
     static func memory(_ machine: Int64) -> [Int64] { steps([1, 2, 4, 8, 16, 32, 64, 128], machine) }
     static func disk(_ machine: Int64) -> [Int64] { steps([5, 10, 20, 50, 100, 200, 500, 1000], machine) }
     private static func steps(_ gb: [Int64], _ most: Int64) -> [Int64] { gb.map { $0 << 30 }.filter { $0 <= most } }

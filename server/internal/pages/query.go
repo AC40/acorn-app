@@ -14,25 +14,21 @@ import (
 	"acorn/internal/domain"
 )
 
-// Query selects rows.
 type Query struct {
-	Where  []string // each line must match
-	Search string   // words in any cell
-	Sort   string   // "Value desc, Name"
-	Limit  int      // 0 = all
-	Offset int
-	// GroupBy and Sum give totals over all matches instead of a page of rows.
+	Where        []string
+	Search       string
+	Sort         string
+	Limit        int
+	Offset       int
 	GroupBy, Sum string
 }
 
-// Group is one line of a grouped query.
 type Group struct {
 	Value string
 	Count int
 	Sum   float64
 }
 
-// QueryResult is a page of rows, in order.
 type QueryResult struct {
 	Collection domain.Collection
 	Rows       []domain.CollectionRow
@@ -40,7 +36,6 @@ type QueryResult struct {
 	Groups     []Group
 }
 
-// QueryRows runs a query over a collection.
 func (s *Service) QueryRows(ctx context.Context, pageID, ref string, q Query) (QueryResult, error) {
 	var out QueryResult
 	c, rows, err := s.Store.CollectionRows(ctx, pageID, ref)
@@ -129,20 +124,12 @@ func groupRows(cols []domain.Column, rows []domain.CollectionRow, by, sum string
 	return out, nil
 }
 
-// A filter is one line: `<column> <operator> <value>`. The apps read the
-// same lines in the blocks of a page (AcornKit, DataQuery.swift): change
-// both together. docs/PROTOCOL.md describes them.
-//
-//	Stage is Open | Won        Value >= 1000        Due before today+7
-//	Name contains acme         Owner is empty       Done is not checked
-
 type condition struct {
 	col    domain.Column
 	op     string
 	values []string
 }
 
-// Longer operators come first, so "is not" is not read as "is".
 var filterOps = []string{"does not contain", "is not checked", "is not empty", "on or before", "on or after", "is checked", "is empty",
 	"contains", "is not", "before", "after", ">=", "<=", "!=", ">", "<", "=", "is"}
 
@@ -151,7 +138,6 @@ var reToday = regexp.MustCompile(`^today(?:\s*([+-])\s*(\d{1,4}))?$`)
 func parseCondition(cols []domain.Column, line string, today time.Time) (condition, error) {
 	var c condition
 	line = strings.TrimSpace(line)
-	// The longest column name that starts the line and is followed by an operator.
 	var names []string
 	for _, col := range cols {
 		names = append(append(names, col.Name), col.Was...)
@@ -181,9 +167,6 @@ func parseCondition(cols []domain.Column, line string, today time.Time) (conditi
 	return c, invalid("the filter %q is not understood. Write <column> <operator> <value>, like \"Stage is Open\", \"Value >= 1000\", \"Due before today+7\", \"Owner is empty\". The columns are: %s", domain.Truncate(line, 80), columnNames(cols))
 }
 
-// cutPrefixFold is strings.CutPrefix that does not look at upper and lower
-// case. It goes letter by letter, because some letters have more or fewer
-// bytes in lower case.
 func cutPrefixFold(s, prefix string) (string, bool) {
 	for _, p := range prefix {
 		r, n := utf8.DecodeRuneInString(s)
@@ -232,7 +215,6 @@ func (c *condition) setValue(value string, today time.Time) error {
 				}
 				p = today.AddDate(0, 0, n).Format(dayLayout)
 			} else {
-				// As cells store it, so that the two compare.
 				v, err := parseCell(c.col, p, today.Location())
 				day, ok := v.(string)
 				if err != nil || !ok {
@@ -266,7 +248,6 @@ func (c condition) match(r domain.CollectionRow) bool {
 			f, err := strconv.ParseFloat(want, 64)
 			return err == nil && v == f
 		case domain.ColDate:
-			// A day matches every time on that day.
 			return text != "" && strings.HasPrefix(text, want)
 		case domain.ColCheckbox:
 			w, err := parseCell(c.col, want, time.UTC)
@@ -302,7 +283,6 @@ func (c condition) match(r domain.CollectionRow) bool {
 		d = cmp.Compare(n, w)
 	} else {
 		w := c.values[0]
-		// Against a day, only the day of a date with a time counts.
 		if len(w) == len(dayLayout) && len(text) > len(w) {
 			text = text[:len(w)]
 		}
@@ -324,7 +304,6 @@ type sortKey struct {
 	desc bool
 }
 
-// parseSort reads "Value desc, Name".
 func parseSort(cols []domain.Column, s string) ([]sortKey, error) {
 	var out []sortKey
 	for _, p := range strings.Split(s, ",") {
@@ -352,8 +331,6 @@ func parseSort(cols []domain.Column, s string) ([]sortKey, error) {
 	return out, nil
 }
 
-// compareCells orders two values of a column. Choices go in the order of
-// the options.
 func compareCells(c domain.Column, a, b any) int {
 	switch c.Type {
 	case domain.ColNumber:
@@ -379,7 +356,7 @@ func sortRows(rows []domain.CollectionRow, keys []sortKey) {
 			case x == nil && y == nil:
 				continue
 			case x == nil:
-				return 1 // empty cells last, in both directions
+				return 1
 			case y == nil:
 				return -1
 			}
@@ -390,6 +367,6 @@ func sortRows(rows []domain.CollectionRow, keys []sortKey) {
 				return d
 			}
 		}
-		return 0 // stable: the manual order
+		return 0
 	})
 }

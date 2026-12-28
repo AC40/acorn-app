@@ -1,14 +1,3 @@
-// Real runs of dictation and reading aloud without a microphone or a sound:
-//
-//   swift run SpeechCheck hear <recording> [language] [term,term…]
-//   swift run SpeechCheck voices
-//   swift run SpeechCheck speak <text>
-//   swift run SpeechCheck devices
-//   swift run SpeechCheck assets      (which languages are on this Mac)
-//
-// "hear" plays the recording into dictation (make one with
-// `say -o file.wav --data-format=LEI16@22050 "…"`), "speak" makes the sound of
-// the device's voice as a file and plays it silently.
 import AcornSpeech
 import Foundation
 import Speech
@@ -17,7 +6,6 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let args = Array(CommandLine.arguments.dropFirst())
 func out(_ s: String) { print(s) }
 
-/// Is the language of each model on this device?
 func assets(_ language: String) async -> String {
     let locale = Locale(identifier: language)
     var out = ["speech model \(SpeechTranscriber.isAvailable ? "works here" : "does not work here")"]

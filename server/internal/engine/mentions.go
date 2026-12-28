@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,19 +16,16 @@ import (
 	"acorn/internal/skills"
 )
 
-// Limits of the context Acorn adds to a message.
 const (
 	maxMentions       = 20
 	maxSkillsPerTurn  = 5
-	maxMentionCopy    = 20 << 20 // files of other bots copied into the bot's home
+	maxMentionCopy    = 20 << 20
 	maxSkillListed    = 50
 	maxSkillDescInPro = 200
 )
 
-// ErrBadMention is returned for a mention the server cannot take.
 var ErrBadMention = errors.New("invalid mention")
 
-// cleanMentions checks the mentions of a new message.
 func cleanMentions(in []domain.Mention) ([]domain.Mention, error) {
 	if len(in) > maxMentions {
 		return nil, fmt.Errorf("%w: at most %d mentions per message", ErrBadMention, maxMentions)
@@ -50,9 +48,6 @@ func cleanMentions(in []domain.Mention) ([]domain.Mention, error) {
 	return out, nil
 }
 
-// turnContext is what Acorn adds before the text of a message: the skills
-// the message invokes ($name or a skill mention) and what its mentions
-// refer to. "" when there is nothing.
 func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) string {
 	var b strings.Builder
 	hasSkills := features.On(ctx, e.Store, features.Skills)
@@ -119,7 +114,6 @@ func notFound(m domain.Mention) string {
 	return fmt.Sprintf("%s %q: not found (it may have been deleted or renamed); it was left out.", m.Kind, label)
 }
 
-// mentionLine describes one mention for the brain.
 func (e *Engine) mentionLine(ctx context.Context, bot domain.Bot, m domain.Mention) string {
 	switch m.Kind {
 	case domain.MentionBot:
@@ -171,8 +165,6 @@ func (e *Engine) mentionLine(ctx context.Context, bot domain.Bot, m domain.Menti
 	return notFound(m)
 }
 
-// fileLine resolves a file mention ("shared:/path" or "bot:<id>:/path") to
-// a path the bot can open. Paths that leave their root are refused.
 func (e *Engine) fileLine(ctx context.Context, bot domain.Bot, m domain.Mention) string {
 	label := m.Label
 	if label == "" {
@@ -211,20 +203,13 @@ func (e *Engine) fileLine(ctx context.Context, bot domain.Bot, m domain.Mention)
 	if e.canRead(bot, full) {
 		return fmt.Sprintf("%s %q at %s", kind, label, full)
 	}
-	// Another bot's folder is hidden from this bot: copy a file over.
 	if fi.IsDir() || fi.Size() > maxMentionCopy {
 		return fmt.Sprintf("%s %q is in another bot's folder, which you cannot open. Ask the user to put it into the shared folder.", kind, label)
 	}
-	// The other bot can put another file there at any moment: what is copied is
-	// the file that the root opens, not what the name stands for by then.
 	dst := ""
-	f, fi, err := root.Open(p)
+	f, opened, err := root.Open(p)
 	if err == nil {
-		if fi.Size() > maxMentionCopy {
-			err = errors.New("it is too large")
-		} else {
-			dst, err = e.putInHome(bot, "mentions", domain.NewID()+"-"+filepath.Base(full), f)
-		}
+		dst, err = e.copyOpened(bot, f, opened, filepath.Base(full))
 		f.Close()
 	}
 	if err != nil {
@@ -233,8 +218,13 @@ func (e *Engine) fileLine(ctx context.Context, bot domain.Bot, m domain.Mention)
 	return fmt.Sprintf("file %q (from another bot's folder) copied for you to %s", label, dst)
 }
 
-// canRead reports whether a real path is in the bot's home or the shared
-// folder, which the bot's brain can open.
+func (e *Engine) copyOpened(bot domain.Bot, f io.Reader, opened os.FileInfo, name string) (string, error) {
+	if opened.Size() > maxMentionCopy {
+		return "", errors.New("it is too large")
+	}
+	return e.putInHome(bot, "mentions", domain.NewID()+"-"+name, f)
+}
+
 func (e *Engine) canRead(bot domain.Bot, real string) bool {
 	for _, dir := range []string{e.Files.HomeDir(bot.Handle), e.Files.SharedDir()} {
 		if r, err := filepath.EvalSymlinks(dir); err == nil {
@@ -247,7 +237,6 @@ func (e *Engine) canRead(bot domain.Bot, real string) bool {
 	return false
 }
 
-// skillsSection lists installed skills for the system prompt.
 func (e *Engine) skillsSection(ctx context.Context) string {
 	if !features.On(ctx, e.Store, features.Skills) {
 		return ""

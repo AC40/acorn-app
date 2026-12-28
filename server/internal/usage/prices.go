@@ -5,33 +5,13 @@ import (
 	"strings"
 )
 
-// Price is what a model costs in US dollars per million tokens.
-// CacheRead and CacheWrite are 0 when the provider has no such price; then
-// the input price is used.
 type Price struct {
 	Input, Output, CacheRead, CacheWrite float64
-	// Long is what a call costs when its prompt has more than LongAbove
-	// tokens; nil = the same.
-	Long      *Price
-	LongAbove int64
+	Long                                 *Price
+	LongAbove                            int64
 }
 
-// builtInAsOf is when the table below was last checked. Update both together.
-const builtInAsOf = "2026-12-24"
-
-// prices are list prices of the providers' own APIs, keyed by model id,
-// with a dash for each dot. Keep this the only place with prices. A model
-// that is not here has no cost estimate ("price unknown"), also when its name
-// starts like a known one: gpt-5-pro costs ten times as much as gpt-5.
-// OpenRouter reports the real cost of each call and needs no entry.
-//
-// Anthropic: cache writes (5 minutes) cost 1.25× input; cache reads as listed.
-// OpenAI: cached input as listed; cache writes cost from GPT-5.6 on. Google:
-// cached input as listed.
-//
-// The list of prices.json (pricelist.go) goes over it when it is newer.
-var prices = map[string]Price{
-	// Anthropic
+var builtInPrices = &table{asOf: "2026-12-24", prices: map[string]Price{
 	"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.20, CacheWrite: 10},
 	"claude-mythos-5-2": {Input: 8, Output: 40, CacheRead: 0.20, CacheWrite: 10},
 	"claude-fable-5-1":  {Input: 10, Output: 50, CacheRead: 0.25, CacheWrite: 12.5},
@@ -59,7 +39,6 @@ var prices = map[string]Price{
 	"claude-haiku-4-5": {Input: 1, Output: 5, CacheRead: 0.10, CacheWrite: 1.25},
 	"claude-3-5-haiku": {Input: 0.80, Output: 4, CacheRead: 0.08, CacheWrite: 1},
 
-	// OpenAI
 	"gpt-6-3-astra": gpt(8, 40, 0.40, 10),
 	"gpt-6-2-astra": gpt(8, 40, 0.40, 10),
 	"gpt-6-astra":   gpt(10, 50, 1, 12.5),
@@ -93,7 +72,6 @@ var prices = map[string]Price{
 	"o3-mini":       {Input: 1.10, Output: 4.40, CacheRead: 0.55},
 	"o3":            {Input: 2, Output: 8, CacheRead: 0.50},
 
-	// Google
 	"gemini-4-carbon":       {Input: 4, Output: 20, CacheRead: 0.20},
 	"gemini-4-neon":         {Input: 3, Output: 15, CacheRead: 0.15},
 	"gemini-4-hydrogen":     {Input: 1.50, Output: 7.50, CacheRead: 0.075},
@@ -111,28 +89,20 @@ var prices = map[string]Price{
 	"gemini-2-5-flash-lite":  {Input: 0.10, Output: 0.40, CacheRead: 0.01},
 	"gemini-2-5-flash":       {Input: 0.30, Output: 2.50, CacheRead: 0.03},
 	"gemini-2-0-flash":       {Input: 0.10, Output: 0.40, CacheRead: 0.025},
-}
+}}
 
-// gpt is a price of OpenAI that doubles for long prompts (output: half more).
 func gpt(input, output, cacheRead, cacheWrite float64) Price {
 	return Price{Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite,
 		LongAbove: 272_000, Long: &Price{Input: 2 * input, Output: 1.5 * output, CacheRead: 2 * cacheRead, CacheWrite: 2 * cacheWrite}}
 }
 
-// snapshot is the end of a model id that names a dated or numbered build of
-// a model, which costs the same as the model: -20251101, -2025-08-07, -001,
-// -latest, and @20251101 on Vertex.
 var snapshot = regexp.MustCompile(`([-@]\d{8}|-\d{4}-\d{2}-\d{2}|-\d{3}|[-@]latest)$`)
 
-// modelKey is the id of a model as the tables have it: without the provider in
-// front ("anthropic/", "models/"), and with a dash for each dot.
 func modelKey(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	return strings.ReplaceAll(m[strings.LastIndex(m, "/")+1:], ".", "-")
 }
 
-// find looks up a model. When a table does not have a build of its own, the
-// end of the id does not matter.
 func find[T any](table map[string]T, model string) (T, bool) {
 	m := modelKey(model)
 	v, ok := table[m]
@@ -142,13 +112,9 @@ func find[T any](table map[string]T, model string) (T, bool) {
 	return v, ok
 }
 
-// of returns the price of a model.
 func (l *Prices) of(model string) (Price, bool) { return find(l.table.Load().prices, model) }
 
-// estimate returns the cost of tokens at the model's list price. input
-// excludes cache reads and writes. The tokens may be of several calls, so a
-// higher price for long prompts is not counted: use EstimateCall for one call.
-func (l *Prices) estimate(model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
+func (l *Prices) estimateSum(model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
 	p, ok := l.of(model)
 	if !ok {
 		return 0, false
@@ -156,7 +122,6 @@ func (l *Prices) estimate(model string, input, output, cacheRead, cacheWrite int
 	return p.cost(input, output, cacheRead, cacheWrite), true
 }
 
-// EstimateCall is estimate for the tokens of one model call.
 func (l *Prices) EstimateCall(model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
 	p, ok := l.of(model)
 	if !ok {

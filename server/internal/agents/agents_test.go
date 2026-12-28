@@ -121,7 +121,6 @@ func TestBinaryInstallChecksum(t *testing.T) {
 	}
 }
 
-// The registry names the file to run. It must lie in the folder of the version.
 func TestBinaryInstallStaysInItsFolder(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("#!/bin/sh\n")) }))
 	defer srv.Close()
@@ -200,7 +199,6 @@ func TestServiceListOffline(t *testing.T) {
 	}
 }
 
-// A list that is too old is shown at once; the new one comes beside it.
 func TestOldRegistryIsNotWaitedFor(t *testing.T) {
 	asked, answer := make(chan bool, 9), make(chan bool)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

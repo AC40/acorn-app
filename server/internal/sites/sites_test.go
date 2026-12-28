@@ -27,7 +27,6 @@ import (
 	"acorn/internal/store"
 )
 
-// TestMain lets this program be the acorn in the sandbox.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		var err error
@@ -51,18 +50,16 @@ type rig struct {
 	st    *store.Store
 	bot   domain.Bot
 	acorn *httptest.Server
-	dir   string // the bot's
+	dir   string
 
 	mu      sync.Mutex
 	blocked []string
 	dialled []string
 }
 
-// newRig: every name leads to one server of the test, which says the Host it
-// was asked for.
 func newRig(t *testing.T, p domain.BotPermissions, sb func(data string) *sandbox.Sandbox) *rig {
 	t.Helper()
-	base := os.Getenv("ACORN_TEST_ROOT") // on macOS outside of TMPDIR, which is closed
+	base := os.Getenv("ACORN_TEST_ROOT")
 	if base == "" && goruntime.GOOS == "darwin" {
 		base, _ = os.UserCacheDir()
 	}
@@ -127,7 +124,6 @@ func only(sites ...string) domain.BotPermissions {
 	return domain.BotPermissions{Network: true, Internet: domain.InternetSites, Sites: sites}
 }
 
-// proxy opens the door on a port, as on macOS, and returns its address.
 func (r *rig) proxy() string {
 	r.t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -138,7 +134,6 @@ func (r *rig) proxy() string {
 	return l.Addr().String()
 }
 
-// raw sends one request as it stands and returns the status and the body.
 func raw(t *testing.T, addr, request string) (int, string) {
 	t.Helper()
 	c, err := net.Dial("tcp", addr)
@@ -196,7 +191,6 @@ func TestConnect(t *testing.T) {
 			t.Errorf("dialled %s", a)
 		}
 	}
-	// Only names go to the user: a card "Allow 127.0.0.1" would never work.
 	slices.Sort(r.blocked)
 	if want := []string{"allowed.example.evil.example", "brain.example", "notallowed.example"}; !slices.Equal(r.blocked, want) {
 		t.Errorf("the user hears of %v, want %v", r.blocked, want)
@@ -206,7 +200,6 @@ func TestConnect(t *testing.T) {
 func TestPlainHTTP(t *testing.T) {
 	r := newRig(t, only("allowed.example"), nil)
 	addr := r.proxy()
-	// The Host header says something else than the address: the checked name goes out.
 	code, body := raw(t, addr, "GET http://allowed.example/x HTTP/1.1\r\nHost: evil.example\r\nProxy-Authorization: Basic abc\r\nConnection: close\r\n\r\n")
 	if code != 200 || body != "host=allowed.example via=" {
 		t.Errorf("%d %q", code, body)
@@ -237,7 +230,6 @@ func TestOffLeavesTheBrain(t *testing.T) {
 	}
 }
 
-// A site taken from the list is closed at once, also where a connection stands.
 func TestChangeCountsAtOnce(t *testing.T) {
 	r := newRig(t, only("allowed.example"), nil)
 	addr := r.proxy()
@@ -277,7 +269,6 @@ func TestChangeCountsAtOnce(t *testing.T) {
 	}
 }
 
-// A connection that is dialled while the user closes the website does not open.
 func TestChangeWhileAConnectionIsOpened(t *testing.T) {
 	for _, c := range []struct{ name, request string }{
 		{"a tunnel", "CONNECT allowed.example:80 HTTP/1.1\r\nHost: x\r\n\r\n"},
@@ -301,7 +292,6 @@ func TestChangeWhileAConnectionIsOpened(t *testing.T) {
 	}
 }
 
-// Plain http can become a line that both sides keep open for hours.
 func TestChangeEndsAWebSocket(t *testing.T) {
 	r := newRig(t, only("allowed.example"), nil)
 	web, err := net.Listen("tcp", "127.0.0.1:0")
@@ -320,7 +310,7 @@ func TestChangeEndsAWebSocket(t *testing.T) {
 			return
 		}
 		io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
-		io.Copy(c, in) // says back what it hears
+		io.Copy(c, in)
 	}()
 	r.dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, web.Addr().String())
@@ -345,7 +335,7 @@ func TestChangeEndsAWebSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone, cancel := context.WithCancel(t.Context())
-	cancel() // the app hung up right after its change
+	cancel()
 	r.Recheck(gone, r.bot.ID)
 	if err := echo(); err != nil {
 		t.Fatal("a check without a change ended the connection:", err)
@@ -382,7 +372,6 @@ func TestDoorOfADeletedBotIsClosed(t *testing.T) {
 	}
 }
 
-// Names on the list that lead into the network of the user stay closed.
 func TestDialPublicOnly(t *testing.T) {
 	for _, a := range []string{"127.0.0.1:443", "10.0.0.5:443", "192.168.1.1:80", "100.100.1.1:443", "169.254.169.254:80", "[::1]:443", "[fd7a:115c:a1e0::1]:443", "[::ffff:10.0.0.1]:22"} {
 		if linkpreview.DialPublic(t.Context(), "tcp", a, nil) == nil {
@@ -432,7 +421,6 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// inSandbox makes the real one, with this program as the acorn in it.
 func inSandbox(t *testing.T) func(string) *sandbox.Sandbox {
 	return func(data string) *sandbox.Sandbox {
 		exe, err := os.Executable()
@@ -470,7 +458,6 @@ func (r *rig) sh(script string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// TestShell is a bot that wants to get out.
 func TestShell(t *testing.T) {
 	r := newRig(t, only("allowed.example"), inSandbox(t))
 	works := func(what, script, want string) {
@@ -502,7 +489,6 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
 s.sendto(b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01", ("1.1.1.1", 53))
 print(s.recv(99))' 2>&1`)
 
-	// A service of the user on this machine.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -513,7 +499,6 @@ print(s.recv(99))' 2>&1`)
 	fails("the same by the proxy", `curl -sSf -m 5 --noproxy '' http://127.0.0.1:`+port(l))
 	fails("the same by its name", `curl -sSf -m 5 --noproxy '' http://localhost:`+port(l))
 
-	// A socket in the file system that a bot can read, like docker.sock.
 	sock := filepath.Join(r.cfg.DataDir, "bin", "d.sock")
 	if u, err := net.Listen("unix", sock); err == nil {
 		defer u.Close()
@@ -536,13 +521,11 @@ s = socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect("\0`+strings.TrimP
 		works("servers of its own", `cd /tmp; echo mine > f; python3 -m http.server 18080 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; curl -sS -m 5 http://127.0.0.1:18080/f`, "mine")
 	}
 
-	// From one command to the next, without a new session.
 	r.set(domain.BotPermissions{Internet: domain.InternetOff})
 	fails("a site after the internet is off", `curl -sSf -m 5 http://allowed.example/`)
 	works("the brain", `curl -sSf -m 5 http://api.brain.example/`, "host=api.brain.example")
 }
 
-// The door of another bot is not the way out either.
 func TestDoorOfAnother(t *testing.T) {
 	r := newRig(t, only("allowed.example"), inSandbox(t))
 	bob := domain.Bot{ID: domain.NewID(), Handle: "bob", Name: "Bob", ThreadID: domain.NewID(), ApprovalPreset: "balanced", Permissions: only("evil.example")}
@@ -562,7 +545,6 @@ func TestDoorOfAnother(t *testing.T) {
 	}
 }
 
-// A bot without a limit runs as before: with the network of the machine.
 func TestShellWithoutLimit(t *testing.T) {
 	r := newRig(t, domain.BotPermissions{Network: false}, inSandbox(t))
 	if out, err := r.sh(`echo "[$HTTPS_PROXY]"; curl -sS -m 5 http://` + r.cfg.Acorn); err != nil || out != "["+os.Getenv("HTTPS_PROXY")+"]\nthis is acorn" {
@@ -587,4 +569,10 @@ func serve(l net.Listener) {
 func port(l net.Listener) string {
 	_, p, _ := net.SplitHostPort(l.Addr().String())
 	return p
+}
+
+func TestHostsOfAListAreNeverLookedUpByAProxy(t *testing.T) {
+	if transportWithoutProxy(nil).Proxy != nil {
+		t.Error("a proxy looks the name up itself, past the check of the address")
+	}
 }

@@ -71,7 +71,6 @@ func TestPagesOverHTTP(t *testing.T) {
 	h.do("GET", "/api/pages/"+p.ID, nil, 404, nil)
 	h.do("DELETE", "/api/pages/"+p.ID, nil, 404, nil)
 
-	// A deleted bot's pages are gone from the API.
 	h.do("DELETE", "/api/bots/"+o.ID, nil, 204, nil)
 	h.do("GET", "/api/pages", nil, 200, &list)
 	if len(list) != 0 {

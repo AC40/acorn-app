@@ -6,8 +6,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// Pictures of the backup, history and Telegram sheets, which need a click on
-/// a menu in the app.
 @MainActor
 @Suite("Upkeep pictures", .serialized, .pictures)
 struct UpkeepSnapshots {
@@ -49,7 +47,6 @@ struct UpkeepSnapshots {
             }
             func record(_ what: String, _ s: CGSize, @ViewBuilder _ v: () -> some View) async {
                 await Snapshot.record("\(p)-upkeep-\(what)-\(name)", size: s, schemes: theme == .quiet ? .light : .both, look: Look(theme: theme, scale: scale)) {
-                    // As `acornThemed` does at the root.
                     v().environment(app).environment(store).font(TextScale.font(size: 13, weight: nil, design: nil))
                 }
             }

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The fallback of one bot, in its Brain settings: the server's, none, or its own.
 struct BotFallbackGroup: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -39,7 +38,6 @@ struct BotFallbackGroup: View {
     }
 }
 
-/// The fallback of all bots without their own, and what happens at a reset.
 struct TurnSettingsGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var error: AcornError?
@@ -83,12 +81,9 @@ enum FallbackWords {
     static let cost = String(localized: "API key brains are billed per use.")
 }
 
-/// A row with the chosen fallback and a menu to change it.
 private struct FallbackRow<Items: View>: View {
-    /// The brain that takes over now, and a word before it ("Default", "None").
     var brain: Brain?
     var word: String
-    /// What the picker starts on.
     var picks: Brain?
     @ViewBuilder var items: (@escaping () -> Void) -> Items
     var onPick: (Brain) -> Void
@@ -132,13 +127,11 @@ private struct FallbackRow<Items: View>: View {
 }
 
 extension AcornStore {
-    /// "Claude Haiku", "OpenRouter GLM 5".
     func brainName(_ brain: Brain) -> String {
         [sourceName(for: brain), modelName(for: brain)].compactMap { $0 }.joined(separator: " ")
     }
 }
 
-/// Says that another brain stands in, where the bot's brain is shown.
 struct StandInNote: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store

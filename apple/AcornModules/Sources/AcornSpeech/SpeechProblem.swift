@@ -1,19 +1,14 @@
 import Foundation
 
-/// A problem with dictation or reading aloud, in words for the user.
 public enum SpeechProblem: Error, Equatable, Sendable, LocalizedError {
     case microphoneDenied
     case noMicrophone
     case microphoneFailed(String)
-    /// The language has no speech recognition on this device.
     case languageMissing(String)
-    /// The language still has to be downloaded and that failed.
     case downloadFailed(String)
     case recognitionFailed(String)
-    /// Nothing in the text can be read aloud.
     case nothingToRead
     case voiceFailed(String)
-    /// Nobody spoke while the voice was to be learned.
     case nothingHeard
 
     public var errorDescription: String? {
@@ -49,7 +44,6 @@ public enum SpeechProblem: Error, Equatable, Sendable, LocalizedError {
         }
     }
 
-    /// Where the user can fix it.
     public var settingsURL: URL? {
         guard self == .microphoneDenied else { return nil }
         #if os(macOS)

@@ -15,35 +15,31 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"acorn/internal/vault"
 )
 
-// Command is how to start an agent process.
 type Command struct {
 	Path string
 	Args []string
-	// Env is the full environment (see BuildEnv).
-	Env []string
-	Dir string
+	Env  []string
+	Dir  string
 }
 
-// StrippedEnv lists variables Acorn does not pass from its own environment
-// to agent processes.
-var StrippedEnv = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
-	// Acorn's own secrets: the key of the vault and of the call server.
-	"ACORN_MASTER_KEY", "ACORN_LIVEKIT_KEY", "ACORN_LIVEKIT_SECRET"}
+var (
+	acornSecretEnv = []string{vault.EnvMasterKey, "ACORN_LIVEKIT_KEY", "ACORN_LIVEKIT_SECRET"}
+	vendorEnv      = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"}
+)
 
-// BuildEnv returns base (usually os.Environ()) without StrippedEnv, with each
-// map laid over it in order (later wins).
 func BuildEnv(base []string, overlays ...map[string]string) []string {
 	own := slices.DeleteFunc(slices.Clone(base), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(StrippedEnv, k)
+		return slices.Contains(acornSecretEnv, k) || slices.Contains(vendorEnv, k)
 	})
-	return OverlayEnv(own, overlays...)
+	return overlayStrippedEnv(own, overlays...)
 }
 
-// OverlayEnv lays each map over a finished environment in order (later wins).
-func OverlayEnv(base []string, overlays ...map[string]string) []string {
+func overlayStrippedEnv(base []string, overlays ...map[string]string) []string {
 	over := map[string]string{}
 	for _, o := range overlays {
 		maps.Copy(over, o)
@@ -59,17 +55,13 @@ func OverlayEnv(base []string, overlays ...map[string]string) []string {
 	return out
 }
 
-// SessionHandler receives what the agent sends for one session.
 type SessionHandler interface {
-	// OnUpdate is called in order for each session/update.
 	OnUpdate(kind string, raw json.RawMessage)
-	// RequestPermission answers session/request_permission.
 	RequestPermission(ctx context.Context, req RequestPermissionRequest) RequestPermissionResponse
 	FS() *FSPolicy
 	Terminals() *Terminals
 }
 
-// Agent is a running agent process with an initialized connection.
 type Agent struct {
 	cmd    *exec.Cmd
 	conn   *Conn
@@ -80,23 +72,17 @@ type Agent struct {
 	exited  chan struct{}
 	exitErr error
 
-	mu       sync.Mutex
-	sessions map[string]SessionHandler
-	// pendingHandler gets updates for sessions not yet registered (updates
-	// that arrive before the session/new response returns).
+	mu             sync.Mutex
+	sessions       map[string]SessionHandler
 	pendingHandler SessionHandler
 }
 
-// StartOptions tune Start.
 type StartOptions struct {
 	ClientVer string
 }
 
-// initTimeout bounds initialize, which includes the start of the program.
 const initTimeout = 90 * time.Second
 
-// trace is a debug aid: it appends every protocol line of all agents to the
-// file in ACORN_ACP_TRACE (nil without one).
 var trace = sync.OnceValue(func() func(dir string, line []byte) {
 	p := os.Getenv("ACORN_ACP_TRACE")
 	if p == "" {
@@ -108,12 +94,10 @@ var trace = sync.OnceValue(func() func(dir string, line []byte) {
 		return nil
 	}
 	return func(dir string, line []byte) {
-		// One write for each line: agents and directions do not mix in it.
 		_, _ = fmt.Fprintf(f, "%s %s %s\n", time.Now().Format("15:04:05.000"), dir, line)
 	}
 })
 
-// Start spawns the agent and runs initialize.
 func Start(ctx context.Context, c Command, opt StartOptions) (*Agent, error) {
 	cmd := exec.Command(c.Path, c.Args...)
 	cmd.Env = c.Env
@@ -172,8 +156,6 @@ func Start(ctx context.Context, c Command, opt StartOptions) (*Agent, error) {
 	return a, nil
 }
 
-// Call makes a request and turns transport failures into clear errors that
-// include the agent's stderr.
 func (a *Agent) Call(ctx context.Context, method string, params, result any) error {
 	err := a.conn.Call(ctx, method, params, result)
 	if err == nil {
@@ -192,7 +174,6 @@ func (a *Agent) Call(ctx context.Context, method string, params, result any) err
 	return err
 }
 
-// Notify sends a notification.
 func (a *Agent) Notify(method string, params any) error { return a.conn.Notify(method, params) }
 
 func (a *Agent) stderrHint() string {
@@ -203,7 +184,6 @@ func (a *Agent) stderrHint() string {
 	return "; agent output:\n" + t
 }
 
-// deathError describes why the process ended.
 func (a *Agent) deathError() error {
 	select {
 	case <-a.exited:
@@ -222,7 +202,6 @@ func (a *Agent) deathError() error {
 	return &ProcessError{Status: status, Stderr: a.StderrTail(30)}
 }
 
-// ProcessError means the agent process died or closed its output.
 type ProcessError struct {
 	Status string
 	Stderr string
@@ -236,10 +215,8 @@ func (e *ProcessError) Error() string {
 	return s
 }
 
-// Alive reports whether the connection is open.
 func (a *Agent) Alive() bool { return a.conn.Err() == nil }
 
-// StderrTail returns the last n lines of the agent's stderr.
 func (a *Agent) StderrTail(n int) string {
 	s := strings.TrimSpace(StripANSI(a.stderr.String()))
 	lines := strings.Split(s, "\n")
@@ -249,21 +226,18 @@ func (a *Agent) StderrTail(n int) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// Register routes updates and requests of sessionID to h.
 func (a *Agent) Register(sessionID string, h SessionHandler) {
 	a.mu.Lock()
 	a.sessions[sessionID] = h
 	a.mu.Unlock()
 }
 
-// Unregister stops routing a session.
 func (a *Agent) Unregister(sessionID string) {
 	a.mu.Lock()
 	delete(a.sessions, sessionID)
 	a.mu.Unlock()
 }
 
-// SetPending sets the handler for sessions that are being created.
 func (a *Agent) SetPending(h SessionHandler) {
 	a.mu.Lock()
 	a.pendingHandler = h
@@ -279,8 +253,7 @@ func (a *Agent) handler(sessionID string) SessionHandler {
 	return a.pendingHandler
 }
 
-// HandleNotification implements Handler.
-func (a *Agent) HandleNotification(method string, params json.RawMessage) {
+func (a *Agent) HandleNotificationOnReadLoop(method string, params json.RawMessage) {
 	if method != "session/update" {
 		return
 	}
@@ -295,7 +268,6 @@ func (a *Agent) HandleNotification(method string, params json.RawMessage) {
 	}
 }
 
-// HandleRequest implements Handler.
 func (a *Agent) HandleRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	var sid struct {
 		SessionID string `json:"sessionId"`
@@ -375,7 +347,6 @@ func (a *Agent) HandleRequest(ctx context.Context, method string, params json.Ra
 	return nil, &RPCError{Code: CodeMethodNotFound, Message: "method not found: " + method}
 }
 
-// Close stops the agent process (SIGTERM, then SIGKILL after 3s).
 func (a *Agent) Close() error {
 	_ = a.stdin.Close()
 	a.conn.Close()
@@ -399,7 +370,6 @@ func (a *Agent) Close() error {
 	return nil
 }
 
-// ringBuffer keeps the last N bytes written.
 type ringBuffer struct {
 	mu  sync.Mutex
 	max int

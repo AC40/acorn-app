@@ -1,7 +1,6 @@
 import CoreGraphics
 import Testing
 
-/// The rules themselves, on made-up elements.
 @Suite("Accessibility rules")
 struct AccessibilityRulesTests {
     private func button(_ label: String, value: String = "", x: CGFloat = 0, side: CGFloat = 44, enabled: Bool = true, parent: Int = 1) -> SpokenElement {

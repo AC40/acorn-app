@@ -23,7 +23,6 @@ func clock(s string, loc *time.Location) time.Time {
 	return t
 }
 
-// dates writes the events of a range as "02.03 09:00 Title".
 func dates(t *testing.T, loc *time.Location, from, until string, data ...string) string {
 	t.Helper()
 	var out []string
@@ -58,8 +57,6 @@ func want(t *testing.T, got, want string) {
 	}
 }
 
-// weekly is a series on Mondays at 9 with one date left out (the 16th) and
-// one moved (the 23rd, to 13:00). The clocks change on 29 March.
 func weekly(t *testing.T) string {
 	s := Create("w", Change{Title: ptr("Standup"), Notes: ptr("a, b; c\\d\ne"), Alarms: &[]int{10, 0}, Rule: &Rule{Freq: "WEEKLY", Days: []time.Weekday{time.Monday}, Count: 6},
 		When: &When{Start: clock("2026-03-02 09:00", berlin), End: clock("2026-03-02 09:15", berlin), Zone: berlin}}, now)
@@ -93,7 +90,6 @@ func TestCreateAndRead(t *testing.T) {
 			t.Errorf("no %q in\n%s", w, s)
 		}
 	}
-	// A reader that does not know the name of the zone uses the offsets.
 	if z := zoneComp(berlin, clock("2026-07-01 00:00", berlin)).String(); !strings.Contains(z, "BEGIN:DAYLIGHT") || !strings.Contains(z, "BEGIN:STANDARD") {
 		t.Fatal(z)
 	}
@@ -108,7 +104,6 @@ func TestUpdateOneDate(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	want(t, dates(t, berlin, "2026-03-01", "2026-06-01", s), strings.Replace(series, "30.03 09:00 Standup", "30.03 09:00 Long one", 1))
-	// Again: the date has its own entry now.
 	s, _, _ = Update(s, "20260330T070000Z", false, Change{Title: ptr("Short one")}, "", berlin, now)
 	if n := strings.Count(s, "RECURRENCE-ID"); n != 2 || !strings.Contains(s, "Room 1") {
 		t.Fatal(n, s)
@@ -120,7 +115,6 @@ func TestUpdateOneDate(t *testing.T) {
 	}
 }
 
-// The rule of such a series is not understood, so only its first date is known.
 func TestASeriesWithAnUnknownRuleHasNoOtherDate(t *testing.T) {
 	s := strings.Replace(weekly(t), "FREQ=WEEKLY", "FREQ=HOURLY", 1)
 	if _, _, err := Update(s, "20260309T080000Z", false, Change{Title: ptr("x")}, "", berlin, now); err != ErrNoDate {
@@ -132,7 +126,6 @@ func TestASeriesWithAnUnknownRuleHasNoOtherDate(t *testing.T) {
 }
 
 func TestUpdateFuture(t *testing.T) {
-	// The words change from the 9th on; what was left out or moved stays so.
 	old, next, err := Update(weekly(t), "20260309T080000Z", true, Change{Title: ptr("Daily")}, "new", berlin, now)
 	if err != nil {
 		t.Fatal(err)
@@ -142,21 +135,17 @@ func TestUpdateFuture(t *testing.T) {
 	if strings.Contains(next, "UID:w") || strings.Count(next, "UID:new") != 2 || !strings.Contains(next, "COUNT=5") || strings.Contains(old, "COUNT") {
 		t.Fatal(next)
 	}
-	// To Tuesday at ten: the gap and the moved date go along.
 	_, next, err = Update(weekly(t), "20260309T080000Z", true, Change{When: &When{Start: clock("2026-03-10 10:00", berlin), End: clock("2026-03-10 10:30", berlin)}}, "new", berlin, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want(t, dates(t, berlin, "2026-03-01", "2026-06-01", next), "10.03 10:00 Standup | 23.03 13:00 Standup | 31.03 10:00 Standup | 07.04 10:00 Standup")
-	// From a moved date on: its own time stays, the others keep theirs.
 	_, next, _ = Update(weekly(t), "20260323T080000Z", true, Change{Title: ptr("New")}, "new", berlin, now)
 	want(t, dates(t, berlin, "2026-03-01", "2026-06-01", next), "23.03 13:00 New | 30.03 09:00 New | 06.04 09:00 New")
-	// From the first date on there is only one series.
 	s, next, _ := Update(weekly(t), "20260302T080000Z", true, Change{Rule: &Rule{Freq: "DAILY", Count: 2}}, "new", berlin, now)
 	want(t, dates(t, berlin, "2026-03-01", "2026-06-01", s, next), "02.03 09:00 Standup | 03.03 09:00 Standup")
 }
 
-// A series keeps all its dates when it moves, however its rule says the end.
 func TestAMovedSeriesKeepsItsLastDate(t *testing.T) {
 	timed := func(from, to string) *When {
 		return &When{Start: clock(from, berlin), End: clock(to, berlin), Zone: berlin}
@@ -165,10 +154,10 @@ func TestAMovedSeriesKeepsItsLastDate(t *testing.T) {
 		return &When{AllDay: true, Start: clock(from+" 00:00", berlin), End: clock(to+" 00:00", berlin)}
 	}
 	at9 := timed("2026-03-16 09:00", "2026-03-16 09:30")
-	const utc = "DTSTART:20260316T233000Z\r\nDTEND:20260316T234500Z" // the 17th in Berlin
+	const utc = "DTSTART:20260316T233000Z\r\nDTEND:20260316T234500Z"
 	for name, c := range map[string]struct {
 		when  *When
-		start string // instead of the lines of when
+		start string
 		end   string
 		to    *When
 		want  string
@@ -199,7 +188,6 @@ func TestAMovedSeriesKeepsItsLastDate(t *testing.T) {
 		if d := strings.ReplaceAll(dates(t, berlin, "2026-03-01", "2027-03-01", got), " M", ""); d != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", name, d, c.want)
 		}
-		// RFC 5545, 3.3.10: the end has the kind of the start.
 		if _, until, _ := strings.Cut(got, "UNTIL="); strings.Contains(until[:len("20260330T")], "T") == c.to.AllDay {
 			t.Errorf("%s: UNTIL=%s", name, until[:16])
 		}
@@ -233,7 +221,7 @@ func TestUpdateDaysOfMonth(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
-	s, err := Delete(weekly(t), "20260323T080000Z", false, berlin, now) // the moved one
+	s, err := Delete(weekly(t), "20260323T080000Z", false, berlin, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +240,6 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-// An event keeps the zone of the place where it is, and everything that
-// Acorn does not know.
 func TestUpdateKeepsTheRest(t *testing.T) {
 	const in = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-ODD;A=\"b:c\":1\r\nBEGIN:VEVENT\r\nUID:k\r\nDTSTART;TZID=America/New_York:20260310T090000\r\nDURATION:PT45M\r\nSUMMARY:Call\r\n" +
 		"ATTENDEE;PARTSTAT=ACCEPTED;CN=\"Kim, Lee\":mailto:kim@example.com\r\nX-APPLE-TRAVEL;X=1:PT30M\r\nSEQUENCE:4\r\nBEGIN:VALARM\r\nTRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
@@ -303,7 +289,6 @@ func TestTheEndOfARuleHasTheKindOfTheStart(t *testing.T) {
 		"whole days": {&When{AllDay: true, Start: clock("2026-03-02 00:00", berlin), End: clock("2026-03-02 00:00", berlin)}, "UNTIL=20260316\r\n", "02.03-02.03  | 09.03-09.03  | 16.03-16.03 "},
 		"times":      {&When{Start: clock("2026-03-02 22:00", berlin), End: clock("2026-03-02 23:00", berlin), Zone: berlin}, "UNTIL=20260316T225959Z\r\n", "02.03 22:00  | 09.03 22:00  | 16.03 22:00 "},
 	} {
-		// The event does not repeat, and then only its rule changes.
 		s, _, err := Update(Create("r", Change{When: c.when}, now), "", true, weekly, "", berlin, now)
 		if err != nil {
 			t.Fatal(name, err)

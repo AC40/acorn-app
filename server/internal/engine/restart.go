@@ -11,26 +11,20 @@ import (
 	"acorn/internal/threads"
 )
 
-// maxRestartAge is how old the last sign of life of a turn may be for it to
-// go on by itself after a restart. After a longer stop the user may have
-// done the work another way, so the bot asks first.
 const maxRestartAge = 30 * time.Minute
 
-// cutTurn is a turn that the stop of the server cut off.
 type cutTurn struct {
 	turn  domain.Turn
 	bot   domain.Bot
 	group string
 	side  string
-	front bool         // a front session did it (front.go)
-	item  *domain.Item // its input
-	again continuation // the work it took up itself
+	front bool
+	item  *domain.Item
+	again continuation
 	work  workDone
-	last  time.Time // its last sign of life
+	last  time.Time
 }
 
-// cutTurns reads the turns a stop of the server cut off, before anything
-// marks them as ended.
 func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 	again, _ := e.Store.SettingsWithPrefix(ctx, againPrefix)
 	for k := range again {
@@ -45,7 +39,7 @@ func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 	for _, t := range turns {
 		c := cutTurn{turn: t, last: t.StartedAt}
 		if c.bot, err = e.Store.Bot(ctx, t.BotID); err != nil {
-			continue // deleted
+			continue
 		}
 		if t.ThreadID != c.bot.ThreadID {
 			if g, err := e.Store.GroupByThread(ctx, t.ThreadID); err == nil && g.Has(t.BotID) {
@@ -53,7 +47,7 @@ func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 			} else if s, err := e.Store.SideByThread(ctx, t.ThreadID); err == nil {
 				c.side = s.ID
 			} else {
-				continue // background tasks go on in their own way (restoreTasks)
+				continue
 			}
 			c.bot.ThreadID = t.ThreadID
 		}
@@ -80,16 +74,7 @@ func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 	return out
 }
 
-// goOnAfterRestart lets the turns go on that a restart cut off. It does so
-// by itself when that is safe, and else leaves a card with "Continue":
-//
-//   - an action with an effect was running (did the mail go out?), or it is
-//     not known what ran,
-//   - the same work was cut off by a restart before,
-//   - the server was off for long,
-//   - it was a run of a routine, which nobody may want late.
 func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
-	// Work that waited to go on when the server stopped a second time.
 	lost, _ := e.Store.SettingsWithPrefix(ctx, restartPrefix)
 	for k, v := range lost {
 		_ = e.Store.DeleteSetting(ctx, k)
@@ -108,7 +93,6 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 			in.apart = e.apartOf(ctx, c, cut)
 		}
 		if c.turn.Trigger == domain.TurnByTaskResults && in != nil {
-			// restoreTasks wakes the bot with these results again.
 			con := e.restartOf(ctx, c)
 			e.wakesAgain.Store(in.batchID, con)
 			continue
@@ -119,7 +103,6 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 		}
 		in.again = e.restartOf(ctx, c)
 		if n := fronts[c.bot.ID] + 1; c.front && n <= maxFronts {
-			// The chat's own session goes on with its work at the same time.
 			fronts[c.bot.ID] = n
 			e.actorFor(domain.FrontSession(c.bot.ID, n)).enqueue(in)
 			continue
@@ -128,8 +111,6 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 	}
 }
 
-// apartOf lists what the other sessions of the same chat were asked when the
-// server stopped. Each goes on, or waits for "Continue", by itself.
 func (e *Engine) apartOf(ctx context.Context, c cutTurn, cut []cutTurn) []string {
 	var out []string
 	for _, o := range cut {
@@ -147,8 +128,6 @@ func (e *Engine) restartOf(ctx context.Context, c cutTurn) *continuation {
 	con.Why, con.By, con.Item = whyText("", byRestart), byRestart, ""
 	con.claim = restartPrefix + c.turn.ID
 	if err := e.Store.SetSetting(ctx, con.claim, string(domain.MustJSON(con))); err != nil {
-		// It goes on all the same. Only a second restart before it starts
-		// would lose it.
 		e.Log.Error("engine: claim of a turn that goes on", "turn", c.turn.ID, "err", err)
 		con.claim = ""
 	}
@@ -179,13 +158,12 @@ func (e *Engine) safeToGoOn(c cutTurn, in *input) bool {
 		c.turn.Trigger != domain.TurnByRoutine && !isSlashCommand(bot, in)
 }
 
-// cutInput rebuilds the input of a cut turn (nil when it cannot).
 func (e *Engine) cutInput(ctx context.Context, c cutTurn) (*input, func(*input)) {
 	if c.item == nil || c.turn.Trigger == domain.TurnByRoutine {
 		return nil, nil
 	}
 	if c.item.Kind == domain.KindUserMessage && userData(*c.item).Call != "" {
-		return nil, nil // the call is over
+		return nil, nil
 	}
 	in, start, err := e.inputAgain(ctx, domain.Item{}, domain.Recovery{Turns: c.again.Turns})
 	if err != nil {
@@ -194,7 +172,6 @@ func (e *Engine) cutInput(ctx context.Context, c cutTurn) (*input, func(*input))
 	return in, func(in *input) { _ = start(in) }
 }
 
-// offerContinue leaves an error item with "Continue" for a cut turn.
 func (e *Engine) offerContinue(ctx context.Context, c cutTurn) {
 	rec := domain.Recovery{Cause: domain.CauseInterrupted, State: domain.RecoveryOpen, BotID: c.bot.ID, Brain: c.turn.Brain,
 		Source: e.sourceOf(ctx, c.turn.Brain), Turns: c.again.Turns, Ran: len(c.work.ran), Actions: titles(c.work.ran), Unclear: titles(c.work.unclear)}

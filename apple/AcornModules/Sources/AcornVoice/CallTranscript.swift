@@ -1,7 +1,6 @@
 import Foundation
 import LiveKit
 
-/// One line of the conversation.
 public struct VoiceTurn: Identifiable, Sendable, Equatable {
     public enum Role: Sendable, Equatable { case user, bot }
     public let id: String
@@ -15,27 +14,19 @@ public struct VoiceTurn: Identifiable, Sendable, Equatable {
     }
 }
 
-/// What a call shows: who speaks, the words and when the bot answers. It takes
-/// in what the worker reports and touches no room, so tests can check it.
 struct CallTranscript {
     var state: VoiceSession.State = .idle
-    /// More about the state: "Connecting…", or what the bot is doing.
     var statusDetail: String?
-    /// What the user is saying now.
     var partialTranscript = ""
-    /// What the bot is saying now.
     var reply: TranscriptAssembler.Update?
     var turns: [VoiceTurn] = []
     var notice: String?
     var inputMode: VoiceSession.InputMode = .handsFree
-    /// The mode of this call, chosen here or by asking the bot. A new
-    /// connection starts in the one of the settings and gets this one again.
     var chosenMode: VoiceSession.InputMode?
     var inConversation = false
     var nameEachTime = false
     var isTalking = false
 
-    /// A step on the way. The bot may be there before the last one.
     mutating func prepare(_ step: String) {
         if state == .preparing { statusDetail = step }
     }
@@ -56,8 +47,6 @@ struct CallTranscript {
         partialTranscript = ""
     }
 
-    /// The worker is there. It starts in the mode of the settings: the result
-    /// is the mode of this call, which it has to be told.
     mutating func join(_ attributes: [String: String]) -> VoiceSession.InputMode? {
         let chosen = chosenMode
         update(attributes)
@@ -67,12 +56,10 @@ struct CallTranscript {
         return chosen
     }
 
-    /// All attributes of the worker (docs/PROTOCOL.md).
     mutating func update(_ attributes: [String: String]) {
         switch attributes["lk.agent.state"].flatMap(AgentState.init) {
         case .idle, .initializing: state = .preparing
         case .listening:
-            // Back to listening before the last words of the reply came: the user cut it off.
             if state == .speaking || state == .thinking { keepReply(); reply = nil }
             state = .listening
         case .thinking:
@@ -90,7 +77,6 @@ struct CallTranscript {
             chosenMode = mode
         }
         switch state {
-        // The bot can work in the background while the call goes on.
         case .thinking, .listening: statusDetail = text("acorn.activity")
         case .preparing: break
         case .idle, .speaking: statusDetail = nil
@@ -114,8 +100,6 @@ struct CallTranscript {
         if let reply { keep(reply, .bot) }
     }
 
-    /// The last words of a segment can come after it was cut off: they take
-    /// the place of what was there.
     private mutating func keep(_ words: TranscriptAssembler.Update, _ role: VoiceTurn.Role) {
         guard !words.text.isEmpty else { return }
         if let i = turns.lastIndex(where: { $0.id == words.segment && $0.role == role }) {
@@ -126,9 +110,6 @@ struct CallTranscript {
     }
 }
 
-/// Puts LiveKit's transcript streams back together: chunks of one stream
-/// append; a new stream for the same segment replaces the text (interim
-/// results); a new segment from the same speaker starts fresh.
 struct TranscriptAssembler {
     struct Update: Equatable {
         var segment: String

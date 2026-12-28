@@ -1,8 +1,3 @@
-// Package engine runs bots. Each bot has one actor goroutine with an input
-// queue (user messages, bot messages, routine runs, system inputs). The
-// actor runs one turn at a time on a runtime (the bot's brain), maps runtime
-// events to thread items, sends permission requests to the approvals
-// engine, and performs handoffs when the brain changes.
 package engine
 
 import (
@@ -34,17 +29,12 @@ import (
 	"acorn/internal/usage"
 )
 
-// RoutineSink is told when a routine run starts and ends (routines.Service).
 type RoutineSink interface {
-	SetRunItem(ctx context.Context, runID, itemID string)
-	// FinishRun ends a run (see routines.RunResult).
+	SetRunItemLocked(ctx context.Context, runID, itemID string)
 	FinishRun(ctx context.Context, runID string, res routines.RunResult)
-	// RetryRun runs a routine again for a run that failed. prepare gets the id
-	// of the new run before it starts.
-	RetryRun(ctx context.Context, runID string, prepare func(newRunID string)) (domain.RoutineRun, error)
+	RetryRun(ctx context.Context, runID string, beforeEnqueue func(newRunID string)) (domain.RoutineRun, error)
 }
 
-// Deps are the services the engine uses. Log has a default.
 type Deps struct {
 	Store     *store.Store
 	Bus       events.Publisher
@@ -57,66 +47,34 @@ type Deps struct {
 	Skills    *skills.Library
 	Usage     UsageRecorder
 	Notify    *notify.Service
-	// Sites keeps bots to the websites the user chose (sites.go).
-	Sites SiteGate
-	// Spending knows the user's spending limits (spending.go).
-	Spending Spending
-	// LimitNote tells a bot what its programs may take ("" = nothing to say).
+	Sites     SiteGate
+	Spending  Spending
 	LimitNote func(ctx context.Context, botID string) string
 	Log       *slog.Logger
 }
 
-// UsageRecorder stores the token use of turns and summaries (usage.Service).
 type UsageRecorder interface {
 	Record(ctx context.Context, ev usage.Event)
 }
 
-// Config tunes the engine.
 type Config struct {
-	// Factories make the brains. Earlier ones win.
-	Factories []runtime.Factory
-	// BaseURL is how agent processes reach this server (MCP endpoints).
-	BaseURL string
-	// CancelGrace is how long a cancelled turn may take to stop before its
-	// context is cancelled.
-	CancelGrace time.Duration
-	// TasksRunning is how many background tasks work at the same time.
-	TasksRunning int
-	// FreeAfter is how long a turn in a chat may take before another session
-	// of the bot answers the user (front.go). Below 0: never.
-	FreeAfter time.Duration
-	// Now returns the current time (tests).
-	Now func() time.Time
-	// BinDir is a folder put first on every bot's PATH (holds the acorn
-	// helper CLI). Optional.
-	BinDir string
-	// Sandbox returns the wrap function for a bot whose folder is botDir
-	// (nil = no sandbox). Optional.
-	Sandbox func(botDir string) runtime.WrapFunc
-	// Extensions add to the tool guide of a bot (see Extension). Optional.
-	Extensions []Extension
-	// Kept is the feature that keeps routines of its own. Optional.
-	Kept Kept
-	// ResumeDelay is how long after a limit starts again its work goes on;
-	// ResumeStart how long after the start of the server waiting work does.
+	Factories                []runtime.Factory
+	BaseURL                  string
+	CancelGrace              time.Duration
+	TasksRunning             int
+	FreeAfter                time.Duration
+	Now                      func() time.Time
+	BinDir                   string
+	Sandbox                  func(botDir string) runtime.WrapFunc
+	Extensions               []Extension
+	Kept                     Kept
 	ResumeDelay, ResumeStart time.Duration
-	// LimitReset asks when the used-up limit of a brain starts again (nil =
-	// not known). Optional; the brain's own answer comes first.
-	LimitReset func(ctx context.Context, b runtime.Brain) *time.Time
-	// BrainReady says whether the user has set a brain up (the agent is
-	// installed and signed in, the provider has a key). Optional.
-	BrainReady func(ctx context.Context, b runtime.Brain) bool
-	// BrainVersion names the installed version of an agent. When it changes,
-	// a live session is opened again before its next turn. Optional.
-	BrainVersion func(b runtime.Brain) string
-	// SourceName names an agent ("acp") or provider ("api") the engine does
-	// not know by itself. Optional.
-	SourceName func(ctx context.Context, kind runtime.BrainKind, id string) string
-	// ReviewDir is the empty folder the safety check runs in.
-	ReviewDir string
-	// SmallBrain picks a small, fast model of the same agent or provider
-	// for the safety check and for suggestions. nil = the brain itself.
-	SmallBrain func(ctx context.Context, b runtime.Brain) runtime.Brain
+	LimitReset               func(ctx context.Context, b runtime.Brain) *time.Time
+	BrainReady               func(ctx context.Context, b runtime.Brain) bool
+	BrainVersion             func(b runtime.Brain) string
+	SourceName               func(ctx context.Context, kind runtime.BrainKind, id string) string
+	ReviewDir                string
+	SmallBrain               func(ctx context.Context, b runtime.Brain) runtime.Brain
 }
 
 func (c *Config) defaults() {
@@ -136,51 +94,44 @@ func (c *Config) defaults() {
 		c.FreeAfter = 20 * time.Second
 	}
 	if c.Now == nil {
-		// In milliseconds, as the database keeps it: an event made from memory must
-		// not look newer than the next one read from there.
 		c.Now = domain.Now
 	}
 	c.BaseURL = strings.TrimRight(c.BaseURL, "/")
 }
 
-// Engine owns the bot actors.
 type Engine struct {
 	Deps
 	cfg      Config
 	evidence *evidence.Finder
 
-	mu      sync.Mutex
-	actors  map[domain.Session]*actor
-	groups  map[string]*groupRunner
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	pairs   pairGuard
-	suggest suggester
-	// restored are the routine runs Start put back into the queues; written
-	// only there.
-	restored map[string]bool
+	mu       sync.Mutex
+	actors   map[domain.Session]*actor
+	groups   map[string]*groupRunner
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	pairs    pairGuard
+	suggest  suggester
+	restored sync.Map
 	besideMu sync.Mutex
-	besideN  int // turns running beside chats
+	besideN  int
 	newsMu   sync.Mutex
 	tasks    taskBoard
 	siteAsks siteAsks
 
-	// Work that goes on after an error or a restart (recovery.go).
 	resumeMu   sync.Mutex
-	resuming   map[string]*input // by error item: waits for its turn
+	resuming   map[string]*input
 	resumeWake chan struct{}
-	runsAgain  sync.Map // routine run id -> *continuation
-	wakesAgain sync.Map // batch id -> *continuation
-	lostRuns   sync.Map // ids of routine runs: lost, and the card says so
+	runsAgain  sync.Map
+	wakesAgain sync.Map
+	lostRuns   sync.Map
 	contexts   contextStore
-	sideMu     sync.Mutex // side chats: opened, written to, moved and closed one at a time
-	askMu      sync.Mutex // AskAgain
+	sideMu     sync.Mutex
+	askMu      sync.Mutex
 	reviews    reviewPool
-	newTools   sync.Map // names of agent tools Acorn does not know, once in the log
+	newTools   sync.Map
 }
 
-// Errors.
 var (
 	ErrNoRuntime = errors.New("no installed brain can run this bot")
 	ErrNotQueued = errors.New("the message is not waiting in the queue")
@@ -189,7 +140,6 @@ var (
 	ErrSelf      = errors.New("a bot cannot message itself")
 )
 
-// New returns an engine and puts it into ref. Call Start before use.
 func New(ref *Ref, d Deps, cfg Config) *Engine {
 	cfg.defaults()
 	deps.Check("engine", d, "Log")
@@ -217,12 +167,9 @@ func (e *Engine) factoryFor(b runtime.Brain) runtime.Factory {
 	return nil
 }
 
-// CanRun reports whether a factory supports the brain.
 func (e *Engine) CanRun(b runtime.Brain) bool { return e.factoryFor(b) != nil }
 
-// Start recovers state left by a previous run and starts accepting inputs.
 func (e *Engine) Start(ctx context.Context) error {
-	e.restored = map[string]bool{}
 	now := e.cfg.Now()
 	s := e.Store
 	cut := e.cutTurns(ctx)
@@ -245,7 +192,7 @@ func (e *Engine) Start(ctx context.Context) error {
 			}
 		}
 	}
-	e.goOnAfterRestart(ctx, cut) // before what waited behind these turns
+	e.goOnAfterRestart(ctx, cut)
 	e.restoreRounds(ctx)
 	if err := e.restoreQueues(ctx); err != nil {
 		return err
@@ -257,9 +204,6 @@ func (e *Engine) Start(ctx context.Context) error {
 	return nil
 }
 
-// restoreQueues re-enqueues messages that were waiting when the server
-// stopped, also routine runs that had not begun: what started them (a mail,
-// a webhook, the time of day) does not come again.
 func (e *Engine) restoreQueues(ctx context.Context) error {
 	byBot := map[string][]*input{}
 	var bots []string
@@ -281,12 +225,12 @@ func (e *Engine) restoreQueues(ctx context.Context) error {
 				e.actorFor(p.session("")).enqueue(in)
 			}
 			if p.bot == nil {
-				continue // what waits for a task starts with it (restoreTasks)
+				continue
 			}
 			bot := *p.bot
 			if it.Kind == domain.KindRoutineRun {
 				if in, ok = e.waitingRunFromItem(ctx, it); ok {
-					e.restored[in.runID] = true
+					e.restored.Store(in.runID, true)
 				}
 			}
 			if !ok {
@@ -314,8 +258,6 @@ func (e *Engine) restoreQueues(ctx context.Context) error {
 	return nil
 }
 
-// waitingRunFromItem makes the input of a routine run that had not begun. It
-// is false when the run ended, or the routine is gone or off.
 func (e *Engine) waitingRunFromItem(ctx context.Context, it domain.Item) (*input, bool) {
 	var d domain.RoutineRunData
 	if json.Unmarshal(it.Data, &d) != nil {
@@ -334,8 +276,10 @@ func (e *Engine) waitingRunFromItem(ctx context.Context, it domain.Item) (*input
 	return in, true
 }
 
-// RunRestored implements routines.Enqueuer.
-func (e *Engine) RunRestored(runID string) bool { return e.restored[runID] }
+func (e *Engine) RunRestored(runID string) bool {
+	_, ok := e.restored.Load(runID)
+	return ok
+}
 
 func routineInput(it domain.Item, r domain.Routine, run domain.RoutineRun, d domain.RoutineRunData) *input {
 	text := domain.Deref(it.Text)
@@ -346,19 +290,18 @@ func routineInput(it domain.Item, r domain.Routine, run domain.RoutineRun, d dom
 		runTrigger: d.Trigger, scheduledFor: d.ScheduledFor}
 }
 
-// Stop cancels running turns, closes runtimes and waits for the actors. The
-// next Start goes on with the turns (restart.go) and with what is sent to the
-// engine from now on: it waits in the store.
 func (e *Engine) Stop() {
 	defer e.closeReviewers()
-	e.mu.Lock() // whoever holds it can count on wg until it lets go
-	e.cancel()
-	e.mu.Unlock()
+	e.refuseNewWork()
 	e.wg.Wait()
 }
 
-// spawn runs f on a goroutine that Stop waits for. It is false when the engine
-// has stopped: then f does not run.
+func (e *Engine) refuseNewWork() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cancel()
+}
+
 func (e *Engine) spawn(f func()) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -369,8 +312,6 @@ func (e *Engine) spawn(f func()) bool {
 	return true
 }
 
-// whileRunning ends the context of a question that a request asks a brain
-// beside the turns, with ErrStopped as its cause, when the engine stops.
 func (e *Engine) whileRunning(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	// AfterFunc calls on a goroutine of its own, also for a stop that is over:
@@ -383,8 +324,6 @@ func (e *Engine) whileRunning(ctx context.Context) (context.Context, context.Can
 	return ctx, func() { off(); cancel(nil) }
 }
 
-// actorFor returns the actor of a session, and starts it when there is none.
-// After Stop it is one that has ended already and takes nothing.
 func (e *Engine) actorFor(s domain.Session) *actor {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -408,33 +347,29 @@ func (e *Engine) existingActor(s domain.Session) *actor {
 	return e.actors[s]
 }
 
-// --- public operations ---
-
-// MessageInput is a user message.
 type MessageInput struct {
-	Text        string
-	Attachments []domain.AttachmentRef
-	Voice       bool
-	ClientID    string
-	Mentions    []domain.Mention
-	// ReplyTo is the id of the message this one answers ("" = none).
-	ReplyTo string
-	// ReplyQuote is the part of that message the user selected ("" = all of it).
-	ReplyQuote string
-	// Quotes are more quoted passages, each with a comment.
-	Quotes []QuoteInput
-	// Source marks a message that came in through a channel (Telegram,
-	// email). Nil for messages typed in an Acorn app.
-	Source *domain.MessageSource
-	// Prepared and Others: see domain.UserMessageData.
-	Prepared bool
-	Others   string
-	// Hold keeps the message for the chat's own session: it is about to be
-	// steered or sent now (ReleaseMessage ends it).
-	Hold bool
+	Text            string
+	Attachments     []domain.AttachmentRef
+	Voice           bool
+	ClientID        string
+	Mentions        []domain.Mention
+	ReplyTo         string
+	ReplyQuote      string
+	Quotes          []QuoteInput
+	Source          *domain.MessageSource
+	NotTypedByUser  bool
+	WordsOfOthersIn string
+	Hold            bool
 }
 
-// SendUserMessage adds a user message to a bot's thread and queues it.
+func (e *Engine) WordsOfPage(ctx context.Context, p domain.Page, m MessageInput) MessageInput {
+	m.NotTypedByUser = true
+	if since, ok := e.Approvals.ReadOutside(ctx, p.BotID); ok && !p.UpdatedAt.Before(since) {
+		m.WordsOfOthersIn = "Page “" + p.Title + "”"
+	}
+	return m
+}
+
 func (e *Engine) SendUserMessage(ctx context.Context, botID string, m MessageInput) (domain.Item, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -445,13 +380,12 @@ func (e *Engine) SendUserMessage(ctx context.Context, botID string, m MessageInp
 		return it, err
 	}
 	if m.Source == nil {
-		_ = e.Store.MarkRead(ctx, bot.ThreadID, it.Seq) // the user saw everything before writing
+		_ = e.Store.MarkRead(ctx, bot.ThreadID, it.Seq)
 	}
 	e.actorFor(domain.ChatSession(bot.ID)).enqueue(&input{kind: domain.TurnByUser, message: msg, hold: m.Hold})
 	return it, nil
 }
 
-// Cancel stops the running turn of a bot, and what it answers beside it.
 func (e *Engine) Cancel(ctx context.Context, botID string) bool {
 	stopped := false
 	_, actors := e.chatSessions(botID)
@@ -461,7 +395,6 @@ func (e *Engine) Cancel(ctx context.Context, botID string) bool {
 	return stopped
 }
 
-// RemoveQueued removes a waiting message from the queue of a session.
 func (e *Engine) RemoveQueued(ctx context.Context, s domain.Session, itemID string) error {
 	a := e.queueActor(s, itemID)
 	if a == nil || !a.removeQueued(itemID) {
@@ -479,8 +412,6 @@ func (e *Engine) RemoveQueued(ctx context.Context, s domain.Session, itemID stri
 	return nil
 }
 
-// SwitchBrain changes a bot's brain. The handoff happens before the next
-// turn (right away when the bot is idle).
 func (e *Engine) SwitchBrain(ctx context.Context, botID string, brain runtime.Brain) (domain.Bot, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -508,7 +439,6 @@ func (e *Engine) SwitchBrain(ctx context.Context, botID string, brain runtime.Br
 	return bot, err
 }
 
-// BotRemoved stops a deleted bot's actor and cancels its approvals.
 func (e *Engine) BotRemoved(ctx context.Context, botID string) {
 	e.mu.Lock()
 	var stop []*actor
@@ -531,7 +461,6 @@ func (e *Engine) BotRemoved(ctx context.Context, botID string) {
 	e.forgetSession(ctx, botID)
 }
 
-// StatusOf returns the live status of a bot.
 func (e *Engine) StatusOf(bot domain.Bot) domain.BotStatus {
 	st := e.withFronts(bot.ID, e.chatStatus(bot))
 	st.Beside = e.besideRuns(bot.ID)
@@ -554,7 +483,6 @@ func (e *Engine) chatStatus(bot domain.Bot) domain.BotStatus {
 	return domain.BotStatus{State: domain.StateIdle}
 }
 
-// Decorate fills live fields (status) of bots for API responses.
 func (e *Engine) Decorate(bots ...*domain.Bot) {
 	for _, b := range bots {
 		b.Status = e.StatusOf(*b)
@@ -563,7 +491,6 @@ func (e *Engine) Decorate(bots ...*domain.Bot) {
 	}
 }
 
-// EnqueueRoutine implements routines.Enqueuer.
 func (e *Engine) EnqueueRoutine(ctx context.Context, r domain.Routine, run domain.RoutineRun) error {
 	bot, err := e.Store.Bot(ctx, r.BotID)
 	if err != nil {
@@ -577,24 +504,25 @@ func (e *Engine) EnqueueRoutine(ctx context.Context, r domain.Routine, run domai
 	if err := e.Writer.Create(ctx, &it); err != nil {
 		return err
 	}
-	e.Routines.SetRunItem(ctx, run.ID, it.ID)
+	e.Routines.SetRunItemLocked(ctx, run.ID, it.ID)
 	session := domain.ChatSession(bot.ID)
 	if beside {
 		session = domain.RoutineSession(bot.ID, r.ID)
 	}
 	in := routineInput(it, r, run, data)
-	if c, ok := e.runsAgain.LoadAndDelete(run.ID); ok {
-		// Called inside resume, which holds resumeMu.
-		in.again = c.(*continuation)
-		e.resuming[in.again.Item] = in
-		e.saveState(ctx, runAgainPrefix+run.ID, in.again)
+	if again, ok := e.runsAgain.LoadAndDelete(run.ID); ok {
+		e.takeUpRunLocked(ctx, in, again.(*continuation))
 	}
 	e.actorFor(session).enqueue(in)
 	return nil
 }
 
-// StopRoutineRun implements routines.Enqueuer: it cancels the turn of a
-// routine run, or takes a waiting run out of the queue.
+func (e *Engine) takeUpRunLocked(ctx context.Context, in *input, again *continuation) {
+	in.again = again
+	e.resuming[again.Item] = in
+	e.saveState(ctx, runAgainPrefix+in.runID, again)
+}
+
 func (e *Engine) StopRoutineRun(ctx context.Context, botID, runID string) bool {
 	if runID == "" {
 		return false
@@ -633,8 +561,6 @@ func (e *Engine) StopRoutineRun(ctx context.Context, botID, runID string) bool {
 	return true
 }
 
-// PostRoutineNote implements routines.Enqueuer: a short info line in the
-// bot's thread (not news, it does not move the bot up).
 func (e *Engine) PostRoutineNote(ctx context.Context, botID, code, text string) error {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -645,8 +571,6 @@ func (e *Engine) PostRoutineNote(ctx context.Context, botID, code, text string) 
 	return e.Writer.Create(ctx, &it)
 }
 
-// RunLost implements routines.Enqueuer. A run that has its card with
-// "Continue" already gets no second line that says the same.
 func (e *Engine) RunLost(ctx context.Context, botID, runID, text string) error {
 	if _, hasCard := e.lostRuns.LoadAndDelete(runID); hasCard {
 		return nil
@@ -654,7 +578,6 @@ func (e *Engine) RunLost(ctx context.Context, botID, runID, text string) error {
 	return e.PostRoutineNote(ctx, botID, "routine_lost", text)
 }
 
-// SendSystem queues a system input (e.g. "a file arrived") for a bot.
 func (e *Engine) SendSystem(ctx context.Context, botID, text string) error {
 	if _, err := e.Store.Bot(ctx, botID); err != nil {
 		return err
@@ -663,7 +586,6 @@ func (e *Engine) SendSystem(ctx context.Context, botID, text string) error {
 	return nil
 }
 
-// CurrentTrigger reports the kind of input a session works on.
 func (e *Engine) CurrentTrigger(s domain.Session) domain.TurnTrigger {
 	if a := e.existingActor(s); a != nil {
 		if in := a.currentInput(); in != nil {
@@ -673,7 +595,6 @@ func (e *Engine) CurrentTrigger(s domain.Session) domain.TurnTrigger {
 	return ""
 }
 
-// CurrentTurn returns the running turn id of a session ("" when idle).
 func (e *Engine) CurrentTurn(s domain.Session) string {
 	if a := e.existingActor(s); a != nil {
 		return a.currentTurnID()
@@ -681,7 +602,6 @@ func (e *Engine) CurrentTurn(s domain.Session) string {
 	return ""
 }
 
-// TurnOver is closed when a turn of a session does not run (any more).
 func (e *Engine) TurnOver(s domain.Session, turnID string) <-chan struct{} {
 	if a := e.existingActor(s); a != nil {
 		a.mu.Lock()
@@ -695,9 +615,6 @@ func (e *Engine) TurnOver(s domain.Session, turnID string) <-chan struct{} {
 	return over
 }
 
-// CurrentInputItem returns the item of the input a session works on
-// (the user's message, the bot message or the routine marker), "" when
-// idle or for a system notice.
 func (e *Engine) CurrentInputItem(s domain.Session) string {
 	if a := e.existingActor(s); a != nil {
 		if in := a.currentInput(); in != nil {
@@ -707,7 +624,6 @@ func (e *Engine) CurrentInputItem(s domain.Session) string {
 	return ""
 }
 
-// ApprovalChanged shows a request where its bot works.
 func (e *Engine) ApprovalChanged(r domain.ApprovalRequest) {
 	p, err := e.placeOf(context.Background(), r.ThreadID)
 	if err != nil {
@@ -731,7 +647,6 @@ func (e *Engine) ApprovalChanged(r domain.ApprovalRequest) {
 	a.approvalChanged(r.ID, r.State == domain.ApprovalPending, r.Kind == approvals.KindQuestion)
 }
 
-// BrainLabel names a brain for people, e.g. "claude-acp (claude-opus-5-5)".
 func BrainLabel(b runtime.Brain) string {
 	name := b.AgentID
 	if b.Kind == runtime.BrainAPI {

@@ -10,8 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Mailboxes that triggers read before the mail accounts came move over with
-// their id and password, and the triggers go on.
 func TestMigrationMovesMailboxes(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "acorn.db")
@@ -39,7 +37,7 @@ func TestMigrationMovesMailboxes(t *testing.T) {
 	}
 	s.Close()
 
-	for range 2 { // the second start changes nothing
+	for range 2 {
 		s, err := Open(ctx, path, seal)
 		if err != nil {
 			t.Fatal(err)
@@ -59,7 +57,6 @@ func TestMigrationMovesMailboxes(t *testing.T) {
 		if v, err := s.MailSecret(ctx, "m1"); err != nil || string(v) != "abcdefghijklmnop" {
 			t.Fatalf("%q %v", v, err)
 		}
-		// Triggers and older apps see the same three accounts as before.
 		ev, err := s.EventAccounts(ctx)
 		if err != nil || len(ev) != 3 || ev[0].ID != "m1" || ev[0].Source != "email" || ev[0].Name != "anna@home.test" || ev[2].Source != "github" {
 			t.Fatalf("%+v %v", ev, err)

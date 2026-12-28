@@ -23,7 +23,6 @@ func (f *fixture) must(t *testing.T, err error) {
 	}
 }
 
-// feature turns Routines off or on, as the settings do.
 func (f *fixture) feature(t *testing.T, on bool) {
 	t.Helper()
 	_, err := features.Set(context.Background(), f.st, f.svc.bus, map[string]bool{features.Routines: on}, func(string, bool) {
@@ -40,17 +39,14 @@ func (f *fixture) enable(t *testing.T, id string, on bool) {
 	f.must(t, err)
 }
 
-// A one-time run whose time passed while its routine rested never comes late,
-// whatever kept the routine from running and whatever else can start it.
 func TestAOneTimeRunIsOverAfterATimeAway(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	daily := domain.Trigger{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 86400}}
 	for away, c := range map[string]struct {
-		missed string
-		leave  func(t *testing.T, f *fixture, id string)
-		back   func(t *testing.T, f *fixture, id string)
-		// A user who turns on a routine finds it on, also when nothing is left to run.
+		missed  string
+		leave   func(t *testing.T, f *fixture, id string)
+		back    func(t *testing.T, f *fixture, id string)
 		staysOn bool
 	}{
 		"the server was off, skip":         {missed: domain.MissedSkip},
@@ -114,8 +110,6 @@ func TestAQuickUndoOfADeleteKeepsTheRunOfThatMinute(t *testing.T) {
 	}
 }
 
-// A one-time run for a moment that has just passed starts at once. That is
-// what "now" in an app comes to.
 func TestANewOneTimeRunForAPassedMomentStarts(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -127,7 +121,6 @@ func TestANewOneTimeRunForAPassedMomentStarts(t *testing.T) {
 	}
 }
 
-// Another name must not cost the run that is due.
 func TestAnEditKeepsADueRun(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -141,8 +134,6 @@ func TestAnEditKeepsADueRun(t *testing.T) {
 	}
 }
 
-// The server paused the trigger and says why. Turning things off and on is no
-// repair: the reason stays until the user resumes the trigger.
 func TestAPausedEventTriggerKeepsItsReason(t *testing.T) {
 	t.Parallel()
 	for name, offAndOn := range map[string]func(t *testing.T, w *world, id string){
@@ -165,8 +156,6 @@ func TestAPausedEventTriggerKeepsItsReason(t *testing.T) {
 	}
 }
 
-// What a watch and an app remember is as old as the backup: nothing that
-// happened between the backup and now is news.
 func TestAfterABackupWatchesAndEventsStartFromNow(t *testing.T) {
 	t.Parallel()
 	w, ctx := newWorld(t), context.Background()

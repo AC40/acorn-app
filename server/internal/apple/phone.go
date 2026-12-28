@@ -42,7 +42,6 @@ func (s *Service) locationTools() []tools.Tool {
 		})}
 }
 
-// healthMetrics with their units, in the order they are shown.
 var healthMetrics = []string{"steps", "distance_km", "flights", "active_kcal", "exercise_min", "stand_hours", "sleep_hours",
 	"resting_heart_rate", "heart_rate", "heart_rate_variability_ms", "weight_kg", "workouts"}
 

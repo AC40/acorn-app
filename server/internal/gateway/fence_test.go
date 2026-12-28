@@ -25,14 +25,11 @@ func TestResultsAreFenced(t *testing.T) {
 	if len(res.Content) != 1 {
 		t.Fatal("the result itself was changed")
 	}
-	// A watch compares the plain text with the last one.
 	if got := s.fence(context.WithValue(context.Background(), noWaitKey{}, true), ApprovalInput{}, res); len(got.Content) != 1 {
 		t.Fatal("a watch got a fence")
 	}
 }
 
-// The words of a server reach the bot only inside the fence, also when they
-// come as an error of a call or of the start.
 func TestErrorTextIsFenced(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -66,7 +63,6 @@ func TestErrorTextIsFenced(t *testing.T) {
 	}
 }
 
-// Some servers answer with structured content only.
 func TestStructuredContentIsFenced(t *testing.T) {
 	s := &Service{hooks: Hooks{FromOutside: func(context.Context, ApprovalInput) (string, string) { return "BEGIN", "END" }}}
 	got := s.fence(context.Background(), ApprovalInput{}, &mcp.CallToolResult{StructuredContent: map[string]any{"mail": "hello"}})

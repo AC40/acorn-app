@@ -10,8 +10,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// hooked is a scripted model that runs a hook during each call (before it
-// answers), as if the user did something while the model was working.
 type hooked struct {
 	scripted
 	during func(call int)
@@ -50,7 +48,6 @@ func TestSteerGoesInWithToolResults(t *testing.T) {
 	if len(p.seen) != 2 {
 		t.Fatalf("calls: %d", len(p.seen))
 	}
-	// The second call sees the tool result and the steer in one user message.
 	last := p.seen[1][len(p.seen[1])-1]
 	if last.Role != "user" || len(last.Parts) != 2 || last.Parts[0].Type != "tool_result" || last.Parts[1].Text != "STEER: use blue" {
 		t.Fatalf("last message: %+v", last)
@@ -79,7 +76,6 @@ func TestSteerAfterFinalAnswerContinuesTurn(t *testing.T) {
 	}
 }
 
-// A steer the stopped turn did not reach is in the history of the next one.
 func TestSteerKeptWhenTurnStops(t *testing.T) {
 	p := &hooked{scripted: scripted{replies: []ChatResponse{say("half an answer"), say("ok")}}}
 	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p})

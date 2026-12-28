@@ -13,21 +13,12 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// A bot of the Grok marketplace has a public page
-// (grok.com/marketplace/bots/<name>). It shows what the bot is for, what it
-// knows, the names of its playbooks and apps, and its jobs. That is not the
-// whole bot: the steps of a playbook are not on the page. So this is an
-// estimate, and the review says so.
-
-// grokPage is what such a page shows.
 type grokPage struct {
-	name, about, author string
-	knows               []string
-	// Two texts each: the name and what the page says about it.
+	name, about, author   string
+	knows                 []string
 	playbooks, jobs, apps [][2]string
 }
 
-// The parts of the page, by the id of their heading.
 const (
 	grokKnows     = "knows"
 	grokPlaybooks = "skills"
@@ -44,7 +35,6 @@ func fromGrok(page []byte, link string) (contents, error) {
 	c.Bot.Name = g.name
 	c.Bot.Role = firstSentence(g.about)
 	c.Bot.Instructions = g.about
-	// A bot there has a computer in the cloud. Here that is asked for.
 	c.Bot.Permissions = permissions{Shell: true, Network: true}
 	c.memories = g.knows
 	if len(g.playbooks) > 0 {
@@ -85,8 +75,6 @@ func fromGrok(page []byte, link string) (contents, error) {
 	return c, nil
 }
 
-// fromGrokShare reads the page of a shared bot. It names the bot and says
-// what it is for; the rest opens only in the app of Grok.
 func fromGrokShare(page []byte, link string) (contents, error) {
 	g, ok := readGrokShare(page)
 	if !ok {
@@ -101,15 +89,12 @@ func fromGrokShare(page []byte, link string) (contents, error) {
 	return c, nil
 }
 
-// grokShared is the data of a shared bot, as its page brings it for the
-// browser.
 type grokShared struct {
 	Name   string `json:"botName"`
 	About  string `json:"description"`
 	Author string `json:"sharerName"`
 }
 
-// flightShared finds that data: the object around the first "botName".
 func flightShared(flight string) (grokShared, bool) {
 	at := strings.Index(flight, `"botName":`)
 	for i := at; i >= 0 && i > at-4000; i-- {
@@ -131,7 +116,6 @@ func readGrokShare(page []byte) (grokPage, bool) {
 		return g, false
 	}
 	var short, flight string
-	// What the page shows: the name, "by <first name>", what it is for.
 	var under []string
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
@@ -168,8 +152,6 @@ func readGrokShare(page []byte) (grokPage, bool) {
 	if len(under) > 0 {
 		g.about = under[0]
 	}
-	// The data has the whole name of the maker, and the text uncut. It counts
-	// only when it is that of the bot the page shows.
 	if d, ok := flightShared(flight); ok && (g.name == "" || strings.TrimSpace(d.Name) == g.name) {
 		g.name = strings.TrimSpace(d.Name)
 		if a := strings.TrimSpace(d.Author); a != "" {
@@ -188,7 +170,6 @@ func readGrokShare(page []byte) (grokPage, bool) {
 // grokCron reads "Cron 44 8 * * 1-5 (weekdays 8:44 local). Scans …".
 var grokCron = regexp.MustCompile(`(?is)^\s*cron:?\s+((?:[\d*/,\-A-Za-z?]+\s+){4}[\d*/,\-A-Za-z?]+)\s*(?:\([^)]*\))?[.:;,]?\s*(.*)$`)
 
-// firstSentence is the start of a text, for the line under a name.
 func firstSentence(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if i := strings.Index(s, ". "); i >= 10 && i < 199 {
@@ -264,8 +245,6 @@ func readGrokPage(page []byte) (grokPage, bool) {
 		g.name, _, _ = strings.Cut(title, " · ")
 		g.name = strings.TrimSpace(g.name)
 	}
-	// The page shows the first few things the bot knows; all of them are in
-	// the data that it brings for its "Show all" button.
 	if all := flightNotes(flight); len(all) > 0 && len(all) >= len(g.knows) {
 		g.knows = all
 	}
@@ -282,7 +261,6 @@ func attr(n *html.Node, key string) string {
 	return ""
 }
 
-// textOf is what an element says, on one line.
 func textOf(n *html.Node) string {
 	var b strings.Builder
 	var walk func(*html.Node)
@@ -301,7 +279,6 @@ func textOf(n *html.Node) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// paragraphs are the texts of the <p> elements in a list entry.
 func paragraphs(n *html.Node, out *[]string) {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.DataAtom == atom.P {
@@ -316,7 +293,6 @@ func paragraphs(n *html.Node, out *[]string) {
 
 var flightPush = regexp.MustCompile(`(?s)^\s*self\.__next_f\.push\((\[.*\])\)\s*;?\s*$`)
 
-// flightText is the text that one script of the page hands to its framework.
 func flightText(script string) string {
 	m := flightPush.FindStringSubmatch(script)
 	if m == nil {
@@ -330,7 +306,6 @@ func flightText(script string) string {
 	return text
 }
 
-// flightNotes is the list after "notes": in that text.
 func flightNotes(flight string) []string {
 	const key = `"notes":`
 	i := strings.Index(flight, key)
@@ -345,10 +320,9 @@ func flightNotes(flight string) []string {
 		if !flightRef.MatchString(n) {
 			continue
 		}
-		// A long text stands in a row of its own, and "$62" points to it.
 		text, ok := flightRow(flight, n[1:])
 		if !ok {
-			return nil // better the few that show than a list with holes
+			return nil
 		}
 		notes[i] = text
 	}

@@ -16,31 +16,22 @@ import (
 	"acorn/internal/domain"
 )
 
-// Root is a folder the API can browse.
 type Root struct {
-	Dir string
-	// shared is the folder that links inside Dir may lead into ("" = none).
+	Dir    string
 	shared string
 }
 
-// BotRoot is the root of a bot's home; its shared link may be followed.
 func (m *Manager) BotRoot(handle string) Root {
 	return Root{Dir: m.HomeDir(handle), shared: m.SharedDir()}
 }
 
-// SharedRoot is the shared folder.
 func (m *Manager) SharedRoot() Root { return Root{Dir: m.SharedDir()} }
 
-// folders are the open folders of a Root, its own one first. Everything is
-// read and written through them: the bot owns these files and can put a link
-// in the place of a file at any moment, also between a check and the use. An
-// os.Root never follows a link that leads out.
 type folders []*os.Root
 
-// place is a file or folder, after the links on the way to it were followed.
 type place struct {
 	in  *os.Root
-	rel string // "." is the folder itself
+	rel string
 }
 
 func (r Root) open() (folders, error) {
@@ -70,9 +61,6 @@ func (in folders) Close() {
 	}
 }
 
-// find follows the links of a slash path below the first folder. What does
-// not exist yet has the place where it would be made. A path that leaves the
-// folders gives ErrOutside.
 func (in folders) find(p string) (place, error) {
 	probe, rest := filepath.Join(in[0].Name(), filepath.FromSlash(path.Clean("/"+p))), ""
 	for {
@@ -94,7 +82,6 @@ func (in folders) find(p string) (place, error) {
 	}
 }
 
-// child is where an entry of a folder is; p is its slash path.
 func (in folders) child(dir place, e os.DirEntry, p string) (place, error) {
 	if e.Type()&fs.ModeSymlink != 0 {
 		return in.find(p)
@@ -132,7 +119,6 @@ func (p place) readDir() ([]os.DirEntry, error) {
 	return des, err
 }
 
-// save writes a file whole or not at all. One that is there keeps its mode.
 func (p place) save(src io.Reader) error {
 	mode, old := os.FileMode(0o644), false
 	if fi, err := p.stat(); err == nil {
@@ -143,7 +129,7 @@ func (p place) save(src io.Reader) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = p.in.Remove(tmp) }() // gone after the rename
+	defer func() { _ = p.in.Remove(tmp) }()
 	_, err = io.Copy(f, src)
 	if err == nil && old {
 		err = f.Chmod(mode) // whatever the umask took away
@@ -162,9 +148,6 @@ func within(p, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// Resolve maps a slash path inside root to a real path, refusing anything
-// that leaves the root (by ".." or by links that point elsewhere). The path
-// is for showing: what is there can be another file a moment later.
 func (r Root) Resolve(p string) (string, error) {
 	in, err := r.open()
 	if err != nil {
@@ -178,7 +161,6 @@ func (r Root) Resolve(p string) (string, error) {
 	return at.path(), nil
 }
 
-// List lists a folder.
 func (r Root) List(p string) ([]domain.FileEntry, error) {
 	in, err := r.open()
 	if err != nil {
@@ -202,7 +184,7 @@ func (r Root) List(p string) ([]domain.FileEntry, error) {
 		if err == nil {
 			fi, err = at.stat()
 		} else if errors.Is(err, ErrOutside) {
-			fi, err = de.Info() // the link itself, so that it can be deleted
+			fi, err = de.Info()
 		}
 		if err != nil {
 			continue
@@ -221,8 +203,6 @@ func (r Root) List(p string) ([]domain.FileEntry, error) {
 	return out, nil
 }
 
-// entry describes what is at a slash path. A link has its own name and all
-// else of its target.
 func entry(p string, fi os.FileInfo) domain.FileEntry {
 	e := domain.FileEntry{Name: path.Base(p), Path: p, IsDir: fi.IsDir(), ModifiedAt: fi.ModTime().UTC()}
 	if fi.IsDir() {
@@ -234,7 +214,6 @@ func entry(p string, fi os.FileInfo) domain.FileEntry {
 	return e
 }
 
-// Open opens a file for reading.
 func (r Root) Open(p string) (*os.File, os.FileInfo, error) {
 	in, err := r.open()
 	if err != nil {
@@ -256,7 +235,6 @@ func (r Root) Open(p string) (*os.File, os.FileInfo, error) {
 	return f, fi, nil
 }
 
-// Write writes a file atomically, creating folders as needed.
 func (r Root) Write(p string, src io.Reader) (domain.FileEntry, error) {
 	in, err := r.open()
 	if err != nil {
@@ -283,8 +261,6 @@ func (r Root) Write(p string, src io.Reader) (domain.FileEntry, error) {
 	return entry(path.Clean("/"+p), fi), nil
 }
 
-// Delete removes a file or folder (recursively), or a link but not its
-// target. The root itself and the shared link cannot be removed.
 func (r Root) Delete(p string) error {
 	clean := path.Clean("/" + p)
 	if clean == "/" {

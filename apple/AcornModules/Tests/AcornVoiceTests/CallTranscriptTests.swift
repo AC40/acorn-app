@@ -34,7 +34,6 @@ struct CallTranscriptTests {
         bot(&c, "You have two things this")
         c.update(worker("listening"))
         #expect(c.turns.map(\.text) == ["You have two things this"] && c.reply == nil)
-        // What was really spoken comes late, and is shorter.
         bot(&c, "You have two", isFinal: true)
         #expect(c.turns.map(\.text) == ["You have two"] && c.reply == nil)
         c.update(worker("speaking"))
@@ -52,18 +51,14 @@ struct CallTranscriptTests {
 
     @Test func theModeOfThisCallWinsOverTheSettings() {
         var c = CallTranscript()
-        // Nothing chosen: the settings decide, and nobody has to be told.
         #expect(c.join(worker("listening", ["acorn.mode": "name_only"])) == nil)
         #expect(c.inputMode == .nameOnly)
-        // Chosen before the worker was there.
         c = CallTranscript()
         c.choose(.pushToTalk)
         #expect(c.join(worker("listening", ["acorn.mode": "hands_free"])) == .pushToTalk)
         #expect(c.inputMode == .pushToTalk)
-        // Later the bot was asked to change it.
         c.update(worker("listening", ["acorn.mode": "name_only"]))
         #expect(c.inputMode == .nameOnly)
-        // Not while the user holds the button.
         c.isTalking = true
         c.update(worker("listening", ["acorn.mode": "hands_free"]))
         #expect(c.inputMode == .nameOnly)

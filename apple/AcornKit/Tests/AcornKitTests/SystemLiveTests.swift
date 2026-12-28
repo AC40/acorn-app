@@ -4,8 +4,6 @@ import Testing
 
 private let env = ProcessInfo.processInfo.environment
 
-/// The share sheet, Siri and the widgets against a real server and a real bot:
-/// `ACORN_LIVE_URL` and `ACORN_LIVE_TOKEN_FILE` of `tools/testserver.sh`.
 @Suite("System features, live", .serialized, .enabled(if: env["ACORN_LIVE_URL"] != nil))
 struct SystemLiveTests {
     let account: ServerAccount
@@ -23,7 +21,6 @@ struct SystemLiveTests {
         let chat = try await bot(), box = ShareOutbox(space: space), stage = try box.stage()
         let word = "walnut\(Int.random(in: 1000...9999))"
         let small = try stage.add(Data("The secret word is \(word).".utf8), name: "Word.txt", mimeType: "text/plain")
-        // 60 MB of zeros, as large as a film.
         let big = FileManager.default.temporaryDirectory.appendingPathComponent("Film \(UUID().uuidString.prefix(4)).bin")
         FileManager.default.createFile(atPath: big.path, contents: nil)
         let h = try FileHandle(forWritingTo: big)

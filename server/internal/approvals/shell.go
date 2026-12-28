@@ -5,40 +5,20 @@ import (
 	"unicode"
 )
 
-// shellLine is a line of bash, read once for everybody who judges it.
 type shellLine struct {
-	// parts are the simple commands between ;, &, &&, |, |&, || and the ends of
-	// lines, as they are written, without comments. Rules are compared with them.
-	parts []string
-	// commands are the words of each command, without redirections. What stands in
-	// parentheses is a command of its own.
+	parts    []string
 	commands [][]shellWord
-	// unsafe: an allow rule must not cover the line. It has a command
-	// substitution ($( ), backticks, <( ), >( )), a subshell or parentheses, a
-	// here-document, a redirection that writes a file (anything but /dev/null;
-	// >&N, N>&M and >&- only duplicate or close descriptors), an unclosed quote,
-	// or a ${…} with quotes or other expansions in it. When the reader is unsure,
-	// it says unsafe.
-	unsafe bool
+	unsafe   bool
 }
 
-// shellWord is a word of a command as the program gets it.
 type shellWord struct {
-	text string
-	// complex: a part of it is only known when the shell runs (${x:-…}, $'…',
-	// $((…))). A plain $NAME is not: it stands in text as it is written.
-	complex bool
-	// splits: it can become several words of any kind: braces, or a variable
-	// without quotes.
-	splits bool
-	// glob: it becomes the names of the files that fit. fixed: they all start
-	// with the letters in front of the first sign, so that none is an option.
-	glob, fixed bool
-	// variable: it starts with a variable. holds: there is one in it.
+	text            string
+	complex         bool
+	splits          bool
+	glob, fixed     bool
 	variable, holds bool
 }
 
-// anything: the word can become an option.
 func (w shellWord) anything() bool {
 	return w.complex || w.splits || w.variable || w.glob && !w.fixed || w.holds && strings.HasPrefix(w.text, "-")
 }
@@ -51,8 +31,6 @@ func texts(words []shellWord) []string {
 	return out
 }
 
-// readShell reads a line the way bash does: with single, double and ANSI-C
-// ($'…') quotes, backslashes and comments.
 func readShell(line string) shellLine {
 	r := shellReader{rs: []rune(line), out: shellLine{unsafe: oddSigns(line)}}
 	for r.i < len(r.rs) {
@@ -75,18 +53,16 @@ type shellReader struct {
 	i   int
 	out shellLine
 
-	part  strings.Builder // the part so far, as it is written
-	words []shellWord     // of the command so far
-	redir redirection     // it waits for its target
+	part  strings.Builder
+	words []shellWord
+	redir redirection
 
-	// The word so far. from is where it starts in part.
 	in, quoted, brace bool
 	from              int
 	word              shellWord
 	text              strings.Builder
 }
 
-// at is the sign n places further on, 0 behind the end.
 func (r *shellReader) at(n int) rune {
 	if r.i+n < len(r.rs) {
 		return r.rs[r.i+n]
@@ -94,7 +70,6 @@ func (r *shellReader) at(n int) rune {
 	return 0
 }
 
-// take goes on by n signs, which belong to the part.
 func (r *shellReader) take(n int) {
 	for ; n > 0 && r.i < len(r.rs); n-- {
 		r.part.WriteRune(r.rs[r.i])
@@ -104,7 +79,7 @@ func (r *shellReader) take(n int) {
 
 func (r *shellReader) next() {
 	switch c, n := r.at(0), r.at(1); {
-	case c == '\\' && n == '\n': // the word goes on in the next line
+	case c == '\\' && n == '\n':
 		r.take(2)
 	case c == ' ', c == '\t':
 		r.endWord()
@@ -120,7 +95,7 @@ func (r *shellReader) next() {
 		if n == c || c == '|' && n == '&' {
 			r.i++
 		}
-	case c == '(', c == ')': // subshells, substitutions, functions, arrays
+	case c == '(', c == ')':
 		r.out.unsafe = true
 		r.endCommand()
 		r.redir = redirNone
@@ -137,7 +112,6 @@ func (r *shellReader) next() {
 	}
 }
 
-// letter reads a sign, or a text in quotes, that belongs to a word.
 func (r *shellReader) letter(c, n rune) {
 	switch c {
 	case '\\':
@@ -179,7 +153,6 @@ func (r *shellReader) letter(c, n rune) {
 	}
 }
 
-// keep puts the next sign into the word as it is.
 func (r *shellReader) keep() {
 	if r.i < len(r.rs) {
 		r.text.WriteRune(r.rs[r.i])
@@ -187,9 +160,6 @@ func (r *shellReader) keep() {
 	}
 }
 
-// quote reads up to the next single quote. escape is the sign that takes the
-// next one along: a backslash in $'…', and none in '…', where the closing quote
-// itself stands for it.
 func (r *shellReader) quote(escape rune) {
 	r.quoted = true
 	for r.i < len(r.rs) {
@@ -232,7 +202,6 @@ func (r *shellReader) doubleQuote() {
 	r.out.unsafe = true
 }
 
-// nameSign: the sign can stand behind a $ and belong to it.
 func nameSign(r rune) bool {
 	return nameLetter(r) || strings.ContainsRune("?!#*@$-", r)
 }
@@ -241,10 +210,7 @@ func nameLetter(r rune) bool {
 	return r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
 }
 
-// dollar notes what the expansion that starts here means for the word.
 func (r *shellReader) dollar(inQuotes bool) {
-	// The home folder is one word that starts with a slash, and so is the
-	// current folder in quotes. (Setting one of them is not harmless.)
 	rest := r.rs[r.i+1 : min(len(r.rs), r.i+7)]
 	is := func(name string) bool {
 		if strings.HasPrefix(string(rest), "{"+name+"}") {
@@ -281,11 +247,11 @@ func (r *shellReader) dollar(inQuotes bool) {
 
 func (r *shellReader) redirect() {
 	if r.in && !r.quoted && r.redir == redirNone && strings.Trim(r.text.String(), "0123456789") == "" {
-		r.dropWord() // the number of a stream
+		r.dropWord()
 	}
 	r.endWord()
 	if r.redir != redirNone {
-		r.out.unsafe = true // two operators in a row
+		r.out.unsafe = true
 	}
 	c := r.at(0)
 	r.take(1)
@@ -294,12 +260,12 @@ func (r *shellReader) redirect() {
 		switch r.at(0) {
 		case '<':
 			r.take(1)
-			if r.at(0) == '<' { // here-string: a word follows
+			if r.at(0) == '<' {
 				r.take(1)
 			} else {
-				r.out.unsafe = true // here-document: its lines are not commands
+				r.out.unsafe = true
 			}
-		case '>': // opens the file for writing, too
+		case '>':
 			r.take(1)
 			r.redir = redirWrite
 		case '&':
@@ -309,7 +275,7 @@ func (r *shellReader) redirect() {
 		return
 	}
 	r.redir = redirWrite
-	if c == '&' { // &> and &>>
+	if c == '&' {
 		r.take(1)
 		if r.at(0) == '>' {
 			r.take(1)
@@ -342,7 +308,7 @@ func (r *shellReader) endWord() {
 	} else {
 		w := r.word
 		w.text = r.text.String()
-		if w.text == "[" { // the program
+		if w.text == "[" {
 			w.glob = false
 		}
 		w.splits = w.splits || r.brace && (strings.Contains(w.text, ",") || strings.Contains(w.text, ".."))
@@ -362,7 +328,7 @@ func (r *shellReader) endCommand() {
 func (r *shellReader) endPart() {
 	r.endCommand()
 	if r.redir != redirNone {
-		r.out.unsafe = true // redirection without a target
+		r.out.unsafe = true
 		r.redir = redirNone
 	}
 	if p := strings.TrimSpace(r.part.String()); p != "" {
@@ -380,13 +346,9 @@ const (
 	redirDup
 )
 
-// safeRedirTarget reports whether a redirection to a word, as it is written,
-// is harmless: reads, /dev/null, and descriptor duplication (>&2, 2>&1, >&-,
-// 2>&1-).
 func safeRedirTarget(r redirection, w string) bool {
 	switch r {
 	case redirRead:
-		// Bash opens a connection for /dev/tcp/host/port.
 		return !strings.ContainsAny(w, "$`{*?[") && !bashSocket.MatchString(noQuotes.Replace(w))
 	case redirWrite:
 		return w == "/dev/null"

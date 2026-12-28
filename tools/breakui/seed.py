@@ -22,8 +22,6 @@ NOW = datetime.now(timezone.utc)
 R = random.Random(7)
 MIN, HOUR, DAY = 60, 3600, 86400
 
-
-# --- the server ---------------------------------------------------------------
 def api(method, path, body=None, raw=None, ctype="application/json", ok=True):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api{path}", data=data, method=method,
@@ -55,8 +53,6 @@ def iso(ago=0.0):
 def put(table, **row):
     db.execute(f"INSERT INTO {table} ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
 
-
-# --- files --------------------------------------------------------------------
 def png(w, h, pixel):
     rows = b"".join(b"\0" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
@@ -67,7 +63,7 @@ def photo(w, h):
     return png(w, h, lambda x, y: (90 + 120 * x // w, 130 + 90 * y // h, 160 - 60 * x // w, 255))
 
 
-def logo_on_clear():  # a dark logo on nothing: invisible on a dark page
+def logo_on_clear():
     return png(320, 120, lambda x, y: (20, 20, 24, 255) if (x // 24) % 2 and 30 < y < 90 else (0, 0, 0, 0))
 
 
@@ -86,8 +82,6 @@ def write(path, blob=b"x\n", ago=0.0):
     if ago:
         os.utime(full, (NOW.timestamp() - ago,) * 2)
 
-
-# --- words --------------------------------------------------------------------
 LONG_MAIL = "bartholomew.fitzgerald@northwind-industries-holdings.example.com"
 LONG_URL = "https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved&assignee=aleksandra.wisniewska-kowalczyk"
 UUID = "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f"
@@ -102,8 +96,6 @@ LONGBRAIN = {"kind": "api", "provider": "openrouter", "model": "nousresearch/her
 PERM = {"manageBots": False, "useComputer": False, "shell": True, "network": True, "messageBots": True}
 overlay = {}
 
-
-# --- bots ---------------------------------------------------------------------
 class Bot:
     def __init__(self, name, role="", instructions="", brain=CLAUDE, preset="balanced", handle=None, perms=None, ago=0, **more):
         body = {"name": name, "role": role, "instructions": instructions, "brain": brain, "approvalPreset": preset, "permissions": {**PERM, **(perms or {})}, **more}
@@ -255,7 +247,6 @@ def meeting(bot, title, state="done", ago=HOUR, minutes=42.0, people=(), source=
         m["audio"] = {"bytes": int(minutes * 480000), "contentType": "audio/mp4"}
     if state in ("scheduled", "joining", "waiting", "cancelled"):
         m.pop("startedAt")
-    # Without bookkeeping of a joiner nothing on the server follows this call.
     put("meetings", id=mid, bot_id=bot.id, state=state, begin_at=ms(ago), data=J(m), work=J({"told": True}), rev=len(segments), created_at=ms(ago + 60), updated_at=ms(ago))
     for i, (who, at, dur, text) in enumerate(segments):
         put("meeting_segments", id=new("seg_"), meeting_id=mid, key=f"k{i}", speaker_id=who, start_ms=int(at * 1000), end_ms=int((at + dur) * 1000), text=text, final=1, rev=i + 1)

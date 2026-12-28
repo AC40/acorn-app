@@ -1,8 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// Shows when the live connection is down, with a reconnect button. It stays
-/// while the app tries again: the page under it must not jump at each try.
 struct ConnectionBanner: View {
     var state: StreamState
     var reconnect: () -> Void
@@ -23,8 +21,6 @@ struct ConnectionBanner: View {
         }
     }
 
-    /// What VoiceOver says when the connection changes: once that it is gone, once that it is back.
-    /// The app's root says it: an iPhone has a banner on each page of a stack.
     static func announcement(from old: StreamState, to new: StreamState) -> Announcement? {
         if message(old) != nil, new == .connected { return Announcement(String(localized: "Connected again")) }
         guard message(old) == nil || new == .unauthorized, let now = message(new) else { return nil }
@@ -32,8 +28,6 @@ struct ConnectionBanner: View {
     }
 
     var body: some View {
-        // Opens in place: a fade alone drew the banner over the content
-        // while the content was still moving down.
         if let message = Self.message(state) { banner(message).transition(.reveal) }
     }
 
@@ -52,10 +46,15 @@ struct ConnectionBanner: View {
         }
     }
 
+    #if os(macOS)
+    private static let tintedEdges: Edge.Set = .horizontal
+    #else
+    private static let tintedEdges: Edge.Set = .all
+    #endif
+
     private func banner(_ message: Message) -> some View {
         HStack(spacing: Space.s) {
             Image(systemName: message.icon).foregroundStyle(AcornColor.amber)
-            // One line where it fits, else two: a phone broke the words apart.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.s) { words(message) }.lineLimit(1)
                 VStack(alignment: .leading, spacing: 1) { words(message) }
@@ -66,7 +65,7 @@ struct ConnectionBanner: View {
             }
         }
         .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-        .background(AcornColor.amber.opacity(0.10))
+        .background(AcornColor.amber.opacity(0.10), ignoresSafeAreaEdges: Self.tintedEdges)
         .overlay(alignment: .bottom) { Rectangle().fill(AcornColor.amber.opacity(0.25)).frame(height: 1) }
         .accessibilityElement(children: .combine)
     }

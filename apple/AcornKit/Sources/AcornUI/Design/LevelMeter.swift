@@ -1,12 +1,7 @@
 import AcornKit
 import SwiftUI
 
-/// How loud a recording is: five bars for the microphone, five for the others.
-///
-/// It asks for the levels itself and moves layers. SwiftUI hears nothing of
-/// it: ten changes a second would lay out the whole window ten times.
 struct LevelMeter: LayerView {
-    /// 1: the microphone. 2: the others as well.
     var shows: Int
     var levels: () -> RecordingLevels
 
@@ -46,7 +41,6 @@ struct LevelMeter: LayerView {
             CATransaction.setAnimationDuration(0.1)
             if Motion.reduced { CATransaction.setDisableActions(true) }
             for (i, b) in bars.enumerated() {
-                // Raised at the low end: quiet speech should be seen as well.
                 let level = pow(CGFloat(min(1, max(0, i < 5 ? l.me : l.others))), 0.7)
                 let high = max(3, bounds.height * level * Self.shape[i % 5])
                 b.bounds = CGRect(x: 0, y: 0, width: 3, height: high)
@@ -58,12 +52,10 @@ struct LevelMeter: LayerView {
 
     func update(_ host: Host) {
         host.levels = levels
-        // A refresh starts the timer again: only for another number of bars.
         if host.shows != shows { host.shows = shows; host.refresh() }
     }
 }
 
-/// A dot with a ring that grows and fades: something is recorded now.
 struct PulsingDot: View {
     var color: Color
     var size: CGFloat = 8

@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"acorn/internal/domain"
@@ -13,8 +16,6 @@ type otherKey struct{ *DevSealer }
 
 func (o otherKey) Open([]byte) ([]byte, error) { return nil, os.ErrInvalid }
 
-// One value of each kind that is stored sealed: a restore with the wrong key
-// must notice each of them.
 func TestCheckSealedKnowsEverySealedValue(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
@@ -63,8 +64,6 @@ func TestCheckSealedKnowsEverySealedValue(t *testing.T) {
 	}
 }
 
-// The live database and its backup must be the same file, whatever the name
-// of the data folder is.
 func TestDatabaseInAFolderWithSpecialCharacters(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "a#b?c%41 ü")
@@ -88,5 +87,41 @@ func TestDatabaseInAFolderWithSpecialCharacters(t *testing.T) {
 	var mode string
 	if err := s.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("journal mode %q %v", mode, err)
+	}
+}
+
+func TestEverySealedColumnIsCheckedAfterARestore(t *testing.T) {
+	s := openTest(t)
+	got, err := list(t.Context(), s.db, scanText, `SELECT m.name || '.' || c.name FROM sqlite_schema m JOIN pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND m.name NOT LIKE '%\_fts%' ESCAPE '\' AND (c.type = 'BLOB' OR c.name LIKE '%sealed') ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, c := range sealedColumns {
+		want = append(want, c[0]+"."+c[1])
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the database seals %v, and sealedColumns has %v", got, want)
+	}
+}
+
+func TestDevSealerIsOnlyInTests(t *testing.T) {
+	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		if strings.HasSuffix(filepath.Dir(path), "test") || path == filepath.Join("..", "..", "internal", "store", "devsealer.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if strings.Contains(string(b), "DevSealer") {
+			t.Errorf("%s uses the key that everybody can read in the source", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

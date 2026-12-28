@@ -24,8 +24,6 @@ type pageUpdateArgs struct {
 	Content *string      `json:"content"`
 }
 
-// pageTools let a bot keep pages. Writing asks only with the careful preset
-// or a rule: every earlier version of a page can be restored.
 func (p *Provider) pageTools() []tools.Tool {
 	type nameArgs struct {
 		Name    string `json:"name"`

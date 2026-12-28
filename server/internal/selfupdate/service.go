@@ -22,10 +22,8 @@ import (
 	"acorn/internal/store"
 )
 
-// whenIdleKey keeps the wish "update when no bot works" over a restart.
 const whenIdleKey = "update:when_idle"
 
-// Codes of problems that mean something to Tick.
 const (
 	codeUnreachable = "unreachable"
 	codeUpToDate    = "up_to_date"
@@ -36,58 +34,46 @@ func problem(code, message, hint string) error {
 	return &runtime.Problem{Code: code, Message: message, Hint: hint, Status: http.StatusConflict}
 }
 
-// Status is what the app shows.
 type Status struct {
-	Version string `json:"version"`
-	// Latest is the newest version, when somebody looked.
+	Version   string     `json:"version"`
 	Latest    string     `json:"latest,omitempty"`
 	Newer     bool       `json:"newer"`
 	CheckedAt *time.Time `json:"checkedAt"`
 
 	Way
-	// Auto: new versions are installed at night without being asked.
-	Auto bool `json:"auto"`
-	// Nightlies: new versions include the nightly ones.
+	Auto      bool `json:"auto"`
 	Nightlies bool `json:"nightlies"`
 
-	// Busy is what an update would interrupt, in words.
 	Busy []string `json:"busy"`
 
 	Progress
 	At *time.Time `json:"at"`
 }
 
-// Options are what the service needs.
 type Options struct {
 	Store   *store.Store
 	DataDir string
 	Version string
 	Source  release.Source
 	Log     *slog.Logger
-	// Way is how this server runs.
-	Way func() Way
-	// Busy names what works now.
-	Busy func(ctx context.Context) ([]string, error)
-	// Tell leaves a note in the inbox.
-	Tell func(ctx context.Context, title, body string)
-	// Launch starts "acorn update". Default: a process outside of this service.
-	Launch func(w Way, dataDir string) error
+	Way     func() Way
+	Busy    func(ctx context.Context) ([]string, error)
+	Tell    func(ctx context.Context, title, body string)
+	Launch  func(w Way, dataDir string) error
 }
 
-// Service updates the server.
 type Service struct {
 	Options
 	mu      sync.Mutex
 	latest  string
 	checked time.Time
-	quiet   int // how often in a row nothing worked
+	quiet   int
 
-	now      func() time.Time // tests have their own
-	nextLook time.Time        // for a new version, without being asked
-	nextTry  time.Time        // of an update without being asked
+	now      func() time.Time
+	nextLook time.Time
+	nextTry  time.Time
 }
 
-// New makes the service.
 func New(o Options) *Service {
 	deps.Check("selfupdate", o, "Log", "Launch")
 	if o.Log == nil {
@@ -102,7 +88,6 @@ func New(o Options) *Service {
 
 func (s *Service) path() string { return ReportPath(s.DataDir) }
 
-// report reads the last report and ends one that nobody works on.
 func (s *Service) report() Report {
 	r := ReadReport(s.path())
 	if r.brokeOff(domain.Now()) {
@@ -114,8 +99,6 @@ func (s *Service) report() Report {
 	return r
 }
 
-// busy names what an update would interrupt. When nobody can say, that counts
-// as work: a restart at the wrong moment does more harm than a wait.
 func (s *Service) busy(ctx context.Context) []string {
 	b, err := s.Busy(ctx)
 	if err != nil {
@@ -125,7 +108,6 @@ func (s *Service) busy(ctx context.Context) []string {
 	return b
 }
 
-// Status is where things stand.
 func (s *Service) Status(ctx context.Context) Status {
 	r := s.report()
 	st := Status{Version: s.Version, Way: s.Way(), Auto: s.Auto(ctx), Nightlies: s.Nightlies(ctx), Busy: s.busy(ctx), Progress: r.Progress}
@@ -151,7 +133,6 @@ func (s *Service) Status(ctx context.Context) Status {
 	return st
 }
 
-// Check looks for a new version.
 func (s *Service) Check(ctx context.Context) error {
 	nightlies := s.Nightlies(ctx)
 	r, err := s.Source.Latest(ctx, nightlies)
@@ -164,7 +145,7 @@ func (s *Service) Check(ctx context.Context) error {
 		return problem(codeUnreachable, "The server cannot look for new versions right now.", "It needs the internet for that. Try again later.")
 	}
 	if nightlies != s.Nightlies(ctx) {
-		return s.Check(ctx) // the choice changed on the way
+		return s.Check(ctx)
 	}
 	s.mu.Lock()
 	s.latest, s.checked = r.Version, s.now()
@@ -180,7 +161,6 @@ func (s *Service) waits(ctx context.Context) bool {
 	return v != ""
 }
 
-// Start updates now, or as soon as nothing works any more.
 func (s *Service) Start(ctx context.Context, whenIdle bool) error {
 	w := s.Way()
 	if !w.Can {
@@ -204,8 +184,6 @@ func (s *Service) Start(ctx context.Context, whenIdle bool) error {
 	return s.begin(ctx, latest, whenIdle)
 }
 
-// Cancel forgets the wish to update later, or the result of the last update.
-// An update that runs goes on: to stop it halfway would do harm.
 func (s *Service) Cancel(ctx context.Context) error {
 	if s.report().State == Running {
 		return problem(codeRunning, "An update that has started cannot be stopped.", "It takes a minute or two. If it fails, the version from before comes back.")
@@ -236,19 +214,16 @@ func (s *Service) begin(ctx context.Context, to string, whenIdle bool) error {
 	if err := s.Launch(s.Way(), s.DataDir); err != nil {
 		s.Log.Error("update: start", "err", err)
 		r.State, r.Step, r.Message = Failed, "", "The update could not start: "+err.Error()
-		r.Told = true // by the answer
+		r.Told = true
 		_ = r.Write(s.path())
 		return problem("not_possible", r.Message, "Run this on the server: acorn update")
 	}
 	return nil
 }
 
-// Run starts an update that waits or that nobody has to ask for, and tells the user how one ended that
-// nobody watched.
 func (s *Service) Run(ctx context.Context) {
 	s.afterTimer(ctx)
 	if w := s.Way(); w.AutoBefore {
-		// The choice from the installation, now where the app can change it.
 		if v, err := s.Store.Setting(ctx, autoKey); err == nil && v == "" {
 			if err := KeepAuto(ctx, s.Store, true); err != nil {
 				s.Log.Error("update: keep the choice of the installation", "err", err)
@@ -265,7 +240,6 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Tick is one look of Run.
 func (s *Service) Tick(ctx context.Context) {
 	r := s.report()
 	if r.WhenIdle && !r.Told && (r.State == Done || r.State == Failed) {
@@ -292,7 +266,6 @@ func (s *Service) Tick(ctx context.Context) {
 		}
 		return
 	}
-	// Between two steps of a bot nothing works for a moment.
 	if len(s.busy(ctx)) > 0 {
 		s.quiet = 0
 	} else {
@@ -313,29 +286,26 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 }
 
-// notStarted ends the wish for an update that cannot start, and says so: the
-// user chose to wait and looks at something else.
 func (s *Service) notStarted(ctx context.Context, err error) {
 	note := "The server could not start it. Its log says why."
 	var p *runtime.Problem
 	if errors.As(err, &p) {
 		if p.Code == codeUnreachable {
-			return // the next look tries again
+			return
 		}
 		note = p.Error()
 	}
 	s.Log.Warn("update: start when idle", "err", err)
 	if err := s.Store.DeleteSetting(ctx, whenIdleKey); err != nil {
 		s.Log.Error("update: forget the wish to update", "err", err)
-		return // it is still there, so the next look comes here again
+		return
 	}
 	if p != nil && (p.Code == codeUpToDate || p.Code == codeRunning) {
-		return // the user has what he wanted
+		return
 	}
 	s.Tell(ctx, "The update did not work", note)
 }
 
-// launch starts "acorn update" so that it does not end with this service.
 func launch(w Way, dataDir string) error {
 	args := []string{w.Program, "update", "--data", dataDir, "--service", w.Service, "--report", ReportPath(dataDir)}
 	if w.Service == MacService {
@@ -368,8 +338,6 @@ func launch(w Way, dataDir string) error {
 	return nil
 }
 
-// environmentFile has the settings of this server in the form of systemd
-// (systemd.exec(5), EnvironmentFile).
 func environmentFile(environ []string) []byte {
 	var out bytes.Buffer
 	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`)

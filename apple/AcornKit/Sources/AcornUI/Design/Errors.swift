@@ -2,7 +2,6 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// Shows an error the way the server wrote it: message, then hint.
 struct ErrorMessageView: View {
     var error: AcornError
     var retry: (() -> Void)?
@@ -42,10 +41,8 @@ struct ErrorMessageView: View {
     }
 }
 
-/// A transient banner for background errors (auto-dismisses).
 struct ErrorToast: View {
     var error: AcornError?
-    /// It was closed, or its time is over.
     var clear: () -> Void
 
     init(_ error: AcornError?, clear: @escaping () -> Void) {
@@ -70,12 +67,9 @@ struct ErrorToast: View {
             .frame(maxWidth: 460)
             .acornFloating(in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             .padding(Space.m)
-            // Comes down 8 points. `.move(edge: .top)` moved it by its whole
-            // height, over the toolbar.
             .transition(.toastFromTop)
             .task(id: e) {
                 Speak.now(e)
-                // Another error took its place, or the view is gone: not ours to clear.
                 guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
                 clear()
             }

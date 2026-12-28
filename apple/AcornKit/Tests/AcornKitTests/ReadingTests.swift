@@ -75,7 +75,6 @@ struct InlineChartTests {
         #expect(quoted.labels == ["Smith, J"])
     }
 
-    /// Years over the columns are names, not the first row of numbers.
     @Test func yearsAsHeader() throws {
         let c = try #require(InlineChart("Quarter,2025,2026\nQ1,14,18\nQ2,2010,21"))
         #expect(c.axis == "Quarter" && c.labels == ["Q1", "Q2"])
@@ -94,7 +93,6 @@ struct InlineChartTests {
         #expect(InlineChart("A, nan\nB, inf") == nil)
     }
 
-    /// A pie of negative parts or two series is drawn as bars.
     @Test func pieNeedsParts() {
         #expect(InlineChart("type: pie\nA, 1\nB, 2")?.kind == .pie)
         #expect(InlineChart("type: pie\nA, 1\nB, -2")?.kind == .bar)
@@ -125,7 +123,6 @@ struct MathTextTests {
         #expect(MathText.block(one[...], from: 0)?.next == 1)
         let more = ["\\[", "a", "b", "\\]"]
         #expect(MathText.block(more[...], from: 0)?.tex == "a\nb")
-        // Still being written, or in a sentence: no block.
         #expect(MathText.block(["$$", "a"][...], from: 0) == nil)
         #expect(MathText.block(["$$a$$ is it"][...], from: 0) == nil)
     }
@@ -164,7 +161,6 @@ struct StarterTests {
         #expect(Starters.prompts(name: "W", role: "Travel planner")[0].contains("trip"))
         #expect(Starters.prompts(name: "K", role: "Software developer")[0].contains("project"))
         #expect(Starters.prompts(name: "X", role: "").count == 3)
-        // "ui" is a word, not a part of "build".
         #expect(Starters.prompts(name: "X", role: "Builds things") == Starters.prompts(name: "X", role: ""))
         for role in ["Writer and cook", "Data analyst", "Coach", "家庭"] { #expect(Set(Starters.prompts(name: "", role: role)).count == 3) }
     }
@@ -177,7 +173,6 @@ struct ReadPositionTests {
         Item(id: "r\(seq)", threadId: "tr", seq: seq, kind: kind, author: Author(type: kind == .userMessage ? .user : .bot), createdAt: Date(), status: status, text: "x")
     }
 
-    /// An answer still being written is not seen, though its start is on screen.
     @Test func theEndLeavesOutAnAnswerInTheMaking() {
         let store = Fixtures.store()
         let thread = ThreadStore(threadId: "tr", botId: "none", store: store)
@@ -198,15 +193,23 @@ struct PreviewTextTests {
         #expect(PlainText.fromMarkdown("~~~md\n```\n# x\n```\n~~~\n# Bye") == "# x Bye")
     }
 
-    /// "```ls -la```" in one line is code in the text: what follows is no code. As on the server.
+    private struct FenceCases: Decodable {
+        struct Opening: Decodable { var line, marks, info: String }
+        struct Inside: Decodable { var open, line: String, closes: Bool }
+        var opens: [Opening], text: [String], inside: [Inside]
+    }
+
+    @Test func codeFencesAreTheSameAsOnTheServer() throws {
+        let cases = try ContractTests.file("code-fences", as: FenceCases.self)
+        for c in cases.opens {
+            let fence = CodeFence(c.line)
+            #expect(fence?.marks == c.marks && fence?.info == c.info, "\(c.line)")
+        }
+        for line in cases.text { #expect(CodeFence(line) == nil, "\(line)") }
+        for c in cases.inside { #expect(CodeFence(c.open)?.closes(c.line) == c.closes, "\(c.open) then \(c.line)") }
+    }
+
     @Test func codeInOneLineOpensNoBlock() {
-        #expect(CodeFence("```ls -la```") == nil)
-        #expect(CodeFence("``") == nil)
-        #expect(CodeFence("  ```` swift ")?.info == "swift")
-        #expect(CodeFence("~~~ a~b")?.info == "a~b")
-        #expect(CodeFence("````")?.closes("```") == false)
-        #expect(CodeFence("```")?.closes(" ```` ") == true)
-        #expect(CodeFence("```")?.closes("```swift") == false)
         #expect(PlainText.fromMarkdown("```ls -la```\n# Bye") == "ls -la Bye")
         #expect(FilePaths.candidates(in: "```ls -la```\nSee `notes/a.md`").contains("notes/a.md"))
         let text = "```ls -la```\n" + String(repeating: "word \n", count: 60)

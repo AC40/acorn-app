@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// The apps and the database know a brain by these words.
 func TestBrainText(t *testing.T) {
 	for text, b := range map[string]Brain{
 		`{"kind":"acp","agentId":"claude-acp","model":"opus","options":{"effort":"high"}}`: {Kind: BrainACP, AgentID: "claude-acp", Model: "opus", Options: map[string]string{"effort": "high"}},

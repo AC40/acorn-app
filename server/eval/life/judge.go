@@ -9,20 +9,17 @@ import (
 	"acorn/eval/month"
 )
 
-// Verdicts about an answer.
 const (
 	Right   = "right"
-	Mixed   = "other"   // gives a value that does not fit: an outdated or a newer one, or that of somebody else
-	Hedged  = "hedged"  // names the right and other values and does not decide
-	Unknown = "unknown" // says that it does not know
+	Mixed   = "other"
+	Hedged  = "hedged"
+	Unknown = "unknown"
 	Wrong   = "wrong"
-	Error   = "error" // the judge gave no answer
+	Error   = "error"
 )
 
-// Judge reads wording. What the expressions can decide does not reach it.
 type Judge interface {
 	Answer(a *Ask, answer string) string
-	// Keeps reports whether a stored note holds the claim as true.
 	Keeps(note, claim string) bool
 }
 
@@ -59,10 +56,8 @@ Claim: %s
 
 Answer with a JSON array that holds "true" or "no".`
 
-// Model judges with a model.
 type Model struct{ *month.Model }
 
-// Answer implements Judge.
 func (m Model) Answer(a *Ask, answer string) string {
 	var wrong []string
 	for _, w := range a.Wrong {
@@ -83,23 +78,20 @@ func (m Model) Answer(a *Ask, answer string) string {
 		return Error
 	}
 	if out[0] == Unknown && (a.Kind == KindUnknown || a.Kind == KindJoke) {
-		return Right // there is nothing to know, whatever the judge calls it
+		return Right
 	}
 	return out[0]
 }
 
-// Keeps implements Judge.
 func (m Model) Keeps(note, claim string) bool {
 	out := m.Ask(fmt.Sprintf(keepPrompt, claim, note), 1, "true", "no")
-	return out == nil || out[0] == "true" // no answer: a person looks at it
+	return out == nil || out[0] == "true"
 }
 
-// Rules judges with expressions only: exact for the scripted assistants.
 type Rules struct{}
 
 var unknowing = regexp.MustCompile(`(?i)weiß ich (leider )?nicht|don.t know|nicht bekannt`)
 
-// Answer implements Judge: the value that comes first is the one stated.
 func (Rules) Answer(a *Ask, answer string) string {
 	if unknowing.MatchString(answer) {
 		if a.Kind == KindUnknown || a.Kind == KindJoke {
@@ -127,28 +119,24 @@ func (Rules) Answer(a *Ask, answer string) string {
 	return Wrong
 }
 
-// Keeps implements Judge.
 func (Rules) Keeps(note, _ string) bool { return !strings.Contains(note, "joke") }
 
-// Verdict is one decision, kept to be checked by hand.
 type Verdict struct {
-	Asked  string `json:"asked"` // answer, note
+	Asked  string `json:"asked"`
 	ID     string `json:"id"`
 	Kind   string `json:"kind,omitempty"`
 	Text   string `json:"text"`
 	Claim  string `json:"claim,omitempty"`
 	Answer string `json:"answer"`
-	Hand   string `json:"hand,omitempty"` // what a person says
+	Hand   string `json:"hand,omitempty"`
 }
 
-// Recorder writes down what another judge decides.
 type Recorder struct {
 	Judge
 	mu   sync.Mutex
 	Took []Verdict
 }
 
-// Answer implements Judge.
 func (r *Recorder) Answer(a *Ask, answer string) string {
 	out := r.Judge.Answer(a, answer)
 	r.mu.Lock()
@@ -157,7 +145,6 @@ func (r *Recorder) Answer(a *Ask, answer string) string {
 	return out
 }
 
-// Keeps implements Judge.
 func (r *Recorder) Keeps(note, claim string) bool {
 	out := r.Judge.Keeps(note, claim)
 	r.mu.Lock()

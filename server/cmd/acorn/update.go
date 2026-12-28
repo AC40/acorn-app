@@ -16,9 +16,6 @@ import (
 	"acorn/internal/selfupdate"
 )
 
-// cmdUpdate installs the newest release: a backup, the new program, a
-// restart. When the new one does not come up, the old program and the database
-// from before go back.
 func cmdUpdate(args []string) (err error) {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
 	var c common
@@ -59,7 +56,6 @@ func cmdUpdate(args []string) (err error) {
 	if err := c.resolve(); err != nil && !*checkOnly {
 		return err
 	}
-	// The server knows whether its user wants nightly versions.
 	running, _ := doctor.AskServer(c.addr)
 	found, err := release.From(os.Getenv("ACORN_RELEASE_URL"), os.Getenv("ACORN_RELEASE_KEY")).Latest(ctx, running.Nightlies || release.IsNightly(wanted))
 	if err != nil {
@@ -88,8 +84,6 @@ func cmdUpdate(args []string) (err error) {
 		return err
 	}
 
-	// A command of its own goes on as the owner of the data. This one keeps
-	// the right to change the program.
 	acorn := func(args ...string) *exec.Cmd { return exec.Command(exe, append(args, "--data", c.data)...) }
 
 	fmt.Println("Downloading…")
@@ -109,7 +103,7 @@ func cmdUpdate(args []string) (err error) {
 	if err := b.Run(); err != nil {
 		return fmt.Errorf("the backup failed, so nothing was changed: %w", err)
 	}
-	s := findService(c.data)
+	s := findServiceAsCaller(c.data)
 	if *name != "" {
 		s = namedService(*name)
 	}
@@ -135,7 +129,6 @@ func cmdUpdate(args []string) (err error) {
 	return nil
 }
 
-// setAuto keeps the choice where the server and the app read it.
 func setAuto(c *common, to string) error {
 	if to != "on" && to != "off" {
 		return errors.New("--auto must be on or off")
@@ -146,7 +139,7 @@ func setAuto(c *common, to string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	if err := becomeOwner(c.data, false); err != nil {
+	if _, err := dropToOwnerOf(c.data, false); err != nil {
 		return err
 	}
 	ctx := context.Background()
@@ -162,20 +155,14 @@ func setAuto(c *common, to string) error {
 	return nil
 }
 
-// updater changes the program of an installed service.
 type updater struct {
-	exe         string // the program of the service
+	exe         string
 	stop, start func() error
-	// database runs "acorn database": save, back or forget.
-	database func(what string) error
-	// wait returns when the server answers with this version.
-	wait func(version string, max time.Duration) error
-	app  *selfupdate.Reporter // hears when the old version goes back
+	database    func(what string) error
+	wait        func(version string, max time.Duration) error
+	app         *selfupdate.Reporter
 }
 
-// install puts the program next in the place of the one that runs. When the
-// new version does not come up, the old program goes back, and the database
-// when the new version changed its form.
 func (u updater) install(next, old, latest string) error {
 	before := u.exe + ".previous"
 	if err := copyFile(u.exe, before); err != nil {
@@ -187,11 +174,10 @@ func (u updater) install(next, old, latest string) error {
 	}
 	if err == nil {
 		if err = os.Rename(next, u.exe); err != nil {
-			err = errors.Join(err, u.database("forget")) // it holds all chats
+			err = errors.Join(err, u.database("forget"))
 		}
 	}
 	if err != nil {
-		// A server that did not even stop answers all the same.
 		if serr := u.start(); serr != nil && u.wait(old, 10*time.Second) != nil {
 			return fmt.Errorf("the update was not installed: %w\n  The server did not start again: %w", err, serr)
 		}
@@ -199,11 +185,10 @@ func (u updater) install(next, old, latest string) error {
 	}
 	failure := u.start()
 	if failure == nil {
-		// A big change of the database takes a while on a slow machine.
 		failure = u.wait(latest, 3*time.Minute)
 	}
 	if failure == nil {
-		_ = u.database("forget") // a copy that stays does no harm
+		_ = u.database("forget")
 		return nil
 	}
 	u.app.Step("Going back to Acorn " + old)
@@ -220,8 +205,6 @@ func (u updater) install(next, old, latest string) error {
 	return fmt.Errorf("the new version does not start (%w). %s runs again as before", failure, old)
 }
 
-// copyFile keeps the running program in place until the new one replaces it
-// in one step.
 func copyFile(from, to string) error {
 	b, err := os.ReadFile(from)
 	if err != nil {
@@ -239,7 +222,6 @@ func run(cmd *exec.Cmd) error {
 	return nil
 }
 
-// waitFor waits until the server answers with the version.
 func waitFor(addr, version string, max time.Duration) error {
 	for end := time.Now().Add(max); ; time.Sleep(500 * time.Millisecond) {
 		info, err := doctor.AskServer(addr)

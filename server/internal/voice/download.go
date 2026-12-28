@@ -19,17 +19,10 @@ import (
 	"time"
 )
 
-// LiveKitVersion is the livekit-server release the server downloads when
-// none is installed.
 const LiveKitVersion = "1.14.1"
 
-// UVVersion is the uv release downloaded when the machine has none. uv
-// makes the worker's Python environment; unlike "python3 -m venv" it
-// needs no system package and brings its own Python when needed.
 const UVVersion = "0.14.0"
 
-// livekitBinary finds livekit-server (ACORN_LIVEKIT_BIN, PATH, then
-// <data>/voice/bin) or downloads it.
 func (s *Supervisor) livekitBinary(ctx context.Context) (string, error) {
 	if p := os.Getenv("ACORN_LIVEKIT_BIN"); p != "" {
 		return p, nil
@@ -53,8 +46,6 @@ func (s *Supervisor) uvBinary(ctx context.Context) (string, error) {
 	})
 }
 
-// program finds a program in PATH, then in <data>/voice/bin, and else
-// downloads it to there.
 func (s *Supervisor) program(name string, download func(dst string) error) (string, error) {
 	if p, err := exec.LookPath(name); err == nil {
 		return p, nil
@@ -102,8 +93,6 @@ func downloadUV(ctx context.Context, dst string) error {
 	return installBinary(ctx, url, f[0], dst)
 }
 
-// installBinary downloads a .tar.gz, checks its SHA-256 sum (hex) and writes
-// the program in it that is named like dst to dst.
 func installBinary(ctx context.Context, url, sum, dst string) error {
 	tgz, err := fetch(ctx, url, 200<<20)
 	if err != nil {
@@ -131,8 +120,6 @@ func installBinary(ctx context.Context, url, sum, dst string) error {
 	}
 }
 
-// writeWhole writes a download so that dst is whole or not there: it is found by
-// its name at the next start, and never downloaded again.
 func writeWhole(dst string, mode os.FileMode, r io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err

@@ -24,7 +24,6 @@ plist="$dir/$id.plist"
   echo "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   echo "cd ${(q)PWD}"
   echo "( $* ) > ${(q)log} 2>&1"
-  # Renamed when it is complete, so that nobody reads half of it.
   echo "echo \$? > ${(q)done_file}.new; mv ${(q)done_file}.new ${(q)done_file}"
 } > "$script"
 chmod +x "$script"
@@ -46,7 +45,6 @@ trap 'exit 143' HUP INT TERM
 launchctl bootstrap "gui/$(id -u)" "$plist" || { echo "launchctl bootstrap failed (is the user logged in?)"; exit 1; }
 until [ -f "$done_file" ]; do
   sleep 2
-  # A logout or a kill ends the job before it can write its exit code.
   if [ -s "$pid_file" ] && ! kill -0 "$(cat "$pid_file")" 2>/dev/null && [ ! -f "$done_file" ]; then
     cat "$log"
     echo "The command was ended from outside (did the user log out?)."

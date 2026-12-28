@@ -1,12 +1,9 @@
 import SwiftUI
 
-/// Settings › Server: the server this app uses, its updates, and the ways to
-/// another one.
 struct ServerSettings: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var confirmSignOut = false
-    /// Why the sign-in could not be taken out.
     @State private var error: AcornError?
 
     var body: some View {
@@ -22,7 +19,6 @@ struct ServerSettings: View {
                     SettingsPageLink(section: .limits)
                     RowDivider()
                 }
-                // The addresses are kept on this device: every device has them.
                 SettingsPageLink(section: .addresses, value: store.allAddresses.count.formatted())
                 if store.maySetUp {
                     RowDivider()
@@ -55,8 +51,6 @@ struct ServerSettings: View {
     }
 }
 
-/// Settings › Server › Troubleshooting: is the server well, and what to send
-/// when it is not.
 struct TroubleshootingSettings: View {
     @Environment(AcornStore.self) private var store
 
@@ -64,7 +58,6 @@ struct TroubleshootingSettings: View {
         VStack(alignment: .leading, spacing: 22) {
             ServerCheckGroup()
             DiagnosticsGroup()
-            // Not known while the server is away.
             if let info = store.serverInfo, !info.hostname.isEmpty {
                 SettingsGroup(String(localized: "Details")) {
                     fact(String(localized: "Version"), info.version)
@@ -88,7 +81,6 @@ private struct OtherServersGroup: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var forgetting: ServerAccount?
-    /// Why a sign-in could not be taken out.
     @State private var error: AcornError?
 
     var body: some View {

@@ -20,8 +20,6 @@ import (
 	"acorn/internal/usage"
 )
 
-// A limit on what a bot spends holds inside a turn and for the next one, the
-// user hears of it, and the brain that they chose for this case takes over.
 func TestASpendingLimitStopsAPaidBrain(t *testing.T) {
 	t.Parallel()
 	var asked atomic.Int32
@@ -34,7 +32,6 @@ func TestASpendingLimitStopsAPaidBrain(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":[]}`)
 			return
 		}
-		// One call that costs far more than the limit and wants a second one.
 		asked.Add(1)
 		_, _ = io.WriteString(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"list_dir","arguments":"{\"path\":\".\"}"}}]},"finish_reason":"tool_calls"}]}`+
 			"\n\n"+`data: {"choices":[],"usage":{"prompt_tokens":100000,"completion_tokens":1000000,"total_tokens":1100000}}`+"\n\ndata: [DONE]\n\n")
@@ -82,7 +79,7 @@ func TestASpendingLimitStopsAPaidBrain(t *testing.T) {
 		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 			items, _, _ = a.Store.ListItems(t.Context(), bot.ThreadID, 0, 0, 100)
 			for _, it := range items {
-				if it.Kind == kind && it.Status != domain.ItemStreaming { // the words come one by one
+				if it.Kind == kind && it.Status != domain.ItemStreaming {
 					return it
 				}
 			}

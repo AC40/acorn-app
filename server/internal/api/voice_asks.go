@@ -8,8 +8,6 @@ import (
 	"acorn/internal/voice"
 )
 
-// Approvals in a call (see voice/asks.go).
-
 func (s *Server) voiceWorkerAsks(w http.ResponseWriter, r *http.Request) error {
 	return s.voiceStream(w, r, func(ctx context.Context, id, _ string, emit func(voice.TurnEvent) error) error {
 		return s.Voice.WatchAsks(ctx, id, emit)
@@ -27,10 +25,9 @@ func (s *Server) voiceWorkerNextAsk(w http.ResponseWriter, r *http.Request) erro
 
 func (s *Server) voiceWorkerAnswer(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Text  string      `json:"text"`
-		While voice.While `json:"while"`
-		// Strange: it did not sound like the user.
-		Strange bool `json:"strange"`
+		Text    string      `json:"text"`
+		While   voice.While `json:"while"`
+		Strange bool        `json:"strange"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err

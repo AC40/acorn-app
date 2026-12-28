@@ -8,13 +8,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"acorn/internal/store"
 )
 
-// Copies of the automatic backups in another place, so that they survive the
-// server and its disk. A copy always is locked with a password (crypt.go): the
-// place sees no chats and no secrets.
-
-// PlaceKind is a kind of place.
 type PlaceKind string
 
 const (
@@ -22,23 +19,18 @@ const (
 	PlaceS3   PlaceKind = "s3"
 )
 
-// SignIn is a way to sign in over SFTP.
 type SignIn string
 
 const (
 	SignInPassword SignIn = "password"
-	SignInKey      SignIn = "key" // a key that Acorn makes; the user allows it there
+	SignInKey      SignIn = "key"
 )
 
-// Offsite says where the copies go. Nothing in it is secret.
 type Offsite struct {
-	On   bool      `json:"on"`
-	Kind PlaceKind `json:"kind"`
-	// Folder on the SFTP server (from the home folder, or absolute), or the
-	// folder in the bucket.
-	Folder string `json:"folder"`
-	// Keep is how many copies stay there.
-	Keep int `json:"keep"`
+	On     bool      `json:"on"`
+	Kind   PlaceKind `json:"kind"`
+	Folder string    `json:"folder"`
+	Keep   int       `json:"keep"`
 
 	Host   string `json:"host"`
 	Port   int    `json:"port"`
@@ -51,38 +43,33 @@ type Offsite struct {
 	AccessKey string `json:"accessKey"`
 }
 
-// OffsitePatch changes some of it. Passwords only go in, never out.
 type OffsitePatch struct {
-	On        *bool      `json:"on"`
-	Kind      *PlaceKind `json:"kind"`
-	Folder    *string    `json:"folder"`
-	Keep      *int       `json:"keep"`
-	Host      *string    `json:"host"`
-	Port      *int       `json:"port"`
-	User      *string    `json:"user"`
-	SignIn    *SignIn    `json:"signIn"`
-	Endpoint  *string    `json:"endpoint"`
-	Region    *string    `json:"region"`
-	Bucket    *string    `json:"bucket"`
-	AccessKey *string    `json:"accessKey"`
-	// Password locks the copies.
-	Password *string `json:"password"`
-	// Login is the password of the SFTP user, or the secret key for S3.
-	Login *string `json:"login"`
-	// ForgetHostKey trusts the key that the SFTP server shows next.
-	ForgetHostKey bool `json:"forgetHostKey"`
+	On            *bool      `json:"on"`
+	Kind          *PlaceKind `json:"kind"`
+	Folder        *string    `json:"folder"`
+	Keep          *int       `json:"keep"`
+	Host          *string    `json:"host"`
+	Port          *int       `json:"port"`
+	User          *string    `json:"user"`
+	SignIn        *SignIn    `json:"signIn"`
+	Endpoint      *string    `json:"endpoint"`
+	Region        *string    `json:"region"`
+	Bucket        *string    `json:"bucket"`
+	AccessKey     *string    `json:"accessKey"`
+	Password      *string    `json:"password"`
+	Login         *string    `json:"login"`
+	ForgetHostKey bool       `json:"forgetHostKey"`
 }
 
 const (
-	offsiteKey       = "backup:offsite"
-	offsiteSecretKey = "backup:offsite_secrets"
+	offsiteKey       = store.OwnBackupSettings + "offsite"
+	offsiteSecretKey = store.OwnBackupSettings + "offsite_secrets"
 )
 
 type offsiteSecrets struct {
 	Password string `json:"password,omitempty"`
 	Login    string `json:"login,omitempty"`
-	// Key is the private key for SFTP (PEM).
-	Key string `json:"key,omitempty"`
+	Key      string `json:"key,omitempty"`
 }
 
 func readJSON[T any](v string, err error, into *T) error {
@@ -92,8 +79,6 @@ func readJSON[T any](v string, err error, into *T) error {
 	return json.Unmarshal([]byte(v), into)
 }
 
-// offsite reads where the copies go. When that cannot be read, it is an error
-// and not the defaults: the next change would store those.
 func (s *Service) offsite(ctx context.Context) (Offsite, error) {
 	o := Offsite{Kind: PlaceSFTP, Folder: "acorn-backups", Keep: 14, Port: 22, SignIn: SignInPassword}
 	v, err := s.Store.Setting(ctx, offsiteKey)
@@ -113,12 +98,10 @@ func (s *Service) offsiteSecrets(ctx context.Context) (offsiteSecrets, error) {
 	return sec, nil
 }
 
-// sameSignIn: a saved sign-in stays with the place it was typed in for.
 func (o Offsite) sameSignIn(p Offsite) bool {
 	return o.Kind == p.Kind && o.Host == p.Host && o.Port == p.Port && o.User == p.User && o.Endpoint == p.Endpoint && o.AccessKey == p.AccessKey
 }
 
-// samePlace: the copies of one are the copies of the other.
 func (o Offsite) samePlace(p Offsite) bool {
 	return o.sameSignIn(p) && o.Bucket == p.Bucket && o.Folder == p.Folder
 }
@@ -129,7 +112,6 @@ func set[T any](to *T, v *T) {
 	}
 }
 
-// with is o after the change.
 func (o Offsite) with(in OffsitePatch) Offsite {
 	set(&o.On, in.On)
 	set(&o.Kind, in.Kind)
@@ -153,7 +135,6 @@ func (o Offsite) with(in OffsitePatch) Offsite {
 	return o
 }
 
-// with are the secrets after the change from old to o.
 func (sec offsiteSecrets) with(in OffsitePatch, old, o Offsite) (offsiteSecrets, error) {
 	if !o.sameSignIn(old) {
 		sec.Login = ""
@@ -174,14 +155,13 @@ func (sec offsiteSecrets) with(in OffsitePatch, old, o Offsite) (offsiteSecrets,
 	return sec, nil
 }
 
-// SetOffsite changes where the copies go.
 func (s *Service) SetOffsite(ctx context.Context, in OffsitePatch) error {
 	moved, err := s.changeOffsite(ctx, in)
 	if err != nil {
 		return err
 	}
 	if moved {
-		s.cancelCopy() // it goes to the place from before
+		s.cancelCopy()
 	}
 	s.changed()
 	return nil
@@ -190,7 +170,7 @@ func (s *Service) SetOffsite(ctx context.Context, in OffsitePatch) error {
 func (s *Service) changeOffsite(ctx context.Context, in OffsitePatch) (moved bool, err error) {
 	s.offMu.Lock()
 	defer s.offMu.Unlock()
-	t, err := s.readTarget(ctx)
+	t, err := s.readTargetLocked(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -223,7 +203,7 @@ func (s *Service) changeOffsite(ctx context.Context, in OffsitePatch) (moved boo
 }
 
 func toJSON(v any) string {
-	b, _ := json.Marshal(v) // plain structs always marshal
+	b, _ := json.Marshal(v)
 	return string(b)
 }
 
@@ -259,7 +239,6 @@ func (o Offsite) check(sec offsiteSecrets) error {
 	return o.complete(sec)
 }
 
-// complete says what is missing to reach the place.
 func (o Offsite) complete(sec offsiteSecrets) error {
 	missing := func(what string) error {
 		return &Problem{"invalid_input", "Enter " + what + ".", "Without it Acorn cannot reach the offsite storage."}

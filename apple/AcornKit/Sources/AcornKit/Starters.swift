@@ -1,6 +1,5 @@
 import Foundation
 
-/// First messages that fit a bot's role, found by its words. No model is asked.
 public enum Starters {
     private static let known: [(words: [String], prompts: [String])] = [
         (["code", "coding", "developer", "engineer", "software", "programm", "devops", "deploy", "github", "entwickl"],
@@ -40,13 +39,11 @@ public enum Starters {
         let whole = " " + words.joined(separator: " ") + " "
         func score(_ keys: [String]) -> Int {
             keys.reduce(0) { n, key in
-                // Short keys are whole words ("ui" is not in "build"); long ones may start one.
                 n + (key.contains(" ") ? (whole.contains(" \(key) ") ? 2 : 0) : words.contains { key.count < 4 ? $0 == key : $0.hasPrefix(key) } ? 1 : 0)
             }
         }
         let ranked = known.enumerated().map { (score($1.words), -$0, $1.prompts) }.filter { $0.0 > 0 }.sorted { ($0.0, $0.1) > ($1.0, $1.1) }
         guard let best = ranked.first else { return general }
-        // The best field, and one of the second when the role names two.
         return ranked.count > 1 ? [best.2[0], best.2[1], ranked[1].2[0]] : best.2
     }
 }

@@ -6,8 +6,6 @@ import (
 	"acorn/eval/month"
 )
 
-// Two people can live a month on one machine at the same time: the servers of
-// one lane, and what stands beside them, share no port with the other lane.
 func TestLanesShareNoPort(t *testing.T) {
 	used := map[int]int{}
 	for _, first := range []int{7831, 7851} {

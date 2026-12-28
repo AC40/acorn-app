@@ -2,8 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-    // MARK: Routines
-
     public func refreshRoutines() async {
         await refresh({ try await self.api.routines() }) { self.routines = $0 }
     }
@@ -32,7 +30,6 @@ extension AcornStore {
         routineRuns[id] = nil
     }
 
-    /// Loads a routine's run history (live updates come with `routine.run`).
     public func refreshRuns(_ routineId: String) async {
         await refresh({ try await self.api.routineRuns(routineId) }) { self.routineRuns[routineId] = $0 }
     }
@@ -42,8 +39,6 @@ extension AcornStore {
         routines.change(id) { $0.reportCount = 0 }
     }
 
-    /// Resumes what the server paused: schedules after failed runs, watches
-    /// after failed checks. `trigger` = only that one.
     public func resume(_ routine: Routine, trigger: String? = nil) async throws {
         var input = routine.input
         input.triggers = routine.triggers.map { t in
@@ -54,7 +49,6 @@ extension AcornStore {
         try await saveRoutine(id: routine.id, input)
     }
 
-    /// Adds a routine a bot suggested, as it is or as the user changed it.
     public func addSuggestion(_ item: Item, _ input: RoutineInput? = nil) async throws {
         let r = try await api.addSuggestion(item: item.id, routine: input)
         apply(.itemUpdated(r.item))
@@ -71,7 +65,6 @@ extension AcornStore {
 
     public func runs(for routineId: String) -> [RoutineRun]? { routineRuns[routineId] }
 
-    /// Stops a running run (cancels its turn, or takes it out of the queue).
     public func stopRun(_ run: RoutineRun) async throws { try await stopRun(routineId: run.routineId, runId: run.id) }
 
     public func stopRun(routineId: String, runId: String) async throws {
@@ -93,11 +86,8 @@ extension AcornStore {
         eventCatalog?.accounts.removeAll { $0.id == id }
     }
 
-    /// The address of an app's webhook, with this server in front of a path.
     public func fullURL(_ path: String) -> String { ServerAddress.full(path, server: account.serverURL) }
 
-    /// The address a webhook trigger is called at, with this server in front
-    /// of a bare path.
     public func webhookURL(_ info: WebhookInfo) -> String { info.fullURL(server: account.serverURL) }
 
     func mergeRun(_ run: RoutineRun) {

@@ -29,7 +29,6 @@ func TestReplyAndReactionContext(t *testing.T) {
 	if answer.ID == "" {
 		t.Fatal("no answer")
 	}
-	// The user reacts to the answer; a bot's own reaction is not reported.
 	if _, err := w.React(e.ctx, answer.ID, threads.UserAuthor(), "👍", true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -60,12 +59,10 @@ func TestReplyAndReactionContext(t *testing.T) {
 		t.Fatalf("order:\n%s", text)
 	}
 
-	// The reaction is reported once.
 	_, req = e.send(b, engine.MessageInput{Text: "Thanks."})
 	if text := fakeruntime.PromptText(req); strings.Contains(text, "reacted") || strings.Contains(text, "replies to") {
 		t.Fatalf("second turn:\n%s", text)
 	}
-	// A reaction to the user's own message is not reported to the bot.
 	if _, err := w.React(e.ctx, it.ID, threads.UserAuthor(), "😂", true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -74,13 +71,11 @@ func TestReplyAndReactionContext(t *testing.T) {
 		t.Fatalf("reaction on a user message reported:\n%s", text)
 	}
 
-	// Replying to the user's own message says so.
 	_, req = e.send(b, engine.MessageInput{Text: "Again.", ReplyTo: it.ID})
 	if text := fakeruntime.PromptText(req); !strings.Contains(text, `[The user replies to the user's own earlier message (#`+fmt.Sprint(it.Seq)+`): "Do the first point."]`) {
 		t.Fatalf("own reply:\n%s", text)
 	}
 
-	// A reply to a part: the brain gets the whole part, with its lines.
 	part := "first line\n" + strings.Repeat("x", 300)
 	it, req = e.send(b, engine.MessageInput{Text: "This.", ReplyTo: answer.ID, ReplyQuote: "  " + part + "\n"})
 	d = domain.UserMessageData{}
@@ -92,7 +87,6 @@ func TestReplyAndReactionContext(t *testing.T) {
 		t.Fatalf("part line:\n%s", text)
 	}
 
-	// Bad references are refused before anything is stored.
 	n := len(e.items(b))
 	e.send(other, engine.MessageInput{Text: "hi"})
 	otherMsg := e.last(other, domain.KindUserMessage)
@@ -106,7 +100,6 @@ func TestReplyAndReactionContext(t *testing.T) {
 	}
 }
 
-// An answer to an inbox note points at the notify_user call and quotes the note.
 func TestReplyToToolCallNeedsQuote(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -133,8 +126,6 @@ func TestReplyToToolCallNeedsQuote(t *testing.T) {
 	}
 }
 
-// The reactions count as told when the brain has them, not when a prompt with
-// them is written.
 func TestReactionsAreToldAgainWhenTheBrainDidNotGetThem(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{}, 4)
@@ -180,5 +171,21 @@ func TestReactionsAreToldAgainWhenTheBrainDidNotGetThem(t *testing.T) {
 	e.talk(b, "once more")
 	if p := fakeruntime.PromptText(e.lastPrompt()); !strings.Contains(p, "🎉") {
 		t.Errorf("after a turn that failed:\n%s", p)
+	}
+}
+
+func TestReactionsBeforeTheStoredBareTimeAreNotToldAgain(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	b := e.bot("ada", domain.BotPermissions{})
+	e.send(b, engine.MessageInput{Text: "hi"})
+	if _, err := threads.New(e.store, e.bus).React(e.ctx, e.last(b, domain.KindAssistantMessage).ID, threads.UserAuthor(), "👍", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.SetSetting(e.ctx, "reactions_seen:"+domain.ChatSession(b.ID).String(), "2999-01-02T03:04:05.123456789Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, req := e.send(b, engine.MessageInput{Text: "next"}); strings.Contains(fakeruntime.PromptText(req), "reacted") {
+		t.Fatalf("prompt:\n%s", fakeruntime.PromptText(req))
 	}
 }

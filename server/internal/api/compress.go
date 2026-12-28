@@ -9,25 +9,13 @@ import (
 	"sync"
 )
 
-// compressFrom is the size from which packing an answer is worth it: a smaller
-// one fits into one packet anyway.
 const compressFrom = 1 << 10
 
-// packers are reused: each one holds about 800 KB of tables. BestSpeed: chat
-// JSON gets hardly smaller with more work, and the server often is a small one.
 var packers = sync.Pool{New: func() any {
 	z, _ := gzip.NewWriterLevel(nil, gzip.BestSpeed)
 	return z
 }}
 
-// compress packs the JSON and text answers of the API for clients that take
-// gzip. It leaves alone the WebSocket, parts of files (Range), what is packed
-// already (pictures, sound, zips), and the calls of programs on this machine
-// (/mcp, /api/internal), which would only pay for it.
-//
-// Packing next to a secret can leak it when somebody else can make the client
-// send requests and see their size (BREACH). Nobody can here: every call needs
-// a token in its header, which no web page can add.
 func compress(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -38,7 +26,6 @@ func compress(next http.Handler) http.Handler {
 		}
 		c := &compressor{ResponseWriter: w}
 		next.ServeHTTP(c, r)
-		// Not reached after a panic: half an answer must not get a proper end.
 		c.close()
 	})
 }
@@ -62,17 +49,14 @@ func takesGzip(accept []string) bool {
 	return any
 }
 
-// compressor holds back the start of an answer until it is clear whether
-// packing it is worth it.
 type compressor struct {
 	http.ResponseWriter
-	status int // 0: the handler has not said it yet
+	status int
 	held   []byte
-	plain  bool // decided: as it is
+	plain  bool
 	z      *gzip.Writer
 }
 
-// Unwrap lets http.ResponseController reach the connection (deadlines).
 func (c *compressor) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func (c *compressor) decided() bool { return c.plain || c.z != nil }
@@ -112,7 +96,6 @@ func (c *compressor) Write(p []byte) (int, error) {
 	return len(p), c.pack(p)
 }
 
-// ReadFrom keeps the direct way from a file to the network for what is not packed.
 func (c *compressor) ReadFrom(r io.Reader) (int64, error) {
 	if c.plain {
 		return io.Copy(c.ResponseWriter, r)
@@ -120,8 +103,6 @@ func (c *compressor) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{c}, r)
 }
 
-// FlushError sends what is there now. An answer that is sent in small pieces
-// from its start is not packed: nobody knows whether it gets long.
 func (c *compressor) FlushError() error {
 	if c.status == 0 {
 		c.WriteHeader(http.StatusOK)
@@ -139,7 +120,6 @@ func (c *compressor) FlushError() error {
 
 func (c *compressor) Flush() { _ = c.FlushError() }
 
-// leave sends the answer as it is.
 func (c *compressor) leave() {
 	c.plain = true
 	c.ResponseWriter.WriteHeader(c.status)
@@ -149,7 +129,6 @@ func (c *compressor) leave() {
 	}
 }
 
-// pack decides with p, the write that made the answer long enough.
 func (c *compressor) pack(p []byte) error {
 	h := c.Header()
 	if h.Get("Content-Type") == "" {
@@ -163,7 +142,7 @@ func (c *compressor) pack(p []byte) error {
 	h.Set("Content-Encoding", "gzip")
 	h.Add("Vary", "Accept-Encoding")
 	h.Del("Content-Length")
-	h.Del("Accept-Ranges") // the places in the packed answer are others than in the file
+	h.Del("Accept-Ranges")
 	if tag := h.Get("ETag"); tag != "" && !strings.HasPrefix(tag, "W/") {
 		h.Set("ETag", "W/"+tag)
 	}
@@ -190,8 +169,6 @@ func (c *compressor) close() {
 	}
 }
 
-// packable says whether a kind of answer gets smaller. Events are not packed:
-// each has to arrive at once.
 func packable(kind string) bool {
 	kind, _, _ = strings.Cut(strings.ToLower(kind), ";")
 	kind = strings.TrimSpace(kind)

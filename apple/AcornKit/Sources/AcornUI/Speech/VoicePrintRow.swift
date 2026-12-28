@@ -1,8 +1,6 @@
 import AcornSpeech
 import SwiftUI
 
-/// "Your voice" (Settings › Voice › Calls): the user teaches the server their
-/// voice, so that calls can tell them from other people.
 struct VoicePrintRow: View {
     var print: VoicePrint
     var changed: (VoicePrint) -> Void
@@ -59,7 +57,6 @@ struct VoicePrintRow: View {
     }
 }
 
-/// The user reads a text aloud, and the server learns their voice from it.
 struct VoicePrintSheet: View {
     var saved: (VoicePrint) -> Void
     @Environment(AcornStore.self) private var store
@@ -97,12 +94,13 @@ struct VoicePrintSheet: View {
         .animation(Motion.standard, value: step)
         .animation(Motion.standard, value: recorder.phase)
         .onChange(of: recorder.phase) { _, phase in if phase == .done { learn() } }
-        // The microphone never stays open behind a locked screen.
-        .onChange(of: scenePhase) { _, phase in if phase == .background { recorder.cancel() } }
-        .onDisappear { recorder.cancel() }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { closeMicrophone() } }
+        .onDisappear { closeMicrophone() }
         .interactiveDismissDisabled(step == .learning)
         .accessibilityIdentifier("voice.print")
     }
+
+    private func closeMicrophone() { recorder.cancel() }
 
     private var confirm: SheetConfirm? {
         if step == .learned { return SheetConfirm(String(localized: "Done")) { dismiss() } }
@@ -115,8 +113,6 @@ struct VoicePrintSheet: View {
     }
 
     private var problem: AcornError? { error ?? recorder.problem.map { AcornError($0) } }
-
-    // MARK: Parts
 
     @ViewBuilder private var lesson: some View {
         Text("Press Start and read aloud in a quiet room (or speak naturally in any language) for about 20 seconds.")
@@ -161,8 +157,6 @@ struct VoicePrintSheet: View {
         }
     }
 
-    // MARK: Actions
-
     private func start() {
         error = nil
         SpeechCenter.shared.quiet()
@@ -185,7 +179,6 @@ struct VoicePrintSheet: View {
     }
 }
 
-/// Fills up while the user speaks; it stands still while they are silent.
 private struct VoicePrintProgress: View {
     var recorder: VoiceRecorder
 

@@ -3,7 +3,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// The pixels of a picture: sRGB, four bytes each, the fourth unused.
 nonisolated struct Picture: Equatable, Sendable {
     var width: Int, height: Int
     var bytes: [UInt8]
@@ -32,12 +31,9 @@ nonisolated struct Picture: Equatable, Sendable {
                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
     }
 
-    /// With 64 instead of 256 steps for each color. Soft light then takes half
-    /// the space, and only a change of less than 2 % can get lost.
     var coarser: Picture {
         var out = self
         out.bytes.withUnsafeMutableBytes { p in
-            // A pixel at a time: the tests run without the compiler's speed.
             for at in stride(from: 0, to: p.count, by: 4) {
                 let v = p.loadUnaligned(fromByteOffset: at, as: UInt32.self)
                 p.storeBytes(of: v & 0xFCFC_FCFC | (v >> 6) & 0x0303_0303, toByteOffset: at, as: UInt32.self)
@@ -51,7 +47,6 @@ nonisolated struct Picture: Equatable, Sendable {
         let image = copy.withUnsafeMutableBytes { Self.context($0.baseAddress, width, height)?.makeImage() }
         let data = NSMutableData()
         guard let image, let out = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
-        // No filter: for flat pages with text that is a third smaller than what the system picks.
         let plain = [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGCompressionFilter: 0x08]]
         CGImageDestinationAddImage(out, image, plain as CFDictionary)
         return CGImageDestinationFinalize(out) ? data as Data : nil
@@ -74,25 +69,13 @@ nonisolated struct Picture: Equatable, Sendable {
     }
 }
 
-/// Compares two pictures of the same view.
-///
-/// The edges of letters and round corners may come out a little lighter or
-/// darker, so a pixel is only counted when its colour is nowhere right beside
-/// its place in the other picture. A soft change of colour, or a shift by one
-/// pixel, passes that test: it shows in the mean colour of small squares,
-/// which edges do not move.
 nonisolated struct PictureDiff: Sendable {
     static let square = 8
-    /// Steps of 255 a pixel may differ from the colours around its place.
     static let edge = 20
-    /// Steps of 255 the mean of a square may move.
     static let mean = 2.5
-    /// Stray pixels that do not count.
     static let stray = 3
 
-    /// Pixels (their index) with a colour that was not there.
     var pixels: [Int] = []
-    /// Squares (column, row) with another mean colour.
     var squares: [(x: Int, y: Int)] = []
     var sizeChanged = false
 
@@ -108,7 +91,6 @@ nonisolated struct PictureDiff: Sendable {
         let w = a.width, h = a.height
         a.bytes.withUnsafeBufferPointer { p in
             b.bytes.withUnsafeBufferPointer { q in
-                // Most rows are the same to the last bit.
                 let rows = (0..<h).filter { memcmp(p.baseAddress! + $0 * w * 4, q.baseAddress! + $0 * w * 4, w * 4) != 0 }
                 for y in rows {
                     for x in 0..<w {
@@ -124,7 +106,6 @@ nonisolated struct PictureDiff: Sendable {
         }
     }
 
-    /// The pixel of `p` has a colour that `q` does not have around that place.
     private static func isNew(_ p: UnsafeBufferPointer<UInt8>, _ q: UnsafeBufferPointer<UInt8>, _ x: Int, _ y: Int, _ w: Int, _ h: Int) -> Bool {
         for c in 0..<3 {
             var low = 255, high = 0
@@ -143,7 +124,6 @@ nonisolated struct PictureDiff: Sendable {
 
     private static func moved(_ p: UnsafeBufferPointer<UInt8>, _ q: UnsafeBufferPointer<UInt8>, _ sx: Int, _ sy: Int, _ w: Int, _ h: Int) -> Bool {
         let xs = (sx * square)..<min(w, (sx + 1) * square), ys = (sy * square)..<min(h, (sy + 1) * square)
-        // A sliver at the edge of the picture says too little.
         guard xs.count * ys.count >= square * square / 2 else { return false }
         for c in 0..<3 {
             var sum = 0
@@ -153,7 +133,6 @@ nonisolated struct PictureDiff: Sendable {
         return false
     }
 
-    /// Accepted, new, and the difference: the new one pale, with red where it differs.
     func sheet(_ accepted: Picture, _ new: Picture) -> Picture {
         let gap = 12
         var out = Picture(width: accepted.width + new.width * 2 + gap * 2, height: max(accepted.height, new.height), gray: 128)

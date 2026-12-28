@@ -26,7 +26,6 @@ func TestSuggestNext(t *testing.T) {
 		return b
 	}})
 	b := e.bot("scout", domain.BotPermissions{})
-	// Nothing to follow yet.
 	if s, err := e.eng.SuggestNext(e.ctx, b, b.ThreadID); err != nil || s != (engine.Suggestion{}) {
 		t.Fatalf("%+v %v", s, err)
 	}
@@ -49,15 +48,12 @@ func TestSuggestNext(t *testing.T) {
 	if len(e.items(b)) != before {
 		t.Fatal("the suggestion left something in the thread")
 	}
-	// The second device gets the same one without a second call.
 	n := len(e.fake.Runtimes())
 	if again, _ := e.eng.SuggestNext(e.ctx, b, b.ThreadID); again != s || len(e.fake.Runtimes()) != n {
 		t.Fatalf("%+v, %d sessions, had %d", again, len(e.fake.Runtimes()), n)
 	}
 }
 
-// Only one suggestion is made at a time. An app that no longer wants its own
-// does not wait for the one of somebody else.
 func TestSuggestionGivesUpWhileAnotherIsMade(t *testing.T) {
 	t.Parallel()
 	asked, answer := make(chan struct{}), make(chan struct{})

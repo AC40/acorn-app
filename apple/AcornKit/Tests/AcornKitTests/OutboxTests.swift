@@ -3,7 +3,6 @@ import Foundation
 @testable import AcornKit
 import AcornFixtures
 
-/// A server that can be away, refuse, or lose its answer.
 nonisolated final class ShakyServer: HTTPTransport, @unchecked Sendable {
     enum Mode { case up, away, stopping, refuse, loseAnswer }
     private let lock = NSLock()
@@ -15,7 +14,6 @@ nonisolated final class ShakyServer: HTTPTransport, @unchecked Sendable {
         get { lock.withLock { _mode } }
         set { lock.withLock { _mode = newValue } }
     }
-    /// The messages the server has taken, each `clientId` once.
     var texts: [String] { lock.withLock { _got.map { $0["text"] as? String ?? "" } } }
     var bodies: [[String: Any]] { lock.withLock { _got } }
     var tasks: [[String: Any]] { lock.withLock { _tasks } }
@@ -105,14 +103,19 @@ struct OutboxTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.isEmpty)
     }
 
-    /// Written while the server is away: they wait, survive a restart and
-    /// go out once each, in order.
+    @Test func saysWhichPageWroteAMessage() async throws {
+        let (store, thread) = try await open()
+        try thread.post(MessageDraft(text: "typed"))
+        try thread.post(MessageDraft(text: "from a button", writtenByPage: "p1"))
+        try await until("sent") { store.outbox.messages.isEmpty }
+        #expect(server.bodies.map { $0["pageId"] as? String } == [nil, "p1"])
+    }
+
     @Test func waitsAndSurvivesARestart() async throws {
         server.mode = .away
         var (store, thread) = try await open()
         store.outbox.backoff.base = 60
         for t in ["one", "two", "three"] { try thread.post(MessageDraft(text: t)) }
-        // The files keep milliseconds: the times must differ by more than that.
         let times = store.outbox.messages.map(\.createdAt)
         #expect(zip(times, times.dropFirst()).allSatisfy { $1.timeIntervalSince($0) > 0.001 })
         try await until("all wait") { store.outbox.messages.allSatisfy { $0.send.stage == .waiting } }
@@ -130,8 +133,6 @@ struct OutboxTests {
         #expect(!thread.items.contains { $0.isLocal })
     }
 
-    /// Questions on the side wait too. The first one opens the side thread,
-    /// and the others follow it there.
     @Test func sideQuestionsWait() async throws {
         server.mode = .away
         var (store, _) = try await open()
@@ -156,7 +157,6 @@ struct OutboxTests {
         #expect(store.thread(for: store.side(of: bot.id)).items.map(\.text) == ["one", "two"])
     }
 
-    /// The server is tried again without any event that says it is back.
     @Test func triesAgainByItself() async throws {
         server.mode = .away
         let (store, thread) = try await open()
@@ -167,8 +167,6 @@ struct OutboxTests {
         #expect(server.texts == ["later"])
     }
 
-    /// A server that stops: the message waits without an error, also while
-    /// nobody answers, and goes out once.
     @Test func waitsForAServerThatStops() async throws {
         server.mode = .stopping
         let (store, thread) = try await open()
@@ -182,8 +180,6 @@ struct OutboxTests {
         #expect(store.lastError == nil)
     }
 
-    /// The server took it, but the answer was lost: the repeat has the same
-    /// id, so there is one message.
     @Test func lostAnswerSendsOnce() async throws {
         let (store, thread) = try await open()
         server.mode = .loseAnswer
@@ -194,8 +190,6 @@ struct OutboxTests {
         #expect(thread.items.filter { $0.clientId == m.id }.count == 1)
     }
 
-    /// A refused message stays with everything in it, lets the next one
-    /// pass, and can be sent again, changed or deleted.
     @Test func refusedLosesNothing() async throws {
         let (store, thread) = try await open()
         let quoted = try #require(thread.items.first { $0.kind == .assistantMessage })
@@ -229,19 +223,17 @@ struct OutboxTests {
         #expect(!thread.items.contains { $0.clientId == again.id })
     }
 
-    /// A message that cannot be kept is not taken: it stays in the field.
     @Test func aFullDiskIsSaid() async throws {
         let (store, _) = try await open()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data().write(to: file)
         let other = AcornStore(account: Fixtures.account, transport: server)
-        other.outboxDirectory = file.appendingPathComponent(Outbox.folderName) // a file is no folder
+        other.outboxDirectory = file.appendingPathComponent(Outbox.folderName)
         let thread = other.thread(for: try #require(store.bot("scout")))
         #expect(throws: (any Error).self) { try thread.post(MessageDraft(text: "hello")) }
         #expect(other.outbox.messages.isEmpty && thread.items.isEmpty && server.texts.isEmpty)
     }
 
-    /// The server went back to a backup: a message it never took still shows.
     @Test func aRefusedMessageOutlivesARestoredBackup() async throws {
         let (store, thread) = try await open()
         store.apply(.hello(HelloEvent(deviceId: "d", eventSeq: 1, restoreId: nil)))
@@ -254,8 +246,6 @@ struct OutboxTests {
         #expect(stage(thread, m.id) == .failed)
     }
 
-    /// Sent while a file uploads: it waits for the file, and the file is
-    /// uploaded once.
     @Test func waitsForItsFiles() async throws {
         let (store, thread) = try await open()
         let file = try store.outbox.add(name: "a.txt", mimeType: "text/plain", data: Data("abc".utf8))
@@ -273,7 +263,6 @@ struct OutboxTests {
         let (store, thread) = try await open()
         let item = try #require(thread.items.first { $0.kind == .assistantMessage })
         let part = MessageQuote(ReplyRef(item: item, quote: "a part"))
-        // One part without a comment is a plain reply.
         try thread.post(MessageDraft(text: "why?", quotes: [DraftQuote(part)]))
         try await until("sent") { store.outbox.messages.isEmpty }
         #expect(server.bodies.last?["quotes"] == nil)
@@ -302,8 +291,6 @@ struct OutboxTests {
         #expect(both.text == "one" && both.files.map(\.name) == ["a", "b"])
     }
 
-    /// Started without a server: the list is unknown, not empty, and the next
-    /// load brings it.
     @Test func startsWithoutAServer() async throws {
         server.mode = .away
         let store = AcornStore(account: Fixtures.account, transport: server)
@@ -315,7 +302,6 @@ struct OutboxTests {
         await store.resync()
         #expect(store.hasLoaded && !store.bots.isEmpty && refreshed == 1)
 
-        // A thread opened while the server is away loads when it is back.
         let thread = store.thread(for: try #require(store.bot("scout")))
         server.mode = .away
         await thread.loadInitial()
@@ -325,8 +311,6 @@ struct OutboxTests {
         #expect(thread.loaded && thread.loadError == nil && !thread.items.isEmpty)
     }
 
-    /// The system may end the app while something stands in the message
-    /// field; what was sent does not come back.
     @Test func openDraftSurvivesARestart() async throws {
         let (store, thread) = try await open()
         let file = try store.outbox.add(name: "a.txt", mimeType: "text/plain", data: Data("abc".utf8))
@@ -345,7 +329,6 @@ struct OutboxTests {
         #expect(empty.draft.isEmpty && last.openDrafts.drafts.isEmpty)
     }
 
-    /// Several quotes and comments of a server item, and an old item without.
     @Test func decodesQuotes() throws {
         let json = #"{"attachments":[],"voice":false,"quotes":[{"itemId":"x","seq":3,"author":{"type":"bot","id":"b","name":"Scout"},"excerpt":"e","quote":"q","comment":"c"},{"itemId":"","seq":0,"author":{"type":"system"},"excerpt":"l","quote":"l","file":{"root":"shared","path":"/a.md","name":"a.md","fromLine":2,"toLine":2}}]}"#
         let d = try AcornJSON.decoder.decode(UserMessageData.self, from: Data(json.utf8))

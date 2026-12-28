@@ -5,7 +5,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The last steps of an update of the Mac app: who signed it, and the new start.
 @MainActor @Suite("The Mac app replaces itself", .serialized)
 struct AppRestartTests {
     private func code(_ work: () throws -> Void) -> String? {
@@ -27,7 +26,6 @@ struct AppRestartTests {
         #expect(code { try AppUpdate.checkSigner(of: URL(fileURLWithPath: "/nowhere/Acorn.app")) } == "update_signer")
     }
 
-    /// The app was already replaced and never quit: macOS answers 100002, "No such file or directory".
     @Test func anAppThatWasReplacedDoesNotBlameTheNewVersion() throws {
         let me = try me()
         #expect(code { try AppUpdate.checkSigner(of: me) { (100_002, nil) } } == "update_self")
@@ -41,7 +39,6 @@ struct AppRestartTests {
         #expect(other?.step == "SecStaticCodeCheckValidity" && other?.status == errSecCSReqFailed && other?.detail != nil)
     }
 
-    /// With a sheet open, `NSApp.terminate` does nothing.
     @Test func anOpenSheetStopsTheNewStart() {
         func window() -> NSWindow {
             let w = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
@@ -74,6 +71,25 @@ struct AppRestartTests {
         blocked = false
         try await wait.value
         #expect(!update.isWaiting && notice.stage != .macWaits)
+    }
+
+    @Test func theRunningAppKeepsItsFilesUntilNothingBlocks() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-replace-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let running = folder.appendingPathComponent("running"), new = folder.appendingPathComponent("new")
+        try Data("old".utf8).write(to: running)
+        try Data("new".utf8).write(to: new)
+        let update = AppUpdate(latest: "0.4.2")
+        var blocked = true
+        update.isBlocked = { blocked }
+        let replace = Task { try await update.replaceWhenFree(running, with: new, look: .milliseconds(2)) }
+        defer { replace.cancel() }
+        try await until("it waits") { update.isWaiting }
+        #expect(try Data(contentsOf: running) == Data("old".utf8))
+        blocked = false
+        try await replace.value
+        #expect(try Data(contentsOf: running) == Data("new".utf8))
     }
 }
 #endif

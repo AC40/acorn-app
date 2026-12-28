@@ -14,18 +14,16 @@ import (
 	"acorn/internal/tools"
 )
 
-// memoryView is a memory as a bot reads it.
 type memoryView struct {
-	ID      string            `json:"id"`
-	Kind    domain.MemoryKind `json:"kind"`
-	Content string            `json:"content"`
-	Pinned  bool              `json:"pinned"`
-	Shared  bool              `json:"shared"`
-	// SaidBy is empty for what the user or the bot said.
-	SaidBy    string    `json:"saidBy,omitempty"`
-	NewerThan string    `json:"newerThan,omitempty"`
-	Earlier   []string  `json:"earlier,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID        string            `json:"id"`
+	Kind      domain.MemoryKind `json:"kind"`
+	Content   string            `json:"content"`
+	Pinned    bool              `json:"pinned"`
+	Shared    bool              `json:"shared"`
+	SaidBy    string            `json:"saidBy,omitempty"`
+	NewerThan string            `json:"newerThan,omitempty"`
+	Earlier   []string          `json:"earlier,omitempty"`
+	UpdatedAt time.Time         `json:"updatedAt"`
 }
 
 func memoryViews(ms []domain.Memory) []memoryView {
@@ -61,8 +59,6 @@ func (p *Provider) memoryTools() []tools.Tool {
 		Content string `json:"content"`
 		From    string `json:"from"`
 	}
-	// note keeps in mind that the session gets words of other people from a memory: a
-	// mail must not lose its mark on the way through here.
 	note := func(ctx context.Context, call tools.Call, ms []domain.Memory) {
 		for _, who := range append(memory.SaidBy(ms), memory.PastSaidBy(ms)...) {
 			p.Approvals.MarkOutside(ctx, outside.Source{Kind: "memory", Label: "What it remembers from " + who, BotID: call.BotID, TurnID: p.Engine.TurnOf(ctx, call)})
@@ -109,8 +105,7 @@ func (p *Provider) memoryTools() []tools.Tool {
 			}),
 		},
 		{
-			// Clean: the database is clean, and what others said is marked note by note.
-			Name: "memory_search", Class: reads, Answer: tools.Clean,
+			Name: "memory_search", Class: reads, Answer: tools.HandledByTool,
 			Description: "Search your memories (and shared ones) by words. saidBy means others said it, not the user; newerThan names the memory it is a newer report about: then the newer one is the current value. earlier is what it said before, and until when: never the answer to what is true now. Use it before answering questions about earlier conversations, people or preferences.",
 			InputSchema: tools.Schema(tools.Props{"query": tools.Str("Words to search for.")}, "query"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a searchArgs) (tools.Result, error) {
@@ -129,7 +124,7 @@ func (p *Provider) memoryTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "memory_list", Class: reads, Answer: tools.Clean,
+			Name: "memory_list", Class: reads, Answer: tools.HandledByTool,
 			Description: "List your memories, pinned and newest first.",
 			InputSchema: tools.Schema(tools.Props{}),
 			Handler: handler(func(ctx context.Context, call tools.Call, _ struct{}) (tools.Result, error) {
@@ -180,18 +175,14 @@ func (p *Provider) memoryTools() []tools.Tool {
 					return tools.Result{}, err
 				}
 				if !onlyRest(m.Content) {
-					// Without the user, a text of others cannot make the bot
-					// lose what they said. A report of others stays too, marked:
-					// the chat, which may have used it, has to learn that it is over.
 					if from, userTurn := p.Approvals.Reading(ctx, call.BotID, p.Engine.TurnOf(ctx, call)); len(from) > 0 && (!userTurn || !p.userDrops(ctx, call, m, from)) {
 						if strings.HasPrefix(m.Content, noLongerTrue) {
 							return tools.Text("It is noted as over already. It stays until the user wants it gone."), nil
 						}
 						last := from[len(from)-1]
-						over, by := "This is over: done, dropped or no longer true.", last.Name()
+						over, by := "This is over: done, dropped or no longer true.", last.DisplayName()
 						if m.Source == domain.SourceOutside {
 							over = noLongerTrue + m.Content
-							// Only the one who said it can take it back in their name.
 							if len(last.Senders) == 1 && slices.Contains(addresses.FindAllString(strings.ToLower(m.SaidBy), -1), last.Senders[0]) {
 								by = m.SaidBy
 							} else if m.SaidBy != "" {
@@ -215,11 +206,8 @@ func (p *Provider) memoryTools() []tools.Tool {
 
 var addresses = regexp.MustCompile(`[^\s<>()"',;]+@[^\s<>()"',;]+`)
 
-// onlyRest: the user had the bot forget what this note was about, and it says
-// nothing any more.
 func onlyRest(note string) bool {
 	return strings.Contains(note, memory.Gone) && len(strings.Fields(strings.ReplaceAll(note, memory.Gone, ""))) < 4
 }
 
-// noLongerTrue starts a report that a run has taken back.
 const noLongerTrue = "No longer true: "

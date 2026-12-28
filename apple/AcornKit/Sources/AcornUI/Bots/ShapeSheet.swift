@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The user says what a bot should look like, a brain draws some shapes with
-/// the seven tiles, and the user picks one or asks for a change.
 struct ShapeSheet: View {
     var avatar: Avatar
     var maker: APIClient.ShapeMaker
@@ -16,7 +14,6 @@ struct ShapeSheet: View {
     @State private var error: AcornError?
     @FocusState private var writes: Bool
 
-    /// `shapes`: for pictures of this sheet.
     init(avatar: Avatar, maker: APIClient.ShapeMaker, shapes: [AvatarFigure] = [], onPick: @escaping (AvatarFigure) -> Void) {
         self.avatar = avatar
         self.maker = maker
@@ -117,7 +114,6 @@ struct ShapeSheet: View {
             do {
                 let made = try await api.drawShapes(idea, by: maker, from: from, change: from == nil ? nil : change)
                 guard !Task.isCancelled else { return }
-                // With a change, the shape it came from stays there to go back to.
                 shapes = (from.map { [$0] } ?? []) + made.filter { $0 != from }.prefix(from == nil ? 3 : 2)
                 picked = from == nil ? made.first : shapes.dropFirst().first ?? from
                 self.change = ""

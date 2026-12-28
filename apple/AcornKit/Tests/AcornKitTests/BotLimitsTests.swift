@@ -25,13 +25,13 @@ struct BotLimitsTests {
         let store = AcornStore(account: Fixtures.account, transport: server)
         try await store.loadBotLimits()
         let s = try #require(store.botLimits)
-        #expect(s.kind == .unknown && s.can.contains(.disk) && !s.can.contains(.cpu)) // of a newer server
+        #expect(s.kind == .unknown && s.can.contains(.disk) && !s.can.contains(.cpu))
         #expect(s.forAll.processes == 4096 && s.usage["b1"]?.disk == -1)
         try await store.saveBotLimits(BotLimits(memory: 0))
         #expect(server.bodies.map { String(decoding: $0, as: UTF8.self) } == [#"{"memory":0}"#])
         #expect(store.botLimits?.forAll.memory == 0)
         await #expect(throws: AcornError.self) { try await store.saveBotLimits(BotLimits(memory: 1000)) }
-        #expect(store.botLimits?.all == BotLimits(memory: 0)) // as before
+        #expect(store.botLimits?.all == BotLimits(memory: 0))
     }
 
     @Test func aBotGoesBackToTheLimitsForAll() throws {

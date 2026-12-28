@@ -4,7 +4,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// The menus say the same as the keys, the palette and the app itself.
 @MainActor
 @Suite("Menus")
 struct MenuTests {
@@ -17,11 +16,9 @@ struct MenuTests {
         #expect(Set(AppMenu.allCases.flatMap(\.shortcuts)) == Set(AppAction.allCases))
     }
 
-    /// Long menus are not read. A new item needs a place in a short group or a menu of its own.
     @Test func menusStayShort() {
         for menu in AppMenu.allCases {
             #expect(menu.actions.count <= 18, "\(menu.rawValue) has \(menu.actions.count) items")
-            // The pages of the sidebar are the one long group.
             for group in menu.groups where group.first != .inbox {
                 #expect(group.count <= 5, "a group of \(menu.rawValue) has \(group.count) items")
             }
@@ -37,7 +34,6 @@ struct MenuTests {
         }
         #expect(enabled(at: .inbox).isDisjoint(with: [.brain, .find, .renameChat]))
         #expect(enabled(at: .bot(store.bots[0].id)).isSuperset(of: [.brain, .find, .renameChat]))
-        // ⌘F finds files on the Files page: the menu says so too.
         #expect(enabled(at: .library(.files)).contains(.find) && !enabled(at: .library(.files)).contains(.brain))
     }
 
@@ -54,7 +50,6 @@ struct MenuTests {
         #expect(AppAction.markUnread.title(for: facts) == "Mark as Read")
         facts.isGroup = true
         #expect(AppAction.botSettings.title(for: facts) == "Edit Group…")
-        // Without a chat the plain names.
         #expect(AppAction.pinChat.title(for: nil) == "Pin")
     }
 
@@ -71,10 +66,8 @@ struct MenuTests {
     }
 }
 
-/// The words and symbols of buttons and menu items, read from the source.
 @Suite("Labels", .readsTheSource)
 struct LabelTests {
-    /// Small words that stay small inside a title.
     static let small: Set<String> = ["a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "it", "its", "of", "on", "or", "the", "to", "with", "curl"]
 
     static func matches(_ pattern: String, in text: String) throws -> [[String]] {
@@ -85,22 +78,18 @@ struct LabelTests {
         }
     }
 
-    /// "Try Again", not "Try again": buttons and menu items are titles, as in macOS and iOS.
     @Test func buttonsAreTitles() throws {
         for (name, text) in try SourceFiles.swift() {
             for m in try Self.matches(#"(?:(?<![A-Za-z])(?:Button|Menu)\(|(?:Button.*|label: \{ )(?<![A-Za-z])Label\()"([^"\\]+)""#, in: text) {
                 let words = m[0].split(separator: " ")
                 for (i, word) in words.enumerated() where word.first?.isLowercase == true && !word.contains(".") && !word.hasPrefix("iPhone") {
-                    // A command is written as it is typed.
                     #expect((i > 0 || word == "curl") && Self.small.contains(word.lowercased().trimmingCharacters(in: .punctuationCharacters)), "\(name): “\(m[0])” – write “\(word.capitalized)”")
                 }
             }
         }
     }
 
-    /// The same words have the same symbol wherever they stand.
     @Test func oneSymbolForOneName() throws {
-        // What "Open" opens differs, and the symbol says what it is.
         let free: Set<String> = ["Open"]
         var symbols: [String: [String: String]] = [:]
         for (name, text) in try SourceFiles.swift() {

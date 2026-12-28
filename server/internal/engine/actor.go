@@ -14,85 +14,61 @@ import (
 	"acorn/internal/runtime"
 )
 
-// input is one entry of a bot's queue.
 type input struct {
 	kind domain.TurnTrigger
 	message
 
-	// steering: the brain is being asked to take this message into the
-	// running turn; it stays first in the queue and is not started.
 	steering bool
-	// steered: the prompt content is for a running turn (another header).
-	steered bool
-	// hold: the message is for the running turn or right after it (steer,
-	// send now); no other session of the chat answers it (front.go).
-	hold bool
-	// front: the prompt content is for a front session.
-	front bool
+	steered  bool
+	hold     bool
+	front    bool
 
-	// voice calls (voicecall.go): callTask marks work the voice half handed
-	// over, turnID is the id its turn gets, callLines is what was said in
-	// calls since the brain's last turn.
 	callTask  bool
 	turnID    string
-	runTurn   string // the turn it runs in now
+	runTurn   string
 	callLines string
 
-	// bot messages
 	fromBotID     string
 	expectsReply  bool
-	replyToItemID string // the sender's out item, for the reply's replyToItemId
+	replyToItemID string
 	hops          int
-	replied       bool // bot_reply was used, no automatic reply
+	replied       bool
 
-	// routines
 	routine      *domain.Routine
 	runID        string
 	runTrigger   domain.TriggerType
-	senders      []string // who wrote the mails that started it
+	senders      []string
 	scheduledFor time.Time
-	kept         string // what Acorn knows for a run that it keeps itself (kept.go)
+	kept         string
 
-	// group turns: why it is this bot's turn, who passed the message on,
-	// how many members the lead may still name
 	groupID       string
 	groupReason   string
 	groupBy       string
 	groupHandoffs int
 	groupFresh    bool
 
-	// background tasks (tasks.go): the turns of a task, and the turn in
-	// which the owner reads the results of a batch
-	taskPrompt   string // the job, for a session that does not know it
-	taskFrom     string // the bot that wrote to a running task ("" = the user)
-	taskFollowUp bool   // not the first turn of the task
-	taskFresh    bool   // the session does not hold the earlier turns
+	taskPrompt   string
+	taskFrom     string
+	taskFollowUp bool
+	taskFresh    bool
 	batchID      string
 	origin       domain.TaskOrigin
 	results      []domain.Task
-	told         []domain.Task // tasks the prompt speaks of besides (taskNotes)
+	told         []domain.Task
 
-	// again: the input takes up earlier work (work.go). gap: the session of
-	// the bot's own brain missed what came after this item (fallback.go).
-	again *continuation
-	// apart: what other sessions of the chat were asked when the server
-	// stopped; not part of this input (front.go).
-	apart []string
-	gap   int64
-	// stopped: the user stopped it before its turn began (actor.mu).
+	again   *continuation
+	apart   []string
+	gap     int64
 	stopped bool
-	// done receives the outcome when the turn ends (or never runs).
-	done chan turnOutcome
+	done    chan turnOutcome
 }
 
-// turnOutcome is what came of an input, for whoever waits on it (group rounds).
 type turnOutcome struct {
 	end   turnEnd
-	final string // the answer
-	err   error  // of a turn that failed
+	final string
+	err   error
 }
 
-// finish hands the outcome to a waiter, once.
 func (in *input) finish(out turnOutcome) {
 	if in.done == nil {
 		return
@@ -103,7 +79,6 @@ func (in *input) finish(out turnOutcome) {
 	}
 }
 
-// inputFromItem rebuilds a queued input after a restart.
 func inputFromItem(it domain.Item) (*input, bool) {
 	switch it.Kind {
 	case domain.KindUserMessage:
@@ -124,21 +99,17 @@ type switchReq struct {
 	from, to runtime.Brain
 }
 
-// turnState is the running turn, shared with Cancel and tools.
 type turnState struct {
-	id        string
-	in        *input
-	started   time.Time
-	rt        runtime.Runtime
-	host      *turnHost
-	permStop  context.CancelFunc // ends permission waits right away
-	stop      context.CancelFunc // ends the Prompt context (after a grace)
-	cancelled bool
-	over      chan struct{} // closed at the end of the turn
-	// noHandoff: the turn was a slash command sent without the handoff the
-	// session still needs; the next turn carries it.
-	noHandoff bool
-	// fallbackNote says why no fallback brain took over, for the error.
+	id           string
+	in           *input
+	started      time.Time
+	rt           runtime.Runtime
+	host         *turnHost
+	permStop     context.CancelFunc
+	stop         context.CancelFunc
+	cancelled    bool
+	over         chan struct{}
+	noHandoff    bool
 	fallbackNote string
 }
 
@@ -150,35 +121,30 @@ type actor struct {
 	wake chan struct{}
 	done chan struct{}
 
-	mu    sync.Mutex
-	queue []*input
-	// drained: the actor has stopped, nothing takes from the queue any more.
-	drained bool
-	// heldEnd is the end of a task's turn that waits: a message was being
-	// given to the brain (input.steering) when the turn ended. If the brain
-	// took it, the task has ended; if not, the message is the next turn.
+	mu        sync.Mutex
+	queue     []*input
+	drained   bool
 	heldEnd   *turnOutcome
 	turn      *turnState
 	sw        *switchReq
-	controls  []func() // run between turns (session.go)
-	live      bool     // a runtime is open
+	controls  []func()
+	live      bool
 	state     domain.BotState
 	detail    *string
-	doing     string          // what the avatar shows (domain.Doing…)
-	approvals map[string]bool // open requests; true: a question
+	doing     string
+	approvals map[string]bool
 	lastPub   domain.BotStatus
 	freeTimer *time.Timer
 
-	freeMu sync.Mutex // keepFree
+	freeMu sync.Mutex
 
-	// Owned by the actor goroutine.
 	rt       runtime.Runtime
 	rtBrain  runtime.Brain
-	rtHolds  bool     // the live session already holds the thread
-	rtKey    string   // sessionKey the live session was opened with
-	seenSeq  int64    // front sessions: how far this one knows the chat,
-	ownTurns []string // and the turns it did itself
-	standIn  *standIn // the fallback of a session that is not kept (fallback.go)
+	rtHolds  bool
+	rtKey    string
+	seenSeq  int64
+	ownTurns []string
+	standIn  *standIn
 }
 
 func newActor(e *Engine, s domain.Session, parent context.Context) *actor {
@@ -190,14 +156,10 @@ func newActor(e *Engine, s domain.Session, parent context.Context) *actor {
 func (a *actor) isChat() bool  { return a.Kind == domain.SessionChat }
 func (a *actor) isFront() bool { return a.Kind == domain.SessionFront }
 
-// resumes: the agent's own session is kept, and opened again after a restart.
-// A routine run and a side session start fresh each time.
 func (a *actor) resumes() bool {
 	return a.Kind == domain.SessionChat || a.Kind == domain.SessionGroup || a.Kind == domain.SessionTask
 }
 
-// storedAs is the name under which the agent's session with this brain is
-// stored: those of groups and tasks apart from the chat's.
 func (a *actor) storedAs(b domain.Brain) string {
 	return domain.HarnessKey(b) + a.Suffix()
 }
@@ -237,7 +199,6 @@ func (a *actor) removeQueued(itemID string) bool {
 	return false
 }
 
-// removeQueuedRun takes a waiting routine run out of the queue.
 func (a *actor) removeQueuedRun(runID string) *input {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -276,7 +237,6 @@ func (a *actor) currentTurnID() string {
 	return a.turn.id
 }
 
-// currentInput returns the input of the running turn (nil when idle).
 func (a *actor) currentInput() *input {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -286,14 +246,10 @@ func (a *actor) currentInput() *input {
 	return a.turn.in
 }
 
-// cancelTurn stops the turn that runs. It is false when there is none, or when
-// it was stopped before.
 func (a *actor) cancelTurn() bool {
 	return a.cancelTurnIf(func(*turnState) bool { return true })
 }
 
-// cancelTurnIf stops the running turn when it is the one that is meant. The
-// next turn cannot take its place in between: match runs with a.mu held.
 func (a *actor) cancelTurnIf(match func(*turnState) bool) bool {
 	a.mu.Lock()
 	t := a.turn
@@ -302,9 +258,7 @@ func (a *actor) cancelTurnIf(match func(*turnState) bool) bool {
 		return false
 	}
 	t.cancelled = true
-	defer a.publishStatus() // canSteer is false now
-	// t.rt is set once the brain has started; while it is still starting
-	// there is nothing to cancel yet (prompt sees t.cancelled and stops).
+	defer a.publishStatus()
 	rt := t.rt
 	a.mu.Unlock()
 	t.permStop()
@@ -316,9 +270,6 @@ func (a *actor) cancelTurnIf(match func(*turnState) bool) bool {
 	return true
 }
 
-// cancelInput stops an input and the turn that runs now. An input whose turn
-// has not begun comes next and ends without reaching the brain; it is not just
-// taken out, because the end of a turn also settles its item and its tasks.
 func (a *actor) cancelInput(in *input) {
 	a.mu.Lock()
 	in.stopped = true
@@ -350,13 +301,13 @@ func (a *actor) cancelBrain(t *turnState, rt runtime.Runtime) {
 	}
 }
 
-// --- status ---
-
 func (a *actor) status() domain.BotStatus {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.statusLocked()
 }
+
+const WaitingForAnswer = "Waiting for your answer"
 
 func (a *actor) statusLocked() domain.BotStatus {
 	st := domain.BotStatus{State: a.state, Detail: a.detail, Doing: a.doing, QueueLength: len(a.queue), Queue: a.queueIDsLocked(), CanSteer: a.canSteerLocked()}
@@ -365,7 +316,7 @@ func (a *actor) statusLocked() domain.BotStatus {
 		st.Free = a.isChat() && a.e.cfg.FreeAfter >= 0 && time.Since(a.turn.started) >= a.e.cfg.FreeAfter
 		if len(a.approvals) > 0 {
 			st.State = domain.StateWaitingApproval
-			st.Detail = domain.Ptr("Waiting for your answer")
+			st.Detail = domain.Ptr(WaitingForAnswer)
 			for _, question := range a.approvals {
 				if !question {
 					st.Detail = domain.Ptr("Waiting for your approval")
@@ -394,8 +345,6 @@ func (a *actor) approvalChanged(id string, pending, question bool) {
 	a.publishStatus()
 }
 
-// publishStatus sends bot.status when it changed (group.status for a
-// bot's session in a group).
 func (a *actor) publishStatus() {
 	switch a.Kind {
 	case domain.SessionGroup:
@@ -425,8 +374,6 @@ func (a *actor) publishStatus() {
 	}
 }
 
-// --- loop ---
-
 func (a *actor) run() {
 	defer close(a.done)
 	defer a.closeRuntime()
@@ -437,7 +384,7 @@ func (a *actor) run() {
 		a.mu.Lock()
 		if a.ctx.Err() != nil {
 			a.mu.Unlock()
-			return // what still waits is drained
+			return
 		}
 		sw := a.sw
 		a.sw = nil
@@ -489,7 +436,6 @@ func (a *actor) run() {
 	}
 }
 
-// drain tells waiters of inputs that will never run that they ended.
 func (a *actor) drain() {
 	a.mu.Lock()
 	q := a.queue
@@ -500,11 +446,6 @@ func (a *actor) drain() {
 	}
 }
 
-// --- runtime lifecycle ---
-
-// sessionHost is the Host given to a runtime for its whole life. It routes
-// events to the running turn; outside a turn they are dropped. The agent's
-// command list is kept for the bot at any time.
 type sessionHost struct {
 	a       *actor
 	harness string
@@ -529,7 +470,6 @@ func (h sessionHost) Emit(ev runtime.Event) {
 		return
 	}
 	if u, ok := ev.(runtime.Usage); ok && u.Source != "" {
-		// A summary for a handoff, asked between turns.
 		h.a.mu.Lock()
 		brain := h.a.rtBrain
 		h.a.mu.Unlock()
@@ -544,7 +484,7 @@ func (h sessionHost) Emit(ev runtime.Event) {
 		return
 	}
 	if c, ok := ev.(runtime.SubagentCall); ok {
-		if d := stepData(c.Call); d.Ended() { // a subagent that went on after the turn
+		if d := stepData(c.Call); d.Ended() {
 			h.a.markOutside(d, "", nil)
 		}
 	}
@@ -557,7 +497,6 @@ func (h sessionHost) RequestPermission(ctx context.Context, req runtime.Permissi
 	return runtime.PermissionDecision{Cancelled: true}
 }
 
-// idleTimeout closes a runtime that had no turn for this long.
 const idleTimeout = 15 * time.Minute
 
 func (a *actor) closeRuntime() {
@@ -578,12 +517,9 @@ func (a *actor) setLive(on bool) {
 	a.mu.Unlock()
 }
 
-// ensureRuntime makes sure a live runtime runs bot.Brain.
 func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	key := a.e.sessionKey(ctx, bot, a.GroupID())
 	if a.rt != nil && a.rtKey != key {
-		// Abilities, instructions or connections changed: the brain only learns its
-		// tools and prompt when the session opens, so reopen it (it resumes below).
 		a.closeRuntime()
 	}
 	if a.rt != nil {
@@ -642,7 +578,6 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	host := sessionHost{a: a, harness: domain.HarnessKey(bot.Brain)}
 	sid, resumed, err := rt.Open(ctx, cfg, host)
 	if err != nil && resumeID != "" {
-		// The old session is gone: start fresh.
 		cfg.ResumeID = ""
 		sid, resumed, err = rt.Open(ctx, cfg, host)
 	}
@@ -657,7 +592,7 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 		cost = 0
 	}
 	if !resumed && a.isChat() {
-		a.e.setContext(ctx, bot.ID, nil) // a new session: its size is not known yet
+		a.e.setContext(ctx, bot.ID, nil)
 	}
 	if sid != "" && a.resumes() {
 		_ = a.e.Store.PutRuntimeSession(ctx, domain.RuntimeSession{BotID: bot.ID, Harness: a.storedAs(bot.Brain), Brain: bot.Brain,

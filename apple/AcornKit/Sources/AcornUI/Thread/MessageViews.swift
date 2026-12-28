@@ -1,16 +1,10 @@
 import SwiftUI
 import QuickLook
 
-/// One row of the thread.
 struct ThreadRowView: View, Equatable {
     var row: ThreadRow
-    /// The thread's bot (`Bot.forRows`).
     var bot: Bot
-    /// A group's members by id (`Bot.forRows`); empty in a bot's own thread.
-    /// Passed in rather than looked up in the store: a row that reads the
-    /// store's bots is drawn again each time any bot's status changes.
     var authors: [String: Bot] = [:]
-    /// A command's thread shows its output, not a folded tool call.
     var isCommand = false
 
     nonisolated static func == (a: Self, b: Self) -> Bool { a.row == b.row && a.bot == b.bot && a.authors == b.authors && a.isCommand == b.isCommand }
@@ -40,16 +34,11 @@ struct ThreadRowView: View, Equatable {
         }
     }
 
-    /// The bot that wrote an item: in a group's thread the member, else the
-    /// thread's own bot. Bot messages keep the thread's bot (their view names
-    /// the other one itself).
     func author(of item: Item) -> Bot {
         guard item.kind != .botMessage, item.author.type == .bot, let id = item.author.id, id != bot.id, !authors.isEmpty else { return bot }
         return authors[id] ?? Self.formerMember(id: id, name: item.author.name, standIn: bot)
     }
 
-    /// A bot that has left the group, or was deleted: the name its items
-    /// carry and a plain avatar, never the group's name and the lead's face.
     nonisolated static func formerMember(id: String, name: String?, standIn: Bot) -> Bot {
         var b = standIn
         b.id = id
@@ -60,9 +49,6 @@ struct ThreadRowView: View, Equatable {
 }
 
 extension Bot {
-    /// The bot as thread rows draw it: what changes while it works (status,
-    /// unread count, preview, last activity) is left out, so that those
-    /// changes do not draw every row of the thread again.
     var forRows: Bot {
         var b = self
         b.status = BotStatus(state: .idle)
@@ -88,7 +74,6 @@ enum ThreadMetrics {
     #endif
 }
 
-/// Events, or in the thread of a background task the orders it got.
 private struct ThreadEventsView: View {
     var events: [ThreadEvent]
     var bot: Bot
@@ -135,7 +120,6 @@ struct ItemView: View {
         case .plan(let plan):
             PlanCard(plan: plan).padding(.leading, ThreadMetrics.contentInset)
         case .botMessage, .routineRun, .taskResults:
-            // Rows of their own (`ThreadRow.events`).
             EmptyView()
         case .handoff(let data):
             HandoffDivider(item: item, data: data)
@@ -175,17 +159,12 @@ struct ItemView: View {
     }
 }
 
-/// What the thread's bot does now. An object, not a value of the rows or the
-/// environment: a new status then draws only the avatars that read it.
 @Observable @MainActor
 final class ThreadWork {
     struct Now: Equatable {
-        /// The turn that runs, nil at rest.
         var turn: String?
         var mood = BlobMood.idle
-        /// The answers beside it, by turn.
         var answers: [String: BlobMood] = [:]
-        /// What the typing dots stand for.
         var typing = BlobMood.idle
     }
 
@@ -202,12 +181,9 @@ final class ThreadWork {
     }
 }
 
-/// The avatar beside a bot's row. In the turn that runs it shows what the
-/// bot does, like the one in the bot list; in older turns it rests.
 struct RowAvatar: View {
     var bot: Bot
     var turn: String?
-    /// The row with the typing dots: it always stands for the turn that runs.
     var isTyping = false
     @Environment(ThreadWork.self) private var work: ThreadWork?
 
@@ -223,8 +199,6 @@ struct RowAvatar: View {
     }
 }
 
-/// Who speaks: the bot's name, on the iPhone with its avatar before it (the
-/// Mac has the avatar in the column beside the row).
 struct SpeakerLine: View {
     var bot: Bot
     var turn: String?
@@ -237,24 +211,16 @@ struct SpeakerLine: View {
             #endif
             Text(bot.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
         }
-        // VoiceOver can go from speaker to speaker.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// Lays out a bot-authored row with the bot's avatar on the left (Mac).
-/// In a group's thread the first row of each member's run, whatever it is
-/// (thinking, steps, an answer, the typing dots), starts with `SpeakerLine`:
-/// the members take turns, and only the name tells them apart.
 struct BotRowFrame<Content: View>: View {
     var bot: Bot
     var showsAvatar: Bool
-    /// The turn the row belongs to (`RowAvatar`).
     var turn: String?
     var isTyping = false
-    /// Whether the row starts with `SpeakerLine`. Nil: in a group, at the
-    /// start of a run.
     var namesSpeaker: Bool? = nil
     @ViewBuilder var content: Content
     @Environment(\.threadKind) private var kind
@@ -283,12 +249,9 @@ struct BotRowFrame<Content: View>: View {
         #endif
     }
 
-    /// Room above a member that takes over from another: their rows stand apart.
     static var turnGap: CGFloat { 6 }
     private var startsTurnInGroup: Bool { speaks && kind.group != nil }
 
-    /// The content keeps its place in the stack whether the name is there or
-    /// not, so a thought that is open stays open.
     private func stack(spacing: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: spacing) {
             if speaks { SpeakerLine(bot: bot, turn: turn, isTyping: isTyping) }
@@ -298,15 +261,10 @@ struct BotRowFrame<Content: View>: View {
     }
 }
 
-// MARK: - Messages
-
-/// The words of a user's message that stand for something: `@` mentions,
-/// `$skills` and a leading `/command`. They are drawn tinted, not raw.
 struct MessageTokens: Equatable {
     var literals: [String]
     var skills: Set<String>
     var leadingCommand: Bool
-    /// Where a mention leads: a bot's chat, a file.
     var links: [String: URL] = [:]
 
     init?(text: String, mentions: [Mention], skills: [Skill]) {
@@ -315,7 +273,6 @@ struct MessageTokens: Equatable {
             switch m.kind {
             case .bot: links[m.token] = DeepLink.bot(m.id).url
             case .file:
-                // "shared:/path" or "bot:<id>:/path".
                 guard let cut = m.id.range(of: ":/") else { continue }
                 let path = String(m.id[m.id.index(before: cut.upperBound)...])
                 links[m.token] = FileLink.url(FoundFile(path: path, root: String(m.id[..<cut.lowerBound]), file: FileEntry(name: m.label, path: path)))
@@ -379,7 +336,7 @@ struct UserMessageView: View {
             if let text = item.text, !text.isEmpty {
                 FoldableMarkdown(text: text, item: item, limit: .message, fills: false)
                     .environment(\.textLinks, TextLinks(bots: focus?.handles ?? [:]))
-                    .environment(\.linkPreviews, !item.isLocal && bot.permissions.network)
+                    .linkPreviews(for: bot, finished: !item.isLocal)
                     .environment(\.messageTokens, MessageTokens(text: text, mentions: data.mentions, skills: store.skills))
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(AcornColor.userBubble, in: BubbleShape())
@@ -387,7 +344,6 @@ struct UserMessageView: View {
             }
             HStack(spacing: 4) {
                 if data.steered {
-                    // Given to the running turn: the bot read it while it worked.
                     Label("Steered", systemImage: "arrow.turn.down.right")
                         .labelStyle(.titleAndIcon)
                         .help("Sent while \(bot.name) worked. It read this without stopping.")
@@ -415,13 +371,11 @@ struct UserMessageView: View {
         .frame(maxWidth: 560, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
-        // Lighter until the server has it; a refused one is there to be read.
         .opacity(item.isLocal && item.localSend?.stage != .failed ? 0.75 : 1)
         .readsAsMessage(from: String(localized: "You"), at: item.createdAt)
     }
 }
 
-/// All of a mail that came in through an email channel, under its line.
 struct EmailMessageView: View {
     var item: Item
     var data: UserMessageData
@@ -525,15 +479,11 @@ struct AssistantMessageView: View {
                 }
             }
             .padding(.top, 2)
-            // No summary line follows it, so it keeps its own distance.
             .padding(.bottom, item.besideRoutineName == nil ? 0 : 8)
         }
         .readsAsMessage(from: bot.name, at: item.createdAt)
     }
 
-    /// In a group the frame names the member (`BotRowFrame`). In a bot's own
-    /// thread the iPhone names the bot above an answer, which has no avatar
-    /// beside it there.
     private var namesSpeaker: Bool? {
         #if os(macOS)
         nil
@@ -544,7 +494,6 @@ struct AssistantMessageView: View {
 }
 
 struct ThinkingView: View {
-    /// One thought, or several in a row shown as one.
     var items: [Item]
     @State private var expanded = false
 
@@ -581,27 +530,21 @@ struct ThinkingView: View {
                 }
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(AcornColor.hairlineStrong).frame(width: 2) }
-                    // Uncovered in place. `.move(edge: .top)` moved it by its
-                    // whole height, over the "Thought for…" row above it.
                     .transition(.reveal)
             }
         }
     }
 
     var label: String {
-        // Time spent thinking: the thoughts together, not the tool calls between them.
         let s = Int(items.reduce(0) { $0 + $1.updatedAt.timeIntervalSince($1.createdAt) }.rounded())
         return s >= 2 ? String(localized: "Thought for \(s)s") : String(localized: "Thought briefly")
     }
 }
 
-/// Text with a moving shine, for "Thinking…".
 struct ShimmerText: View {
     var text: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        // The dim text is SwiftUI and gives the size; the shine over it is a
-        // layer animation (see LayerAnimations.swift).
         Text(text)
             .font(.acornCaption.weight(.medium))
             .foregroundStyle(AcornColor.inkTertiary)
@@ -622,7 +565,6 @@ struct AttachmentStrip: View {
         let pictures = attachments.filter(\.isImage), others = attachments.filter { !$0.isImage }
         VStack(alignment: .trailing, spacing: 6) {
             if !pictures.isEmpty { PictureStrip(pictures: pictures) }
-            // In lines: many files at once are wider than a message.
             if !others.isEmpty { FlowLayout(alignment: .trailing) { ForEach(others) { AttachmentChip(attachment: $0) } } }
         }
     }
@@ -637,7 +579,6 @@ struct AttachmentChip: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 6) {
-                // In the place of the symbol: the chip keeps its width.
                 Image(systemName: FileIcon.symbol(name: attachment.name, mime: attachment.mimeType, isDir: false))
                     .foregroundStyle(AcornColor.accent)
                     .opacity(loading ? 0 : 1)
@@ -664,9 +605,6 @@ struct AttachmentChip: View {
     }
 }
 
-// MARK: - Bot to bot
-
-/// What a bot wrote to another one, under its line in the thread.
 struct BotMessageView: View {
     var item: Item
     var data: BotMessageData
@@ -679,8 +617,6 @@ struct BotMessageView: View {
             .readsAsMessage(from: BotMessageWords.title(item, data, bot: bot, store: store), at: item.createdAt)
     }
 }
-
-// MARK: - Markers
 
 struct DayDivider: View {
     var date: Date
@@ -705,7 +641,7 @@ struct HandoffDivider: View {
                 Text(label).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(1) // the text takes the width it needs; the rules share the rest
+            .layoutPriority(1)
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
@@ -744,7 +680,6 @@ struct SystemNote: View {
 
 struct TurnSummaryView: View {
     var data: TurnSummaryData
-    /// The user stopped the turn: no check mark.
     var stopped = false
     @Environment(AcornStore.self) private var store
     @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
@@ -762,7 +697,6 @@ struct TurnSummaryView: View {
         }
     }
 
-    /// The parts of the line the user chose to see. A part the turn has no value for is left out.
     static func parts(_ data: TurnSummaryData, display: ThreadDisplay, modelName: (Brain) -> String) -> [String] {
         var p: [String] = []
         if display.summaryTime {

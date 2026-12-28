@@ -3,9 +3,6 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-// What starts a meeting: a link for a bot, a recording, a file.
-
-/// "Send a bot to a call": the field for the link, and what is missing before it works.
 struct SendBotBox: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -45,7 +42,6 @@ struct SendBotBox: View {
                     #endif
                     .onSubmit(send)
                     .onChange(of: link) { error = nil }
-                    // Back from another page, the keyboard does not come up by itself.
                     .onDisappear { focused = false }
                     .accessibilityIdentifier("meetings.link")
                 if link.isEmpty {
@@ -88,7 +84,6 @@ struct SendBotBox: View {
     }
 
     private var hint: String? {
-        // What the server said about this link says more.
         guard error == nil else { return nil }
         if link.count > 3, MeetingLink.url(in: link) == nil { return String(localized: "This is no link to a call. Paste the whole link from the invitation.") }
         return MeetingLink.isOther(link) ? String(localized: "This does not look like a call. A bot can join Google Meet, Teams, Zoom and Webex.") : nil
@@ -110,7 +105,6 @@ struct SendBotBox: View {
     }
 }
 
-/// Pastes a link with one click; asks nothing before that.
 private struct PasteLink: View {
     var got: (String) -> Void
     var body: some View {
@@ -119,20 +113,18 @@ private struct PasteLink: View {
             .labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small).tint(AcornColor.accent)
         #else
         Button("Paste") {
-            if let s = NSPasteboard.general.string(forType: .string) { got(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            if let s = ComposerPasteboard.current.string(forType: .string) { got(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
         }
         .buttonStyle(.acornSecondary(small: true))
         #endif
     }
 }
 
-/// Why no bot can join right now, in one line.
 struct JoinerNote: View {
     var joiner: MeetingJoiner
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        // A long message has the whole width, and the button below it.
         let layout = joiner.message.count > 90 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -152,7 +144,6 @@ struct JoinerNote: View {
     }
 }
 
-/// The same with a time and a name, for a call that is not now.
 struct SendBotSheet: View {
     @State var link: String
     @State private var botId: String?
@@ -223,9 +214,6 @@ struct SendBotSheet: View {
     }
 }
 
-// MARK: - Recording
-
-/// What to record, and what the system must allow first.
 struct RecordSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -235,7 +223,6 @@ struct RecordSheet: View {
     @State private var title = ""
     @State private var botId: String?
     @State private var starting = false
-    /// Goes up when the user comes back from the system's settings.
     @State private var looked = 0
 
     private var desk: RecordingDesk { app.recordings }
@@ -311,11 +298,9 @@ struct RecordSheet: View {
     }
 }
 
-/// What macOS or iOS must allow, why, and the way there when it was refused.
 struct PermissionRows: View {
     var recorder: any MeetingRecording
     var source: RecordingSource
-    /// Changes when the answer may have changed.
     var tick = 0
 
     var body: some View {
@@ -348,9 +333,6 @@ extension RecordingPermission {
     }
 }
 
-// MARK: - Files
-
-/// Audio files the user adds.
 enum AudioFile {
     static let types: [UTType] = [.audio, .mpeg4Movie, .quickTimeMovie]
 
@@ -363,7 +345,6 @@ enum AudioFile {
         UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
     }
 
-    /// Reads the length and the day of the file, keeps a copy, and sends it.
     @MainActor static func add(_ url: URL, app: AppModel, store: AcornStore) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }

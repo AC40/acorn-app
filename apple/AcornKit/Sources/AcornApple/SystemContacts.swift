@@ -1,7 +1,6 @@
 @preconcurrency import Contacts
 import Foundation
 
-/// The system's contacts.
 public actor SystemContacts: ContactSource {
     private let store = CNContactStore()
     public init() {}
@@ -66,13 +65,10 @@ public actor SystemContacts: ContactSource {
         if c.isKeyAvailable(CNContactUrlAddressesKey) { r.urls = c.urlAddresses.map { Labeled(label: label($0.label), value: $0.value as String) } }
         if c.isKeyAvailable(CNContactRelationsKey) { r.related = c.contactRelations.map { Labeled(label: label($0.label), value: $0.value.name) } }
         if c.isKeyAvailable(CNContactBirthdayKey), let b = c.birthday, let m = b.month, let d = b.day {
-            // A birthday without a year is "--03-04", as in vCards.
             r.birthday = b.year.map { Day(year: $0, month: m, day: d).description } ?? String(format: "--%02d-%02d", m, d)
         }
         return r
     }
-
-    // MARK: Changing
 
     private static func systemLabel(_ s: String) -> String? {
         switch s.lowercased() {

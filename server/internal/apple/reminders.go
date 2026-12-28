@@ -48,7 +48,6 @@ func (w wireReminder) due(loc *time.Location) string {
 	return local(timeOr(w.Due), loc)
 }
 
-// dueText is the due date on a card.
 func (w wireReminder) dueText(loc *time.Location) string {
 	switch {
 	case w.DueDay != "":
@@ -91,8 +90,6 @@ func reminderProps() tools.Props {
 		"notes": tools.Str("Notes."), "url": tools.Str("Link."), "priority": tools.Enum("Priority.", priorities...), "repeat": repeatSchema()}
 }
 
-// reminderDraft is what a device gets to add or change a reminder. A field
-// that is missing stays as it is.
 type reminderDraft struct {
 	target
 	Title    *string    `json:"title,omitempty"`
@@ -108,8 +105,6 @@ type reminderDraft struct {
 	Repeat   *Repeat    `json:"repeat,omitempty"`
 }
 
-// draft checks the fields and describes them for the card. The title and done
-// are for the caller to describe.
 func (a reminderArgs) draft(loc *time.Location) (reminderDraft, []string, error) {
 	p := reminderDraft{Title: a.Title, List: a.List, Notes: a.Notes, URL: a.URL, Priority: a.Priority, Repeat: a.Repeat}
 	var lines []string

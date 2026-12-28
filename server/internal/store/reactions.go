@@ -10,20 +10,15 @@ import (
 	"acorn/internal/domain"
 )
 
-// MaxReactionsPerAuthor bounds the different emoji one author puts on an item.
 const MaxReactionsPerAuthor = 8
 
-// ErrTooManyReactions is returned when an author has too many reactions on an item.
 var ErrTooManyReactions = errors.New("too many reactions on this message")
 
-// ReactionChange is one add or remove.
 type ReactionChange struct {
-	ItemID string
-	Emoji  string
-	Author domain.Author
-	Add    bool
-	// Replace removes the author's other reactions on the item first (a
-	// bot has one reaction per message, which it can change).
+	ItemID  string
+	Emoji   string
+	Author  domain.Author
+	Add     bool
 	Replace bool
 	At      time.Time
 }
@@ -32,9 +27,6 @@ func sameAuthor(a, b domain.Author) bool {
 	return a.Type == b.Type && domain.Deref(a.ID) == domain.Deref(b.ID)
 }
 
-// ChangeReaction adds or removes a reaction and returns the item. changed
-// is false when nothing had to change (adding one that is there, removing
-// one that is not).
 func (s *Store) ChangeReaction(ctx context.Context, c ReactionChange) (it domain.Item, changed bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -88,8 +80,6 @@ func (s *Store) ChangeReaction(ctx context.Context, c ReactionChange) (it domain
 	return it, changed, err
 }
 
-// ItemsReactedSince returns the items of a thread with a user reaction
-// newer than since, oldest first.
 func (s *Store) ItemsReactedSince(ctx context.Context, threadID string, since time.Time, limit int) ([]domain.Item, error) {
 	if limit <= 0 {
 		limit = 20

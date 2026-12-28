@@ -1,27 +1,20 @@
 import AcornSpeech
 import SwiftUI
 
-/// Dictation in one message field: starts and stops it, puts the words at the
-/// cursor while they come, and can take them out again. It never sends.
 @MainActor
 @Observable
 final class ComposerDictation {
-    /// The field with the words so far, while dictation runs.
     private(set) var draft: DictationDraft?
-    /// The same after it ended, until the user goes on typing: for Undo.
     private(set) var finished: DictationDraft?
     private(set) var problem: SpeechProblem?
 
     var isOn: Bool { draft != nil }
-    /// Something to show above the field.
     var showsBar: Bool { isOn || finished != nil }
-    /// The field without the dictated words (see `ComposerTextView.dictating`).
     var original: String? { draft?.original }
 
     @ObservationIgnored private var write: ((String, Int) -> Void)?
     @ObservationIgnored private var hide: Task<Void, Never>?
 
-    /// `write` puts a text and a cursor (UTF-16) into the field.
     func start(text: String, cursor: Int?, center: SpeechCenter, store: AcornStore, write: @escaping (String, Int) -> Void) {
         guard !isOn else { return }
         hide?.cancel()
@@ -33,14 +26,12 @@ final class ComposerDictation {
         center.dictate(store, onText: { [weak self] in self?.heard($0) }, onEnd: { [weak self] in self?.ended($0) })
     }
 
-    /// Stops listening. Returns when the last words are in the field.
     func stop(_ center: SpeechCenter) async {
         guard isOn else { return }
         Haptics.soft()
         await center.stopDictation()
     }
 
-    /// Stops and takes the words out again.
     func discard(_ center: SpeechCenter) {
         guard let d = draft else { return undo() }
         draft = nil
@@ -49,13 +40,11 @@ final class ComposerDictation {
         Haptics.soft()
     }
 
-    /// The field goes away: the words stay in the draft.
     func leave(_ center: SpeechCenter) {
         if isOn { center.cancelDictation() }
         clear()
     }
 
-    /// Takes the dictated words out after it ended.
     func undo() {
         guard let d = finished else { return }
         clear()
@@ -68,7 +57,6 @@ final class ComposerDictation {
         problem = nil
     }
 
-    /// Goes on in another language or with other settings.
     func restart(center: SpeechCenter, store: AcornStore) {
         guard isOn, let write else { return }
         Task {
@@ -78,19 +66,15 @@ final class ComposerDictation {
         }
     }
 
-    /// The text of the field changed, by the user or by the words.
     func textChanged(to new: String, center: SpeechCenter) {
         if draft != nil {
             guard draft?.text != new else { return }
-            // The user changed the words themselves: stop, or the next words
-            // would undo what they typed.
             if draft?.edited(to: new) == true { Task { await stop(center) } }
         } else if let f = finished, f.text != new {
             clear()
         }
     }
 
-    /// What it does now, in words.
     func status(_ phase: Dictation.Phase) -> String {
         switch phase {
         case .idle: String(localized: "Getting ready…")
@@ -112,7 +96,6 @@ final class ComposerDictation {
         draft = nil
         problem = p
         if p != nil {
-            // Long enough to read it and to open the settings.
             hide = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(30))
                 if !Task.isCancelled { self?.problem = nil }
@@ -128,8 +111,6 @@ final class ComposerDictation {
     }
 }
 
-/// What dictation shows above the field: a problem and, on the Mac, its bar.
-/// On the iPhone the field itself becomes the bar (see `ComposerPhoneBar`).
 struct DictationSlot: View {
     var state: ComposerDictation
 
@@ -146,7 +127,6 @@ struct DictationSlot: View {
 }
 
 extension View {
-    /// Starts dictation on its command, and ends it when the field goes away.
     func hostsDictation(_ state: ComposerDictation, chat: String, token: Int, toggle: @escaping () -> Void) -> some View {
         animation(Motion.standard, value: state.showsBar)
             .animation(Motion.fade, value: state.problem == nil)
@@ -157,7 +137,6 @@ extension View {
 }
 
 #if os(macOS)
-/// Above the message field while the user dictates, and for a moment after.
 struct DictationBar: View {
     var state: ComposerDictation
     var center: SpeechCenter
@@ -225,9 +204,6 @@ struct DictationBar: View {
     }
 }
 #else
-/// The line under the words in the message field while the user dictates: the
-/// sound, and the microphone with the language. Cancel and Done are the round
-/// buttons beside the field.
 struct DictationLine: View {
     var state: ComposerDictation
     var center: SpeechCenter
@@ -236,7 +212,6 @@ struct DictationLine: View {
     var body: some View {
         let phase = center.dictation.phase
         HStack(spacing: 8) {
-            // While the line fades out after the end, it must not say "Getting ready…".
             if state.isOn { content(phase) }
         }
         .frame(maxWidth: .infinity, minHeight: textScaled(24), alignment: .leading)
@@ -253,7 +228,6 @@ struct DictationLine: View {
         if phase == .listening {
             source.transition(.swap)
         } else {
-            // The iPhone names no microphone before the user allows it.
             Text(state.status(phase)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
                 .accessibilityHidden(true)
                 .transition(.swap)
@@ -266,8 +240,6 @@ struct DictationLine: View {
                 if let notice = center.devices.notice {
                     Text(notice).foregroundStyle(AcornColor.amber).lineLimit(2).multilineTextAlignment(.leading)
                 } else {
-                    // A long name of a headset gives way, the language stays. With very
-                    // large text there is room for one of them; the menu has both.
                     Text(center.devices.usedName(.input)).lineLimit(1)
                     if !typeSize.isAccessibilitySize {
                         Text(verbatim: "· \(DictationLanguage.short(center.language))").lineLimit(1).layoutPriority(1)
@@ -277,7 +249,6 @@ struct DictationLine: View {
             }
             .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             .frame(minHeight: textScaled(24))
-            // A finger needs more than the words.
             .contentShape(Rectangle().inset(by: -10))
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -285,7 +256,6 @@ struct DictationLine: View {
 }
 #endif
 
-/// The sound while it listens, else that it works.
 private struct DictationSign: View {
     var center: SpeechCenter
 
@@ -300,7 +270,6 @@ private struct DictationSign: View {
     }
 }
 
-/// Which microphone and language, and a way to change them.
 private struct DictationSourceMenu<Label: View>: View {
     var state: ComposerDictation
     var center: SpeechCenter
@@ -329,9 +298,7 @@ private struct DictationSourceMenu<Label: View>: View {
     }
 }
 
-/// Five bars that follow the microphone. They move only with the sound.
 struct MicrophoneLevel: View {
-    /// Read here, so that only the bars draw again.
     var read: () -> Double
     private static let shape: [CGFloat] = [0.45, 0.75, 1, 0.7, 0.5]
 
@@ -349,9 +316,7 @@ struct MicrophoneLevel: View {
     }
 }
 
-/// A language to write down.
 struct DictationLanguage: Identifiable, Hashable {
-    /// BCP 47; "" is the device's.
     var id: String
     var name: String
 
@@ -360,7 +325,6 @@ struct DictationLanguage: Identifiable, Hashable {
         return Locale.current.localizedString(forIdentifier: l) ?? l
     }
 
-    /// Without the country, for the narrow bar. The menu names it.
     static func short(_ id: String) -> String {
         let l = Locale(identifier: id.isEmpty ? Locale.preferredLanguages.first ?? "en" : id)
         return l.language.languageCode.flatMap { Locale.current.localizedString(forLanguageCode: $0.identifier) } ?? name(id)
@@ -368,14 +332,12 @@ struct DictationLanguage: Identifiable, Hashable {
 
     static let automatic = DictationLanguage(id: "", name: String(localized: "Automatic · \(name(""))"))
 
-    /// The user's own languages, for the menu in the bar.
     static func quick(current: String) -> [DictationLanguage] {
         var ids = Locale.preferredLanguages.dropFirst().prefix(5).map { $0 }
         if !current.isEmpty, !ids.contains(current) { ids.insert(current, at: 0) }
         return [automatic] + ids.map { DictationLanguage(id: $0, name: name($0)) }
     }
 
-    /// Everything this device can write down.
     static func all(current: String) async -> [DictationLanguage] {
         var list = await Dictation.languages().map { DictationLanguage(id: $0.identifier(.bcp47), name: name($0.identifier)) }
         if !current.isEmpty, !list.contains(where: { $0.id == current }) { list.insert(.init(id: current, name: name(current)), at: 0) }
@@ -383,7 +345,6 @@ struct DictationLanguage: Identifiable, Hashable {
     }
 }
 
-/// The microphone button in the message field.
 struct DictateButton: View {
     var isOn: Bool
     var action: () -> Void
@@ -402,7 +363,6 @@ struct DictateButton: View {
             Image(systemName: isOn ? "mic.fill" : "mic").font(.system(size: 17))
                 .foregroundStyle(isOn ? AcornColor.accent : AcornColor.inkSecondary)
                 .frame(width: textScaled(26), height: textScaled(24))
-                // A finger needs more than the picture.
                 .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)

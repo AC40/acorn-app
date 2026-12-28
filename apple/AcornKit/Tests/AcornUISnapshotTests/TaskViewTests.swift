@@ -37,11 +37,9 @@ struct TaskViewTests {
         app.selection = .inbox
         app.open(task: t)
         #expect(app.selection == .bot("bot_pip") && app.openTask == "t1" && app.showsSidePanel)
-        // Another chat puts it away; the panel's own state stays.
         app.showsInspector = false
         app.selection = .bot("bot_scout")
         #expect(app.openTask == nil && !app.showsSidePanel)
-        // From the list of tasks it opens beside the list.
         app.selection = .library(.tasks)
         app.open(task: t)
         #expect(app.selection == .library(.tasks) && app.openTask == "t1")
@@ -49,7 +47,6 @@ struct TaskViewTests {
         #expect(app.phonePath == [.chat("bot_pip"), .task("t1")] && app.phoneTab == .bots)
         app.open(task: t)
         #expect(app.phonePath == [.chat("bot_pip"), .task("t1")])
-        // A change of the bot list does not close it.
         app.botsChanged(from: ["bot_pip"], to: ["bot_pip"])
         #expect(app.phonePath == [.chat("bot_pip"), .task("t1")])
         #endif
@@ -62,7 +59,6 @@ struct TaskViewTests {
                                 "server": .string("acorn"), "tool": .string(tool)]))
         }
         #expect(ThreadLayout.rows(for: [call("task_start", .done)]).isEmpty)
-        // A call that failed or still runs says so.
         #expect(ThreadLayout.rows(for: [call("task_start", .error)]).count == 1 && ThreadLayout.rows(for: [call("task_start", .streaming)]).count == 1)
         #expect(ThreadLayout.rows(for: [call("task_list", .done)]).count == 1)
     }

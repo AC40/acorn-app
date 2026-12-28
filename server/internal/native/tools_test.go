@@ -16,8 +16,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// An answer that ends in the middle of a tool call: the call fails, what goes
-// out of the runtime is JSON, and the bot goes on.
 func TestToolCallCutOff(t *testing.T) {
 	f := &fakeAPI{t: t}
 	f.replies = append(f.replies, toolReply("t1", "write_file", `{"path":"a.txt","content":"hal`, "max_tokens"), f.sse("anthropic_text.sse"))
@@ -68,8 +66,6 @@ func TestToolFaultsStayInTheCall(t *testing.T) {
 	}
 }
 
-// Much output takes little memory, and a program that left its group does not
-// hold the call.
 func TestShellOutput(t *testing.T) {
 	b := &cutBuffer{}
 	for i := 0; i < 5000; i++ {

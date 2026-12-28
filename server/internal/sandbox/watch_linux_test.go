@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// Nothing but the watch can answer here: there is no clock.
 func TestTheWatchTellsOfANewSignIn(t *testing.T) {
 	dir := t.TempDir()
 	changed := make(chan struct{}, 1)

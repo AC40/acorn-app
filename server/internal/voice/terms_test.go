@@ -7,7 +7,7 @@ func TestCorrectReplacesWholeWords(t *testing.T) {
 	for in, want := range map[string]string{
 		"Miller":                   "Müller",
 		"Ask Miller, not Millers.": "Ask Müller, not Millers.",
-		"émiller miller_1":         "émiller miller_1", // a letter with an accent goes on
+		"émiller miller_1":         "émiller miller_1",
 		"a corn and a MUE LLER":    "Acorn and a Müller",
 		"":                         "",
 	} {

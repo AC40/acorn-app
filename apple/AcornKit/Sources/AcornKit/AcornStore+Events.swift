@@ -2,10 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-    // MARK: Events
-
-    /// Applies one live event. Public so tests and caches can replay events.
-    /// `replayed`: the event is a replay after a reconnect (see `EventEnvelope`).
     public func apply(_ event: ServerEvent, replayed: Bool = false) {
         if listReads > 0 {
             if case .itemDelta = event {} else { eventsWhileReading.append(event) }
@@ -24,7 +20,6 @@ extension AcornStore {
             threads[a.threadId]?.apply(event)
         case .deletedChanged:
             if deletedThings != nil { Task { await refreshDeleted() } }
-            // A restored bot brings its background tasks back.
             Task { await refreshTasks() }
         case .loginUpdated(let flow):
             loginFlows[flow.id] = flow
@@ -59,16 +54,15 @@ extension AcornStore {
         case .botUpdated, .botDeleted, .botStatus, .botContext, .groupUpdated, .groupDeleted, .groupStatus,
              .routineUpdated, .routineDeleted, .routineRun, .taskUpdated, .taskDeleted, .notification, .notificationUpdated, .notificationDeleted,
              .chatListUpdated, .agentUpdated, .favoriteModelsUpdated, .connectionUpdated, .channelUpdated, .channelDeleted,
-             .appleUpdated, .mailUpdated, .calendarsUpdated, .pageUpdated, .pageDeleted: // see applyToLists
+             .appleUpdated, .mailUpdated, .calendarsUpdated, .pageUpdated, .pageDeleted:
             break
-        case .turnStarted, .unknown, .pageData, .pageAction: // page data: see PageDataStore
+        case .turnStarted, .unknown, .pageData, .pageAction:
             break
         }
         for listener in eventListeners.values { listener(event) }
         for listener in liveEventListeners.values { listener(event, replayed) }
     }
 
-    /// Brings the lists up to date with an event. Twice does no harm (see `readList`).
     func applyToLists(_ event: ServerEvent) {
         switch event {
         case .botUpdated(let bot):
@@ -89,10 +83,6 @@ extension AcornStore {
         case .groupStatus(let s):
             groups.change(s.groupId) { $0.status = s.status }
         case .itemCreated(let item), .itemUpdated(let item):
-            // Only news moves a chat up the list, as on the server: the steps
-            // of a turn and a routine run that found nothing leave it where
-            // it is. An update counts when it makes a newer item news (the
-            // answer of a quiet run that did find something).
             guard Self.isNews(item) else { return }
             var isNew = false
             if case .itemCreated = event { isNew = true }
@@ -151,7 +141,6 @@ extension AcornStore {
         }
     }
 
-    /// Notes a news item in the row of its chat, and moves the row up.
     private static func note<Chat: ChatRow>(_ item: Item, isNew: Bool, preview: String?, in chats: inout [Chat]) {
         guard let i = chats.firstIndex(where: { $0.threadId == item.threadId }) else { return }
         guard isNew || item.createdAt > chats[i].lastActivityAt ?? .distantPast else { return }
@@ -160,7 +149,6 @@ extension AcornStore {
         chats.sort { $0.sortDate > $1.sortDate }
     }
 
-    /// Whether an item moves its bot to the top of the list (see `IsNews` on the server).
     static func isNews(_ item: Item) -> Bool {
         switch item.kind {
         case .userMessage, .botMessage, .approval, .error, .files, .signIn, .routineSuggestion, .meeting: return true
@@ -169,7 +157,6 @@ extension AcornStore {
         }
     }
 
-    /// The list preview for an item. In a group the bot's name leads, as on the server.
     static func preview(for item: Item, inGroup: Bool = false) -> String? {
         switch item.kind {
         case .userMessage:
@@ -178,7 +165,6 @@ extension AcornStore {
             }
             return item.text.map { String(localized: "You:") + " " + $0 }
         case .assistantMessage, .botMessage:
-            // The answer of a routine run that found nothing: not news.
             if item.data?["quiet"]?.boolValue == true { return nil }
             guard let text = item.text, !text.isEmpty else { return nil }
             if inGroup, let name = item.author.name, !name.isEmpty { return "\(name): \(text)" }
@@ -206,14 +192,10 @@ extension AcornStore {
         bots.sort { $0.sortDate > $1.sortDate }
     }
 
-    /// Sets the order of a bot's queue at once (the server's `bot.status`
-    /// then confirms it).
     func setQueueOrder(botId: String, _ ids: [String]) {
         bots.change(botId) { $0.status.queue = ids }
     }
 
-    /// Says "Stopping…" in the place of what a busy bot or group does. The
-    /// server's next status replaces it. Returns what puts the old words back.
     func showStopping(ownerId: String) -> (() -> Void)? {
         let text = String(localized: "Stopping…")
         if let i = bots.firstIndex(where: { $0.id == ownerId }), bots[i].status.state.isBusy {
@@ -240,7 +222,6 @@ extension AcornStore {
         groups.sort { $0.sortDate > $1.sortDate }
     }
 
-    /// Notes how far the chat with this id was read and what is still new.
     func setRead(botId: String, seq: Int, unread: Int) {
         func note(_ chat: inout some ChatRow) {
             chat.unreadCount = unread
@@ -250,6 +231,5 @@ extension AcornStore {
         groups.change(botId) { note(&$0) }
     }
 
-    /// How far the server says a chat was read; nil for a task.
     func lastReadSeq(of id: String) -> Int? { bot(id)?.lastReadSeq ?? group(id)?.lastReadSeq }
 }

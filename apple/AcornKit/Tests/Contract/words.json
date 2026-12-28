@@ -370,6 +370,10 @@
  "Sends": [
   "sends"
  ],
+ "SessionMark": [
+  "@",
+  "#"
+ ],
  "SignInWaiting": [
   "waiting",
   "done",

@@ -2,17 +2,12 @@ import Foundation
 #if os(macOS)
 import CoreAudio
 
-/// The Mac's microphones and speakers, from Core Audio. Reading the list
-/// opens no microphone and needs no permission.
 @MainActor
 public final class SystemAudioHardware: AudioHardware {
     public var onChange: (() -> Void)?
     private var blocks: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     private var pending: Task<Void, Never>?
 
-    /// The first question to Core Audio in a process takes a tenth of a second.
-    /// Asked beside the main thread at the start, before a chat asks for the
-    /// microphones.
     public nonisolated static func warmUp() {
         Task.detached(priority: .userInitiated) {
             var address = address(kAudioHardwarePropertyDevices)
@@ -39,7 +34,6 @@ public final class SystemAudioHardware: AudioHardware {
         }
     }
 
-    /// A headset brings several changes at once: they count as one.
     private func soon() {
         pending?.cancel()
         pending = Task { [weak self] in
@@ -70,7 +64,6 @@ public final class SystemAudioHardware: AudioHardware {
         return Self.device(id)
     }
 
-    /// Core Audio's number for a device id (it changes between runs).
     public static func number(of uid: String) -> AudioDeviceID? {
         var address = address(kAudioHardwarePropertyTranslateUIDToDevice)
         var name = uid as CFString
@@ -92,8 +85,6 @@ public final class SystemAudioHardware: AudioHardware {
         return AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr && size > 0
     }
 
-    /// Not the inner devices of other apps ("Microsoft Teams Audio"): the
-    /// system does not offer them, and calls cannot use them.
     private static func canBeChosen(_ id: AudioDeviceID, _ direction: AudioDirection) -> Bool {
         var a = address(kAudioDevicePropertyDeviceCanBeDefaultDevice, direction == .input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput)
         var can: UInt32 = 0
@@ -106,7 +97,6 @@ public final class SystemAudioHardware: AudioHardware {
         var hidden: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         if AudioObjectGetPropertyData(id, &a, 0, nil, &size, &hidden) == noErr, hidden != 0 { return true }
-        // Devices that voice processing makes for itself.
         return device(id).map { $0.id.hasPrefix("CADefaultDeviceAggregate") || $0.id.hasPrefix("VPAUAggregateAudioDevice") } ?? true
     }
 
@@ -127,14 +117,9 @@ public final class SystemAudioHardware: AudioHardware {
 import AVFoundation
 import UIKit
 
-/// The iPhone's microphones and where sound goes, from the audio session.
-/// iOS does not list speakers: it knows the built-in one and the current
-/// route; every other one is picked in the system's own list
-/// (`AudioRoutePicker`).
 @MainActor
 public final class SystemAudioHardware: AudioHardware {
     public static let speaker = AudioDevice(id: "acorn.speaker", name: String(localized: "Speaker (audio device)", defaultValue: "Speaker"))
-    /// Held to the ear, as in a phone call.
     public static let receiver = AudioDevice(id: "acorn.receiver", name: String(localized: "iPhone at your ear"))
 
     public var onChange: (() -> Void)?
@@ -165,14 +150,10 @@ public final class SystemAudioHardware: AudioHardware {
         return port.map { AudioDevice(id: $0.uid, name: $0.portName) }
     }
 
-    /// iOS lists the microphones only while the app is set up to record. This
-    /// sets it up without starting anything.
     public static func offerMicrophones() {
         try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: [.allowBluetoothHFP, .defaultToSpeaker])
     }
 
-    /// Asks the session for the chosen devices. Call it while the session is
-    /// set up for recording.
     public static func apply(_ devices: AudioDevices) {
         let session = AVAudioSession.sharedInstance()
         let input = devices.resolution(.input).device

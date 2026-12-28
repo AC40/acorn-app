@@ -6,20 +6,12 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// Walks through what VoiceOver finds on the main screens and holds it to
-/// `AccessibilityRules`. The iPhone's screens have their own check with the
-/// size for a thumb: `AccessibilityUITests`.
-///
-/// It needs a program of its own, as `AcceptedPictures` does. What it found is
-/// written to `$ACORN_SNAPSHOT_DIR/macos/accessibility/<screen>.txt`.
 @MainActor
 @Suite("Accessibility checks", .serialized, .alone)
 struct AccessibilityChecks {
     struct Known: Hashable {
-        /// The start of the screen's name; empty for every screen.
         var screen: String
         var rule: AccessibilityRules.Rule
-        /// Words of the element's label; empty for one without a label, nil for every one.
         var label: String?
         var why: String
 
@@ -28,16 +20,12 @@ struct AccessibilityChecks {
         }
     }
 
-    /// Faults that stay for now. The list may only get shorter: an entry that
-    /// nothing needs any more fails, too.
     static let known: [Known] = [
         Known(screen: "routine-editor", rule: .splitSwitch, label: nil, why: "The grouped form of the system keeps title and switch apart; VoiceOver knows the title of the switch"),
     ]
 
-    /// The screens of the accepted pictures, and pages that have no picture.
     private static var screens: [AcceptedPictures.Shot] {
         let pictured = Set(AcceptedPictures.shots.map(\.name))
-        // Without the lock of a real device its page has nothing to press.
         let settings = SettingsSection.visible.filter { $0 != .appLock && !pictured.contains("settings-\($0.rawValue)") }
         return AcceptedPictures.shots + settings.map { AcceptedPictures.section($0.rawValue, $0, []) }
             + BotSettingsSection.allCases.filter { $0 != .access }.map(AcceptedPictures.bot)
@@ -49,8 +37,6 @@ struct AccessibilityChecks {
         try await check(Self.screens.map { ($0, $0.size) }, named: "")
     }
 
-    /// The largest text on the narrowest page: nothing that can be pressed
-    /// sticks out at a side.
     @Test func theLargestTextFits() async throws {
         defer { Steady.leave() }
         Steady.settle(theme: .acorn, textScale: TextScale.steps.last!)
@@ -98,9 +84,6 @@ struct AccessibilityChecks {
     }
 }
 
-/// One object of the accessibility tree. The nodes of SwiftUI answer the same
-/// questions as `NSAccessibilityProtocol` without conforming to it, so each
-/// question is asked only of an object that knows it.
 @MainActor
 struct VoiceOverNode {
     let object: NSObject
@@ -114,14 +97,12 @@ struct VoiceOverNode {
     var role: NSAccessibility.Role? { ask("accessibilityRole") { $0.accessibilityRole() } }
     var label: String? { ask("accessibilityLabel") { $0.accessibilityLabel() } }
     var title: String? { ask("accessibilityTitle") { $0.accessibilityTitle() } }
-    /// The text beside a control that names it.
     var titleElement: VoiceOverNode? { ask("accessibilityTitleUIElement") { $0.accessibilityTitleUIElement() as? NSObject }.map(VoiceOverNode.init) }
     var isSwitch: Bool { ask("accessibilitySubrole") { $0.accessibilitySubrole() } == .switch }
     func press() -> Bool { ask("accessibilityPerformPress") { $0.accessibilityPerformPress() } ?? false }
     var help: String? { ask("accessibilityHelp") { $0.accessibilityHelp() } }
     var placeholder: String? { ask("accessibilityPlaceholderValue") { $0.accessibilityPlaceholderValue() } }
     var value: String? { ask("accessibilityValue") { $0.accessibilityValue().map { "\($0)" } } }
-    /// Zero for an element without a place: some answer with an endless frame.
     var frame: CGRect {
         let f = ask("accessibilityFrame") { $0.accessibilityFrame() } ?? .zero
         return [f.minX, f.minY, f.width, f.height].allSatisfy { $0.isFinite && abs($0) < 1_000_000 } ? f : .zero
@@ -130,14 +111,11 @@ struct VoiceOverNode {
     var children: [VoiceOverNode] { (ask("accessibilityChildren") { $0.accessibilityChildren() } ?? []).compactMap { $0 as? NSObject }.map(VoiceOverNode.init) }
 }
 
-/// The elements of a window in the order VoiceOver goes through them.
 @MainActor
 enum VoiceOverTree {
     private static let controls: Set<NSAccessibility.Role> = [.button, .checkBox, .radioButton, .popUpButton, .menuButton, .textField, .textArea, .comboBox,
                                                               .slider, .incrementor, .link, .colorWell, .disclosureTriangle]
 
-    /// SwiftUI builds the tree only for a program that is being read. This says
-    /// so to this program alone, and changes no setting of the Mac.
     static func wake() {
         (NSApplication.shared as NSObject).accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
     }

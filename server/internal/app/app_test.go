@@ -27,9 +27,6 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return b.base.RoundTrip(r)
 }
 
-// TestFullWiring checks the services acorn serve builds: the Acorn MCP
-// endpoint with bot-token auth, the connection catalog, providers, brains
-// and the acorn helper link.
 func TestFullWiring(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -65,7 +62,6 @@ func TestFullWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Without a token: 401.
 	resp, err := http.Post(srv.URL+"/mcp/bots/"+bot.ID, "application/json", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -106,12 +102,10 @@ func TestFullWiring(t *testing.T) {
 		t.Fatal("memory not stored")
 	}
 
-	// Another bot's endpoint with this token: refused.
 	if _, err := connect("/mcp/bots/" + other.ID); err == nil {
 		t.Fatal("token of one bot opened another bot's endpoint")
 	}
 
-	// Catalog comes from the gateway (Playwright and friends).
 	cat, err := a.API.Connections.Catalog(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -127,9 +121,8 @@ func TestFullWiring(t *testing.T) {
 		t.Fatalf("no playwright template: %s", b)
 	}
 
-	// Providers: a custom provider needs a base URL; keys are sealed in the store.
 	key := "made-up-openai-key"
-	const out = "brain_out:api::anthropic|" // the engine keeps away from this brain
+	const out = "brain_out:api::anthropic|"
 	if err := a.Store.SetSetting(ctx, out, `{"cause":"key"}`); err != nil {
 		t.Fatal(err)
 	}

@@ -4,16 +4,13 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// The live connection, against a WebSocket server in this process.
 @Suite("Event stream", .timeLimit(.minutes(1)))
 @MainActor
 struct EventStreamTests {
     nonisolated final class SocketServer: Sendable {
         private let listener: NWListener
-        /// Yields for every ping that came in.
         let pings: AsyncStream<Void>
 
-        /// Says these texts to everyone who connects.
         init(says: [String], answersPings: Bool) throws {
             let (pings, pinged) = AsyncStream<Void>.makeStream()
             self.pings = pings
@@ -91,7 +88,6 @@ struct EventStreamTests {
         var gaveUp = false
         stream.onStateChange = { if case .waiting = $0 { gaveUp = true } }
         stream.start()
-        // A ping goes out after the check before it is over: two have passed.
         var pings = server.pings.makeAsyncIterator()
         for _ in 0..<3 { await pings.next() }
         #expect(stream.state == .connected && !gaveUp)
@@ -114,9 +110,7 @@ struct EventStreamTests {
         #expect(resyncs == 1)
     }
 
-    /// Offline is offline until it is connected again: a new try, or "Reconnect", does not end it.
     @Test func itStaysOfflineWhileItTriesAgain() async throws {
-        // Port 1 refuses each connection at once.
         let stream = EventStream(api: APIClient(baseURL: try #require(URL(string: "http://127.0.0.1:1"))))
         let (states, continuation) = AsyncStream.makeStream(of: StreamState.self)
         stream.onStateChange = { continuation.yield($0) }

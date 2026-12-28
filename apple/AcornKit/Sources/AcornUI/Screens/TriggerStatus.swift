@@ -1,22 +1,16 @@
 import SwiftUI
 
-/// How a trigger that looks at something by itself is doing: the facts, why
-/// it paused or what failed, Resume and Check Now.
 struct TriggerStatus<Rows: View, Actions: View>: View {
     var routine: Routine
     var trigger: RoutineTrigger
-    /// "Every 10 minutes", "checked an hour ago".
     var facts: [String]
     var canCheck = true
-    /// Under the facts.
     @ViewBuilder var rows: Rows
-    /// After Resume. The view shows the error of what they run.
     @ViewBuilder var actions: (_ run: @escaping (@escaping () async throws -> Void) -> Void) -> Actions
     @Environment(AcornStore.self) private var store
     @State private var asked: CheckAsk?
     @State private var error: AcornError?
 
-    /// A trigger that paused meanwhile is not checked.
     private var checking: Bool { canCheck && asked?.isOpen(trigger.state) == true }
 
     var body: some View {
@@ -36,7 +30,6 @@ struct TriggerStatus<Rows: View, Actions: View>: View {
                 }
                 actions(run)
                 if canCheck {
-                    // The server looks at the events of a routine only while it is on.
                     Button(action: check) { Label("Check Now", systemImage: "arrow.clockwise") }
                         .buttonStyle(.acornSecondary(small: true))
                         .disabled(trigger.event != nil && !routine.enabled)
@@ -53,7 +46,6 @@ struct TriggerStatus<Rows: View, Actions: View>: View {
         }
     }
 
-    /// The server answers at once and checks then; what it finds comes with `routine.updated`.
     private func check() {
         asked = CheckAsk(after: trigger.state?.lastCheckAt)
         Task {
@@ -71,8 +63,6 @@ extension TriggerStatus where Rows == EmptyView, Actions == EmptyView {
     }
 }
 
-/// A check the user asked for. It is open until the trigger has a newer one
-/// than the one before it.
 struct CheckAsk {
     var after: Date?
     func isOpen(_ state: TriggerState?) -> Bool { state?.lastCheckAt == after }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -12,9 +13,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// A database notes how many migrations it has had, so an entry must never
-// change its place: a new one goes to the end of the list and to the end of
-// this one.
 func TestMigrationsKeepTheirPlaces(t *testing.T) {
 	latest := []string{
 		"ALTER TABLE chiefs ADD COLUMN work_list",
@@ -26,7 +24,7 @@ func TestMigrationsKeepTheirPlaces(t *testing.T) {
 		"UPDATE memories SET past",
 		"ALTER TABLE marks RENAME TO outside_marks",
 	}
-	const first = 30 // the place of the first of them
+	const first = 30
 	if len(migrations) != first+len(latest) {
 		t.Fatalf("%d migrations, but this test knows %d", len(migrations), first+len(latest))
 	}
@@ -37,9 +35,30 @@ func TestMigrationsKeepTheirPlaces(t *testing.T) {
 	}
 }
 
-// The migrations that read old texts into fields change these columns and no
-// other: rows of an older server keep the rest as it was, also what came with
-// the migrations right before them.
+func TestAReleasedMigrationIsNeverEdited(t *testing.T) {
+	released := []string{
+		"134a82fce3e0", "f023bfe12f3e", "59acd9db72df", "0cdecddc606d", "4656d5f2aa8e",
+		"f17b91bfb5e8", "f1f2f3b1dfb7", "7b40758507b1", "9d6eeaef6e89", "20f689e54e87",
+		"38b19817770d", "477a83f9608c", "d85a30b1d9ec", "75180957e2a7", "67ec38d24e12",
+		"eac8b9d9c4bd", "e070a0dd7643", "44eef1b4b098", "aaad3e0015fc", "1e7182db90fa",
+		"2e7d20823e91", "708e9f43e9f0", "08823e154bc1", "22c53fd89f19", "4ee7832e69aa",
+		"e5daa77dbbc0", "40649afa83f9", "0eff880a53b9", "3ccc35624fa9", "4bddbc0e140f",
+		"4b45498c82a3", "894f3d66c779", "d58d1ddfc7d7", "b917e53358da", "02eb9b167bc7",
+		"2a30d58a7532", "d08f35506d13", "9fef03f30ad8",
+	}
+	for i, want := range released {
+		if i >= len(migrations) {
+			t.Fatalf("migration %d is gone", i)
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(migrations[i])))[:12]; got != want {
+			t.Errorf("migration %d is now %s, and databases have %s: add a new one at the end", i, got, want)
+		}
+	}
+	if len(migrations) > len(released) {
+		t.Errorf("%d migrations are not in this list", len(migrations)-len(released))
+	}
+}
+
 func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
 	rewritten := []string{"memories.past", "work_items.source", "work_items.claim_from", "outside_marks.label"}
 	ctx, path := t.Context(), filepath.Join(t.TempDir(), "acorn.db")
@@ -125,8 +144,6 @@ func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
 	}
 }
 
-// A server can be updated from any version: each one starts at its own place in
-// the list.
 func TestEveryOldSchemaMigrates(t *testing.T) {
 	schema := func(s *Store) string {
 		l, err := list(t.Context(), s.db, scanText, `SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name`)

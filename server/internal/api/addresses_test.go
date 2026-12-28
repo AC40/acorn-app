@@ -24,7 +24,7 @@ func TestTheServerProvesItself(t *testing.T) {
 	}
 
 	token := h.token
-	h.token = "" // the app asks before it sends one
+	h.token = ""
 	h.do("GET", "/api/addresses", nil, 401, nil)
 	nonce := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("n", 32)))
 	var got struct{ Proof string }

@@ -16,22 +16,21 @@ import (
 	"acorn/internal/domain"
 )
 
-// ClaudeUsageURL is the endpoint the Claude CLI's /usage reads.
 const ClaudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
 
 // ClaudeReader reads the plan limits of the Claude subscription the
 // agent home is signed in to. It only reads the stored sign-in; it never
 // renews it (renewing would rotate the refresh token under the agent).
 type ClaudeReader struct {
-	Home   string // agent HOME with .claude/.credentials.json
-	URL    string // default ClaudeUsageURL
+	Home   string
+	URL    string
 	Client *http.Client
 }
 
 type claudeCreds struct {
 	ClaudeAiOauth *struct {
 		AccessToken      string `json:"accessToken"`
-		ExpiresAt        int64  `json:"expiresAt"` // ms
+		ExpiresAt        int64  `json:"expiresAt"`
 		SubscriptionType string `json:"subscriptionType"`
 		RateLimitTier    string `json:"rateLimitTier"`
 	} `json:"claudeAiOauth"`
@@ -60,8 +59,6 @@ type claudeUsage struct {
 		Utilization *float64 `json:"utilization"`
 		ResetsAt    *string  `json:"resets_at"`
 	} `json:"model_scoped"`
-	// Limits is the newer list form of ModelScoped ("weekly_scoped" with
-	// scope.model.display_name). An answer can hold one of them or both.
 	Limits []struct {
 		Kind           string   `json:"kind"`
 		Percent        *float64 `json:"percent"`
@@ -76,13 +73,12 @@ type claudeUsage struct {
 	} `json:"limits"`
 	ExtraUsage *struct {
 		IsEnabled    bool     `json:"is_enabled"`
-		MonthlyLimit *float64 `json:"monthly_limit"` // cents
-		UsedCredits  *float64 `json:"used_credits"`  // cents
+		MonthlyLimit *float64 `json:"monthly_limit"`
+		UsedCredits  *float64 `json:"used_credits"`
 		Utilization  *float64 `json:"utilization"`
 	} `json:"extra_usage"`
 }
 
-// Read implements Source.Read.
 func (c *ClaudeReader) Read(ctx context.Context) (Limits, error) {
 	raw, err := os.ReadFile(filepath.Join(c.Home, ".claude", ".credentials.json"))
 	if err != nil {
@@ -103,7 +99,6 @@ func (c *ClaudeReader) Read(ctx context.Context) (Limits, error) {
 	return Limits{Status: "ok", Plan: claudePlan(o.SubscriptionType, o.RateLimitTier), Windows: claudeWindows(u)}, nil
 }
 
-// fetch asks the usage endpoint.
 func (c *ClaudeReader) fetch(ctx context.Context, token string) (u claudeUsage, err error) {
 	url := c.URL
 	if url == "" {
@@ -135,7 +130,6 @@ func (c *ClaudeReader) fetch(ctx context.Context, token string) (u claudeUsage, 
 	return u, nil
 }
 
-// claudeWindows puts the limits of an answer into one list.
 func claudeWindows(u claudeUsage) []Window {
 	const week = 7 * 24 * 60
 	var out []Window
@@ -146,7 +140,6 @@ func claudeWindows(u claudeUsage) []Window {
 		out = append(out, Window{ID: id, Label: label, Kind: kind, UsedPercent: clamp(*w.used()),
 			ResetsAt: parseTime(w.ResetsAt), WindowMinutes: mins})
 	}
-	// addModel adds the week of one model, unless it is there already.
 	addModel := func(name string, w *claudeWindow) {
 		id := "model_" + strings.ToLower(strings.ReplaceAll(name, " ", "_"))
 		if name == "" || slices.ContainsFunc(out, func(x Window) bool { return x.ID == id }) {
@@ -155,8 +148,6 @@ func claudeWindows(u claudeUsage) []Window {
 		add(id, name+" week", "weekly", week, w)
 	}
 	if u.FiveHour == nil && u.SevenDay != nil {
-		// No session runs now: nothing of it is used, and it has no reset
-		// time until the next message starts one.
 		out = append(out, Window{ID: "five_hour", Label: "Session", Kind: "session", WindowMinutes: 300})
 	}
 	add("five_hour", "Session", "session", 300, u.FiveHour)
@@ -172,8 +163,6 @@ func claudeWindows(u claudeUsage) []Window {
 		}
 	}
 	if x := u.ExtraUsage; x != nil && x.IsEnabled {
-		// Extra usage beyond the plan, paid by the month. Only the share is
-		// shown: the units of the amounts are not documented.
 		pct := x.Utilization
 		if x.MonthlyLimit != nil && *x.MonthlyLimit > 0 && x.UsedCredits != nil {
 			pct = domain.Ptr(*x.UsedCredits / *x.MonthlyLimit * 100)
@@ -214,7 +203,6 @@ func parseTime(s *string) *time.Time {
 	return domain.Ptr(t.UTC())
 }
 
-// doGet runs a request and reads at most 1 MB of the answer.
 func doGet(c *http.Client, req *http.Request) ([]byte, int, error) {
 	if c == nil {
 		c = &http.Client{Timeout: 15 * time.Second}
@@ -228,8 +216,6 @@ func doGet(c *http.Client, req *http.Request) ([]byte, int, error) {
 	return b, resp.StatusCode, err
 }
 
-// scrubURLError keeps only the cause of a transport error (it never holds
-// headers, but the URL may carry a query; Acorn sends none).
 func scrubURLError(err error) error {
 	var ue interface{ Unwrap() error }
 	if errors.As(err, &ue) {

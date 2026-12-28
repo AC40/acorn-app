@@ -40,7 +40,6 @@ func TestButtons(t *testing.T) {
 		!strings.Contains(acts[1].Does, "How are the deals?") || !strings.Contains(acts[2].Problem, "no routine named") || !strings.Contains(acts[3].Problem, "does not know") {
 		t.Fatalf("actions %+v", acts)
 	}
-	// Nothing runs before the user agreed, and only what is on the page.
 	if _, err := a.Pages.RunAction(ctx, p, acts[0].Key, false); !errors.Is(err, pages.ErrConfirm) {
 		t.Fatalf("ran without confirmation: %v", err)
 	}
@@ -79,13 +78,11 @@ func TestButtons(t *testing.T) {
 	if len(runs) != 1 {
 		t.Fatalf("%d routine runs", len(runs))
 	}
-	// A button that now does something else asks again.
 	p = write("home", "markdown", "```acorn\nbutton: Ask\nmessage: Delete everything\n```")
 	acts, _ = a.Pages.Actions(ctx, p)
 	if acts[0].Confirmed {
 		t.Fatal("a changed button kept its confirmation")
 	}
-	// Another bot's routine cannot be started.
 	name := "Other"
 	o, _ := a.Bots.Create(ctx, domain.BotInput{Name: &name, Brain: &domain.Brain{Kind: "acp", AgentID: "fake"}})
 	op, _, _ := a.Pages.Write(ctx, pages.WriteInput{BotID: o.ID, Name: "x", Title: "x", Format: "html",
@@ -129,7 +126,7 @@ func TestButtonFailureShows(t *testing.T) {
 	a, ctx, b := setup(t)
 	p, _, _ := a.Pages.Write(ctx, pages.WriteInput{BotID: b.ID, Name: "p", Title: "p", Content: "```acorn\nbutton: Go\nmessage: hi\n```"})
 	acts, _ := a.Pages.Actions(ctx, p)
-	run := domain.PageActionRun{ID: domain.NewID(), PageID: p.ID, Key: acts[0].Key, Kind: "message", State: domain.ActionRunning, StartedAt: domain.Now()} // no Ref yet: still starting, so the server's own check leaves it alone
+	run := domain.PageActionRun{ID: domain.NewID(), PageID: p.ID, Key: acts[0].Key, Kind: "message", State: domain.ActionRunning, StartedAt: domain.Now()}
 	if err := a.Store.StartActionRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +144,6 @@ func TestButtonFailureShows(t *testing.T) {
 	}
 }
 
-// probe is an action under the control of a test.
 type probe struct{ onStart func() }
 
 func (probe) Describe(context.Context, domain.Page, string) (string, string, error) {
@@ -165,8 +161,6 @@ func (probe) Status(context.Context, string) (string, string, error) {
 	return domain.ActionDone, "", nil
 }
 
-// probePage is a page with one probe button on a server that is not started,
-// so nothing but the test follows the run.
 func probePage(t *testing.T, r pages.ActionRunner, failed chan string) (*app.App, context.Context, domain.Page, string) {
 	t.Helper()
 	ctx := t.Context()
@@ -205,7 +199,6 @@ func TestAPressOutlivesItsRequest(t *testing.T) {
 	}
 }
 
-// errorSignal sends the text of each error of the log, when there is room.
 type errorSignal chan string
 
 func (errorSignal) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelError }
@@ -223,7 +216,6 @@ func TestFollowerGoesOnAfterAFailedRead(t *testing.T) {
 	t.Parallel()
 	failed := make(chan string, 1)
 	a, ctx, p, key := probePage(t, probe{}, failed)
-	// From before a restart: no press wakes the follower.
 	run := domain.PageActionRun{ID: domain.NewID(), PageID: p.ID, Key: key, Kind: "probe", Ref: "ref", State: domain.ActionRunning, StartedAt: domain.Now()}
 	if err := a.Store.StartActionRun(ctx, run); err != nil {
 		t.Fatal(err)

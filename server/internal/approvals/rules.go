@@ -9,7 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// CreateRule stores a rule the user wrote.
 func (s *Service) CreateRule(ctx context.Context, in domain.ApprovalRuleInput) (domain.ApprovalRule, error) {
 	r := domain.ApprovalRule{ID: domain.NewID(), CreatedAt: domain.Now()}
 	if err := s.applyRule(ctx, &r, in); err != nil {
@@ -18,7 +17,6 @@ func (s *Service) CreateRule(ctx context.Context, in domain.ApprovalRuleInput) (
 	return r, s.store.CreateRule(ctx, r)
 }
 
-// UpdateRule changes what in names and leaves the rest of the rule.
 func (s *Service) UpdateRule(ctx context.Context, id string, in domain.ApprovalRuleInput) (domain.ApprovalRule, error) {
 	r, err := s.store.Rule(ctx, id)
 	if err != nil {
@@ -30,7 +28,6 @@ func (s *Service) UpdateRule(ctx context.Context, id string, in domain.ApprovalR
 	return r, s.store.UpdateRule(ctx, r)
 }
 
-// DeleteRule puts a rule into the list of deleted things.
 func (s *Service) DeleteRule(ctx context.Context, id string) error {
 	r, err := s.store.Rule(ctx, id)
 	if err != nil {
@@ -59,9 +56,6 @@ func (s *Service) applyRule(ctx context.Context, r *domain.ApprovalRule, in doma
 		}
 	}
 	if in.Match != nil {
-		// An old client does not know "exact" and sends the rule back
-		// without it. The same text would then become a wildcard pattern,
-		// which can cover more; so the same pattern stays exact.
 		exact := in.Match.Exact || (r.Match.Exact && in.Match.Pattern == r.Match.Pattern)
 		r.Match = *in.Match
 		r.Match.Exact = exact
@@ -72,7 +66,7 @@ func (s *Service) applyRule(ctx context.Context, r *domain.ApprovalRule, in doma
 	if in.Description != nil {
 		r.Description = *in.Description
 	}
-	if in.End != nil { // an ended rule counts again
+	if in.End != nil {
 		ends, _, err := s.newEnds(ctx, *in.End, nil)
 		if err != nil {
 			return err

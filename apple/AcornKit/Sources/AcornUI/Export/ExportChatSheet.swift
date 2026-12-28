@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A chat as a file: Markdown or PDF, all of it or some days, with its
-/// attachments if wanted.
 struct ExportChatSheet: View {
     enum Range: Hashable, CaseIterable {
         case all, week, month, days
@@ -27,8 +25,6 @@ struct ExportChatSheet: View {
     @State private var export = ChatExport()
     @State private var work: Task<Void, Never>?
 
-    /// The bar of a phone has no room for more than the name between "Cancel"
-    /// and "Export".
     private static func title(_ name: String) -> String {
         #if os(iOS)
         name
@@ -102,9 +98,8 @@ struct ExportChatSheet: View {
             guard let file = await export.file(of: chat.threadId, named: name, as: format, options, withFiles: files, api: store.api) else { return }
             Haptics.success()
             #if os(macOS)
-            dismiss() // the panel is a window of its own
+            dismiss()
             #endif
-            // The sheet may be gone by then, so the chat's window says what went wrong.
             do { try await FileExport.saveOrShare(file) } catch { store.report(error) }
         }
     }

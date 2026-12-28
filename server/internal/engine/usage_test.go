@@ -38,8 +38,8 @@ func TestTurnUsageRecorded(t *testing.T) {
 	var fail atomic.Bool
 	script := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		h := r.Host()
-		h.Emit(runtime.Usage{InputTokens: 100, CacheReadTokens: 60, OutputTokens: 10, Model: "real-model"})
-		h.Emit(runtime.Usage{InputTokens: 50, OutputTokens: 5, CostUSD: 0.25, CostKnown: true, CostSource: "agent"})
+		h.Emit(runtime.Usage{InputTokensWithCache: 100, CacheReadTokens: 60, OutputTokens: 10, Model: "real-model"})
+		h.Emit(runtime.Usage{InputTokensWithCache: 50, OutputTokens: 5, CostUSD: 0.25, CostKnown: true, CostSource: "agent"})
 		if fail.Load() {
 			return runtime.TurnResult{}, errors.New("boom")
 		}
@@ -48,7 +48,7 @@ func TestTurnUsageRecorded(t *testing.T) {
 	}
 	e := newEnvWith(t, script, nil, func(dir string, d *engine.Deps) { d.Usage = rec })
 	e.fake.SummaryText = "SUMMARY"
-	e.fake.SummaryUsage = &runtime.Usage{InputTokens: 7, OutputTokens: 3}
+	e.fake.SummaryUsage = &runtime.Usage{InputTokensWithCache: 7, OutputTokens: 3}
 	b := e.bot("ada", domain.BotPermissions{})
 	if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "hi"}); err != nil {
 		t.Fatal(err)
@@ -57,10 +57,9 @@ func TestTurnUsageRecorded(t *testing.T) {
 	ev := rec.all()[0]
 	u := ev.Usage
 	if ev.BotID != b.ID || ev.BotName != "Ada" || ev.TurnID == "" || ev.Brain.AgentID != "fake" ||
-		u.InputTokens != 150 || u.CacheReadTokens != 60 || u.OutputTokens != 15 || !u.CostKnown || u.CostUSD != 0.25 || u.Model != "real-model" {
+		u.InputTokensWithCache != 150 || u.CacheReadTokens != 60 || u.OutputTokens != 15 || !u.CostKnown || u.CostUSD != 0.25 || u.Model != "real-model" {
 		t.Fatalf("event = %+v", ev)
 	}
-	// The turn summary keeps its old shape: all input and output tokens.
 	var sum domain.TurnSummaryData
 	for _, it := range e.items(b) {
 		if it.Kind == domain.KindTurnSummary {
@@ -71,14 +70,12 @@ func TestTurnUsageRecorded(t *testing.T) {
 		t.Fatalf("summary usage = %+v", sum.Usage)
 	}
 
-	// A failed turn still records what it used.
 	fail.Store(true)
 	if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "again"}); err != nil {
 		t.Fatal(err)
 	}
 	e.waitFor("usage of failed turn", func() bool { return len(rec.all()) == 2 })
 
-	// A handoff summary between turns is recorded on its own.
 	e.waitFor("idle", func() bool { st := e.eng.StatusOf(b); return st.CurrentTurnID == nil })
 	fail.Store(false)
 	if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "warm up"}); err != nil {
@@ -91,26 +88,24 @@ func TestTurnUsageRecorded(t *testing.T) {
 	e.waitFor("summary usage", func() bool {
 		for _, ev := range rec.all() {
 			if ev.Usage.Source == "summary" {
-				return ev.Brain.AgentID == "fake" && ev.TurnID == "" && ev.Usage.InputTokens == 7
+				return ev.Brain.AgentID == "fake" && ev.TurnID == "" && ev.Usage.InputTokensWithCache == 7
 			}
 		}
 		return false
 	})
 }
 
-// A session that is opened again counts its cost from where it was, so the
-// total of the session is booked once.
 func TestSessionCostIsNotBookedAgain(t *testing.T) {
 	t.Parallel()
 	rec := &usageRec{}
-	total := 0.0 // what the agent says the session has cost, over all restarts
+	total := 0.0
 	script := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		total += 0.10
 		base := r.Config().CostSoFar
 		if len(r.Prompts()) > 1 {
 			base = total - 0.10
 		}
-		r.Host().Emit(runtime.Usage{InputTokens: 10, CostUSD: total - base, CostKnown: true, CostSource: "agent", SessionCostUSD: total})
+		r.Host().Emit(runtime.Usage{InputTokensWithCache: 10, CostUSD: total - base, CostKnown: true, CostSource: "agent", SessionCostUSD: total})
 		r.Say("ok")
 		return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
 	}
@@ -118,7 +113,7 @@ func TestSessionCostIsNotBookedAgain(t *testing.T) {
 	e.fake.Resume = true
 	b := e.bot("ada", domain.BotPermissions{})
 	for n := 1; n <= 4; n++ {
-		b.Instructions = []string{"", "a", "a", "b"}[n-1] // opens the session again at 2 and 4
+		b.Instructions = []string{"", "a", "a", "b"}[n-1]
 		if err := e.store.UpdateBot(e.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 			t.Fatal(err)
 		}

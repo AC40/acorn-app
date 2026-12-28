@@ -14,20 +14,15 @@ import (
 	"acorn/internal/store"
 )
 
-// Gone stands where a forgotten word was.
 const Gone = "[forgotten]"
 
-// goneMessage stands for a message that is hidden as a whole.
 const goneMessage = "[The user asked you to forget this message.]"
 
-// words finds the words of a "forget this" in a text: in capitals or not,
-// with any white space, and only as whole words, so that forgetting 509 does
-// not touch 5093.
 type words []word
 
 type word struct {
 	re   *regexp.Regexp
-	part string // of it, in small letters, for a quick look
+	part string
 }
 
 func newWords(list []string) words {
@@ -54,13 +49,10 @@ func newWords(list []string) words {
 	return w
 }
 
-// inJSON are signs that JSON writes in another way inside a text.
 const inJSON = `&<>"`
 
 var alsoInJSON = strings.NewReplacer(`&`, `(?:&|\\u0026)`, `<`, `(?:<|\\u003c)`, `>`, `(?:>|\\u003e)`, `"`, `\\?"`)
 
-// number: a phone number or a code of five digits and more is the same one
-// with other signs between its digits: 0201 555 0142, 0201-5550142.
 func number(x string) (re, first string, ok bool) {
 	var d []string
 	for _, r := range strings.TrimSpace(x) {
@@ -81,7 +73,6 @@ func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 type span struct{ from, to int }
 
-// find lists the places of the word in s. low is s in small letters.
 func (w word) find(s, low string) (out []span) {
 	if !strings.Contains(low, w.part) {
 		return nil
@@ -97,7 +88,7 @@ func (w word) find(s, low string) (out []span) {
 		head, n := utf8.DecodeRuneInString(s[from:])
 		tail, _ := utf8.DecodeLastRuneInString(s[:to])
 		if from > 0 && wordRune(before) && wordRune(head) && !escaped(s, from) || to < len(s) && wordRune(after) && wordRune(tail) {
-			at = from + n // inside a longer word
+			at = from + n
 			continue
 		}
 		out = append(out, span{from, to})
@@ -106,7 +97,6 @@ func (w word) find(s, low string) (out []span) {
 	return out
 }
 
-// clean replaces the words. ok is false when there are none.
 func (w words) clean(s string) (out string, ok bool) {
 	low := strings.ToLower(s)
 	var found []span
@@ -130,16 +120,13 @@ func (w words) clean(s string) (out string, ok bool) {
 	return b.String() + s[last:], true
 }
 
-// escaped: the letter before is the end of a "\n" or "\u0026" in JSON.
 func escaped(s string, at int) bool {
 	return at >= 2 && s[at-2] == '\\' && strings.IndexByte("nrt", s[at-1]) >= 0 || at >= 6 && s[at-6:at-4] == `\u`
 }
 
 func (w words) has(s string) bool { _, ok := w.clean(s); return ok }
 
-// json cleans the texts in a JSON value and leaves its form as it is.
 func (w words) json(raw json.RawMessage) (json.RawMessage, bool) {
-	// Behind a backslash can be any letter, so only a look at the texts tells.
 	seen := w.has(string(raw))
 	if !seen && bytes.IndexByte(raw, '\\') < 0 {
 		return raw, false
@@ -149,7 +136,7 @@ func (w words) json(raw json.RawMessage) (json.RawMessage, bool) {
 	var v any
 	if d.Decode(&v) != nil {
 		if seen {
-			return nil, true // not to be read: better nothing than the word
+			return nil, true
 		}
 		return raw, false
 	}
@@ -167,7 +154,7 @@ func (w words) json(raw json.RawMessage) (json.RawMessage, bool) {
 		case json.Number:
 			if w.has(x.String()) {
 				changed = true
-				return 0 // still a number: whoever reads the value expects one
+				return 0
 			}
 		case []any:
 			for i := range x {
@@ -188,9 +175,9 @@ func (w words) json(raw json.RawMessage) (json.RawMessage, bool) {
 	return domain.MustJSON(v), true
 }
 
-// Hidden is what a bot must not see any more. The zero value hides nothing.
 type Hidden struct {
-	rules []hiddenRule
+	rules   []hiddenRule
+	hideAll bool
 }
 
 type hiddenRule struct {
@@ -208,14 +195,16 @@ func hiddenOf(list []store.Forgotten) Hidden {
 	return h
 }
 
-// Item returns a message as the bot may see it.
 func (h Hidden) Item(it domain.Item) domain.Item {
 	it, _ = h.Look(it)
 	return it
 }
 
-// Look is Item that also says whether something was hidden.
 func (h Hidden) Look(it domain.Item) (domain.Item, bool) {
+	if h.hideAll {
+		it.Text, it.Data = nil, nil
+		return it, true
+	}
 	changed := false
 	for _, r := range h.rules {
 		if it.CreatedAt.After(r.at) && (r.turn == "" || domain.Deref(it.TurnID) != r.turn) {
@@ -238,9 +227,8 @@ func (h Hidden) Look(it domain.Item) (domain.Item, bool) {
 	return it, changed
 }
 
-// Items cleans a list in place.
 func (h Hidden) Items(list []domain.Item) []domain.Item {
-	if len(h.rules) > 0 {
+	if len(h.rules) > 0 || h.hideAll {
 		for i := range list {
 			list[i] = h.Item(list[i])
 		}
@@ -248,8 +236,10 @@ func (h Hidden) Items(list []domain.Item) []domain.Item {
 	return list
 }
 
-// Text cleans a text that was written at a time (the zero time = long ago).
 func (h Hidden) Text(at time.Time, s string) string {
+	if h.hideAll {
+		return ""
+	}
 	for _, r := range h.rules {
 		if !at.After(r.at) {
 			s, _ = r.clean(s)

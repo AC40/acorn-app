@@ -2,34 +2,28 @@ package botlimits
 
 import "fmt"
 
-// Code names a limit in the thread of a bot.
 type Code string
 
 const (
 	OverMemory       Code = "limit_memory"
 	TooManyProcesses Code = "limit_processes"
-	OverDisk         Code = "limit_disk"      // a warning
-	DiskStop         Code = "limit_disk_stop" // the programs were stopped
+	OverDisk         Code = "limit_disk"
+	DiskStop         Code = "limit_disk_stop"
 )
 
-// Event is something a limit did.
 type Event struct {
-	BotID string
-	Code  Code
-	// Text is for the thread, Bot for the bot.
+	BotID     string
+	Code      Code
 	Text, Bot string
 }
 
-// reached is a limit that a bot came to.
 type reached struct {
-	code    Code
-	limit   int64
-	program string // the one that was stopped, "" = not known
-	// machineFull: the memory of the whole machine was used up, not the limit.
+	code        Code
+	limit       int64
+	program     string
 	machineFull bool
 }
 
-// words says it to the user and to the bot with this name.
 func (r reached) words(name string) (user, bot string) {
 	which := "the largest program"
 	if r.program != "" {

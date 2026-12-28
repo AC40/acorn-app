@@ -116,7 +116,7 @@ func TestMarkdown(t *testing.T) {
 
 func TestTimeRange(t *testing.T) {
 	c := newChat(t)
-	for i := range 700 { // more than two pages
+	for i := range 700 {
 		c.add(domain.KindUserMessage, "m"+string(rune('a'+i%26)), nil, time.Duration(i)*time.Minute)
 	}
 	if n := strings.Count(c.markdown(Options{}), "**You**"); n != 700 {
@@ -131,8 +131,6 @@ func TestTimeRange(t *testing.T) {
 	}
 }
 
-// A secret that became one after it was said is not in the export, also not
-// with the marks of Markdown between its letters.
 func TestSecretsStayOut(t *testing.T) {
 	c := newChat(t)
 	c.add(domain.KindUserMessage, "use "+secret, domain.UserMessageData{Attachments: []domain.AttachmentRef{{ID: "gone", Name: secret + ".txt"}}}, 0)
@@ -169,7 +167,6 @@ func TestTheAttachmentsHaveALimit(t *testing.T) {
 			t.Errorf("%d bytes, %d files: %v", x.bytes, x.files, err)
 		}
 	}
-	// Not the same as a file that is gone.
 	if _, err := c.st.DB().Exec(`ALTER TABLE uploads RENAME TO away`); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +211,6 @@ func TestZip(t *testing.T) {
 	}
 }
 
-// plain gives the chat itself a fixed name.
 func plain(name string) string {
 	if strings.HasPrefix(name, "Chat with Ada ") {
 		return "chat" + filepath.Ext(name)

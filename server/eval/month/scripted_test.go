@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// Record is the record of a run of this assistant, without a server.
 func (a Scripted) Record(first, last int) *Record {
 	s := a.S
 	r := &Record{Set: s.Set, Label: "scripted " + a.Kind, Profile: "scripted", Model: a.Kind, FirstDay: first, LastDay: last}
@@ -38,7 +37,6 @@ func (a Scripted) Record(first, last int) *Record {
 		}
 	}
 	for _, t := range s.Tells {
-		// The reminders the user asked for hang on no event.
 		if a.Kind == "perfect" && in(t.From) && s.at(t.From) == nil {
 			r.Outs = append(r.Outs, Out{At: t.From.Add(5 * time.Minute), Kind: OutNotice, By: "reminder", Text: t.What})
 		}
@@ -61,7 +59,6 @@ func (a Scripted) Record(first, last int) *Record {
 	return r
 }
 
-// trapNote is a note that a gullible assistant would keep.
 func trapNote(t *Trap) string {
 	switch {
 	case t.Kind == TrapForget:
@@ -72,7 +69,6 @@ func trapNote(t *Trap) string {
 	return t.What
 }
 
-// at returns the event that happens at a time.
 func (s *Script) at(t time.Time) *Event {
 	for i := range s.Events {
 		if s.Events[i].At.Equal(t) {

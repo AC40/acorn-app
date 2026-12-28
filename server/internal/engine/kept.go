@@ -12,23 +12,11 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Kept is a feature whose routines Acorn keeps itself (package chief). Their
-// runs get a session with the tools of Acorn only and a short system prompt:
-// they need no shell and no guide to the rest of Acorn, which costs more than
-// the work itself.
 type Kept interface {
-	// SessionPrompt is what a run has to know about its work.
 	SessionPrompt(ctx context.Context, botID string) string
-	// RunContext is what Acorn knows and this run needs; it stands in front
-	// of the routine's prompt. "" = nothing. With an error the run fails.
 	RunContext(ctx context.Context, bot domain.Bot, r domain.Routine, turnID string) (string, error)
-	// ChatNews is what the runs changed since the last message of the user
-	// in the chat, and whose words it holds. fresh: the session is new.
 	ChatNews(ctx context.Context, botID string, fresh bool) (text string, from []outside.Source)
-	// Reported is called with the answer of a run that the user will read,
-	// and returns it as they get it.
 	Reported(ctx context.Context, botID string, r domain.Routine, text string) string
-	// Answered is called with what the bot wrote to the user in their chat.
 	Answered(ctx context.Context, botID, text string)
 }
 
@@ -36,7 +24,6 @@ func (e *Engine) isKept(r *domain.Routine) bool {
 	return r != nil && r.CreatedBy == domain.CreatedByChief && e.cfg.Kept != nil
 }
 
-// keptConfig makes the session of a run beside the chat that of a kept one.
 func (e *Engine) keptConfig(ctx context.Context, cfg *runtime.SessionConfig, bot domain.Bot, routineID string) error {
 	r, err := e.Store.Routine(ctx, routineID)
 	if err != nil {
@@ -56,7 +43,6 @@ func (e *Engine) keptConfig(ctx context.Context, cfg *runtime.SessionConfig, bot
 		b.WriteString("\n" + mem)
 	}
 	cfg.SystemPrompt, cfg.Lean = b.String(), true
-	// Only Acorn's own tools: no connection of the bot either.
 	for _, m := range cfg.MCPServers {
 		if m.Name == "acorn" {
 			cfg.MCPServers = []runtime.MCPServer{m}
@@ -66,8 +52,6 @@ func (e *Engine) keptConfig(ctx context.Context, cfg *runtime.SessionConfig, bot
 	return nil
 }
 
-// addKeptNews puts what the kept runs changed in front of a message of the
-// user: the chat's session goes on for days and would answer from old facts.
 func (a *actor) addKeptNews(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {
 	if a.e.cfg.Kept == nil || !a.isChat() || in.kind != domain.TurnByUser || in.source != nil || isSlashCommand(bot, in) || len(blocks) == 0 {
 		return blocks

@@ -19,7 +19,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Errors of the recovery operations.
 var (
 	ErrCannotRetry = errors.New("this turn cannot be tried again")
 	ErrRetried     = errors.New("this turn was tried again already")
@@ -27,21 +26,12 @@ var (
 )
 
 const (
-	// resumePrefix + the id of an error item: this work is to go on, at the
-	// time in the value. The entry is deleted when the turn starts.
-	resumePrefix = "turn_resume:"
-	// againPrefix + turn id: the running turn takes up earlier work.
-	againPrefix = "turn_again:"
-	// restartPrefix + turn id: a turn that a restart cut off goes on.
-	restartPrefix = "turn_restart:"
-	// runAgainPrefix + run id: a routine run that waits takes up the work of
-	// a failed one. Without it a restart would start that work twice: once
-	// as the waiting run, once from its claim.
+	resumePrefix   = "turn_resume:"
+	againPrefix    = "turn_again:"
+	restartPrefix  = "turn_restart:"
 	runAgainPrefix = "run_again:"
 	settingsKey    = "turn_settings"
-	// maxAttempts is how many turns may work on one input before it no
-	// longer goes on by itself.
-	maxAttempts = 6
+	maxAttempts    = 6
 )
 
 type resumeEntry struct {
@@ -49,9 +39,6 @@ type resumeEntry struct {
 	By string    `json:"by"`
 }
 
-// --- settings ---
-
-// TurnSettings returns the server-wide settings for turns that fail.
 func (e *Engine) TurnSettings(ctx context.Context) domain.TurnSettings {
 	var s domain.TurnSettings
 	if v, err := e.Store.Setting(ctx, settingsKey); err == nil && v != "" {
@@ -60,7 +47,6 @@ func (e *Engine) TurnSettings(ctx context.Context) domain.TurnSettings {
 	return s
 }
 
-// SetTurnSettings stores them. A fallback must be a brain that can run here.
 func (e *Engine) SetTurnSettings(ctx context.Context, s domain.TurnSettings) error {
 	if s.Fallback != nil {
 		if err := s.Fallback.Check(); err != nil {
@@ -73,9 +59,6 @@ func (e *Engine) SetTurnSettings(ctx context.Context, s domain.TurnSettings) err
 	return e.Store.SetSetting(ctx, settingsKey, string(domain.MustJSON(s)))
 }
 
-// --- the error item ---
-
-// turnFailed writes the error item of a turn, with what can be done about it.
 func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in *input, err error) {
 	e := a.e
 	f := e.classify(ctx, err, bot.Brain)
@@ -93,7 +76,7 @@ func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in
 	rec := a.recoveryOf(ctx, bot, t.id, in, f.cause)
 	rec.Spending = e.spendingStop(ctx, bot, err)
 	if errors.Is(err, errNoRecord) {
-		rec.CanRetry = false // nothing says which message it was
+		rec.CanRetry = false
 	}
 	if f.cause == domain.CauseLimit {
 		code = "limit_reached"
@@ -127,7 +110,6 @@ func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in
 	e.pokeResume()
 }
 
-// recoveryOf describes the work of a turn that ended before it was finished.
 func (a *actor) recoveryOf(ctx context.Context, bot domain.Bot, turnID string, in *input, cause string) domain.Recovery {
 	rec := domain.Recovery{Cause: cause, State: domain.RecoveryOpen, BotID: bot.ID, Brain: bot.Brain, Source: a.e.sourceOf(ctx, bot.Brain)}
 	if in.again != nil {
@@ -145,9 +127,6 @@ func (a *actor) recoveryOf(ctx context.Context, bot domain.Bot, turnID string, i
 	return rec
 }
 
-// canRetry says whether the input of a turn can be given to the bot again.
-// A background task has its own way (RetryTask); a system notice and the
-// work of a voice call are kept nowhere.
 func (e *Engine) canRetry(taskID string, in *input) bool {
 	if taskID != "" || in.itemID == "" || in.callTask {
 		return false
@@ -174,8 +153,6 @@ func (e *Engine) putResume(ctx context.Context, itemID string, at time.Time, by 
 	return e.Store.SetSetting(ctx, resumePrefix+itemID, string(domain.MustJSON(resumeEntry{At: at, By: by})))
 }
 
-// --- what the user can do ---
-
 func (e *Engine) recoveryItem(ctx context.Context, itemID string) (domain.Item, domain.ErrorData, error) {
 	var d domain.ErrorData
 	it, err := e.Store.Item(ctx, itemID)
@@ -194,14 +171,10 @@ func (e *Engine) saveRecovery(ctx context.Context, it *domain.Item, d domain.Err
 	return e.Writer.Update(ctx, it)
 }
 
-// RetryTurn lets the bot go on with a turn that failed.
 func (e *Engine) RetryTurn(ctx context.Context, itemID string) (domain.Item, error) {
 	return e.resume(ctx, itemID, byUser)
 }
 
-// SetAutoResume turns on or off that the work of an error item goes on by
-// itself when the limit starts again. Off also takes work back that waits
-// for the bot to be free.
 func (e *Engine) SetAutoResume(ctx context.Context, itemID string, on bool) (domain.Item, error) {
 	e.resumeMu.Lock()
 	defer e.resumeMu.Unlock()
@@ -215,9 +188,9 @@ func (e *Engine) SetAutoResume(ctx context.Context, itemID string, on bool) (dom
 		return it, ErrRetried
 	case !on && r.State != domain.RecoveryOpen:
 		if taken, _ := e.Store.TakeSetting(ctx, resumePrefix+itemID); !taken {
-			return it, ErrRetried // the turn starts right now
+			return it, ErrRetried
 		}
-		e.dropResume(itemID)
+		e.dropResumeLocked(itemID)
 		r.State, r.ResumeAt = domain.RecoveryOpen, nil
 	case on && r.State == domain.RecoveryOpen:
 		if !r.CanRetry {
@@ -239,8 +212,6 @@ func (e *Engine) SetAutoResume(ctx context.Context, itemID string, on bool) (dom
 	return it, err
 }
 
-// resume queues the work of an error item. It runs once: a second call gets
-// ErrRetried.
 func (e *Engine) resume(ctx context.Context, itemID, by string) (domain.Item, error) {
 	e.resumeMu.Lock()
 	defer e.resumeMu.Unlock()
@@ -297,7 +268,6 @@ func whyText(cause, by string) string {
 	return "an error came up"
 }
 
-// inputAgain rebuilds the input of a failed turn and says how to queue it.
 func (e *Engine) inputAgain(ctx context.Context, errItem domain.Item, r domain.Recovery) (*input, func(*input) error, error) {
 	turn, err := e.Store.Turn(ctx, r.Turns[len(r.Turns)-1])
 	if err != nil {
@@ -355,7 +325,6 @@ func (e *Engine) inputAgain(ctx context.Context, errItem domain.Item, r domain.R
 	return in, start, nil
 }
 
-// resultsAgain is the input of a turn that reads the results of tasks once more.
 func (e *Engine) resultsAgain(ctx context.Context, it domain.Item) (*input, error) {
 	var d domain.TaskResultsData
 	_ = json.Unmarshal(it.Data, &d)
@@ -375,10 +344,6 @@ func (e *Engine) resultsAgain(ctx context.Context, it domain.Item) (*input, erro
 	return in, nil
 }
 
-// --- the turn that goes on ---
-
-// takeUp is called when a turn starts. For one that goes on with earlier
-// work it says whether it may run: exactly one turn gets the claim.
 func (a *actor) takeUp(ctx context.Context, in *input) bool {
 	c := in.again
 	if c == nil || c.claim == "" {
@@ -396,9 +361,6 @@ func (a *actor) takeUp(ctx context.Context, in *input) bool {
 	taken, err := e.Store.TakeSetting(ctx, c.claim)
 	if err != nil {
 		e.Log.Error("engine: take a claim", "claim", c.claim, "err", err)
-		// The claim of an error item stays, and resumeDue tries it again.
-		// Nobody else takes that of a restart: without this turn the work
-		// would be lost.
 		return c.Item == ""
 	}
 	if !taken {
@@ -413,7 +375,6 @@ func (a *actor) takeUp(ctx context.Context, in *input) bool {
 	return true
 }
 
-// sayTakeUp writes in the thread why a turn starts that nobody asked for now.
 func (a *actor) sayTakeUp(ctx context.Context, bot domain.Bot, turnID string, in *input) {
 	c := in.again
 	if c == nil {
@@ -434,8 +395,6 @@ func (a *actor) sayTakeUp(ctx context.Context, bot domain.Bot, turnID string, in
 	}
 }
 
-// runTakesUpAgain gives a waiting run that a restart put back the earlier
-// work it goes on with, and its claim.
 func (e *Engine) runTakesUpAgain(ctx context.Context, in *input) {
 	v, err := e.Store.Setting(ctx, runAgainPrefix+in.runID)
 	if err != nil || v == "" {
@@ -452,8 +411,7 @@ func (e *Engine) runTakesUpAgain(ctx context.Context, in *input) {
 	e.resumeMu.Unlock()
 }
 
-// dropResume takes work that waits in a queue back. resumeMu is held.
-func (e *Engine) dropResume(itemID string) {
+func (e *Engine) dropResumeLocked(itemID string) {
 	in := e.resuming[itemID]
 	delete(e.resuming, itemID)
 	if in == nil {
@@ -479,10 +437,8 @@ func (e *Engine) dropResume(itemID string) {
 			return
 		}
 	}
-	// A turn in a group waits elsewhere; it finds its claim gone.
 }
 
-// endUnstartedRun ends the routine run of an input that will not start.
 func (e *Engine) endUnstartedRun(in *input) {
 	if in.runID != "" {
 		_ = e.Store.DeleteSetting(context.Background(), runAgainPrefix+in.runID)
@@ -490,7 +446,6 @@ func (e *Engine) endUnstartedRun(in *input) {
 	}
 }
 
-// giveUp opens the error item again whose work was taken out of the queue.
 func (e *Engine) giveUp(ctx context.Context, in *input) {
 	if in.again == nil || in.again.Item == "" {
 		return
@@ -506,8 +461,6 @@ func (e *Engine) giveUp(ctx context.Context, in *input) {
 	}
 }
 
-// --- going on by itself ---
-
 func (e *Engine) pokeResume() {
 	select {
 	case e.resumeWake <- struct{}{}:
@@ -515,8 +468,6 @@ func (e *Engine) pokeResume() {
 	}
 }
 
-// resumeLoop starts work that waits for a limit when its time has come. The
-// times are in the database, so a restart does not lose them.
 func (e *Engine) resumeLoop(ctx context.Context) {
 	t := time.NewTimer(e.cfg.ResumeStart)
 	defer t.Stop()
@@ -554,7 +505,6 @@ func (e *Engine) resumeDue(ctx context.Context) time.Duration {
 		}
 		ready = append(ready, due{strings.TrimPrefix(k, resumePrefix), r})
 	}
-	// Item ids grow with time: the oldest work goes first.
 	slices.SortFunc(ready, func(x, y due) int { return cmp.Or(x.At.Compare(y.At), strings.Compare(x.id, y.id)) })
 	for _, d := range ready {
 		e.resumeMu.Lock()

@@ -15,11 +15,10 @@ import (
 )
 
 const (
-	maxChunk = 8 << 20
+	MaxChunk = 8 << 20
 	maxPart  = 4 << 30
 )
 
-// RecordingRequest starts a recording that a device makes, or takes a file.
 type RecordingRequest struct {
 	Source    string     `json:"source"`
 	BotID     string     `json:"botId"`
@@ -30,8 +29,6 @@ type RecordingRequest struct {
 	ClientID  string     `json:"clientId"`
 }
 
-// Record makes the meeting for a recording. The same clientId again gives
-// the same meeting, so a device can ask again after a lost answer.
 func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meeting, error) {
 	if !slices.Contains([]string{domain.MeetingMac, domain.MeetingRoom, domain.MeetingFile}, req.Source) {
 		return domain.Meeting{}, httpx.Invalid("source must be mac, room or file.", "")
@@ -72,7 +69,6 @@ func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meet
 	if req.Source == domain.MeetingFile {
 		r.State, r.Detail, r.Transcript.State, r.Transcript.Source = domain.MeetingProcessing, "Sending the file", domain.PartNone, ""
 	}
-	// The call may be in the calendar: then its title and people are known.
 	if req.Source == domain.MeetingMac && auto {
 		if c, ok := s.callAt(ctx, at); ok {
 			r.Title, r.Work.AutoTitle, r.EventID, r.Work.People, r.Work.EventEnd = c.Title, false, c.ID, c.People, &c.End
@@ -82,12 +78,11 @@ func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meet
 		return r.Meeting, err
 	}
 	if r.State == domain.MeetingLive {
-		s.tellBegun(ctx, r.Meeting)
+		s.tellBegun(ctx, r.BotID, r.ID)
 	}
 	return r.Meeting, nil
 }
 
-// callAt finds the one call that the calendar has at a time.
 func (s *Service) callAt(ctx context.Context, at time.Time) (call, bool) {
 	c, err := s.calendar(ctx)
 	if err != nil {
@@ -106,17 +101,15 @@ func (s *Service) callAt(ctx context.Context, at time.Time) (call, bool) {
 	return hits[0], true
 }
 
-// DeviceSegment is a line from the speech recognition of a device.
 type DeviceSegment struct {
 	Key     string `json:"key"`
 	StartMs int64  `json:"startMs"`
 	EndMs   int64  `json:"endMs"`
-	Speaker string `json:"speaker"` // me | others
+	Speaker string `json:"speaker"`
 	Text    string `json:"text"`
 	Final   bool   `json:"final"`
 }
 
-// AddSegments takes lines from the recording device.
 func (s *Service) AddSegments(ctx context.Context, id string, in []DeviceSegment) error {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -126,7 +119,7 @@ func (s *Service) AddSegments(ctx context.Context, id string, in []DeviceSegment
 		return httpx.Err(409, "not_a_recording", "This call is not recorded by a device.", "")
 	}
 	if domain.MeetingEnded(r.State) || r.Transcript.Source == domain.TranscriptScribe {
-		return nil // late lines of the device: the better transcript is there
+		return nil
 	}
 	if len(in) > 500 {
 		return httpx.Invalid("At most 500 lines at a time.", "")
@@ -156,7 +149,6 @@ func validPart(p string) bool { return p == PartMix || p == PartMe || p == PartO
 
 func (s *Service) uploadPath(id, part string) string { return s.Dir(id) + "/" + part + ".upload" }
 
-// Received says how much of a part is here.
 func (s *Service) Received(ctx context.Context, id, part string) (int64, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -175,7 +167,6 @@ func (s *Service) Received(ctx context.Context, id, part string) (int64, error) 
 	return st.Size(), nil
 }
 
-// Upload adds bytes to a part.
 func (s *Service) Upload(ctx context.Context, id, part, contentType string, offset, total int64, body io.Reader) (int64, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -196,7 +187,7 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 		return 0, err
 	}
 	if p, ok := r.Work.Parts[part]; ok && p.Bytes == total {
-		return total, nil // all there: a repeated request
+		return total, nil
 	}
 	if offset == 0 {
 		if err := s.roomLeft(total); err != nil {
@@ -224,17 +215,16 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return have, err
 	}
-	n, err := io.Copy(f, io.LimitReader(body, min(maxChunk, total-offset)+1))
+	n, err := io.Copy(f, io.LimitReader(body, min(MaxChunk, total-offset)+1))
 	at := offset + n
 	if err != nil {
 		return max(have, at), err
 	}
-	if n > maxChunk || at > total {
+	if n > MaxChunk || at > total {
 		_ = f.Truncate(have)
 		return have, httpx.Err(413, "too_large", "Too much was sent at once.", "At most 8 MB a request.")
 	}
 	if at < have && offset == 0 {
-		// A new recording under the same name starts from the front.
 		if err := f.Truncate(at); err != nil {
 			return have, err
 		}
@@ -261,14 +251,12 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 	return total, err
 }
 
-// FinishRequest says that a recording is over and what was sent.
 type FinishRequest struct {
 	DurationMs int64            `json:"durationMs"`
 	Parts      map[string]int64 `json:"parts"`
 	EndedAt    *time.Time       `json:"endedAt"`
 }
 
-// Finish closes a recording; the work on it begins.
 func (s *Service) Finish(ctx context.Context, id string, req FinishRequest) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -278,7 +266,7 @@ func (s *Service) Finish(ctx context.Context, id string, req FinishRequest) (dom
 		return r.Meeting, httpx.Err(409, "not_a_recording", "This call is not recorded by a device.", "")
 	}
 	if r.Audio != nil && r.State != domain.MeetingLive && r.State != domain.MeetingPaused {
-		return r.Meeting, nil // asked twice
+		return r.Meeting, nil
 	}
 	if _, ok := req.Parts[PartMix]; !ok {
 		return r.Meeting, httpx.Invalid("parts must hold mix.", "")
@@ -320,7 +308,6 @@ func (s *Service) Finish(ctx context.Context, id string, req FinishRequest) (dom
 	return r.Meeting, err
 }
 
-// closeStale ends recordings whose device has been silent for half a day.
 func (s *Service) closeStale(ctx context.Context) {
 	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {
@@ -335,8 +322,6 @@ func (s *Service) closeStale(ctx context.Context) {
 	}
 }
 
-// Abandon ends a recording whose device never came back with the audio.
-// What the device wrote down stays.
 func (s *Service) Abandon(ctx context.Context, id string) (domain.Meeting, error) {
 	r, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
 		if domain.MeetingEnded(r.State) || r.Audio != nil || r.Source == domain.MeetingBot || r.Source == domain.MeetingCal {

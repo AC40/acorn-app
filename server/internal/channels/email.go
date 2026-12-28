@@ -16,18 +16,13 @@ import (
 	"acorn/internal/mailbox"
 )
 
-// Provider is what stands behind an email channel.
 type Provider string
 
 const (
-	// ProviderAccount is a mail account of the user from Settings › Connections,
-	// over IMAP and SMTP (mailaccount.go).
 	ProviderAccount Provider = "account"
-	// ProviderZoho is Zoho Mail over its API (zoho.go).
-	ProviderZoho Provider = "zoho"
+	ProviderZoho    Provider = "zoho"
 )
 
-// emailConfig is the stored setup and state of an email channel.
 type emailConfig struct {
 	Provider       Provider `json:"provider"`
 	AccountAddress string   `json:"accountAddress"`
@@ -39,11 +34,9 @@ type emailConfig struct {
 	PollSeconds    int      `json:"pollSeconds"`
 	AllowedSenders []string `json:"allowedSenders,omitempty"`
 
-	// Found at setup.
 	FromAddress string   `json:"fromAddress,omitempty"`
 	OwnAddrs    []string `json:"ownAddrs,omitempty"`
 
-	// What was read. Primed: the first look is over.
 	Primed      bool     `json:"primed,omitempty"`
 	Seen        []string `json:"seen,omitempty"`
 	Delivered   int      `json:"delivered,omitempty"`
@@ -51,12 +44,10 @@ type emailConfig struct {
 	LastSkipped string   `json:"lastSkipped,omitempty"`
 	SkipReason  string   `json:"skipReason,omitempty"`
 
-	// Only the one of the provider is in use.
 	zohoMailbox
 	accountMailbox
 }
 
-// EmailInfo is the email part of a channel's public view.
 type EmailInfo struct {
 	Provider           Provider `json:"provider"`
 	MailAccountID      string   `json:"mailAccountId,omitempty"`
@@ -80,32 +71,26 @@ type EmailInfo struct {
 	LastSkippedFrom    *string  `json:"lastSkippedFrom"`
 }
 
-// EmailInput sets up an email channel: "zoho" (Zoho Mail API), or "account"
-// with a mail account of the user.
 type EmailInput struct {
-	Provider       *Provider `json:"provider,omitempty"`
-	MailAccountID  *string   `json:"mailAccountId,omitempty"`
-	DataCenter     *string   `json:"dataCenter,omitempty"`
-	AccountAddress *string   `json:"accountAddress,omitempty"`
-	BotAddresses   *[]string `json:"botAddresses,omitempty"`
-	MatchAll       *bool     `json:"matchAll,omitempty"`
-	WatchFolder    *string   `json:"watchFolder,omitempty"`
-	Folder         *string   `json:"folder,omitempty"`
-	Move           *bool     `json:"move,omitempty"`
-	PollSeconds    *int      `json:"pollSeconds,omitempty"`
-	AllowedSenders *[]string `json:"allowedSenders,omitempty"`
-	ClientID       *string   `json:"clientId,omitempty"`
-	// The client secret: pasted, or the name of a vault secret.
-	ClientSecret       *string `json:"clientSecret,omitempty"`
-	ClientSecretSecret *string `json:"clientSecretSecret,omitempty"`
-	// The sign-in: a one-time Self Client code that Acorn trades for a
-	// refresh token, a pasted refresh token, or a vault secret holding one.
-	GrantCode          *string `json:"grantCode,omitempty"`
-	RefreshToken       *string `json:"refreshToken,omitempty"`
-	RefreshTokenSecret *string `json:"refreshTokenSecret,omitempty"`
-	// Advanced: other hosts than the data center's (tests, proxies).
-	AccountsURL *string `json:"accountsUrl,omitempty"`
-	APIURL      *string `json:"apiUrl,omitempty"`
+	Provider           *Provider `json:"provider,omitempty"`
+	MailAccountID      *string   `json:"mailAccountId,omitempty"`
+	DataCenter         *string   `json:"dataCenter,omitempty"`
+	AccountAddress     *string   `json:"accountAddress,omitempty"`
+	BotAddresses       *[]string `json:"botAddresses,omitempty"`
+	MatchAll           *bool     `json:"matchAll,omitempty"`
+	WatchFolder        *string   `json:"watchFolder,omitempty"`
+	Folder             *string   `json:"folder,omitempty"`
+	Move               *bool     `json:"move,omitempty"`
+	PollSeconds        *int      `json:"pollSeconds,omitempty"`
+	AllowedSenders     *[]string `json:"allowedSenders,omitempty"`
+	ClientID           *string   `json:"clientId,omitempty"`
+	ClientSecret       *string   `json:"clientSecret,omitempty"`
+	ClientSecretSecret *string   `json:"clientSecretSecret,omitempty"`
+	GrantCode          *string   `json:"grantCode,omitempty"`
+	RefreshToken       *string   `json:"refreshToken,omitempty"`
+	RefreshTokenSecret *string   `json:"refreshTokenSecret,omitempty"`
+	AccountsURL        *string   `json:"accountsUrl,omitempty"`
+	APIURL             *string   `json:"apiUrl,omitempty"`
 }
 
 func (e *emailConfig) clone() *emailConfig {
@@ -134,7 +119,6 @@ func (e *emailConfig) show(c *Channel) {
 		FromAddress: domain.StrPtr(e.FromAddress), FromNote: domain.StrPtr(e.fromNote())}
 }
 
-// fromNote says where mail from the bot comes from, when that needs a word.
 func (e *emailConfig) fromNote() string {
 	switch {
 	case e.FromAddress == "":
@@ -151,15 +135,12 @@ func (e *emailConfig) fromNote() string {
 		". Add the bot address as an alias in Zoho Mail to send from it (the Zoho API cannot set Reply-To)."
 }
 
-// setText writes a text that was given, without the space around it.
 func setText(dst, v *string) {
 	if v != nil {
 		*dst = strings.TrimSpace(*v)
 	}
 }
 
-// merge takes over what in sets. What was read stays, unless this is another
-// mailbox.
 func (e *emailConfig) merge(in *EmailInput) {
 	old := *e
 	set(&e.Provider, in.Provider)
@@ -167,7 +148,6 @@ func (e *emailConfig) merge(in *EmailInput) {
 		e.Provider = ProviderZoho
 	}
 	if old.Provider == "" {
-		// In a mailbox of the user mail moves only when they say so.
 		e.Move = e.Provider != ProviderAccount
 	}
 	set(&e.Move, in.Move)
@@ -204,7 +184,6 @@ func (e *emailConfig) merge(in *EmailInput) {
 	}
 }
 
-// startAnew makes the next look the first one.
 func (e *emailConfig) startAnew() {
 	e.Primed, e.Seen, e.Watermark, e.MovedAtStart, e.Cursor = false, nil, 0, nil, mailbox.Cursor{}
 }
@@ -227,7 +206,6 @@ func cleanList(in []string) []string {
 	return out
 }
 
-// check tries the setup with the provider.
 func (e *emailConfig) check(ctx context.Context, s *Service, _ string, all Input) (setup, error) {
 	in, old := all.Email, *e
 	switch {
@@ -250,10 +228,8 @@ func (e *emailConfig) check(ctx context.Context, s *Service, _ string, all Input
 	return s.checkZoho(ctx, e, in, old)
 }
 
-// mailState is what the runner of a mail channel, "Check now" and the tools
-// share.
 type mailState struct {
-	poll  sync.Mutex // one check at a time
+	poll  sync.Mutex
 	token zohoToken
 }
 
@@ -268,9 +244,6 @@ func (s *Service) mailState(id string) *mailState {
 	return m
 }
 
-// run polls the mailbox until ctx ends. Zoho has no push for new
-// mail, so it lists the watched folder every PollSeconds. A mail account
-// kicks when mail has come in.
 func (e *emailConfig) run(ctx context.Context, s *Service, id string, kick <-chan struct{}) {
 	fails := 0
 	for ctx.Err() == nil {
@@ -284,7 +257,6 @@ func (e *emailConfig) run(ctx context.Context, s *Service, id string, kick <-cha
 		case ctx.Err() != nil:
 			return
 		case errors.Is(err, errZohoSignIn):
-			// Nothing works until the user signs in again (a new code).
 			wait = time.Hour
 		case err != nil:
 			fails++
@@ -298,8 +270,6 @@ func (e *emailConfig) run(ctx context.Context, s *Service, id string, kick <-cha
 	}
 }
 
-// signInProblem is what the user must do when the mailbox does not take the
-// stored sign-in any more; "" for all other errors.
 func signInProblem(err error) string {
 	switch {
 	case errors.Is(err, mailbox.ErrSignIn):
@@ -310,11 +280,10 @@ func signInProblem(err error) string {
 	return ""
 }
 
-// checkEmail runs one poll and records the outcome as the channel status.
 func (s *Service) checkEmail(ctx context.Context, id string) error {
 	err := s.pollEmail(ctx, id)
 	switch again := signInProblem(err); {
-	case ctx.Err() != nil: // the runner ends; the next one says how it is
+	case ctx.Err() != nil:
 	case again != "":
 		s.setStatus(id, StateNeedsSignIn, again)
 	case err != nil:
@@ -356,9 +325,6 @@ func (e *emailConfig) test(ctx context.Context, s *Service, r record) (ok bool, 
 	return true, message
 }
 
-// --- one mail ---
-
-// Why a mail for the bot is not delivered.
 const (
 	skipSender  = "the sender is not on the list"
 	skipForged  = "the mail server says that it does not come from this address"
@@ -366,7 +332,6 @@ const (
 	skipSenders = "it names no sender, or several"
 )
 
-// skipped tells the user of the last mail that the bot did not get.
 func (e *emailConfig) skipped() string {
 	if e.LastSkipped == "" {
 		return ""
@@ -374,10 +339,7 @@ func (e *emailConfig) skipped() string {
 	return fmt.Sprintf("Mail from %s was not delivered: %s.", e.LastSkipped, cmp.Or(e.SkipReason, skipSender))
 }
 
-// handled notes that a mail for the bot is done, before it moves and also when
-// the runner is stopped just now: what goes wrong from here on must not bring
-// the mail to the bot a second time. skip says why it was not delivered.
-func (s *Service) handled(ctx context.Context, id, key, from, skip string, toMove func(e *emailConfig)) error {
+func (s *Service) markHandledBeforeMove(ctx context.Context, id, key, from, skip string, toMove func(e *emailConfig)) error {
 	_, err := s.update(context.WithoutCancel(ctx), id, true, func(r *record) bool {
 		e := r.Email
 		e.see(key)
@@ -402,10 +364,6 @@ func (e *emailConfig) see(key string) { e.Seen = keepLast(append(e.Seen, key), 5
 
 func keepLast(ids []string, n int) []string { return ids[max(0, len(ids)-n):] }
 
-// moveMails moves what was handled to the bot's folder. A mail leaves the
-// watched folder only after it was delivered: else a failure in between would
-// lose it. What could not be moved is tried again at the next look. list is
-// where the provider keeps these mails.
 func moveMails[T comparable](ctx context.Context, s *Service, id string, list func(e *emailConfig) *[]T, move func(e *emailConfig, mail T) error) error {
 	r, ok := s.get(id)
 	if !ok {
@@ -426,30 +384,25 @@ func moveMails[T comparable](ctx context.Context, s *Service, id string, list fu
 	return nil
 }
 
-// maxMailAttachment and maxMailAttachments bound what one mail brings in.
 const (
 	maxMailAttachment  = 25 << 20
 	maxMailAttachments = 50 << 20
 	maxMailText        = 100_000
 )
 
-// mailContent is a mail as the bot gets it.
 type mailContent struct {
 	text  string
-	cut   bool // the provider gave only the beginning
+	cut   bool
 	files []domain.AttachmentRef
-	notes []string // what is missing
+	notes []string
 }
 
-// mailFile is a file of a mail that is still at the provider.
 type mailFile struct {
 	name, mimeType string
-	size           int64 // 0 = not known
+	size           int64
 	load           func(limit int64) ([]byte, error)
 }
 
-// takeFiles brings in the files of a mail. An error means that the whole mail
-// must come later.
 func (s *Service) takeFiles(ctx context.Context, m *mailContent, files []mailFile) error {
 	left := int64(maxMailAttachments)
 	for _, f := range files {
@@ -478,10 +431,9 @@ func (s *Service) takeFiles(ctx context.Context, m *mailContent, files []mailFil
 		}
 		m.files = append(m.files, ref)
 	}
-	return ctx.Err() // a file that was not stored for that reason is not lost
+	return ctx.Err()
 }
 
-// deliverMail puts a mail into the bot's thread.
 func (s *Service) deliverMail(ctx context.Context, botID string, m mailContent, src *domain.MessageSource) error {
 	text := domain.Truncate(m.text, maxMailText)
 	if m.cut || text != m.text {

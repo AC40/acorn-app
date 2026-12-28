@@ -1,4 +1,3 @@
-# The same checks as tools/check.sh, for every change of the public repository.
 name: Checks
 on:
   push:

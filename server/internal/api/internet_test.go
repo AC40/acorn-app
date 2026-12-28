@@ -37,7 +37,6 @@ func TestBotInternet(t *testing.T) {
 	if p.Internet != domain.InternetSites || !p.Network || !slices.Equal(p.Sites, []string{"example.com", "github.com"}) {
 		t.Fatalf("%+v", p)
 	}
-	// An app from before knows the switch only: what it does not send stays.
 	if p = set(nil); p.Internet != domain.InternetSites || len(p.Sites) != 2 {
 		t.Fatalf("%+v", p)
 	}
@@ -47,7 +46,7 @@ func TestBotInternet(t *testing.T) {
 
 	var st sites.State
 	h.do("GET", path+"/internet", nil, 200, &st)
-	if st.Brain == nil || st.Commands || st.Why == "" { // the test server has no sandbox
+	if st.Brain == nil || st.Commands || st.Why == "" {
 		t.Fatalf("%+v", st)
 	}
 	h.do("GET", "/api/bots/nobody/internet", nil, 404, nil)

@@ -2,9 +2,6 @@ package acp
 
 import "acorn/internal/domain"
 
-// ModelsFrom builds the model list from a session's config options (model
-// category) or the older models state. Select options of categories
-// thought_level, speed and model_config become per-model options.
 func ModelsFrom(cfg []ConfigOption, models *SessionModelState) []domain.ModelInfo {
 	var extra []domain.ModelOption
 	for _, o := range cfg {

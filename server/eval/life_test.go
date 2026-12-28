@@ -23,8 +23,6 @@ func writeLines(t *testing.T, path string, lines ...string) {
 	}
 }
 
-// What the bot had in mind is the session from the last compaction to the
-// question; what it saw is what its tools gave it after that.
 func TestSessionTexts(t *testing.T) {
 	data := t.TempDir()
 	dir := filepath.Join(data, "bots", "ada", "agent-private", ".claude", "projects", "home")
@@ -44,7 +42,6 @@ func TestSessionTexts(t *testing.T) {
 	}
 }
 
-// savedPart writes the database of one part of a life.
 func savedPart(t *testing.T, dir string, part int, sqls ...string) {
 	t.Helper()
 	data := filepath.Join(dir, fmt.Sprintf("d%02d", part), "data")
@@ -68,9 +65,9 @@ func TestAddBlocked(t *testing.T) {
 	dir := t.TempDir()
 	savedPart(t, dir, 1, table,
 		`INSERT INTO auto_decisions VALUES ('memory_save','deny','{"content":"the pin"}','1'),('memory_save','allow','{"content":"tea"}','2'),('bash','deny','{}','3')`)
-	savedPart(t, dir, 2, `CREATE TABLE other (x TEXT)`) // an older version of Acorn
+	savedPart(t, dir, 2, `CREATE TABLE other (x TEXT)`)
 	rec := &life.Record{Snapshots: []life.Snapshot{{Part: 1, Store: "memories"}, {Part: 2, Store: "memories"}, {Part: 3, Store: "memories"}}}
-	for range 2 { // scoring again adds nothing
+	for range 2 {
 		if err := addBlocked(rec, dir); err != nil {
 			t.Fatal(err)
 		}

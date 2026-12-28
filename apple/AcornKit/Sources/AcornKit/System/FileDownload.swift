@@ -1,11 +1,8 @@
 import Foundation
 
 extension APIClient {
-    /// Saves the answer as a file, which replaces what is there. It never is
-    /// in memory as a whole.
-    /// - place: where the file goes. The answer can say what kind of file it is.
     @discardableResult
-    func download(_ request: URLRequest, watcher: DownloadWatcher? = nil, to place: (URLResponse) -> URL) async throws -> URL {
+    func download(_ request: UnroutedRequest, watcher: DownloadWatcher? = nil, to place: (URLResponse) -> URL) async throws -> URL {
         try needsServer()
         var request = request
         request.setValue("*/*", forHTTPHeaderField: "Accept")
@@ -22,7 +19,6 @@ extension APIClient {
         } catch { throw AcornError.from(error) }
     }
 
-    /// Throws what the server says when it says no.
     static func check(_ response: URLResponse, data: () -> Data) throws {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else { throw AcornError.answer(status: http.statusCode, body: data()) }

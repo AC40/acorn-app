@@ -20,10 +20,9 @@ from listen import Conversation  # noqa: E402
 from talk import Talker  # noqa: E402
 
 KEY = open(os.environ["LAB_OPENROUTER_KEY_FILE"]).read().strip()
-MINUTES = 15  # of each part
-CHARS = 900  # a minute of talk
+MINUTES = 15
+CHARS = 900
 
-# Ten parts; the facts are what the questions ask for.
 OUTLINE = [
     "They unpack the shopping. The oat milk was forgotten. Nora tells that her boss Tobias moved the presentation to the 14th.",
     "They plan the summer trip. They first want Croatia, then decide on Sweden, by train, in the second week of July. Budget: 1,800 euros. Ben will book the cabin.",
@@ -36,14 +35,14 @@ OUTLINE = [
     "The neighbour Mr. Osman wants to share the cost of a new fence: 600 euros for each. They say yes, but only if it is wood.",
     "They look for the car keys, which are in Emil's rain jacket. Then they plan tomorrow: Ben takes the car to the garage at 8:30.",
 ]
-HALF = [  # asked after 30 minutes; what a right answer has (all of one group)
+HALF = [
     ("Pac, what happened in the last half hour? Catch me up.", ["sweden|schweden", "presentation|14|shopping|milk|grocer"]),
     ("Pac, how much did we want to spend on the trip?", ["eighteen hundred|1,?800|one thousand eight"]),
     ("Pac, who books the place, and when are we going?", ["ben|you", "july"]),
     ("Pac, what did we say about the car insurance?", ["didn.t|nothing|not |no |never|haven.t|don.t"]),
     ("Pac, was haben wir für den Sommer beschlossen?", ["schweden", "juli"]),
 ]
-END = [  # after 150 minutes, the first ones are gone
+END = [
     ("Pac, sum up what we talked about this evening.", ["quarter|start|beginning|first|gone|missed|fifteen"]),
     ("Pac, what was the very first thing we talked about today?", ["quarter|start|beginning|first|gone|missed|fifteen|only"]),
     ("Pac, what happened in the last half hour?", ["fence|osman", "key|garage|car"]),
@@ -59,7 +58,7 @@ def write(part):
            f"What happens: {part} They also wander off to small everyday things, but bring in no other dates, prices or decisions, and nothing that contradicts this. "
            f"One utterance per line, without names of speakers, no stage directions, no headings. Write as much as you can, do not wrap up early.")
     text = ""
-    while len(text) < MINUTES * CHARS * 0.95:  # in short pieces: a long answer takes minutes
+    while len(text) < MINUTES * CHARS * 0.95:
         more = f"\n\nThe talk so far ends like this. Go on right there, without repeating or ending it; if all of the above has come up, only small everyday things now:\n{text[-1500:]}" if text else ""
         out = http("POST", ROUTER + "/chat/completions", {"model": "openai/gpt-6-luna", "messages": [{"role": "user", "content": ask + more}], "max_tokens": 1500,
                                          "reasoning": {"enabled": False}}, {"Authorization": "Bearer " + KEY})["choices"][0]["message"]["content"]
@@ -116,7 +115,7 @@ async def main():
     for r in await asyncio.gather(*(ask(*j) for j in jobs for _ in range(a.repeat))):
         bad += not r[2]
         print("ok   " if r[2] else "LOOK ", r[0], "|", r[1], "|", r[3], "|", r[4], *r[5])
-    await asyncio.sleep(8)  # the bill comes a little later
+    await asyncio.sleep(8)
     print(json.dumps({"answers": len(jobs) * a.repeat, "to look at": bad, "first word": {k: sorted(round(x, 2) for x in v)[len(v) // 2] for k, v in times.items()},
                       "characters": {"30 min": sum(map(len, sum(parts[:2], []))), "150 min": sum(map(len, sum(parts, [])))},
                       "cost of all answers": round(spent(KEY) - before, 4), "used": round(spent(KEY), 3)}))

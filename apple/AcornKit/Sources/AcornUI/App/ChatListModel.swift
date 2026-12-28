@@ -1,10 +1,5 @@
 import SwiftUI
 
-// What the app does with the arranged list of bots: the order on screen,
-// pin, section, hide, mute, unread, rename, copy, delete with undo.
-
-/// Whether the hidden chats show is kept on the device. "Unread only"
-/// is not: at the next start the whole list is there.
 public struct ChatListPrefs: Equatable, Sendable {
     public var unreadOnly = false
     public var showsHidden = false
@@ -18,7 +13,6 @@ public struct ChatListPrefs: Equatable, Sendable {
     }
 }
 
-/// What a snooze sheet is for: one entry of the inbox, a note or the runs of one routine.
 public struct SnoozeTarget: Identifiable, Hashable, Sendable {
     public var notes: [String]
     public init(notes: [String]) { self.notes = notes }
@@ -30,13 +24,11 @@ public struct BotRef: Identifiable, Hashable, Sendable {
     public init(id: String) { self.id = id }
 }
 
-/// A new section (with a chat in it, or empty) or a new name for one.
 public enum SectionNaming: Hashable, Sendable {
     case new(chatId: String?)
     case rename(ChatSection)
 }
 
-/// Something to delete. All but a busy chat goes at once, with an undo.
 public enum Deletion: Hashable, Sendable {
     case bot(Bot), group(BotGroup), routine(Routine), memory(Memory), rule(ApprovalRule), secret(Secret), notes([AcornNotification]), meeting(Meeting)
 
@@ -73,7 +65,6 @@ public enum Deletion: Hashable, Sendable {
         }
     }
 
-    /// "Deleted Ada", "Forgot a memory".
     var doneText: String {
         switch self {
         case .bot(let b): String(localized: "Deleted \(b.name)")
@@ -88,15 +79,12 @@ public enum Deletion: Hashable, Sendable {
     }
 }
 
-/// Back and forward through the pages of the main window.
 struct NavHistory: Equatable {
     private(set) var back: [SidebarItem] = []
     private(set) var forward: [SidebarItem] = []
     private var since = Date.distantPast
-    /// Set while Back or Forward changes the page.
     var isMoving = false
 
-    /// A page passed in less than this (arrow keys down the list) is no place to go back to.
     static let shortest: TimeInterval = 0.7
 
     mutating func visit(from old: SidebarItem?, to new: SidebarItem?, at now: Date = Date()) {
@@ -109,7 +97,6 @@ struct NavHistory: Equatable {
         forward = []
     }
 
-    /// The page to show, or nil. Pages that are gone are skipped.
     mutating func step(back goesBack: Bool, from current: SidebarItem?, exists: (SidebarItem) -> Bool) -> SidebarItem? {
         while let next = goesBack ? back.popLast() : forward.popLast() {
             guard next != current, exists(next) else { continue }
@@ -125,10 +112,6 @@ struct NavHistory: Equatable {
 }
 
 extension AppModel {
-
-    // MARK: Order
-
-    /// The list as it is on screen.
     public var chatLayout: ChatLayout {
         guard let store else { return ChatLayout() }
         var keep: Set<String> = []
@@ -138,10 +121,8 @@ extension AppModel {
         return heldLayout.map(layout.ordered(like:)) ?? layout
     }
 
-    /// The rows on screen, top to bottom: what ⌘1 to ⌘9 and "next bot" follow.
     public var visibleChats: [ChatEntry] { chatLayout.visible }
 
-    /// The bot or group whose thread is open.
     public var currentChat: ChatEntry? {
         switch selection {
         case .bot(let id)?, .group(let id)?: store?.chat(id)
@@ -149,8 +130,6 @@ extension AppModel {
         }
     }
 
-    /// ⌘ went down or up. The order stands still at once; the numbers come a
-    /// moment later, so that ⌘C does not make them flash.
     func commandKey(isDown: Bool) {
         if isDown {
             if heldLayout == nil { heldLayout = chatLayout }
@@ -159,8 +138,6 @@ extension AppModel {
             showsChatNumbers = false
         }
     }
-
-    // MARK: Back and forward
 
     func pageExists(_ item: SidebarItem) -> Bool {
         switch item {
@@ -183,23 +160,17 @@ extension AppModel {
         return true
     }
 
-    // MARK: Exact messages
-
-    /// Opens an inbox note at its message, and marks it read.
     public func open(note: AcornNotification) {
         if !note.read { Task { await store?.markNotificationsRead([note.id]) } }
         guard let botId = note.botId, let bot = store?.bot(botId) else { return }
         open(bot: bot.id, item: note.itemId)
     }
 
-    /// Asks the server where a message is that is not loaded here, then goes
-    /// there. A bot may have written it in a group: that thread opens then.
     func locate(_ itemId: String, openedChat: String) {
         guard let store else { return }
         Task {
             do {
                 let item = try await store.api.item(itemId)
-                // The reader went elsewhere meanwhile: leave them there.
                 guard (isWide ? currentChat?.id : phonePath.last?.id) == openedChat else { return }
                 guard let chat = store.chats.first(where: { $0.threadId == item.threadId }) else { return }
                 if chat.id != openedChat { open(chat: chat.id) }
@@ -212,24 +183,19 @@ extension AppModel {
         }
     }
 
-    // MARK: Changes to one chat
-
     public func setPinned(_ id: String, _ pinned: Bool) {
         store?.attempt { try await $0.updateChat(id, ChatPlacePatch(pinned: pinned)) }
     }
 
-    /// Moves a pinned chat by one place.
     public func movePin(_ id: String, by delta: Int) {
         guard let store, let i = store.chatList.pins.firstIndex(of: id) else { return }
         var pins = store.chatList.pins
-        // Pins of chats that are hidden are not on screen: step over them.
         let shown = chatLayout.parts.first { $0.kind == .pinned }?.entries.map(\.id) ?? []
         guard let at = shown.firstIndex(of: id), shown.indices.contains(at + delta), let j = pins.firstIndex(of: shown[at + delta]) else { return }
         pins.swapAt(i, j)
         store.attempt { try await $0.setPins(pins) }
     }
 
-    /// The new order after a drag among the pins on screen.
     func movePins(shown: [String], from source: IndexSet, to target: Int) {
         guard let store else { return }
         var ids = shown
@@ -275,8 +241,6 @@ extension AppModel {
         }
     }
 
-    /// Works through a list. When one fails it stops and throws, but `done`
-    /// gets those before it: they can still be undone.
     private static func oneByOne<T: Sendable>(_ list: [T], _ work: (T) async throws -> Void, done: ([T]) -> Void) async throws {
         var ready: [T] = []
         defer { if !ready.isEmpty { done(ready) } }
@@ -298,26 +262,19 @@ extension AppModel {
         }
     }
 
-    // MARK: Delete and undo
-
-    /// A bot at work loses its work, so that asks first. All else is deleted
-    /// at once, with an undo.
     public func mustConfirm(_ chat: ChatEntry) -> Bool {
         guard let store else { return true }
         return store.isBusy(ownerId: chat.id) || !store.openTasks(chat: chat.id).isEmpty
     }
 
-    /// From a menu: asks when it must, else deletes.
     public func requestDelete(_ chat: ChatEntry) {
         if mustConfirm(chat) { confirmingDelete = chat } else { deleteAtOnce(.chat(chat)) }
     }
 
-    /// For what can always be brought back.
     public func deleteAtOnce(_ d: Deletion) {
         store?.attempt { [weak self] _ in try await self?.delete(d) }
     }
 
-    /// Deletes and offers an undo. `host`: where the toast shows (see `undoHost`).
     public func delete(_ d: Deletion, host: UUID? = nil) async throws {
         guard let store else { return }
         let wasOpen = currentChat?.id == d.id
@@ -346,7 +303,6 @@ extension AppModel {
         root.undo = UndoOffer(text: text, symbol: symbol, host: host, run: run)
     }
 
-    /// Undoes what the toast offers. A failure shows in the same place.
     public func runUndo() {
         let root = root
         guard let offer = root.undo, let work = offer.run else { return }
@@ -360,7 +316,6 @@ extension AppModel {
     }
 }
 
-/// "18:00", "tomorrow 9:00", "Monday 9:00", "12 Jan 9:00".
 enum SnoozeText {
     static func end(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)

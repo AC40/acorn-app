@@ -17,20 +17,15 @@ import (
 	"acorn/internal/usertz"
 )
 
-// eventRows is how many changed rows an event carries; with more, clients
-// read the collection again.
 const eventRows = 200
 
-// detailsKept is how many changed cells a history entry shows.
 const detailsKept = 20
 
-// Conflict is returned when a cell changed after the version an edit was
-// based on. Nothing of the edit is stored.
 type Conflict struct {
 	RowID, Row, Column string
 	Yours, Current     string
 	By                 domain.Author
-	Version            int // the row's version now
+	Version            int
 }
 
 func (c *Conflict) Error() string {
@@ -48,16 +43,12 @@ func authorName(a domain.Author) string {
 	return "The bot"
 }
 
-// Actor is who changes data.
 type Actor struct {
-	Author domain.Author
-	// Via is "page" when a script of the page asked for it in the user's name.
-	Via string
-	// The bot's turn and thread, for the page card ("" = no card).
+	Author           domain.Author
+	Via              string
 	TurnID, ThreadID string
 }
 
-// UserActor is the user; via is "page" for a script of an HTML page.
 func UserActor(via string) Actor {
 	if via != "page" {
 		via = ""
@@ -67,7 +58,6 @@ func UserActor(via string) Actor {
 
 func (s *Service) loc(ctx context.Context) *time.Location { return usertz.Location(ctx, s.Store) }
 
-// missing turns "not found" into a message that lists what there is.
 func (s *Service) missing(ctx context.Context, pageID, ref string, err error) error {
 	if !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -88,11 +78,8 @@ func (s *Service) missing(ctx context.Context, pageID, ref string, err error) er
 	return fmt.Errorf("%w: this page has no data named %q; it has: %s", ErrNoData, ref, strings.Join(names, ", "))
 }
 
-// ErrNoData is returned for a collection that does not exist on the page.
 var ErrNoData = errors.New("no such data")
 
-// FindCollection returns a live collection of a page by name or id; with ref
-// "" the only one there is.
 func (s *Service) FindCollection(ctx context.Context, pageID, ref string) (domain.Collection, error) {
 	if ref == "" {
 		cs, err := s.Store.Collections(ctx, pageID)
@@ -112,14 +99,12 @@ func (s *Service) FindCollection(ctx context.Context, pageID, ref string) (domai
 	return c, s.missing(ctx, pageID, ref, err)
 }
 
-// NewCollection describes a collection to create.
 type NewCollection struct {
 	Name, Title string
 	Columns     []ColumnInput
-	Rows        []map[string]any // by column name
+	Rows        []map[string]any
 }
 
-// CreateCollection makes a collection on a page.
 func (s *Service) CreateCollection(ctx context.Context, p domain.Page, in NewCollection, by Actor) (domain.PageDataEvent, error) {
 	none := domain.PageDataEvent{}
 	name := strings.TrimSpace(in.Name)
@@ -149,7 +134,6 @@ func (s *Service) CreateCollection(ctx context.Context, p domain.Page, in NewCol
 			return none, err
 		}
 		if c.Type == domain.ColChoice && len(ci.Options) == 0 {
-			// Choices that only the first rows name.
 			for _, r := range in.Rows {
 				for k, v := range r {
 					if t, ok := v.(string); ok && foldName(k) == foldName(c.Name) && strings.TrimSpace(t) != "" {
@@ -202,7 +186,7 @@ func (s *Service) CreateCollection(ctx context.Context, p domain.Page, in NewCol
 	if err != nil {
 		return none, err
 	}
-	return s.dataChanged(ctx, c, ch, rows, nil, false, by), nil
+	return s.publishDataChangeLocked(ctx, c, ch, rows, nil, false, by), nil
 }
 
 var errFull = invalid("this table is full: it holds at most %d MB", MaxData>>20)
@@ -219,7 +203,6 @@ func newRow(id string, cells map[string]any, pos float64, by Actor, now time.Tim
 	return r
 }
 
-// cells checks values given by column name (or id) and keys them by column id.
 func (s *Service) cells(cols []domain.Column, in map[string]any, loc *time.Location) (map[string]any, error) {
 	out := map[string]any{}
 	for _, k := range sortedKeys(in) {
@@ -248,20 +231,15 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-// AddRow is a row to add.
 type AddRow struct {
-	// ID can be chosen by a client, so that a repeated request adds the row
-	// once (lowercase letters and digits). "" = the server makes one.
 	ID    string         `json:"id"`
 	Cells map[string]any `json:"cells"`
-	// After puts the row behind this one; First at the top. Default: the end.
-	After string `json:"after"`
-	First bool   `json:"first"`
+	After string         `json:"after"`
+	First bool           `json:"first"`
 }
 
 var rowIDRe = regexp.MustCompile(`^[a-z0-9]{6,32}$`)
 
-// AddRows adds rows, all or none.
 func (s *Service) AddRows(ctx context.Context, pageID, ref string, in []AddRow, by Actor) (domain.PageDataEvent, error) {
 	if len(in) == 0 {
 		return domain.PageDataEvent{}, invalid("give at least one row")
@@ -288,7 +266,7 @@ func (s *Service) AddRows(ctx context.Context, pageID, ref string, in []AddRow, 
 			old, err := e.t.Row(a.ID)
 			if err == nil {
 				if !old.Deleted {
-					e.rows = append(e.rows, old) // the same request again
+					e.rows = append(e.rows, old)
 				}
 				continue
 			}
@@ -328,21 +306,15 @@ func (s *Service) AddRows(ctx context.Context, pageID, ref string, in []AddRow, 
 	})
 }
 
-// RowEdit changes cells of one row, and can move it.
 type RowEdit struct {
-	ID string `json:"id"`
-	// Version is the row version the edit is based on (0 = do not check).
-	// Only a newer change of the same cell is a conflict.
+	ID      string         `json:"id"`
 	Version int            `json:"version"`
 	Cells   map[string]any `json:"cells"`
-	// After and Before move the row next to another one; First to the top.
-	After  string `json:"after"`
-	Before string `json:"before"`
-	First  bool   `json:"first"`
+	After   string         `json:"after"`
+	Before  string         `json:"before"`
+	First   bool           `json:"first"`
 }
 
-// UpdateRows changes cells of rows, all or none. A cell that changed after
-// the version an edit names gives a *Conflict.
 func (s *Service) UpdateRows(ctx context.Context, pageID, ref string, in []RowEdit, by Actor) (domain.PageDataEvent, error) {
 	if len(in) == 0 {
 		return domain.PageDataEvent{}, invalid("give at least one row to change")
@@ -353,7 +325,7 @@ func (s *Service) UpdateRows(ctx context.Context, pageID, ref string, in []RowEd
 	return s.change(ctx, pageID, ref, by, func(e *edit) error {
 		e.ch.Kind = domain.ChangeUpdate
 		seen := map[string]bool{}
-		changed := "" // the label of the last changed row
+		changed := ""
 		for _, u := range in {
 			if seen[u.ID] {
 				return invalid("the row %s is given twice", u.ID)
@@ -378,7 +350,7 @@ func (s *Service) UpdateRows(ctx context.Context, pageID, ref string, in []RowEd
 				if u.Version > 0 && r.CellVersions[id] > u.Version {
 					by, err := e.t.CellAuthor(r.ID, id)
 					if errors.Is(err, store.ErrNotFound) {
-						by = r.UpdatedBy // the change is no longer kept; the last editor of the row is the best guess
+						by = r.UpdatedBy
 					} else if err != nil {
 						return err
 					}
@@ -435,7 +407,6 @@ func (s *Service) UpdateRows(ctx context.Context, pageID, ref string, in []RowEd
 	})
 }
 
-// DeleteRows deletes rows, all or none. They can come back with Undo.
 func (s *Service) DeleteRows(ctx context.Context, pageID, ref string, ids []string, by Actor) (domain.PageDataEvent, error) {
 	if len(ids) == 0 {
 		return domain.PageDataEvent{}, invalid("give the ids of the rows to delete")
@@ -460,7 +431,7 @@ func (s *Service) DeleteRows(ctx context.Context, pageID, ref string, ids []stri
 				return err
 			}
 			if r.Deleted {
-				continue // gone already
+				continue
 			}
 			label = rowLabel(e.t.C.Columns, r)
 			if err := e.remove(r); err != nil {
@@ -475,7 +446,6 @@ func (s *Service) DeleteRows(ctx context.Context, pageID, ref string, ids []stri
 	})
 }
 
-// DropCollection deletes a whole collection. Undo brings it back.
 func (s *Service) DropCollection(ctx context.Context, pageID, ref string, by Actor) (domain.PageDataEvent, error) {
 	return s.change(ctx, pageID, ref, by, func(e *edit) error {
 		e.ch.Kind = domain.ChangeDrop
@@ -486,15 +456,13 @@ func (s *Service) DropCollection(ctx context.Context, pageID, ref string, by Act
 	})
 }
 
-// --- the machinery of one change ---
-
 type edit struct {
 	t       *store.CollectionTx
 	ch      *domain.CollectionChange
 	by      Actor
 	now     time.Time
 	loc     *time.Location
-	rows    []domain.CollectionRow // changed rows, as they are now
+	rows    []domain.CollectionRow
 	removed []string
 	reload  bool
 	grew    bool
@@ -535,10 +503,8 @@ func (e *edit) row(id string) (domain.CollectionRow, error) {
 	return r, err
 }
 
-// ErrRowGone is returned for an edit of a row that was deleted meanwhile.
 var ErrRowGone = errors.New("the row is gone")
 
-// apply writes cells and position into a row and counts its version up.
 func (e *edit) apply(r *domain.CollectionRow, cells map[string]any, pos *float64) {
 	r.Version++
 	for id, v := range cells {
@@ -567,8 +533,6 @@ func (e *edit) remove(r domain.CollectionRow) error {
 	return nil
 }
 
-// index is the place in rows behind the row after, in front of the row
-// before, or (both "") at the top.
 func (e *edit) index(rows []domain.CollectionRow, after, before string) (int, error) {
 	ref := cmp.Or(after, before)
 	if ref == "" {
@@ -584,8 +548,6 @@ func (e *edit) index(rows []domain.CollectionRow, after, before string) (int, er
 	return i, nil
 }
 
-// place is the position of a row that goes in front of rows[i]. rows is
-// every other row in order.
 func (e *edit) place(rows []domain.CollectionRow, i int) (float64, error) {
 	switch {
 	case len(rows) == 0:
@@ -599,7 +561,6 @@ func (e *edit) place(rows []domain.CollectionRow, i int) (float64, error) {
 	if mid := lo + (hi-lo)/2; hi-lo > 1e-6 && mid > lo && mid < hi {
 		return mid, nil
 	}
-	// No room left between the two: number all rows again.
 	for k := range rows {
 		rows[k].Position = float64(k+1) * 2
 		if err := e.t.Save(rows[k]); err != nil {
@@ -610,8 +571,6 @@ func (e *edit) place(rows []domain.CollectionRow, i int) (float64, error) {
 	return rows[i].Position - 1, nil
 }
 
-// change runs one change: a transaction, then the event and the card. fn does
-// its work through e; no op means nothing changed.
 func (s *Service) change(ctx context.Context, pageID, ref string, by Actor, fn func(e *edit) error) (domain.PageDataEvent, error) {
 	return s.changeAny(ctx, pageID, ref, by, false, fn)
 }
@@ -645,15 +604,12 @@ func (s *Service) changeAny(ctx context.Context, pageID, ref string, by Actor, d
 		return domain.PageDataEvent{}, s.missing(ctx, pageID, ref, err)
 	}
 	if ch == nil {
-		// Nothing changed (the same values, or a repeated request).
 		return domain.PageDataEvent{PageID: c.PageID, BotID: c.BotID, Collection: c, Rows: e.rows}, nil
 	}
-	return s.dataChanged(ctx, c, ch, e.rows, e.removed, e.reload, by), nil
+	return s.publishDataChangeLocked(ctx, c, ch, e.rows, e.removed, e.reload, by), nil
 }
 
-// dataChanged tells everyone about a stored change. Callers hold dataMu, so
-// events go out in the order of the revs.
-func (s *Service) dataChanged(ctx context.Context, c domain.Collection, ch *domain.CollectionChange, rows []domain.CollectionRow, removed []string, reload bool, by Actor) domain.PageDataEvent {
+func (s *Service) publishDataChangeLocked(ctx context.Context, c domain.Collection, ch *domain.CollectionChange, rows []domain.CollectionRow, removed []string, reload bool, by Actor) domain.PageDataEvent {
 	ev := domain.PageDataEvent{PageID: c.PageID, BotID: c.BotID, Collection: c, Change: ch, Rows: rows, Removed: removed, Reload: reload}
 	pub := ev
 	if len(rows) > eventRows || reload {

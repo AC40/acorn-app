@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// texts are the words of the named kinds. The apps get them and the database
-// stores them, so a changed word would break both.
 var texts = map[any]string{
 	TurnByUser: "user", TurnByBot: "bot", TurnByRoutine: "routine", TurnBySystem: "system",
 	TurnByGroup: "group", TurnByTask: "task", TurnByTaskResults: "task_results",
@@ -40,6 +38,8 @@ var texts = map[any]string{
 	RightsAll: "all", RightsApprove: "approve", RightsChat: "chat",
 	InternetAll: "all", InternetSites: "sites", InternetOff: "off",
 
+	OpAdd: "add", OpCells: "cells", OpDelete: "delete", OpRestore: "restore", OpColumns: "columns", OpDrop: "drop", OpUndrop: "undrop",
+
 	MeetingScheduled: "scheduled", MeetingJoining: "joining", MeetingWaiting: "waiting", MeetingLive: "live", MeetingPaused: "paused",
 	MeetingProcessing: "processing", MeetingDone: "done", MeetingFailed: "failed", MeetingCancelled: "cancelled",
 }
@@ -52,8 +52,6 @@ func TestKindTexts(t *testing.T) {
 	}
 }
 
-// What an app sent or the database holds reads into the types, and each value
-// comes out under its name as it was.
 func TestKindDocuments(t *testing.T) {
 	for _, c := range []struct {
 		text string
@@ -97,8 +95,6 @@ func TestKindDocuments(t *testing.T) {
 	}
 }
 
-// A routine without a schedule has no such field, so that no app shows an
-// empty one.
 func TestARoutineWithoutAScheduleDoesNotNameOne(t *testing.T) {
 	var got map[string]any
 	_ = json.Unmarshal(MustJSON(Routine{}), &got)

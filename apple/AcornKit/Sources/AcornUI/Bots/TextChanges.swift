@@ -1,9 +1,6 @@
 import Foundation
 
-/// What differs between two texts, line by line; in a line that was changed,
-/// word by word. For the history of a bot's instructions.
 nonisolated struct TextChanges: Equatable, Sendable {
-    /// A piece of a line; `changed` when the other text does not have it.
     nonisolated struct Piece: Equatable, Sendable {
         var text: String
         var changed: Bool
@@ -12,16 +9,13 @@ nonisolated struct TextChanges: Equatable, Sendable {
         case same(String)
         case removed([Piece])
         case added([Piece])
-        /// Lines that are the same in both and are not shown.
         case skipped(Int)
     }
     var rows: [Row]
     var added = 0
     var removed = 0
-    /// Lines that are still there with other words.
     var changed = 0
 
-    /// Same lines around a change that are shown.
     static let context = 2
 
     init(from old: String, to new: String) {
@@ -48,7 +42,6 @@ nonisolated struct TextChanges: Equatable, Sendable {
                 j += 1
                 continue
             }
-            // Lines that stand for each other are compared by their words.
             let pairs = zip(out, into).map { Self.words(from: $0, to: $1) }
             changed += pairs.count
             all += out.enumerated().map { n, line in .removed(n < pairs.count ? pairs[n].0 : [Piece(text: line, changed: true)]) }
@@ -61,7 +54,6 @@ nonisolated struct TextChanges: Equatable, Sendable {
 
     var isEmpty: Bool { added == 0 && removed == 0 && changed == 0 }
 
-    /// "2 lines changed, 1 added".
     var summary: String {
         var parts: [String] = []
         if changed > 0 { parts.append(changed == 1 ? String(localized: "1 line changed") : String(localized: "\(changed) lines changed")) }
@@ -74,7 +66,6 @@ nonisolated struct TextChanges: Equatable, Sendable {
         text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     }
 
-    /// Long runs of same lines become one row; not for a single line.
     private static func fold(_ rows: [Row]) -> [Row] {
         var out: [Row] = []
         var i = 0
@@ -96,8 +87,6 @@ nonisolated struct TextChanges: Equatable, Sendable {
         return out
     }
 
-    /// The words of two lines, marked where they differ. Lines with little in
-    /// common are marked whole: single words in common would only confuse.
     static func words(from old: String, to new: String) -> ([Piece], [Piece]) {
         let a = tokens(old), b = tokens(new)
         var gone = Set<Int>(), came = Set<Int>()

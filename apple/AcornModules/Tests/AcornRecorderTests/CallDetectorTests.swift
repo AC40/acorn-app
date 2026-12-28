@@ -31,7 +31,6 @@ struct CallDetectorTests {
         var d = CallDetector()
         _ = d.update([app(zoom, true, true)], now: 0)
         _ = d.update([app(zoom, true, true)], now: 3)
-        // The app lets the microphone go, but plays the others.
         #expect(d.update([app(zoom, false, true)], now: 10).events.isEmpty)
         #expect(d.update([app(zoom, false, true)], now: 60).events.isEmpty)
         #expect(d.update([app(zoom, true, true)], now: 70).events.isEmpty)
@@ -45,7 +44,6 @@ struct CallDetectorTests {
         let r = d.update([app(chrome, true, false)], now: 8)
         #expect(r.events.isEmpty && r.next == 13)
         #expect(d.update([app(chrome, true, true)], now: 13).events == [.started(DetectedCall(app: chrome, name: chrome, isBrowser: true))])
-        // Music in another tab goes on after the call.
         #expect(d.update([app(chrome, false, true)], now: 100).next == 125)
         #expect(d.update([app(chrome, false, true)], now: 125).events.count == 1)
     }
@@ -58,11 +56,9 @@ struct CallDetectorTests {
 
     @Test func helpersCountAsTheirApp() {
         var d = CallDetector()
-        // One helper records, another plays.
         let both = [app(chrome, true, false), app(chrome, false, true)]
         _ = d.update(both, now: 0)
         #expect(d.update(both, now: 8).events.count == 1)
-        // The app was closed.
         #expect(d.update([], now: 20).next == 21)
         #expect(d.update([], now: 21).events.count == 1)
         #expect(CallApps.call(app: "com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan", name: "Google Meet")?.name == "Google Meet")
@@ -74,7 +70,6 @@ struct CallDetectorTests {
         #expect(AppOwner.outermost("/usr/sbin/coreaudiod") == nil)
     }
 
-    /// Reads the real list of this Mac. Opens nothing.
     @Test func theRealListCanBeRead() {
         let all = AudioProcess.all()
         #expect(!all.isEmpty)

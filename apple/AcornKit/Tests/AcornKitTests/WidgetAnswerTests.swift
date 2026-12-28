@@ -5,14 +5,12 @@ import Testing
 
 private let account = ServerAccount(serverURL: URL(string: "http://box:7777")!, token: "t", deviceId: "d", serverName: "box")
 
-/// One request on a server that knows its state.
 private final class RequestServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var log: [String] = []
     var request: String
     var state = "pending"
     var decidedBy = "null"
-    /// What `POST` answers: status and body.
     var onDecide: (Int, String) = (200, "{}")
     var devices = #"[{"id":"other","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z","rights":"all"},{"id":"d","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z","rights":"approve"}]"#
     var offline = false
@@ -58,7 +56,6 @@ struct WidgetAnswerTests {
         let yes = await answer(s)
         #expect(yes.outcome == .allowed)
         #expect(s.calls.last == #"POST /api/approvals/a1 {"decision":"allow_once"}"#)
-        // The widget reads it from the shared folder.
         #expect(space.read(.widgetAnswer, as: WidgetAnswer.self)?.text == "Allowed once")
         #expect(await answer(s, allow: false).outcome == .denied)
         #expect(s.calls.last == #"POST /api/approvals/a1 {"decision":"deny"}"#)
@@ -77,7 +74,6 @@ struct WidgetAnswerTests {
     func whatNeedsACloserLookIsOnlyOpened(_ fields: String) async {
         let s = RequestServer(fields)
         #expect(await glance(s)?.approvals.first?.canAnswer == false)
-        // The widget may be older than the risk: a tap must not count either.
         #expect(await answer(s).outcome == .failed)
         #expect(!s.calls.contains { $0.hasPrefix("POST") })
     }
@@ -99,7 +95,6 @@ struct WidgetAnswerTests {
         #expect(late.outcome == .already && late.text == "Already denied on Mac")
         s.state = "expired"
         #expect(await answer(s).text == "This request ran out")
-        // Answered between the look and the tap.
         let race = RequestServer()
         race.onDecide = (409, #"{"error":{"code":"already_decided","message":"no"}}"#)
         #expect(await answer(race).outcome == .already)
@@ -118,7 +113,7 @@ struct WidgetAnswerTests {
     @Test func theAppLockKeepsTheButtonsAway() async {
         let s = RequestServer()
         #expect(await glance(s)?.mayApprove == true)
-        space.write(SharedSettings(lock: AppLockSettings(isOn: true, hidesContent: false)), to: .settings)
+        space.writeSettingsFromApp(SharedSettings(lock: AppLockSettings(isOn: true, hidesContent: false)))
         #expect(await glance(s)?.mayApprove == false)
         let calls = s.calls.count
         #expect(await answer(s).outcome == .failed)
@@ -129,7 +124,6 @@ struct WidgetAnswerTests {
         let s = RequestServer()
         s.devices = #"[{"id":"d","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z","rights":"chat"}]"#
         #expect(await glance(s)?.mayApprove == false)
-        // Server 0.3.0 has no rights: every device may do everything.
         s.devices = #"[{"id":"d","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z"}]"#
         #expect(await glance(s)?.mayApprove == true)
         s.devices = "[]"
@@ -142,7 +136,6 @@ struct WidgetAnswerTests {
     }
 }
 
-/// "Allowed once" over the next request must not read as an answer to it.
 @Test func answerInWidgetNamesItselfAsTheLastOne() {
     let at = Date(timeIntervalSince1970: 1_000_000)
     func waiting(_ created: Date) -> GlanceApproval {

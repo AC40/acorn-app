@@ -16,8 +16,6 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// A note that cannot be brought back (a full disk) is tried again a minute
-// later, not at once and without end.
 func TestSnoozeThatCannotEndWaits(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "a.db")), store.NewDevSealer())
@@ -118,7 +116,6 @@ func TestNotify(t *testing.T) {
 		t.Errorf("sent %s %+v", ev.Type, sent)
 	}
 
-	// What could not be saved is not announced.
 	st.Close()
 	if _, err := New(st, bus).Notify(ctx, "bot", "x", "y", nil); err == nil || bus.Seq() != 1 {
 		t.Errorf("err %v, events %d", err, bus.Seq())

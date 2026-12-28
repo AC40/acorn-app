@@ -1,8 +1,6 @@
 import AcornSpeech
 import SwiftUI
 
-/// Settings › Voice: the devices, dictation, reading aloud, names and terms,
-/// and calls.
 struct VoiceSettingsView: View {
     @Environment(AcornStore.self) private var store
     @State private var editingKey = false
@@ -26,7 +24,6 @@ struct VoiceSettingsView: View {
         .onDisappear { center.stopSample() }
     }
 
-    /// The keys and addresses that calls use.
     private var keyToken: String {
         ["elevenlabs", "openrouter", VoiceProvider.openAI, VoiceProvider.ownServer].map { id in
             let p = store.providers.first { $0.id == id }
@@ -47,7 +44,6 @@ struct VoiceSettingsView: View {
     private var elevenLabs: ProviderInfo? { store.providers.first { $0.id == "elevenlabs" } }
 }
 
-/// Plays a few words of a voice; again to stop.
 struct SampleButton: View {
     var id: String
     var name: String
@@ -68,7 +64,6 @@ struct SampleButton: View {
     }
 }
 
-/// Why a sample could not be heard, next to the sample.
 struct SampleProblem: View {
     var center: SpeechCenter
 
@@ -80,13 +75,10 @@ struct SampleProblem: View {
     }
 }
 
-/// The voices of this device, by language; the user's languages first.
 struct SystemVoicePicker: View {
     var title: String
-    /// What "" means here.
     var none: String
     var selection: String
-    /// The name of a chosen voice that is not on this device.
     var missingName: String?
     var pick: (SystemVoice?) -> Void
     @State private var voices: [SystemVoice] = []
@@ -147,8 +139,6 @@ struct SystemVoicePicker: View {
     }
 }
 
-// MARK: - Devices
-
 private struct AudioDeviceSettings: View {
     var center: SpeechCenter
 
@@ -172,7 +162,6 @@ private struct AudioDeviceSettings: View {
     private func row(_ d: AudioDirection) -> some View {
         let r = center.devices.resolution(d)
         let missing = r == .missing ? center.devices.choice(d).map { String(localized: "\($0.name) disconnected. Using \(center.devices.usedName(d)).") } : nil
-        // On Automatic: which one that is now.
         let now = center.devices.choice(d) == nil ? center.devices.usedName(d) : nil
         return SettingsRow(title: AudioDeviceChoices.title(d), subtitle: missing ?? now) {
             ChoiceMenu(AudioDeviceChoices.title(d), value: AudioDeviceChoices.chosen(d, center.devices)) {
@@ -181,8 +170,6 @@ private struct AudioDeviceSettings: View {
         }
     }
 }
-
-// MARK: - Dictation
 
 private struct DictationSettings: View {
     var center: SpeechCenter
@@ -203,11 +190,8 @@ private struct DictationSettings: View {
     private var offered: [DictationLanguage] { languages.isEmpty ? DictationLanguage.quick(current: center.language) : languages }
 }
 
-// MARK: - Reading aloud
-
 private struct ReadingSettings: View {
     var center: SpeechCenter
-    /// The voice that reads now: the chosen one or the best one.
     @State private var sampled: SystemVoice?
 
     var body: some View {
@@ -253,9 +237,6 @@ private struct ReadingSettings: View {
     private var maker: String { VoiceProvider.inSentence(center.speaker).capitalizedFirst }
 }
 
-// MARK: - Names and terms
-
-/// Words that speech should know, for hearing and for speaking.
 private struct VoiceTermsGroup: View {
     var center: SpeechCenter
     @Environment(AcornStore.self) private var store
@@ -313,7 +294,6 @@ private struct VoiceTermsGroup: View {
     }
 }
 
-/// Adds or changes one name.
 struct VoiceTermSheet: View {
     var center: SpeechCenter
     var term: VoiceTerm?
@@ -371,7 +351,6 @@ struct VoiceTermSheet: View {
         .onDisappear { center.stopSample() }
     }
 
-    /// The iPhone shows no names of fields in a form.
     @ViewBuilder private func phoneLabel(_ words: String) -> some View {
         #if os(iOS)
         Text(words)

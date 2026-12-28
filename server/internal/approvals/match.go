@@ -10,18 +10,13 @@ import (
 	"acorn/internal/domain"
 )
 
-// Glob reports whether s matches pattern. "*" matches any run of
-// characters (including "/" and spaces), "?" one character. Case is ignored.
 func Glob(pattern, s string) bool {
 	p := []rune(strings.ToLower(pattern))
 	t := []rune(strings.ToLower(s))
-	// Iterative wildcard matching with backtracking to the last "*".
 	pi, ti := 0, 0
 	star, mark := -1, 0
 	for ti < len(t) {
 		switch {
-		// The wildcard first: a "*" in the text (rm *.log) must not use it up
-		// as an ordinary letter, or a deny rule "rm *" would miss it.
 		case pi < len(p) && p[pi] == '*':
 			star, mark = pi, ti
 			pi++
@@ -42,7 +37,6 @@ func Glob(pattern, s string) bool {
 	return pi == len(p)
 }
 
-// ruleMatches reports whether a rule applies to a request.
 func ruleMatches(r domain.ApprovalRule, req Request) bool {
 	if r.BotID != nil && *r.BotID != req.BotID {
 		return false
@@ -51,8 +45,6 @@ func ruleMatches(r domain.ApprovalRule, req Request) bool {
 		if r.Action == domain.ActionAllow && runsShell(req) && oddSigns(cmp.Or(req.Preview, req.Title)) {
 			return false
 		}
-		// A rule is made from a card, and a card writes out what the eye does
-		// not see.
 		r.Match.Pattern, req.Preview, req.Title = Visible(r.Match.Pattern), Visible(req.Preview), Visible(req.Title)
 	}
 	if r.Match.Exact {
@@ -76,9 +68,6 @@ func ruleMatches(r domain.ApprovalRule, req Request) bool {
 			return commandMatches(m.Pattern, req, r.Action == domain.ActionAllow)
 		}
 		if IsFileKind(req.Kind) && r.Action == domain.ActionAllow && hasDotSteps(req.Preview) {
-			// "*" also matches "/", so a rule for a folder would match
-			// "folder/../../elsewhere". A path with "." or ".." steps is
-			// allowed only by a rule for exactly that text.
 			return strings.EqualFold(m.Pattern, req.Preview)
 		}
 		if !Glob(m.Pattern, req.Preview) && !Glob(m.Pattern, req.Title) {
@@ -88,7 +77,6 @@ func ruleMatches(r domain.ApprovalRule, req Request) bool {
 	return true
 }
 
-// hasDotSteps reports whether a path has a "." or ".." step.
 func hasDotSteps(path string) bool {
 	for _, step := range strings.Split(path, "/") {
 		if step == "." || step == ".." {
@@ -98,15 +86,6 @@ func hasDotSteps(path string) bool {
 	return false
 }
 
-// commandMatches matches a rule pattern against a shell command. A command
-// line can chain several commands ("ls x; rm -rf ~"), so:
-//
-//   - an allow rule matches only when every simple command matches the
-//     pattern and the line has no command substitution and no output
-//     redirection to a file;
-//   - deny and ask rules match when the whole line or any simple command
-//     matches, also behind a shell word, an assignment, a program that starts
-//     others ("sudo") or inside "bash -c" and $(…); see eachCommand.
 func commandMatches(pattern string, req Request, allow bool) bool {
 	line := req.Preview
 	if line == "" {
@@ -123,8 +102,6 @@ func lineMatches(pattern, line, title string, allow bool) bool {
 	return !shell.unsafe && len(shell.parts) > 0 && !slices.ContainsFunc(shell.parts, func(p string) bool { return !Glob(pattern, p) })
 }
 
-// SecretInput reads the secret names and the command (empty for gateway
-// calls) from the input of a secret request.
 func SecretInput(input []byte) (names []string, command string) {
 	var in struct {
 		Names   []string `json:"names"`
@@ -144,9 +121,6 @@ func SecretInput(input []byte) (names []string, command string) {
 	return names, in.Command
 }
 
-// SecretSubject is what a rule pattern for kind secret describes: the
-// sorted secret names joined by commas, then ": " and the command if there
-// is one ("GITHUB_TOKEN,NPM_TOKEN: npm publish").
 func SecretSubject(names []string, command string) string {
 	s := strings.Join(names, ",")
 	if command != "" {
@@ -155,11 +129,6 @@ func SecretSubject(names []string, command string) string {
 	return s
 }
 
-// secretMatches matches a rule pattern against a secret request. An allow
-// rule's pattern is "NAMES" or "NAMES: COMMAND": NAMES must match the
-// request's sorted, comma-joined names, and COMMAND, when given, must equal
-// the command or cover it like an execute allow rule (every part matches,
-// nothing unsafe). Deny and ask rules match the subject, preview or title.
 func secretMatches(pattern string, req Request, allow bool) bool {
 	names, command := SecretInput(req.Input)
 	if !allow {
@@ -181,8 +150,6 @@ func secretMatches(pattern string, req Request, allow bool) bool {
 	return command == cmdPat || lineMatches(cmdPat, command, "", true)
 }
 
-// specificity ranks matching rules: bot rules beat global rules, and rules
-// with more conditions beat broader ones.
 func specificity(r domain.ApprovalRule) int {
 	n := 0
 	if r.BotID != nil {
@@ -192,7 +159,7 @@ func specificity(r domain.ApprovalRule) int {
 		if f != "" {
 			n += 10
 			if r.Match.Exact || !strings.ContainsAny(f, "*?") {
-				n++ // exact beats glob
+				n++
 			}
 		}
 	}
@@ -209,7 +176,6 @@ func strictness(action domain.RuleAction) int {
 	return 0
 }
 
-// bestRule picks the rule that decides req, or nil.
 func bestRule(rules []domain.ApprovalRule, req Request) *domain.ApprovalRule {
 	var best *domain.ApprovalRule
 	for i := range rules {
@@ -229,7 +195,6 @@ func bestRule(rules []domain.ApprovalRule, req Request) *domain.ApprovalRule {
 	return best
 }
 
-// PresetAction is the built-in decision of a preset when no rule matches.
 func PresetAction(preset domain.Preset, req Request) domain.RuleAction {
 	readOnly := req.readOnly()
 	destructive := req.destructive()
@@ -250,28 +215,22 @@ func PresetAction(preset domain.Preset, req Request) domain.RuleAction {
 	case KindRead, KindSearch, KindThink:
 		return domain.ActionAllow
 	case KindComputer:
-		// The user's own Mac: ask unless the user made a rule.
 		return domain.ActionAsk
 	case KindSecret:
-		// A secret value leaves the vault: ask unless the user made a rule.
 		return domain.ActionAsk
 	}
-	// careful does not trust readOnlyHint from a remote connection; Acorn's
-	// own read-only tools stay allowed.
 	if readOnly && !destructive && !(preset == domain.PresetCareful && req.Kind == KindMCP) {
 		return domain.ActionAllow
 	}
 	if preset == domain.PresetCareful {
 		return domain.ActionAsk
 	}
-	// balanced
 	if destructive || req.Kind == KindDelete {
 		return domain.ActionAsk
 	}
 	return domain.ActionAllow
 }
 
-// Risk estimates how risky a request is, for the approval card.
 func Risk(req Request) string {
 	readOnly := req.readOnly()
 	destructive := req.destructive()
@@ -294,8 +253,6 @@ func Risk(req Request) string {
 	return domain.RiskLow
 }
 
-// removes reports whether a tool name says that the tool removes or
-// overwrites something.
 func removes(tool string) bool {
 	t := strings.ToLower(tool)
 	for _, w := range []string{"delete", "remove", "drop", "destroy", "purge", "trash", "wipe", "erase", "reset", "revoke", "truncate", "overwrite", "uninstall", "kill"} {

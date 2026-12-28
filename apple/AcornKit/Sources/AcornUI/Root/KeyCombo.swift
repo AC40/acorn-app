@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A key with its modifier keys, independent of AppKit so that the list of
-/// shortcuts can be checked in tests.
 public struct KeyCombo: Hashable, Sendable, Codable {
     public struct Mods: OptionSet, Hashable, Sendable, Codable {
         public let rawValue: Int
@@ -12,8 +10,6 @@ public struct KeyCombo: Hashable, Sendable, Codable {
         public static let command = Mods(rawValue: 8)
     }
 
-    /// A character in lower case, or "up", "down", "left", "right", "tab",
-    /// "return", "delete", "space".
     public var key: String
     public var mods: Mods
 
@@ -22,7 +18,6 @@ public struct KeyCombo: Hashable, Sendable, Codable {
         self.mods = mods
     }
 
-    /// As the menus write it: ⌃⌥⇧⌘ and the key.
     public var display: String {
         var s = ""
         if mods.contains(.control) { s += "⌃" }
@@ -38,7 +33,7 @@ public struct KeyCombo: Hashable, Sendable, Codable {
         case "return": s += "↩"
         case "delete": s += "⌫"
         case "space": s += String(localized: "Space")
-        case "=": s += "+"   // the key that carries + on a US keyboard, as in ⌘+ for zoom
+        case "=": s += "+"
         case "-": s += "−"
         default: s += key.uppercased()
         }

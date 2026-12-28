@@ -14,20 +14,14 @@ import (
 )
 
 const (
-	// briefDays is how far ahead the brief looks.
-	briefDays = 3
-	// closedDays is how long the brief is told what is settled.
-	closedDays = 14
-	// oldDays: late work that nobody touched is then only in the list.
-	oldDays = 7
-	// maxLetters and letterRunes bound the mail in a brief.
+	briefDays   = 3
+	closedDays  = 14
+	oldDays     = 7
 	maxLetters  = 40
 	letterRunes = 700
 	maxLessons  = 20
 )
 
-// SessionPrompt is added to the short system prompt of a kept run. RunContext
-// reads the same settings and lessons, and fails the run when it cannot.
 func (s *Service) SessionPrompt(ctx context.Context, botID string) string {
 	c, err := s.Settings(ctx, botID)
 	if err != nil {
@@ -42,15 +36,11 @@ func (s *Service) SessionPrompt(ctx context.Context, botID string) string {
 		text += "\nWhat the user said about being told things. It counts more than the rules above. When something is of a kind they want to hear at once, call tell_user with the id in brackets as rule; it needs no act_by then:\n" + rules
 	}
 	if messages != "" {
-		// No turn has read it here: RunContext marks the run.
-		text += "\nThe messages that these rules are about:\n" + outside.Wrap("What you told the user", strings.TrimSpace(messages)) + "\n"
+		text += "\nThe messages that these rules are about:\n" + outside.FenceWithoutMark("What you told the user", strings.TrimSpace(messages)) + "\n"
 	}
 	return text
 }
 
-// RunContext implements engine.Kept: what a run gets besides its prompt and its
-// events. A run that Acorn cannot tell what it knows must fail: a brief from
-// half of it would say that nothing is due.
 func (s *Service) RunContext(ctx context.Context, bot domain.Bot, r domain.Routine, turnID string) (string, error) {
 	c, err := s.Settings(ctx, bot.ID)
 	if err != nil {
@@ -88,18 +78,16 @@ func (s *Service) RunContext(ctx context.Context, bot domain.Bot, r domain.Routi
 	return strings.TrimSpace(k.String()) + "\n\n", nil
 }
 
-// briefing is what Acorn knows for one run, as the run reads it.
 type briefing struct {
 	*Service
 	strings.Builder
 	c         domain.ChiefSettings
 	bot, turn string
 	now       time.Time
-	open      []domain.WorkItem // empty when the list is off
-	recent    []domain.Told     // of the last week, the oldest first
+	open      []domain.WorkItem
+	recent    []domain.Told
 }
 
-// work writes a list of work, when there is any.
 func (k *briefing) work(ctx context.Context, title string, l []domain.WorkItem) {
 	if len(l) > 0 {
 		k.WriteString(title + ":\n" + k.fenced(ctx, k.bot, k.turn, l))
@@ -124,7 +112,6 @@ func (k *briefing) told(title string, l []domain.Told, keep func(domain.Told) bo
 	}
 }
 
-// forNews is for the runs on new mail, sent mail and changes in the calendar.
 func (k *briefing) forNews(ctx context.Context) error {
 	recent := k.recent
 	if k.c.WorkList {
@@ -156,13 +143,10 @@ func (k *briefing) forDueWork(ctx context.Context) error {
 	}
 	k.work(ctx, "Due soon", due)
 	k.told("The user was told today", k.recent, func(t domain.Told) bool { return t.State == domain.ToldSent && sameDay(t.At, k.now) })
-	// This run answers for what is due now, so the next one comes for the rest.
 	k.syncDue(ctx, k.bot)
 	return nil
 }
 
-// fenced is lines of work for a model. Work that was written down from a mail
-// holds words of its sender, also days later.
 func (s *Service) fenced(ctx context.Context, botID, turnID string, l []domain.WorkItem) string {
 	if !slices.ContainsFunc(l, holdsOthers) {
 		return s.lines(ctx, l)
@@ -170,7 +154,6 @@ func (s *Service) fenced(ctx context.Context, botID, turnID string, l []domain.W
 	return s.fence(ctx, botID, turnID, s.lines(ctx, l))
 }
 
-// fence marks lines of work that hold words of others.
 func (s *Service) fence(ctx context.Context, botID, turnID, text string) string {
 	return outside.Read(ctx, s.Marker, outside.Source{Kind: "mail", Label: "Open work, partly from mail", BotID: botID, TurnID: turnID}, strings.TrimSpace(text)) + "\n"
 }
@@ -179,8 +162,6 @@ func sameDay(a, b time.Time) bool {
 	return a.In(b.Location()).Format(time.DateOnly) == b.Format(time.DateOnly)
 }
 
-// without leaves out what the user was told, or what waits for them, about
-// work that was closed after that. News about closed work stays.
 func without(l []domain.Told, closed []domain.WorkItem) []domain.Told {
 	return slices.DeleteFunc(slices.Clone(l), func(t domain.Told) bool {
 		return slices.ContainsFunc(closed, func(w domain.WorkItem) bool {
@@ -189,23 +170,19 @@ func without(l []domain.Told, closed []domain.WorkItem) []domain.Told {
 	})
 }
 
-// briefUntil is the end of the days that a brief looks ahead.
 func briefUntil(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day()+briefDays+1, 0, 0, 0, 0, t.Location())
 }
 
-// briefWork is the list of open work as a brief needs it.
 type briefWork struct {
-	over    []domain.WorkItem // somebody says so: a question, and nowhere else
-	soon    []domain.WorkItem // due in the next days, or late since the last brief
-	old     []domain.WorkItem // late before the last brief, which had it
+	over    []domain.WorkItem
+	soon    []domain.WorkItem
+	old     []domain.WorkItem
 	later   []domain.WorkItem
-	closed  []domain.WorkItem // since the last brief
-	settled []domain.WorkItem // closed before it
+	closed  []domain.WorkItem
+	settled []domain.WorkItem
 }
 
-// sortForBrief sorts the open work and what was closed in the last weeks. last
-// is the brief before this one.
 func sortForBrief(open, closed []domain.WorkItem, last, now time.Time) (w briefWork) {
 	until := briefUntil(now)
 	for _, o := range open {
@@ -217,8 +194,6 @@ func sortForBrief(open, closed []domain.WorkItem, last, now time.Time) (w briefW
 		case o.ClaimState == domain.ClaimedDone:
 			w.over = append(w.over, o)
 		case o.ClaimState == domain.ClaimAsked:
-			// Left out: a model that sees it brings it up again, whatever the
-			// prompt says. It stays on the list.
 		case o.Due != nil && due.Before(last) && o.UpdatedAt.Before(last):
 			if now.Sub(due) <= oldDays*24*time.Hour {
 				w.old = append(w.old, o)
@@ -241,7 +216,7 @@ func sortForBrief(open, closed []domain.WorkItem, last, now time.Time) (w briefW
 
 func (k *briefing) forBrief(ctx context.Context) error {
 	last := lastBrief(k.c, k.now)
-	if k.now.Sub(last) < 12*time.Hour { // the brief of now
+	if k.now.Sub(last) < 12*time.Hour {
 		last = last.AddDate(0, 0, -1)
 	}
 	still := k.recent
@@ -296,7 +271,6 @@ func (k *briefing) workForBrief(ctx context.Context, w briefWork) {
 	section("Closed since the last brief: not open any more", w.closed)
 }
 
-// mailSince writes the mail that came and went since the last brief.
 func (k *briefing) mailSince(ctx context.Context, last time.Time) error {
 	letters, err := k.Mail.Since(ctx, k.bot, last, maxLetters+1)
 	if err != nil {
@@ -323,8 +297,6 @@ func (k *briefing) mailSince(ctx context.Context, last time.Time) error {
 	return nil
 }
 
-// questions lists work that somebody says is over. It has no due date: what is
-// late invites a reminder besides the question.
 func questions(l []domain.WorkItem) string {
 	var b strings.Builder
 	for _, w := range l {
@@ -337,11 +309,6 @@ func questions(l []domain.WorkItem) string {
 	return b.String()
 }
 
-// Reported implements engine.Kept. Each work that somebody says is over is a
-// question in the brief, once. The bot marks its question with the id, because
-// words do not help when it writes in another language than the entry. Acorn
-// asks itself what the bot left out: without the question the work would stay
-// on the list, and be a reminder in the afternoon.
 func (s *Service) Reported(ctx context.Context, botID string, r domain.Routine, text string) string {
 	if r.Name != NameBrief {
 		return text
@@ -354,7 +321,6 @@ func (s *Service) Reported(ctx context.Context, botID string, r domain.Routine, 
 	if err != nil {
 		return text
 	}
-	// Only ids of their own: one in an address is a part of it.
 	out := strings.TrimSpace(ownIDRE.ReplaceAllString(text, "$1"))
 	german := isGerman(out)
 	var missing []string
@@ -373,8 +339,6 @@ func (s *Service) Reported(ctx context.Context, botID string, r domain.Routine, 
 	return out
 }
 
-// hadInBrief notes that what waited for a brief has reached the user. What was
-// held back after Acorn put the brief together waits for the next one.
 func (s *Service) hadInBrief(ctx context.Context, botID string) {
 	s.briefMu.Lock()
 	made, ok := s.briefs[botID]
@@ -399,7 +363,6 @@ func (s *Service) hadInBrief(ctx context.Context, botID string) {
 	}
 }
 
-// Answered implements engine.Kept: a question in the chat counts, too.
 func (s *Service) Answered(ctx context.Context, botID, text string) {
 	if !strings.Contains(text, "?") || !s.WorkListOn(ctx, botID) {
 		return
@@ -421,16 +384,10 @@ func (s *Service) asked(ctx context.Context, w domain.WorkItem) {
 	}
 }
 
-// ownIDRE finds an id that stands alone, with or without brackets.
 var ownIDRE = regexp.MustCompile(`(?m)(?:^|[ \t])[\[(]?(?:id:? *)?01[0-9A-HJKMNP-TV-Z]{24}[\])]?([\s.,;:?!]|$)`)
 
-// overRE finds a question whether work is over, and nothing else: "hand it
-// over" and "when you are done with lunch" are in many other ones.
 var overRE = regexp.MustCompile(`(?i)(\b(off|from) (the|your|my) (open )?list|\bis (it|this|that) (done|over|finished|settled)|\bclose (it|this|that)( item| entry| one)?|\berledigt|\babhaken|\bvon (der|deiner|ihrer) (offenen )?liste|\b(es|ihn|das|den (punkt|eintrag)|die aufgabe) schließen)[^.!?]*\?`)
 
-// asks reports whether one line of a text asks if this work is over. The line
-// has the id, or two telling words of the work and its person: a wrong yes
-// would silence the work, a wrong no only asks twice.
 func asks(text string, w domain.WorkItem) bool {
 	words := telling(w.What + " " + nameOf(w.Who))
 	for line := range strings.Lines(text) {
@@ -453,11 +410,8 @@ func asks(text string, w domain.WorkItem) bool {
 	return false
 }
 
-// flatRE finds what makes a text more than words: addresses and the signs of
-// Markdown.
 var flatRE = regexp.MustCompile(`(?:https?://|www\.)[^\s)\]]*|[\[\]()<>*_#|!` + "`" + `]`)
 
-// question is the line of Acorn itself, in the language of the brief.
 func question(w domain.WorkItem, german bool) string {
 	by, what := strings.Join(w.ClaimFrom.Senders, ", "), domain.Truncate(strings.Join(strings.Fields(flatRE.ReplaceAllString(w.What, " ")), " "), 120)
 	if german {
@@ -473,9 +427,6 @@ func isGerman(s string) bool {
 	return len(germanRE.FindAllString(s, -1)) > len(englishRE.FindAllString(s, -1))
 }
 
-// --- the chat ---
-
-// SessionKey implements engine.Extension.
 func (s *Service) SessionKey(ctx context.Context, botID string) string {
 	c, err := s.Settings(ctx, botID)
 	if err != nil || !c.On {
@@ -487,7 +438,6 @@ func (s *Service) SessionKey(ctx context.Context, botID string) string {
 	return "chief"
 }
 
-// Prompt implements engine.Extension: how the chat works with the chief of staff.
 func (s *Service) Prompt(ctx context.Context, botID string) string {
 	c, err := s.Settings(ctx, botID)
 	if err != nil || !c.On {

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One line that offers something, with its button.
 struct HintRow: View {
     var symbol: String
     var title: String

@@ -1,18 +1,14 @@
 import SwiftUI
 
-/// What a request changes on a bot, a group, a routine or a page: each field
-/// before and after. Long texts show only the lines around a change.
 struct ApprovalChangesView: View {
     var changes: [ApprovalChange]
     @State private var showsAll = false
 
-    /// Lines shown before "Show All".
     private static let shown = 24
 
     private struct Field: Identifiable {
         var id: String
         var change: ApprovalChange
-        /// nil: short, on one line.
         var lines: [TextDiff.Line]?
     }
 
@@ -70,7 +66,6 @@ struct ApprovalChangesView: View {
         switch l {
         case .same(let s): line(" ", s, AcornColor.inkSecondary, nil, "")
         case .removed(let s): line("−", s, AcornColor.ink, AcornColor.rust, String(localized: "Removed:") + " ")
-        // A new text is all "added": the colour would say nothing.
         case .added(let s): line(isNew ? " " : "+", s, AcornColor.ink, isNew ? nil : AcornColor.moss, isNew ? "" : String(localized: "Added:") + " ")
         case .gap(let n):
             Text(n == 1 ? "1 line without changes" : "\(n) lines without changes").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).padding(.vertical, 3).padding(.leading, 16)

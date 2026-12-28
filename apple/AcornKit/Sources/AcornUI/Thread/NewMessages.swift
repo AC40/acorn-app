@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// "New messages", between what the reader has seen and what is new.
 struct NewMessagesLine: View {
     var body: some View {
         LabeledRule(tint: AcornColor.accent.opacity(0.45)) {
@@ -12,8 +11,6 @@ struct NewMessagesLine: View {
     }
 }
 
-/// Marks the thread read up to a row once the row's end has been on screen.
-/// Only while the reader is above the end (`seen` is nil otherwise).
 struct SeenEnd: ViewModifier {
     var seq: Int
     var seen: Int?
@@ -32,7 +29,6 @@ struct SeenEnd: ViewModifier {
     }
 }
 
-/// To the end of the thread, or to the next message not seen yet.
 struct JumpButton: View {
     var shows: Bool
     var new: Int
@@ -68,14 +64,8 @@ struct JumpButton: View {
                 .accessibilityLabel(label)
             }
         }
-        // The scroll offset changes without an animation, so the button
-        // would pop in and out without this.
         .animation(Motion.quick, value: shows)
         .animation(Motion.quick, value: new)
-        // Without a margin (iPhone) it covers what is under it, so it is only
-        // as wide as the number.
-        // In the right margin when the window has room, so it does not cover
-        // the end of a line of text.
         .frame(maxWidth: .infinity, alignment: .trailing)
         .threadWidth(beyond: ThreadMetrics.contentInset > 0 ? 112 : 0)
         .padding(.horizontal, 16)

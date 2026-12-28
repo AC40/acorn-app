@@ -37,7 +37,6 @@ func TestFSPolicySymlinkEscape(t *testing.T) {
 	}
 }
 
-// A link to a file that is not there yet would create that file elsewhere.
 func TestFSPolicyDanglingLinkEscape(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	target := filepath.Join(outside, "new")
@@ -70,7 +69,6 @@ func TestFSPolicyReadOnlyRoots(t *testing.T) {
 	}
 }
 
-// Text lines are counted without trust in the numbers of a model.
 func TestReadTextFileRanges(t *testing.T) {
 	dir := t.TempDir()
 	p := NewFSPolicy(dir)
@@ -94,7 +92,6 @@ func TestReadTextFileRanges(t *testing.T) {
 	}
 }
 
-// A part of a file over the cap can be read, more than the cap cannot.
 func TestReadTextFileOverTheCap(t *testing.T) {
 	dir := t.TempDir()
 	p := NewFSPolicy(dir)

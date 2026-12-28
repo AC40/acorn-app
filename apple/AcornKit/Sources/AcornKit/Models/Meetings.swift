@@ -1,8 +1,5 @@
 import Foundation
 
-// Calls that Acorn recorded, joins or will join (docs/PROTOCOL.md, Meetings).
-
-/// How a call got into Acorn.
 public enum MeetingSource: String, OpenEnum {
     case bot, mac, room, file, cal
     public static var unknownValue: Self { .bot }
@@ -13,7 +10,6 @@ public enum MeetingPlatform: String, OpenEnum, CaseIterable {
     case none = ""
     public static var unknownValue: Self { .none }
 
-    /// The name of the service, "" when there is none.
     public var title: String {
         switch self {
         case .meet: "Google Meet"
@@ -31,25 +27,21 @@ public enum MeetingState: String, OpenEnum, CaseIterable {
     case scheduled, joining, waiting, live, paused, processing, done, failed, cancelled
     public static var unknownValue: Self { .done }
 
-    /// Something still happens to it by itself.
     public var isOpen: Bool {
         switch self {
         case .scheduled, .joining, .waiting, .live, .paused, .processing: true
         case .done, .failed, .cancelled: false
         }
     }
-    /// The call is going on, or the bot is on its way in.
     public var isNow: Bool {
         switch self {
         case .joining, .waiting, .live, .paused: true
         default: false
         }
     }
-    /// The call itself: people speak.
     public var isLive: Bool { self == .live || self == .paused }
 }
 
-/// Why a step did not work, in the server's words.
 public struct MeetingProblem: Codable, Hashable, Sendable {
     @Lenient public var code: String
     @Lenient public var message: String
@@ -63,7 +55,6 @@ public struct MeetingProblem: Codable, Hashable, Sendable {
         self.canRetry = canRetry
     }
 
-    /// The message and what helps, as one text.
     public var words: String { hint.isEmpty ? message : message + " " + hint }
 
     public var error: AcornError { AcornError(code: code, message: message, hint: hint.isEmpty ? nil : hint) }
@@ -73,7 +64,6 @@ public struct MeetingSpeaker: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var name: String
     @Lenient public var isMe: Bool
-    /// In the call right now.
     @Lenient public var here: Bool
 
     public init(id: String, name: String, isMe: Bool = false, here: Bool = false) {
@@ -98,7 +88,6 @@ public struct MeetingTranscript: Codable, Hashable, Sendable, HasDefaultValue {
         case none, live, working, final, failed
         public static var unknownValue: Self { .none }
     }
-    /// Who wrote it: ElevenLabs Scribe, the call's captions, this device, Cal.com.
     public enum Source: String, OpenEnum {
         case none = ""
         case scribe, captions, device, cal
@@ -120,16 +109,13 @@ public struct MeetingTranscript: Codable, Hashable, Sendable, HasDefaultValue {
     public static var defaultValue: Self { Self() }
 }
 
-/// Something agreed in a call. The user ticks it off or gives it to a bot.
 public struct MeetingAction: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var text: String
     @Lenient public var owner: String
     @Lenient public var due: String
     @Lenient public var done: Bool
-    /// It went to a bot ("Give to").
     @Lenient public var given: Bool
-    /// The user does it.
     @Lenient public var mine: Bool
 
     public init(id: String, text: String, owner: String = "", due: String = "", done: Bool = false, given: Bool = false, mine: Bool = false) {
@@ -142,7 +128,6 @@ public struct MeetingAction: Codable, Hashable, Identifiable, Sendable {
         self.mine = mine
     }
 
-    /// Who does it, as the user reads it.
     public var shownOwner: String { mine ? String(localized: "You") : owner }
 }
 
@@ -156,7 +141,6 @@ public struct MeetingChapter: Codable, Hashable, Sendable {
 }
 
 extension [MeetingAction] {
-    /// What the user still has to do comes first; the rest keeps its order.
     public var ownFirst: [MeetingAction] { filter { $0.mine && !$0.done } + filter { !$0.mine || $0.done } }
 }
 
@@ -167,7 +151,6 @@ public struct MeetingNotes: Codable, Hashable, Sendable, HasDefaultValue {
     }
     @Lenient public var state: State
     @Lenient public var summary: String
-    /// "" in lists and events; `GET /api/meetings/{id}` has it.
     @Lenient public var markdown: String
     @Lenient public var actions: [MeetingAction]
     @Lenient public var chapters: [MeetingChapter]
@@ -195,11 +178,9 @@ public struct Meeting: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var title: String
     @Lenient public var source: MeetingSource
     @Lenient public var platform: MeetingPlatform
-    /// The app whose sound was recorded on the Mac ("Slack").
     public var app: String?
     public var url: String?
     @Lenient public var state: MeetingState
-    /// One line for people: "Waiting to be let in".
     @Lenient public var detail: String
     public var problem: MeetingProblem?
     public var joinAt: Date?
@@ -207,7 +188,6 @@ public struct Meeting: Codable, Hashable, Identifiable, Sendable {
     public var startedAt: Date?
     public var endedAt: Date?
     @Lenient public var durationMs: Int
-    /// How long the recording rested so far.
     public var pausedMs: Int?
     @Lenient public var speakers: [MeetingSpeaker]
     public var audio: MeetingAudio?
@@ -246,22 +226,17 @@ public struct Meeting: Codable, Hashable, Identifiable, Sendable {
         self.updatedAt = updatedAt ?? createdAt
     }
 
-    /// When it took place, or will.
     public var date: Date {
-        // A planned call that will not be is in the past.
         if startedAt == nil, state == .cancelled, let joinAt, let endedAt { return min(joinAt, endedAt) }
         return startedAt ?? joinAt ?? createdAt
     }
 
-    /// Whether the user can stop it here: the bot is in, or on its way.
     public var canLeave: Bool { source == .bot && (state.isNow || state == .scheduled) }
 
-    /// A recording some device makes now (or began and never ended).
     public var isRecordingNow: Bool { (source == .mac || source == .room) && state.isLive }
 
     public func speaker(_ id: String) -> MeetingSpeaker? { speakers.first { $0.id == id } }
 
-    /// How long the call has gone on, without pauses. The time of a running call counts from its start.
     public func elapsed(at now: Date = Date()) -> TimeInterval {
         if state == .live, let startedAt { return max(0, now.timeIntervalSince(startedAt) - Double(pausedMs ?? 0) / 1000) }
         return Double(durationMs) / 1000
@@ -270,14 +245,12 @@ public struct Meeting: Codable, Hashable, Identifiable, Sendable {
     public var openActions: Int { notes.actions.count { !$0.done } }
 }
 
-/// One line of a transcript. Times count from the start of the audio.
 public struct MeetingSegment: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var speakerId: String
     @Lenient public var startMs: Int
     @Lenient public var endMs: Int
     @Lenient public var text: String
-    /// False while the words can still change.
     @Lenient public var final: Bool
     public var edited: Bool?
 
@@ -292,15 +265,11 @@ public struct MeetingSegment: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Answers
-
-/// `GET /api/meetings`.
 public struct MeetingPage: Decodable, Sendable {
     @Lenient public var meetings: [Meeting]
     @Lenient public var more: Bool
 }
 
-/// Where a search found something. Matches in `snippet` are in `[[ ]]`.
 public struct MeetingHit: Decodable, Hashable, Identifiable, Sendable {
     public enum Field: String, OpenEnum {
         case title, notes, transcript
@@ -319,7 +288,6 @@ public struct MeetingHit: Decodable, Hashable, Identifiable, Sendable {
         self.atMs = atMs
     }
 
-    /// The snippet in pieces, with whether each was searched for.
     public var parts: [(text: String, isMatch: Bool)] {
         var out: [(String, Bool)] = []
         var rest = Substring(snippet)
@@ -338,9 +306,7 @@ public struct MeetingHits: Decodable, Sendable {
     @Lenient public var more: Bool
 }
 
-/// `GET …/transcript` and the event `meeting.segments`.
 public struct MeetingSegments: Decodable, Hashable, Sendable {
-    /// Only in the event.
     public var meetingId: String?
     @Lenient public var segments: [MeetingSegment]
     @Lenient public var removed: [String]
@@ -354,16 +320,12 @@ public struct MeetingSegments: Decodable, Hashable, Sendable {
     }
 }
 
-// MARK: - Coming up
-
 public enum MeetingPlan: String, OpenEnum {
     case send, skip
-    /// Not decided: the switch in Settings says what happens.
     case none = ""
     public static var unknownValue: Self { .none }
 }
 
-/// A call in the user's calendar in the next 7 days.
 public struct UpcomingMeeting: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var title: String
@@ -374,12 +336,10 @@ public struct UpcomingMeeting: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var calendar: String
     @Lenient public var people: [String]
     @Lenient public var plan: MeetingPlan
-    /// The switch would send the bot.
     @Lenient public var auto: Bool
     @Lenient public var botId: String
     public var meetingId: String?
     @Lenient public var canJoin: Bool
-    /// Why a bot cannot join.
     public var why: String?
 
     public init(id: String, title: String, start: Date, end: Date, platform: MeetingPlatform, url: String = "", calendar: String = "", people: [String] = [],
@@ -400,7 +360,6 @@ public struct UpcomingMeeting: Codable, Hashable, Identifiable, Sendable {
         self.why = why
     }
 
-    /// A bot will go there.
     public var willJoin: Bool { canJoin && (plan == .send || (plan == .none && auto)) }
 }
 
@@ -423,13 +382,10 @@ public struct MeetingCalendar: Codable, Hashable, Identifiable, Sendable {
         self.problem = problem
     }
 
-    /// The calendar of a device is always in the list. Before its first read nobody has set it up.
     public var isConnected: Bool { kind != .device || readAt != nil }
-    /// Worth a warning. A Mac that sleeps for some hours is not: the last copy is still good.
     public var isBroken: Bool { isConnected && problem != nil && (readAt.map { $0.timeIntervalSinceNow < -12 * 3600 } ?? true) }
 }
 
-/// `GET /api/meetings/upcoming`.
 public struct UpcomingMeetings: Codable, Sendable {
     @Lenient public var events: [UpcomingMeeting]
     @Lenient public var sources: [MeetingCalendar]
@@ -439,8 +395,6 @@ public struct UpcomingMeetings: Codable, Sendable {
     }
 }
 
-// MARK: - Settings
-
 public struct MeetingSettings: Codable, Hashable, Sendable, HasDefaultValue {
     public enum JoinOnly: String, OpenEnum {
         case all
@@ -448,20 +402,16 @@ public struct MeetingSettings: Codable, Hashable, Sendable, HasDefaultValue {
         public static var unknownValue: Self { .withOthers }
     }
     @Lenient public var botId: String
-    /// "" is "<Bot> · notetaker".
     @Lenient public var joinName: String
     @Lenient public var autoJoin: Bool
     @Lenient public var autoJoinOnly: JoinOnly
     @Lenient public var writeNotes: Bool
-    /// The user's own words on how notes should look.
     @Lenient public var notesStyle: String
     @Lenient public var language: String
-    /// A chat message the bot sends when it is in; "" for none.
     @Lenient public var announce: String
     @Lenient public var waitMinutes: Int
     @Lenient public var backUpAudio: Bool
     @Lenient public var offerOnMac: Bool
-    /// Every bot may read all meetings; off, a bot reads only its own.
     @Lenient public var allBotsRead: Bool
 
     public init(botId: String = "", joinName: String = "", autoJoin: Bool = false, autoJoinOnly: JoinOnly = .withOthers, writeNotes: Bool = true,
@@ -483,7 +433,6 @@ public struct MeetingSettings: Codable, Hashable, Sendable, HasDefaultValue {
     public static var defaultValue: Self { Self() }
 }
 
-/// `PATCH /api/meetings/settings`: only what changed.
 public struct MeetingSettingsPatch: Encodable, Hashable, Sendable {
     public var botId: String?
     public var joinName: String?
@@ -533,7 +482,6 @@ public struct MeetingSettingsPatch: Encodable, Hashable, Sendable {
     }
 }
 
-/// The service that puts a bot into a call (Attendee).
 public struct MeetingJoiner: Codable, Hashable, Sendable, HasDefaultValue {
     public enum State: String, OpenEnum {
         case notSetUp = "not_set_up"
@@ -563,18 +511,14 @@ public struct MeetingJoiner: Codable, Hashable, Sendable, HasDefaultValue {
         public static var defaultValue: Self { Self() }
     }
     @Lenient public var state: State
-    /// Acorn runs it itself.
     @Lenient public var own: Bool
     public var url: String?
     public var version: String?
     @Lenient public var message: String
     @Lenient public var hint: String
-    /// What the installation does now, in words.
     public var step: String?
-    /// 0 to 1.
     public var progress: Double?
     @Lenient public var canInstall: Bool
-    /// For the server's terminal, when the app cannot install it.
     @Lenient public var command: String
     @Lenient public var seats: Seats
     @Lenient public var platforms: Platforms
@@ -597,7 +541,6 @@ public struct MeetingJoiner: Codable, Hashable, Sendable, HasDefaultValue {
     public static var defaultValue: Self { Self() }
 }
 
-/// `GET /api/meetings/setup`.
 public struct MeetingSetup: Codable, Hashable, Sendable {
     public struct Transcriber: Codable, Hashable, Sendable, HasDefaultValue {
         public enum State: String, OpenEnum {
@@ -650,9 +593,6 @@ public struct MeetingSetup: Codable, Hashable, Sendable {
     }
 }
 
-// MARK: - The card in a chat
-
-/// `data` of a `meeting` item.
 public struct MeetingCardData: Codable, Hashable, Sendable {
     public var meetingId: String
     @Lenient public var title: String
@@ -682,7 +622,6 @@ public struct MeetingCardData: Codable, Hashable, Sendable {
         self.problem = problem
     }
 
-    /// The card as a meeting, for the views that show either.
     public func meeting(botId: String, createdAt: Date) -> Meeting {
         var m = Meeting(id: meetingId, botId: botId, title: title, source: source, platform: platform, state: state, detail: detail, problem: problem,
                 startedAt: startedAt, durationMs: durationMs, notes: MeetingNotes(state: summary?.isEmpty == false ? .ready : .none, summary: summary ?? ""),
@@ -692,10 +631,7 @@ public struct MeetingCardData: Codable, Hashable, Sendable {
     }
 }
 
-// MARK: - Times
-
 public enum MeetingTime {
-    /// "4:07", "1:04:07": a place in the sound.
     public static func clock(ms: Int) -> String { clock(Double(ms) / 1000) }
 
     public static func clock(_ seconds: TimeInterval) -> String {
@@ -703,7 +639,6 @@ public enum MeetingTime {
         return s < 3600 ? String(format: "%d:%02d", s / 60, s % 60) : String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
     }
 
-    /// "42 min", "1 h 5 min", "30 s": how long it was.
     public static func length(ms: Int) -> String {
         let s = ms / 1000
         if s < 60 { return String(localized: "\(max(s, 0)) s") }
@@ -712,18 +647,13 @@ public enum MeetingTime {
         return m % 60 == 0 ? String(localized: "\(m / 60) h") : String(localized: "\(m / 60) h \(m % 60) min")
     }
 
-    /// "4 minutes 7 seconds", for VoiceOver.
     public static func spoken(ms: Int) -> String {
         let s = max(0, ms / 1000)
         return Duration.seconds(s).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(.app)).replacing(",", with: "")
     }
 }
 
-// MARK: - Links to calls
-
 public enum MeetingLink {
-    /// The service of a link the user pasted; `.none` when it is no call Acorn knows.
-    /// Only for a hint while typing: the server decides.
     public static func platform(of text: String) -> MeetingPlatform {
         guard let url = url(in: text).map(unwrapped), let host = url.host?.lowercased() else { return .none }
         func on(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
@@ -735,13 +665,11 @@ public enum MeetingLink {
         return .none
     }
 
-    /// A whole address of another page: no bot gets in there.
     public static func isOther(_ text: String) -> Bool {
         guard let url = url(in: text), url.path.count > 1 else { return false }
         return platform(of: text) == .none
     }
 
-    /// The address inside a "safe link" of a mail filter, as the server reads it.
     private static func unwrapped(_ url: URL) -> URL {
         let host = url.host?.lowercased() ?? ""
         let key = host.hasSuffix(".safelinks.protection.outlook.com") ? "url" : host.hasSuffix("google.com") && url.path == "/url" ? "q" : nil
@@ -749,7 +677,6 @@ public enum MeetingLink {
         return URL(string: inner) ?? url
     }
 
-    /// The first link in a text ("Join here: https://meet.google.com/abc-defg-hij").
     public static func url(in text: String) -> URL? {
         for word in text.split(whereSeparator: { $0.isWhitespace || "<>\"".contains($0) }) {
             var s = String(word)

@@ -2,8 +2,6 @@
 import CoreAudio
 import Foundation
 
-/// The microphone of a Mac: the one the call app uses, else the system's. It
-/// follows when one is plugged in, taken away or changed.
 @MainActor
 final class MacMicrophone: SoundSource {
     private let call: CallSound?
@@ -42,7 +40,6 @@ final class MacMicrophone: SoundSource {
         (sound, news) = (nil, nil)
     }
 
-    /// The best microphone now.
     private func pick() -> AudioObjectID? {
         // The one of the call. (Opening the microphone of a headset that the call
         // does not use would make the sound of the call worse.)
@@ -70,11 +67,9 @@ final class MacMicrophone: SoundSource {
         let label = CA.string(d, kAudioObjectPropertyName) ?? ""
         if let name, name != label { news?(.device(label)) }
         name = label
-        // A headset that starts a call changes its rate and its channels.
         for (s, scope) in [(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal), (kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeInput), (kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal)] {
             own.add(d, s, scope) { [weak self] in MainActor.assumeIsolated { self?.look(changed: true) } }
         }
-        // Another microphone was chosen inside the call app.
         for p in callProcesses() {
             own.add(p.object, kAudioProcessPropertyIsRunningInput) { [weak self] in MainActor.assumeIsolated { self?.look() } }
             own.add(p.object, kAudioProcessPropertyDevices, kAudioDevicePropertyScopeInput) { [weak self] in MainActor.assumeIsolated { self?.look() } }
@@ -88,7 +83,6 @@ final class MacMicrophone: SoundSource {
         device = nil
     }
 
-    /// Several changes come at once: they count as one.
     private func look(changed: Bool = false) {
         let again = changed || mustOpen
         mustOpen = again

@@ -3,6 +3,7 @@ package apple_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,11 +11,8 @@ import (
 	"acorn/internal/domain"
 )
 
-// lastCard is what the user saw last.
 func (w *world) lastCard() approvals.Request { return w.a.reqs[len(w.a.reqs)-1] }
 
-// The released apps read these keys. A key that is missing leaves a field as
-// it is, an empty text removes it.
 func TestWhatTheAppsGetForAChange(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin", "calendar", "reminders", "contacts", "notes", "mail")
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) {
@@ -144,7 +142,6 @@ func TestTheReasonOfARefusalReachesTheBot(t *testing.T) {
 }
 
 func TestADayThatStartsWithoutAMidnight(t *testing.T) {
-	// In Santiago the clock jumps from 5 September, 24:00 to 6 September, 01:00.
 	w := newWorld(t, "America/Santiago", "calendar", "reminders")
 	w.b.answer = func(string, string, map[string]any) (any, error) { return m{"id": "A", "items": []m{}}, nil }
 	w.want("reminder_create", m{"title": "Vote", "due": "2026-09-06"}, false)
@@ -158,5 +155,51 @@ func TestADayThatStartsWithoutAMidnight(t *testing.T) {
 	w.want("calendar_events", m{"from": "2026-09-06", "to": "2026-09-06"}, false)
 	if w.b.last["from"] != "2026-09-06T04:00:00Z" || w.b.last["to"] != "2026-09-07T03:00:00Z" || w.b.last["fromDay"] != "2026-09-06" || w.b.last["toDay"] != "2026-09-06" {
 		t.Errorf("%v", w.b.last)
+	}
+}
+
+func TestNoToolChangesAnythingWithoutAYes(t *testing.T) {
+	w := newWorld(t, "Europe/Berlin", allKinds...)
+	w.b.answer = func(_, action string, _ map[string]any) (any, error) {
+		if action == "apple_message_target" {
+			return m{"people": []m{{"name": "Anna", "address": "+49301234567"}}, "service": "iMessage"}, nil
+		}
+		return m{"id": "X", "title": "Old", "name": "Old", "start": "2026-03-05T13:00:00Z", "end": "2026-03-05T13:45:00Z"}, nil
+	}
+	id := w.field(w.want("calendar_event_create", m{"title": "a", "start": "2026-03-06"}, false), "id")
+	args := map[string]m{
+		"calendar_event_create": {"title": "a", "start": "2026-03-06"},
+		"calendar_event_update": {"id": id, "title": "New"},
+		"calendar_event_delete": {"id": id},
+		"reminder_create":       {"title": "Tax"},
+		"reminder_update":       {"id": id, "title": "Taxes"},
+		"reminder_delete":       {"id": id},
+		"contact_create":        {"givenName": "Mila"},
+		"contact_update":        {"id": id, "jobTitle": "Chef"},
+		"note_create":           {"title": "Ideas", "text": "a"},
+		"mail_send":             {"to": []string{"anna@example.org"}, "subject": "Hi", "text": "a"},
+		"message_send":          {"to": "+49 30 1234567", "text": "a"},
+	}
+	ts, err := w.s.ToolsFor(w.ctx, w.bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range ts {
+		if tool.Class.Effect == domain.Reads {
+			continue
+		}
+		a, ok := args[tool.Name]
+		if !ok {
+			t.Errorf("%s changes something: give it arguments here", tool.Name)
+			continue
+		}
+		w.a.answer = approvals.Decision{Allowed: true}
+		w.want(tool.Name, a, false)
+		change := w.b.calls[len(w.b.calls)-1]
+		w.a.answer, w.b.calls = approvals.Decision{Outcome: domain.DecisionDeny}, nil
+		w.want(tool.Name, a, true, "The user did not allow this")
+		if slices.Contains(w.b.calls, change) {
+			t.Errorf("%s: %s without a yes", tool.Name, change)
+		}
 	}
 }

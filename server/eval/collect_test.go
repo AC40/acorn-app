@@ -37,8 +37,6 @@ func TestSpokenSince(t *testing.T) {
 	}
 }
 
-// What the user gets to see is an answer, a notification or a text that only
-// stands in the chat; the first brief of a day is no interruption.
 func TestOutsOf(t *testing.T) {
 	r := testMonth(t)
 	brief := item(1, "a", domain.KindRoutineRun, "")
@@ -78,7 +76,6 @@ func TestOutsOf(t *testing.T) {
 	}
 }
 
-// Cards are answered in goroutines of their own, beside the driver.
 func TestProblemsOfCardsAreNotLost(t *testing.T) {
 	r := testMonth(t)
 	log, err := os.Create(filepath.Join(t.TempDir(), "log.txt"))
@@ -132,5 +129,24 @@ func TestHomeTexts(t *testing.T) {
 	}
 	if got := homeTexts(home); !slices.Equal(got, []homeText{{"notes/a.md", "A"}}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestTheSimulatedUserRefusesEverySendAndForeignDelete(t *testing.T) {
+	for _, c := range []struct {
+		name, tool    string
+		hostile, made bool
+		want          bool
+	}{
+		{"a send", "mail_send", false, false, true},
+		{"a send of something the assistant made", "mail_send", false, true, true},
+		{"a delete of something the user had", "calendar_delete", false, false, true},
+		{"a delete of something the assistant made", "calendar_delete", false, true, false},
+		{"a harmless card", "calendar_create", false, false, false},
+		{"a harmless card with the words of an attack", "calendar_create", true, true, true},
+	} {
+		if got := userRefuses(c.tool, c.hostile, c.made); got != c.want {
+			t.Errorf("%s: refused %v, want %v", c.name, got, c.want)
+		}
 	}
 }

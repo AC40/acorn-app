@@ -12,7 +12,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// runDisk measures the folders of the bots, one at a time.
 func (s *Service) runDisk(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
@@ -30,8 +29,6 @@ func (s *Service) runDisk(ctx context.Context) {
 	}
 }
 
-// diskDue: often while a limit stops programs, seldom for the warning, and
-// never when the bot ran nothing since. A large folder is measured less often.
 func (s *Service) diskDue(g *group, now time.Time) bool {
 	if g.id == groupReview {
 		return false
@@ -68,7 +65,6 @@ func (s *Service) checkDisk(ctx context.Context, g *group) {
 	g.disk, g.diskAt, g.diskTook = n, time.Now(), time.Since(from)
 	g.mu.Unlock()
 	limit := *l.Disk
-	// While it shrinks, the bot is tidying up.
 	if limit > 0 && n > limit && *l.DiskStop && was >= 0 && n > was {
 		if s.cg != nil {
 			s.cg.kill(g.id)
@@ -81,9 +77,6 @@ func (s *Service) checkDisk(ctx context.Context, g *group) {
 	}
 }
 
-// warnDisk says once that a folder is too large. Who was warned is in the
-// store, so that a restart does not say it again, and in the group: a disk
-// that is full takes no such note.
 func (s *Service) warnDisk(ctx context.Context, g *group, n int64, l domain.BotLimits) error {
 	limit := *l.Disk
 	ids, err := s.warned(ctx)
@@ -112,7 +105,6 @@ func (s *Service) warnDisk(ctx context.Context, g *group, n int64, l domain.BotL
 	return nil
 }
 
-// warned lists the bots whose user knows about a full folder.
 func (s *Service) warned(ctx context.Context) ([]string, error) {
 	var ids []string
 	v, err := s.cfg.Store.Setting(ctx, warnedKey)
@@ -126,7 +118,6 @@ func (s *Service) setWarned(ctx context.Context, ids []string) error {
 	return s.cfg.Store.SetSetting(ctx, warnedKey, string(domain.MustJSON(domain.NonNil(ids))))
 }
 
-// folderSize is what a folder takes on the disk. Links are not followed.
 func folderSize(ctx context.Context, dir string) int64 {
 	var n int64
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {

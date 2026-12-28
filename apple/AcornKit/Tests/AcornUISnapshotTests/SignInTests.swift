@@ -7,7 +7,6 @@ import AcornFixtures
 
 @Suite("Sign-in")
 struct SignInTests {
-    /// A keychain that says no until it is opened.
     nonisolated final class Closed: CredentialStore, @unchecked Sendable {
         let inner: InMemoryCredentialStore
         var isOpen = false
@@ -42,7 +41,6 @@ struct SignInTests {
         let keychain = Closed([Fixtures.account])
         let app = AppModel(credentials: keychain, transport: FixtureTransport())
         #expect(app.signInProblem != nil && !app.isOnboarding && app.store == nil)
-        // The copy for the widgets stays, too.
         let shared = InMemoryCredentialStore([Fixtures.account])
         let hub = SystemHub(space: SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), shared: shared,
                             authenticator: FakeAuthenticator(), transport: FixtureTransport())
@@ -55,7 +53,6 @@ struct SignInTests {
         #expect(keychain.inner.loadAccounts() == [Fixtures.account])
     }
 
-    /// A sign-in that is still in the keychain is not shown as forgotten.
     @Test func signingOutNeedsTheKeychain() throws {
         let keychain = Closed([Fixtures.account])
         keychain.isOpen = true
@@ -69,7 +66,6 @@ struct SignInTests {
         #expect(app.accounts.isEmpty && app.store == nil && app.isOnboarding && keychain.inner.loadAccounts().isEmpty)
     }
 
-    /// Pairing again must not lose what is written and not sent.
     @Test func unsentMessagesFollowTheNewSignIn() async throws {
         let server = URL(string: "http://\(UUID().uuidString.lowercased()).example:7777")!
         let old = ServerAccount(serverURL: server, token: "old", deviceId: "dev_old", serverName: "box")
@@ -88,6 +84,21 @@ struct SignInTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
+    @Test func unsentMessagesThatCannotMoveStayOnTheDisk() throws {
+        let server = URL(string: "http://\(UUID().uuidString.lowercased()).example:7777")!
+        let old = ServerAccount(serverURL: server, token: "old", deviceId: "dev_old", serverName: "box")
+        let new = ServerAccount(serverURL: server, token: "new", deviceId: "dev_new", serverName: "box")
+        defer { for a in [old, new] { SnapshotCache.remove(for: a) } }
+        for a in [old, new] {
+            let folder = try #require(SnapshotCache.outboxDirectory(for: a))
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(a.token.utf8).write(to: folder.appendingPathComponent("kept.txt"))
+        }
+        SnapshotCache.move(from: old, to: new)
+        let kept = try #require(SnapshotCache.outboxDirectory(for: old)).appendingPathComponent("kept.txt")
+        #expect(try String(contentsOf: kept, encoding: .utf8) == "old")
+    }
+
     @Test func anUploadAsksOnlyForWhatIsThere() {
         let urls = ["a.txt", "b.txt"].map { URL(fileURLWithPath: "/tmp/\($0)") }
         var u = FileUpload(urls: urls, root: .shared, path: "/notes")
@@ -101,7 +112,6 @@ struct SignInTests {
         await #expect(throws: AcornError.self) { try await FileUpload.read(FileManager.default.temporaryDirectory) }
     }
 
-    /// A sheet stays open with the reason until its work is saved.
     @Test func aSheetClosesOnlyWhenSaved() async throws {
         let saver = SheetSaver()
         var closed = 0, fails = true
@@ -117,7 +127,6 @@ struct SignInTests {
     }
 }
 
-/// What a press on a notification does when the device knows two servers.
 @Suite("Answers to notifications", .timeLimit(.minutes(1)))
 struct NotificationAnswerTests {
     nonisolated final class Box: HTTPTransport, @unchecked Sendable {
@@ -125,7 +134,6 @@ struct NotificationAnswerTests {
         private var asked: [String] = []
         let status: Int
         init(status: Int = 200) { self.status = status }
-        /// What was decided, and where.
         var decided: [String] { lock.withLock { asked } }
 
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -140,7 +148,6 @@ struct NotificationAnswerTests {
         ServerAccount(serverURL: URL(string: "http://\(name)-\(UUID().uuidString.lowercased()).example:7777")!, token: name, deviceId: "d", serverName: name)
     }
 
-    /// The app shows `one`.
     private func start(_ server: Box) -> (AppModel, LocalNotifier, one: ServerAccount, two: ServerAccount) {
         let one = account("one"), two = account("two")
         let app = AppModel(credentials: InMemoryCredentialStore([one, two]), transport: server)
@@ -161,6 +168,37 @@ struct NotificationAnswerTests {
         #expect(app.store?.account == one)
     }
 
+    @Test func anAllowFromBeforeTheLockOpensTheAppAndDecidesNothing() async {
+        var risky = AppLockSettings()
+        risky.confirmsRisky = true
+        for lock in [AppLockSettings(isOn: true), risky] {
+            let server = Box(), (app, notifier, one, _) = start(server)
+            defer { finish(app) }
+            let space = SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent("acorn-answer-\(UUID().uuidString)"))
+            space.writeSettingsFromApp(SharedSettings(lock: lock))
+            let hub = SystemHub(space: space, shared: nil, authenticator: FakeAuthenticator(), transport: FixtureTransport())
+            hub.start(app: app, covers: false)
+            var opened: [URL] = []
+            notifier.openLink = { opened.append($0) }
+            await notifier.respond(to: .init(link: DeepLink.inbox.url, approvalId: "not-loaded", account: one.id), action: LocalNotifier.allowAction)
+            #expect(server.decided.isEmpty && opened == [DeepLink.inbox.url])
+            withExtendedLifetime(hub) {}
+        }
+    }
+
+    @Test func withTheLockOnANotificationHasNoAnswerButtons() {
+        var alert = LocalAlert(id: "n", kind: .approval, botId: "b", title: "Pip", body: "x", link: .inbox, approvalId: "a1")
+        for hides in [true, false] {
+            #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(isOn: true, hidesContent: hides), mayApprove: true) == nil)
+        }
+        #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(), mayApprove: true) == LocalNotifier.approvalCategory)
+        #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(), mayApprove: false) == nil)
+        var risky = AppLockSettings()
+        risky.confirmsRisky = true
+        alert.isHighRisk = true
+        #expect(LocalNotifier.answerButtons(for: alert, lock: risky, mayApprove: true) == LocalNotifier.riskyCategory)
+    }
+
     @Test func anAnswerThatFailedShowsWhereAndWhy() async {
         let server = Box(status: 500), (app, notifier, _, two) = start(server)
         defer { finish(app) }
@@ -171,25 +209,20 @@ struct NotificationAnswerTests {
     @Test func aClickOpensItsOwnServer() async {
         let (app, notifier, _, two) = start(Box())
         defer { finish(app) }
-        // From before the device was paired with it again.
         let old = two.serverURL.absoluteString + "#older"
         await notifier.respond(to: .init(link: DeepLink.meetings.url, account: old), action: UNNotificationDefaultActionIdentifier)
         #expect(app.store?.account == two && app.selection == .library(.meetings))
     }
 
-    /// UIKit stops the app when the system's handler is called on another
-    /// thread: a tap on a notification opened Acorn and it closed at once.
     @Test func theSystemHearsOnTheMainThreadThatAClickIsDone() async {
         for action in [UNNotificationDefaultActionIdentifier, LocalNotifier.denyAction, UNNotificationDismissActionIdentifier] {
             let server = Box(), (app, notifier, _, two) = start(server)
             defer { finish(app) }
             let note = NotificationNote(link: DeepLink.meetings.url, approvalId: "a1", account: two.id)
             let onMain = await withCheckedContinuation { heard in
-                // The system promises no thread for its call.
                 DispatchQueue.global().async { notifier.take(note, action: action) { heard.resume(returning: Thread.isMainThread) } }
             }
             #expect(onMain, "\(action)")
-            // The work was done before the system was told.
             #expect((app.selection == .library(.meetings)) == (action == UNNotificationDefaultActionIdentifier), "\(action)")
             #expect(server.decided.count == (action == LocalNotifier.denyAction ? 1 : 0), "\(action)")
         }
@@ -211,7 +244,6 @@ struct NotificationAnswerTests {
 
 @Suite("Signing an agent in")
 struct AgentSignInTests {
-    /// Starts a sign-in when it is told to.
     nonisolated final class Server: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var asked: [String] = []
@@ -237,6 +269,15 @@ struct AgentSignInTests {
         #expect(signIn.flowId == "f1" && signIn.methodId == "m" && !signIn.isStarting)
         await signIn.close(store)
         #expect(server.calls.last == "DELETE /api/login-flows/f1")
+    }
+
+    @Test func anotherWayEndsTheFirstOne() async {
+        let server = Server(), store = AcornStore(account: Fixtures.account, transport: server), signIn = AgentSignIn()
+        server.answer()
+        await signIn.start(agent, method: nil, store)
+        await signIn.start(agent, method: "m", store)
+        #expect(server.calls == ["POST /api/agents/\(agent.id)/login", "DELETE /api/login-flows/f1", "POST /api/agents/\(agent.id)/login"])
+        #expect(signIn.flowId == "f1" && signIn.methodId == "m" && signIn.error == nil)
     }
 
     @Test func alsoOneTheServerWasStillStarting() async throws {

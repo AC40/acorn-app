@@ -11,8 +11,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// refuse makes every write of a kind fail, as a full disk does, until the
-// returned function is called.
 func (f *fixture) refuse(t *testing.T, write string) func() {
 	t.Helper()
 	_, err := f.st.DB().Exec(`CREATE TRIGGER refuse BEFORE ` + write + ` BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
@@ -44,8 +42,6 @@ func TestTheSchedulerWaitsWhenARunCannotBeWritten(t *testing.T) {
 	}
 }
 
-// A zone that the system does not know for a while, as during an update of it,
-// leaves a schedule without a next time.
 func TestAScheduleGoesOnWhenItsTimeZoneIsBack(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -95,8 +91,6 @@ func TestARunThatCannotBeEndedIsNotCalledFinished(t *testing.T) {
 	}
 }
 
-// Waiting events and the list of handled ones are in the baseline. When it
-// cannot be read, it stays, and the trigger says so.
 func TestAnUnreadableEventMemoryStays(t *testing.T) {
 	t.Parallel()
 	w, ctx := newWorld(t), context.Background()
@@ -111,7 +105,6 @@ func TestAnUnreadableEventMemoryStays(t *testing.T) {
 	if !strings.Contains(domain.Deref(tr.State.LastError), "damaged") {
 		t.Errorf("the trigger does not say what is wrong: %+v", tr.State)
 	}
-	// The time to start a run for waiting events comes, too.
 	tr.State.GroupUntil = &at
 	w.must(t, w.st.UpdateTriggerState(ctx, id, false, tr.State, at))
 	if d := w.svc.tick(ctx); d < 10*time.Second {
@@ -123,7 +116,6 @@ func TestAnUnreadableEventMemoryStays(t *testing.T) {
 	}
 }
 
-// A change counts as seen only when its run is written down.
 func TestAWatchDoesNotForgetAChange(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -165,7 +157,6 @@ func TestAChangeSeenWhileTheRoutineIsOffIsNewsLater(t *testing.T) {
 	}
 }
 
-// The bot would get the prompt of a webhook routine without the request.
 func TestARetryWithoutItsCauseIsRefused(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -190,5 +181,29 @@ func TestARetryWithoutItsCauseIsRefused(t *testing.T) {
 		if c.ok && (f.enq.last().Context != "The request" || !slices.Equal(f.enq.last().Senders, run.Senders)) {
 			t.Errorf("context %q, senders %q", f.enq.last().Context, f.enq.last().Senders)
 		}
+	}
+}
+
+type enqueueHook struct {
+	*fakeEnq
+	enqueued func(runID string)
+}
+
+func (h enqueueHook) EnqueueRoutine(ctx context.Context, r domain.Routine, run domain.RoutineRun) error {
+	h.enqueued(run.ID)
+	return h.fakeEnq.EnqueueRoutine(ctx, r, run)
+}
+
+func TestARetryNamesItsRunBeforeItIsEnqueued(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFixture(t), context.Background()
+	r := f.with(t, domain.RoutineOptions{})
+	old, err := f.svc.RunNow(ctx, r.ID)
+	f.must(t, err)
+	var steps []string
+	f.svc.enq = enqueueHook{f.enq, func(id string) { steps = append(steps, "enqueued "+id) }}
+	run, err := f.svc.RetryRun(ctx, old.ID, func(id string) { steps = append(steps, "named "+id) })
+	if want := []string{"named " + run.ID, "enqueued " + run.ID}; err != nil || !slices.Equal(steps, want) {
+		t.Fatalf("%q %v", steps, err)
 	}
 }

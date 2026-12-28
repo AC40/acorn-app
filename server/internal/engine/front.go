@@ -13,31 +13,16 @@ import (
 	"acorn/internal/runtime"
 )
 
-// The chat stays free. When a turn of the chat takes longer than
-// Config.FreeAfter and the user writes, a second session of the bot (a front
-// session, domain.FrontSession) answers in the same thread, while
-// the first one goes on with its work. The front session sees that work and
-// can steer or stop it (the work_ tools). What was said
-// there reaches the chat's own session with its next turn.
-
 const (
-	// maxFronts is how many front sessions a chat can have. The second is
-	// for the time in which the first one takes long as well.
-	maxFronts = 3
-	// frontIdle closes a front session that is not needed any more.
-	frontIdle = 2 * time.Minute
-	// frontToldPrefix + bot id lists the turns of front sessions that the
-	// chat's own session has not heard of.
+	maxFronts       = 3
+	frontIdle       = 2 * time.Minute
 	frontToldPrefix = "front_told:"
 	maxFrontTold    = 40
 	workSteps       = 8
-	// apartFor is how long cut work that nobody continued is spoken of.
-	apartFor = 24 * time.Hour
-	// MainWork is the id of the chat's own turn for the tools of a front session.
-	MainWork = "chat"
+	apartFor        = 24 * time.Hour
+	MainWork        = "chat"
 )
 
-// fronts lists the front sessions of a chat, in order.
 func (e *Engine) fronts(botID string) []*actor {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -59,14 +44,12 @@ func (e *Engine) frontOfTurn(botID, turnID string) *actor {
 			return a
 		}
 		if in := a.currentInput(); in != nil && in.again != nil && slices.Contains(in.again.Turns, turnID) {
-			return a // it goes on with that turn
+			return a
 		}
 	}
 	return nil
 }
 
-// queueActor finds the session where a message waits: s, or a front session
-// when s is the chat.
 func (e *Engine) queueActor(s domain.Session, itemID string) *actor {
 	main := e.existingActor(s)
 	all := []*actor{main}
@@ -87,10 +70,6 @@ func (e *Engine) queueActor(s domain.Session, itemID string) *actor {
 	return main
 }
 
-// --- letting messages go ---
-
-// mayLeave says whether a waiting input can be answered by another session of
-// the chat: words of the user, and results of background tasks for them.
 func mayLeave(bot domain.Bot, in *input) bool {
 	if in.steering || in.hold || in.callTask || in.others != "" || in.runID != "" || in.done != nil ||
 		in.again != nil && in.again.By != byRestart || isSlashCommand(bot, in) {
@@ -105,20 +84,18 @@ func mayLeave(bot domain.Bot, in *input) bool {
 	return false
 }
 
-// keepFree gives the messages that wait behind a long turn to another session
-// of the chat, or looks again when the turn has become long.
 func (a *actor) keepFree() {
 	e := a.e
 	if e.cfg.FreeAfter < 0 || !a.isChat() && !a.isFront() || a.ctx.Err() != nil {
 		return
 	}
-	a.freeMu.Lock() // one at a time: the messages keep their order
+	a.freeMu.Lock()
 	defer a.freeMu.Unlock()
 	a.mu.Lock()
 	idle := a.turn == nil || len(a.queue) == 0
 	a.mu.Unlock()
 	if idle {
-		return // the turn that starts next looks again
+		return
 	}
 	bot, err := e.Store.Bot(a.ctx, a.BotID)
 	if err != nil {
@@ -171,9 +148,6 @@ func (a *actor) lookAgainLocked(after time.Duration) {
 	a.freeTimer = time.AfterFunc(after, a.keepFree)
 }
 
-// freeSession is the session of the chat that takes what from cannot get to
-// (nil = none now). One that has just begun to answer goes first: the message
-// that follows belongs to the same talk and waits for that answer.
 func (e *Engine) freeSession(from *actor) *actor {
 	sessions := []domain.Session{domain.ChatSession(from.BotID)}
 	for n := 1; n <= maxFronts; n++ {
@@ -209,7 +183,6 @@ func (e *Engine) freeSession(from *actor) *actor {
 	return idle
 }
 
-// ReleaseMessage lets a message leave that was held back for steering.
 func (e *Engine) ReleaseMessage(botID, itemID string) {
 	a := e.existingActor(domain.ChatSession(botID))
 	if a == nil {
@@ -223,10 +196,6 @@ func (e *Engine) ReleaseMessage(botID, itemID string) {
 	go a.keepFree()
 }
 
-// --- status ---
-
-// withFronts adds the front sessions to the status of the chat. While only
-// they work, the chat shows what they do.
 func (e *Engine) withFronts(botID string, st domain.BotStatus) domain.BotStatus {
 	for _, f := range e.fronts(botID) {
 		fs := f.status()
@@ -238,7 +207,7 @@ func (e *Engine) withFronts(botID string, st domain.BotStatus) domain.BotStatus 
 		st.Answers = append(st.Answers, domain.AnswerNow{TurnID: *fs.CurrentTurnID, State: fs.State, Detail: fs.Detail, Doing: fs.Doing})
 		switch {
 		case st.CurrentTurnID == nil:
-			st.Free = true // the chat's own session has nothing to do
+			st.Free = true
 			st.State, st.Detail, st.Doing, st.CurrentTurnID, st.CanSteer = fs.State, fs.Detail, fs.Doing, fs.CurrentTurnID, fs.CanSteer
 		case fs.State == domain.StateWaitingApproval && st.State != domain.StateWaitingApproval:
 			st.State, st.Detail = fs.State, fs.Detail
@@ -247,9 +216,6 @@ func (e *Engine) withFronts(botID string, st domain.BotStatus) domain.BotStatus 
 	return st
 }
 
-// --- its session ---
-
-// frontPrompt says what a front session is for. tasks: it can start background tasks.
 func frontPrompt(tasks bool) string {
 	long := "Anything longer waits until your running work is done; say so."
 	if tasks {
@@ -268,7 +234,6 @@ You talk with the user in your chat while your work there goes on in another ses
 `
 }
 
-// chatPrompt is how the chat's own session keeps its turns short.
 const chatPrompt = `
 ## Keep the chat free
 
@@ -281,8 +246,6 @@ The user wants to go on talking with you at any time, so a turn in this chat is 
 - When the user adds to a job that runs, corrects it or asks how it goes, use task_message or task_read. Do not start the same job twice.
 `
 
-// frontNote is what a front session is told in front of every message: what
-// runs now and what the chat got since it last looked.
 func (a *actor) frontNote(ctx context.Context, bot domain.Bot, in *input) string {
 	var b strings.Builder
 	b.WriteString("[")
@@ -317,8 +280,6 @@ func (a *actor) frontNote(ctx context.Context, bot domain.Bot, in *input) string
 	return b.String()
 }
 
-// recentTalk lists the latest messages of the chat before an item (0 = all)
-// that want selects, at most so many. cut: there are more than fit.
 func (e *Engine) recentTalk(ctx context.Context, bot domain.Bot, before int64, most int, want func(domain.Item) bool) (lines []string, cut bool) {
 	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, before, most+20)
 	if err != nil {
@@ -336,13 +297,10 @@ func (e *Engine) recentTalk(ctx context.Context, bot domain.Bot, before int64, m
 	})
 }
 
-// notSaid: it waits, or it was taken back.
 func notSaid(it domain.Item) bool {
 	return it.Status == domain.ItemQueued || it.Status == domain.ItemCancelled
 }
 
-// latestLines writes the newest ones that fit into a budget of characters, at
-// most so many, oldest first. line returns "" for one that is left out.
 func latestLines[T any](all []T, budget, most int, line func(T) string) (lines []string, cut bool) {
 	for _, x := range slices.Backward(all) {
 		l := line(x)
@@ -359,14 +317,11 @@ func latestLines[T any](all []T, budget, most int, line func(T) string) (lines [
 	return lines, cut
 }
 
-// --- what the chat's own session learns ---
-
 func (e *Engine) frontTold(ctx context.Context, botID string) []string {
 	ids, _ := loadState[[]string](ctx, e, frontToldPrefix+botID)
 	return ids
 }
 
-// noteFront remembers a turn that the chat's own session does not know.
 func (e *Engine) noteFront(ctx context.Context, botID, turnID string) {
 	e.newsMu.Lock()
 	defer e.newsMu.Unlock()
@@ -375,8 +330,6 @@ func (e *Engine) noteFront(ctx context.Context, botID, turnID string) {
 	e.saveState(ctx, frontToldPrefix+botID, ids)
 }
 
-// addFrontTalk puts what was said in front sessions before an input of the
-// chat's own session.
 func (a *actor) addFrontTalk(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {
 	if !a.isChat() || isSlashCommand(bot, in) || len(blocks) == 0 {
 		return blocks
@@ -384,15 +337,12 @@ func (a *actor) addFrontTalk(ctx context.Context, bot domain.Bot, in *input, blo
 	e := a.e
 	e.newsMu.Lock()
 	told := e.frontTold(ctx, bot.ID)
-	var ids []string  // told now
-	var open []string // told again later: with the answer, or once this work is done
+	var ids []string
+	var open []string
 	for _, id := range told {
 		switch {
 		case in.again != nil && slices.Contains(in.again.Turns, id):
-			// this session does that work now
 		case in.again != nil && !e.turnCompleted(ctx, id):
-			// Work that goes on must not take up what another session was
-			// asked: that goes on, or waits for "Continue", by itself.
 			open = append(open, id)
 		case e.frontOfTurn(bot.ID, id) != nil:
 			ids, open = append(ids, id), append(open, id)
@@ -409,7 +359,7 @@ func (a *actor) addFrontTalk(ctx context.Context, bot domain.Bot, in *input, blo
 	}
 	e.newsMu.Unlock()
 	if len(ids) == 0 || !a.rtHolds {
-		return blocks // a new session gets the thread itself
+		return blocks
 	}
 	a.markFronts(ctx, bot)
 	lines, _ := e.recentTalk(ctx, bot, 0, 4*recentMessages, func(it domain.Item) bool {
@@ -432,9 +382,6 @@ func (e *Engine) turnCompleted(ctx context.Context, id string) bool {
 	return err == nil && t.Status == domain.TurnCompleted
 }
 
-// addApart names the messages of the chat that are not part of this input
-// but have no answer yet, because a stop of the server cut their work off.
-// Without it a session finds them in the thread and does them a second time.
 func (a *actor) addApart(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {
 	if !a.isChat() && !a.isFront() || len(blocks) == 0 || isSlashCommand(bot, in) {
 		return blocks
@@ -463,8 +410,6 @@ func (a *actor) addApart(ctx context.Context, bot domain.Bot, in *input, blocks 
 	return out
 }
 
-// waitsForContinue lists the messages of the chat whose work a restart cut
-// off and that wait for the user, except the one in takes up.
 func (e *Engine) waitsForContinue(ctx context.Context, bot domain.Bot, in *input) []string {
 	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindError}, 0, 2*maxFronts)
 	if err != nil {
@@ -492,7 +437,6 @@ func (e *Engine) waitsForContinue(ctx context.Context, bot domain.Bot, in *input
 	return out
 }
 
-// askedIn is what the user asked in an item, in short ("" = nothing).
 func (e *Engine) askedIn(ctx context.Context, botID string, it domain.Item) string {
 	if it.Kind != domain.KindUserMessage {
 		return ""
@@ -500,16 +444,12 @@ func (e *Engine) askedIn(ctx context.Context, botID string, it domain.Item) stri
 	return domain.Truncate(oneLine(e.oneSeen(ctx, botID, it)), 300)
 }
 
-// markFronts passes on what the front sessions have read.
 func (a *actor) markFronts(ctx context.Context, bot domain.Bot) {
 	for _, f := range a.e.fronts(bot.ID) {
 		a.e.Approvals.PassMarks(ctx, f.Session, a.Session, bot.ID)
 	}
 }
 
-// --- seeing and steering the work ---
-
-// ChatWork is a running turn of a chat, for another session of the same bot.
 type ChatWork struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
@@ -519,7 +459,6 @@ type ChatWork struct {
 	LastSteps []string  `json:"lastSteps,omitempty"`
 }
 
-// chatSessions are the sessions of a chat by the ids the tools use.
 func (e *Engine) chatSessions(botID string) (ids []string, actors []*actor) {
 	if a := e.existingActor(domain.ChatSession(botID)); a != nil {
 		ids, actors = append(ids, MainWork), append(actors, a)
@@ -530,8 +469,6 @@ func (e *Engine) chatSessions(botID string) (ids []string, actors []*actor) {
 	return ids, actors
 }
 
-// ChatWorks lists what the other sessions of the chat work on, for a front
-// session. Any other session gets nothing.
 func (e *Engine) ChatWorks(ctx context.Context, front domain.Session) []ChatWork {
 	if front.Kind != domain.SessionFront {
 		return nil
@@ -593,7 +530,7 @@ func workTitle(in *input) string {
 func (e *Engine) workActor(front domain.Session, id string) (*actor, error) {
 	ids, actors := e.chatSessions(front.BotID)
 	i := slices.Index(ids, id)
-	if id == "" { // the only one that runs
+	if id == "" {
 		for k, a := range actors {
 			if a.Session != front && a.currentTurnID() != "" {
 				if i >= 0 {
@@ -609,8 +546,6 @@ func (e *Engine) workActor(front domain.Session, id string) (*actor, error) {
 	return actors[i], nil
 }
 
-// MessageWork gives the running work of the chat a message from a front
-// session. now is false when the brain can only read it after its turn.
 func (e *Engine) MessageWork(ctx context.Context, front domain.Session, id, text string) (now bool, err error) {
 	if strings.TrimSpace(text) == "" {
 		return false, badTask("the message is empty")
@@ -620,7 +555,7 @@ func (e *Engine) MessageWork(ctx context.Context, front domain.Session, id, text
 		return false, err
 	}
 	bg := context.WithoutCancel(ctx)
-	e.Approvals.PassMarks(bg, front, a.Session, a.BotID) // before the brain has it
+	e.Approvals.PassMarks(bg, front, a.Session, a.BotID)
 	a.mu.Lock()
 	t, can := a.turn, a.canSteerLocked()
 	a.mu.Unlock()
@@ -645,7 +580,6 @@ func (e *Engine) MessageWork(ctx context.Context, front domain.Session, id, text
 	return false, nil
 }
 
-// StopWorkOf stops running work of the chat for a front session.
 func (e *Engine) StopWorkOf(front domain.Session, id string) error {
 	a, err := e.workActor(front, id)
 	if err == nil {
@@ -654,7 +588,6 @@ func (e *Engine) StopWorkOf(front domain.Session, id string) error {
 	return err
 }
 
-// CancelInput stops the turn that answers an item, in any session of the chat.
 func (e *Engine) CancelInput(botID string, match func(itemID string) bool) bool {
 	_, actors := e.chatSessions(botID)
 	for _, a := range actors {

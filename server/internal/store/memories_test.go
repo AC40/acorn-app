@@ -40,8 +40,6 @@ func TestCopyMemoriesCopiesAllOfThem(t *testing.T) {
 	}
 }
 
-// The past of a memory was text on an older server. Who said a value is read out
-// of it once, and the search still finds the old words.
 func TestMigrationReadsThePast(t *testing.T) {
 	ctx, path := context.Background(), filepath.Join(t.TempDir(), "acorn.db")
 	s := openAt(t, path, pastMigration)
@@ -84,8 +82,6 @@ func TestMigrationReadsThePast(t *testing.T) {
 	}
 }
 
-// The column has a default of empty text, which a row gets when something
-// writes it without a past.
 func TestAMemoryWithoutAPastIsRead(t *testing.T) {
 	s := openTest(t)
 	ctx := t.Context()

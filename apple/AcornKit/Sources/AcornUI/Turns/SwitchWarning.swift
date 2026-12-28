@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// In the brain picker, before a switch to another agent or provider: what
-/// goes along and what is lost. Nothing is switched until the user says so.
 struct SwitchWarning: View {
     var from: Brain
     var to: Brain

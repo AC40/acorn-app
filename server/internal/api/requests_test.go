@@ -37,7 +37,7 @@ func TestSlowAndFailedRequestsAreLogged(t *testing.T) {
 			return nil
 		})
 		s.public("GET /api/internal/wait", func(w http.ResponseWriter, r *http.Request) error {
-			time.Sleep(time.Minute) // for the user
+			time.Sleep(time.Minute)
 			httpx.Write(w, 200, "ok")
 			return nil
 		})

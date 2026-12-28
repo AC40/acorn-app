@@ -12,28 +12,20 @@ import (
 	"time"
 )
 
-// Schedules.
 const (
 	EveryOff  = "off"
 	EveryDay  = "daily"
 	EveryWeek = "weekly"
 )
 
-// Settings are the user's choices.
 type Settings struct {
-	Every string `json:"every"`
-	// Time is the clock time in the user's time zone, "03:30".
-	Time string `json:"time"`
-	// Weekday is 0 (Sunday) to 6 for weekly backups.
-	Weekday int `json:"weekday"`
-	// Keep is how many automatic backups stay.
-	Keep int `json:"keep"`
-	// MaxBytes is what all backups together may take.
-	MaxBytes int64 `json:"maxBytes"`
+	Every    string `json:"every"`
+	Time     string `json:"time"`
+	Weekday  int    `json:"weekday"`
+	Keep     int    `json:"keep"`
+	MaxBytes int64  `json:"maxBytes"`
 }
 
-// DefaultSettings are used until the user chose something. Automatic
-// backups are off: they hold secrets and take room, so the user decides.
 func DefaultSettings() Settings {
 	return Settings{Every: EveryOff, Time: "03:30", Weekday: 0, Keep: 7, MaxBytes: 10 * gb}
 }
@@ -57,8 +49,6 @@ func (s Settings) check() error {
 	return nil
 }
 
-// Settings returns the user's choices. When they cannot be read, that is an
-// error and not the defaults: old backups are removed by these numbers.
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	out := DefaultSettings()
 	v, err := s.Store.Setting(ctx, settingsKey)
@@ -71,7 +61,6 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	return out, nil
 }
 
-// SetSettings stores the user's choices.
 func (s *Service) SetSettings(ctx context.Context, in Settings) error {
 	if err := in.check(); err != nil {
 		return err
@@ -81,7 +70,6 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) error {
 		return err
 	}
 	if in.Every != EveryOff && (old.Every != in.Every || old.Time != in.Time || old.Weekday != in.Weekday) {
-		// A new schedule starts with its next time, not with a past one.
 		if err := s.setAttempt(ctx, s.Now()); err != nil {
 			return err
 		}
@@ -95,7 +83,6 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) error {
 	return nil
 }
 
-// attempt is when the schedule last made a backup or tried to.
 func (s *Service) attempt(ctx context.Context) (time.Time, error) {
 	v, err := s.Store.Setting(ctx, attemptKey)
 	if err != nil || v == "" {
@@ -109,8 +96,6 @@ func (s *Service) setAttempt(ctx context.Context, at time.Time) error {
 	return s.Store.SetSetting(ctx, attemptKey, strconv.FormatInt(at.UnixMilli(), 10))
 }
 
-// slot returns the schedule's newest time at or before now (back) or its
-// next time after now.
 func (c Settings) slot(now time.Time, loc *time.Location, back bool) time.Time {
 	var h, m int
 	_, _ = fmt.Sscanf(c.Time, "%d:%d", &h, &m)
@@ -131,7 +116,6 @@ func (c Settings) slot(now time.Time, loc *time.Location, back bool) time.Time {
 	return time.Time{}
 }
 
-// fixed is what the backups take that only the user or a restore can remove.
 func (s *Service) fixed() (int64, error) {
 	bs, err := s.List()
 	var n int64
@@ -143,8 +127,6 @@ func (s *Service) fixed() (int64, error) {
 	return n, err
 }
 
-// roomFor refuses a new backup when the limit is used up by backups that
-// are not removed by themselves.
 func (s *Service) roomFor(ctx context.Context) (Settings, error) {
 	c, err := s.Settings(ctx)
 	if err != nil {
@@ -158,8 +140,6 @@ func (s *Service) roomFor(ctx context.Context) (Settings, error) {
 	return c, err
 }
 
-// prune keeps the number and the size of backups inside their limits. Only
-// automatic ones go; keep is never removed.
 func (s *Service) prune(c Settings, keep string) {
 	bs, err := s.List()
 	if err != nil {
@@ -167,7 +147,7 @@ func (s *Service) prune(c Settings, keep string) {
 		return
 	}
 	var total int64
-	var autos []Backup // newest first
+	var autos []Backup
 	for _, b := range bs {
 		total += b.Size
 		if b.Kind == KindAuto {

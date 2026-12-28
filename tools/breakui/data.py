@@ -16,8 +16,6 @@ def base_brains(S):
              [S.provider("anthropic", "Anthropic", "anthropic", models=[m("claude-sonnet-5-5", "Claude Sonnet 5.5")]), S.provider("openai", "OpenAI", "openai", False),
               S.provider("elevenlabs", "ElevenLabs", "elevenlabs", purpose="voice")])
 
-
-# --- demo: kind data ------------------------------------------------------------
 def demo(S):
     base_brains(S)
     pip = S.Bot("Pip", "Personal assistant", "Keep answers short.", ago=120)
@@ -59,8 +57,6 @@ def demo(S):
     S.disk(500 * 10**9, 300 * 10**9, "ok", [S.backup("auto", 9 * H, 48_000_000)])
     overlay["/api/channels"] = [S.channel("telegram", "Telegram @pip_home_bot", pip, telegram={"chats": [{"id": "8", "name": "Sam", "linkedAt": S.iso(D)}]})]
 
-
-# --- empty: one bot, nothing else --------------------------------------------------
 def empty(S):
     base_brains(S)
     pip = S.Bot("Pip", "", "", ago=0)
@@ -68,8 +64,6 @@ def empty(S):
     S.overlay["/api/usage/limits"] = {"providers": []}
     S.mail([]); S.voice("needs_key", "Voice needs an ElevenLabs key."); S.meetings_setup(pip, {"state": "not_set_up", "own": False, "message": "Bots cannot join calls yet."}, storage=(0, 0))
 
-
-# --- one of each thing: every count is 1 ------------------------------------------------
 def one(S):
     m = S.model
     S.brains([S.agent("claude-acp", "Claude Agent", "Anthropic's agent", [m("claude-opus-5-5", "Opus 5.5")])], [S.provider("elevenlabs", "ElevenLabs", "elevenlabs", purpose="voice")])
@@ -106,8 +100,6 @@ def one(S):
     S.disk(1000, 1, "critical", [S.backup("manual", 61, 1, bots=1, messages=1)])
     o["/api/channels"] = [S.channel("email", "E", jo, email={"delivered": 1, "skipped": 1, "movedAtStart": 1, "pollSeconds": 60, "lastSkippedFrom": "a@b.example"})]
 
-
-# --- huge: the realistic upper end of every list ----------------------------------------------
 FIRST = "Anna Ben Clara David Elif Farid Greta Hugo Ines Jonas Kaya Luca Mira Noor Omar Paula Quinn Rosa Sven Tara Umut Vera Wim Xenia Yara Zoe".split()
 LAST = "Keller Ortiz Lindqvist Weber Moretti Hale Novak Okafor Petit Rossi Sato Tanaka Usman Vogel Winter Yilmaz".split()
 
@@ -160,8 +152,6 @@ def huge(S):
     S.disk(500 * 10**9, 20 * 10**9, "low", [S.backup("auto", i * D, 9 * 10**9, bots=120, messages=128400) for i in range(60)])
     o["/api/channels"] = [S.channel("telegram", f"Telegram {i}", bots[i], telegram={"chats": [{"id": str(k), "name": FIRST[k % 26], "linkedAt": S.iso(D)} for k in range(30)]}) for i in range(20)]
 
-
-# --- office: 10 bots, 15 services, 80 secrets: the size for the Access table ---------------------------
 def office(S):
     base_brains(S)
     names = ["Ada", "Benno", "Clara", "Aleksandra Wiśniewska-Kowalczyk", "Emil", "Farida", "Jo", "Hugo", "Ines", "Jonas"]
@@ -177,8 +167,6 @@ def office(S):
     S.mail([S.account("team@example.com", "Team", bots[:4]), S.account("sales@example.com", "Sales", bots[2:3])]); S.voice(); S.meetings_setup(bots[0])
     S.apple([S.apple_device("MacBook")], {bots[0]: list(S.KINDS), bots[3]: ["calendar", "mail"]})
 
-
-# --- worst: one busy, messy, real workspace ------------------------------------------------------
 MD_TEXT = """# Zusammenfassung der Benachrichtigungseinstellungen und Datenschutzfolgenabschätzung für das Kundenportal
 
 Đặng Thị Ngọc Hân đã gửi tài liệu. **نور الهدى عبد الرحمن** wrote: "راجعت العقد، ولدي ثلاث ملاحظات قبل التوقيع." 王秀英说：请在星期五之前确认预算，因为财务部门需要两个工作日来处理付款。
@@ -549,7 +537,6 @@ def worst_rest(S, p):
            {"kind": "backup", "step": "Copying the files of Christopher Alexander Montgomery III", "progress": 0.004, "startedAt": S.iso(3 * H), "canCancel": True}, {"kind": "auto", "at": S.iso(9 * H), "ok": False, "message": "There was no room: " + PARA, "skipped": ["bots/" + alex.handle + "/home/" + S.FILE_PDF] * 6}, {"agents": 128 * 10**9, "database": 1, "uploads": 40 * 10**9, "backups": 300 * 10**9, "a-kind-from-a-newer-server": 9 * 10**9}, 60)
     S.overlay["/api/channels"] = [S.channel("telegram", "Telegram @northwind_industries_holdings_bot", alex, "error", "409 Conflict: terminated by other getUpdates request; " + PARA, telegram={"botUsername": "northwind_industries_holdings_bot", "chats": [{"id": "1", "name": x, "linkedAt": S.iso(D)} for x in (PEOPLE[1], "J", nur.name, S.GERMAN * 2)], "linkUrl": "https://t.me/northwind_industries_holdings_bot?start=K7Q2M9XD", "linkCode": "K7Q2M9XD", "linkExpiresAt": S.iso(-20)}),
                           S.channel("email", S.LONG_MAIL, nur, "needs_signin", "Sign in again: Zoho no longer accepts the stored sign-in.", email={"accountAddress": S.LONG_MAIL, "botAddresses": [S.LONG_MAIL, "a@b.co"] * 4, "fromNote": PARA, "delivered": 128400, "skipped": 1284, "lastSkippedFrom": S.LONG_MAIL, "watchFolder": "Posteingang/Kunden/Northwind Industries Holdings/" + S.GERMAN, "allowedSenders": [S.LONG_MAIL] * 5}), S.channel("telegram", "", jo, "off", enabled=False, telegram={})]
-    # Deleted things last: a bot, a routine, a memory with a long text.
     gone = S.Bot("Christopher Alexander Montgomery III (alt)", PARA[:200], ago=D); S.api("DELETE", f"/bots/{gone.id}")
     S.db.execute("UPDATE memories SET deleted_at=? WHERE id IN (SELECT id FROM memories WHERE content LIKE '3. %')", (S.ms(29.5 * D),))
 

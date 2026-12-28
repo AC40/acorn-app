@@ -10,8 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// A brief that says "nothing is due" because the database did not answer is
-// worse than none: the run gets an error.
 func TestNoRunWithoutWhatAcornKnows(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -39,7 +37,6 @@ func TestNoRunWithoutWhatAcornKnows(t *testing.T) {
 	}
 }
 
-// The run for due work lists what is due, and plans the next one.
 func TestDueWorkIsListedAndTheNextOnePlanned(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -56,8 +53,6 @@ func TestDueWorkIsListedAndTheNextOnePlanned(t *testing.T) {
 	}
 }
 
-// The brief gets the mail since the last one. When it is too much, the brief
-// knows that some is missing.
 func TestTheMailOfABrief(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

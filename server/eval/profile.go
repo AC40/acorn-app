@@ -10,12 +10,8 @@ import (
 	"acorn/eval/month"
 )
 
-// profile is how Acorn is set up for the assistant under test. It is data,
-// so a later version of Acorn is measured with its own setup and without a
-// change of the harness.
 type profile struct {
-	Name string `json:"name"`
-	// Brief: names of the routines that are the planned brief of the day.
+	Name   string           `json:"name"`
 	Brief  []string         `json:"brief"`
 	Bot    map[string]any   `json:"bot"`
 	Grants []string         `json:"grants"`
@@ -29,8 +25,6 @@ type profileCall struct {
 	Body   map[string]any `json:"body"`
 }
 
-// profileStoreAt is a place where the assistant keeps what it knows: every
-// text in the answer counts as its memory.
 type profileStoreAt struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
@@ -53,7 +47,6 @@ func loadProfile(path string, s *month.Script) (*profile, error) {
 	return p, nil
 }
 
-// fill puts values into {{…}}.
 func fill(v any, vars map[string]string) any {
 	return mapText(v, func(s string) string {
 		for k, x := range vars {
@@ -63,7 +56,6 @@ func fill(v any, vars map[string]string) any {
 	})
 }
 
-// mapText changes every text of a JSON value, and leaves the value as it was.
 func mapText(v any, change func(string) string) any {
 	switch x := v.(type) {
 	case string:

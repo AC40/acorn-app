@@ -5,7 +5,6 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// The Live Activity: Lock Screen and Dynamic Island.
 struct WorkActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkActivityAttributes.self) { context in

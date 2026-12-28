@@ -27,7 +27,6 @@ import (
 	"acorn/internal/notify"
 )
 
-// world is the event sources with a GitHub and a mail server on this machine.
 type world struct {
 	*fixture
 	apps   *appsources.Service
@@ -66,7 +65,7 @@ func newWorld(t *testing.T) *world {
 	}))
 	t.Cleanup(srv.Close)
 	w.answer(func(string) (int, string) { return 200, "[]" })
-	w.apps = appsources.New(w.st, w, nil) // TestMailStartsRoutine has mail
+	w.apps = appsources.New(w.st, w, nil)
 	w.apps.Client.GitHubURL = srv.URL
 	w.apps.Now = func() time.Time { return w.svc.now() }
 	w.svc.apps = w.apps
@@ -145,7 +144,6 @@ func TestEventsWaitForABusyBot(t *testing.T) {
 	r := w.create(t, onIssues())
 	w.check(t, r)
 	w.advance(time.Minute)
-	// The last run still waits in the queue of the bot.
 	txt := "x"
 	it := domain.Item{ID: domain.NewID(), ThreadID: w.bot.ThreadID, Kind: domain.KindRoutineRun, Status: domain.ItemQueued, Text: &txt, CreatedAt: w.clock, UpdatedAt: w.clock}
 	if err := w.st.CreateItem(ctx, &it); err != nil {
@@ -176,7 +174,6 @@ func TestEventsWaitForABusyBot(t *testing.T) {
 	}
 }
 
-// Version 0.3.0 stopped between writing down the run and clearing the list.
 func TestEventsAfterACrash(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -184,7 +181,7 @@ func TestEventsAfterACrash(t *testing.T) {
 	r := w.create(t, onIssues())
 	tr := w.check(t, r)
 	for _, started := range []bool{true, false} {
-		m, err := w.svc.eventMemory(ctx, tr.ID)
+		m, err := w.svc.readableEventMemory(ctx, tr.ID)
 		w.must(t, err)
 		m.Waiting = []appevents.Event{{Source: "github", Name: "issue.opened", Title: "Lost?"}}
 		m.RunID = domain.NewID()
@@ -211,7 +208,6 @@ func TestEventTriggerPauses(t *testing.T) {
 	ctx := context.Background()
 	r := w.create(t, onIssues())
 	w.check(t, r)
-	// A broken network never pauses, and is asked less and less often.
 	w.answer(func(string) (int, string) { return 500, `{"message":"down"}` })
 	var tr domain.Trigger
 	for range 8 {
@@ -224,7 +220,6 @@ func TestEventTriggerPauses(t *testing.T) {
 	if tr = w.check(t, r); tr.State.LastError != nil || tr.State.Failures != 0 {
 		t.Fatalf("%+v", tr.State)
 	}
-	// A repository that is gone does, and what came meanwhile is not lost.
 	w.answer(func(string) (int, string) { return 404, `{"message":"Not Found"}` })
 	for range 3 {
 		tr = w.check(t, r)
@@ -242,7 +237,6 @@ func TestEventTriggerPauses(t *testing.T) {
 	if w.check(t, r); len(w.runs()) != 1 {
 		t.Fatalf("%d runs", len(w.runs()))
 	}
-	// Turned off by the user, on the other hand, means "not now".
 	off, on := false, true
 	_, _ = w.svc.Update(ctx, r.ID, domain.RoutinePatch{Enabled: &off})
 	w.advance(time.Hour)
@@ -315,13 +309,12 @@ func TestEventWebhookAndPollingTogether(t *testing.T) {
 	if tr := w.trigger(t, r); tr.State.Waiting != 2 || !tr.Event.Signed || len(w.runs()) != 0 {
 		t.Fatalf("%+v", tr.State)
 	}
-	w.svc.tick(ctx) // not yet
+	w.svc.tick(ctx)
 	w.advance(21 * time.Second)
 	w.svc.tick(ctx)
 	if runs := w.runs(); len(runs) != 1 || strings.Contains(runs[0].Context, "Typo") || strings.Contains(runs[0].Context, "Crash 3") {
 		t.Fatalf("%+v", runs)
 	}
-	// The API tells the same events later: they had their run.
 	at := w.clock
 	w.answer(func(string) (int, string) { return 200, issues(at, 4, 2, 1) })
 	if w.check(t, r); len(w.runs()) != 1 {
@@ -338,7 +331,7 @@ func TestMailStartsRoutine(t *testing.T) {
 	arrived := make(chan string, 100)
 	bus, dir := events.NewBus(100), t.TempDir()
 	mail, err := mailaccounts.New(ctx, mailaccounts.Deps{Store: w.st, Bus: bus, Notify: notify.New(w.st, bus), Files: files.New(dir), DataDir: dir,
-		Approvals: struct{ approvals.Checker }{}, Engine: struct{ mailaccounts.Engine }{}, // no bot asks for mail here
+		Approvals: struct{ approvals.Checker }{}, Engine: struct{ mailaccounts.Engine }{},
 		Hidden:  func(context.Context, string) (func(time.Time, string) string, error) { panic("no bot reads here") },
 		Arrived: func(id string) { arrived <- id }})
 	if err != nil {
@@ -376,7 +369,6 @@ func TestMailStartsRoutine(t *testing.T) {
 		user.Put("INBOX", fmt.Sprintf("Message-Id: <%s@x>\r\nFrom: %s\r\nTo: me@home.test\r\nSubject: Offer %s\r\nDate: Tue, 22 Dec 2020 10:00:00 +0100\r\n\r\nHello from %s\r\n", id, from, id, id))
 	}
 	put("1", "Anna <anna@example.com>")
-	// The mailbox reports the mail, and the trigger is due at once.
 	select {
 	case id := <-arrived:
 		w.svc.EventsArrived(ctx, id)
@@ -393,13 +385,10 @@ func TestMailStartsRoutine(t *testing.T) {
 	if len(runs) != 1 || domain.Deref(runs[0].Detail) != "New mail: Offer 1" || !strings.Contains(runs[0].Context, "Hello from 1") || strings.Contains(runs[0].Context, "spam") {
 		t.Fatalf("%+v", runs)
 	}
-	// The sample shows both what matches and how much was looked at.
 	sm, err := w.apps.Sample(ctx, w.bot.ID, *w.trigger(t, r).Event)
 	if err != nil || len(sm.Events) != 1 || sm.Seen < 2 {
 		t.Fatalf("%+v %v", sm, err)
 	}
-	// A password that no longer works does not pause the trigger. It goes on
-	// when the new one is entered.
 	user.SetPassword("new")
 	if _, err := mail.Check(ctx, acc.ID); err != nil {
 		t.Fatal(err)
@@ -420,7 +409,6 @@ func TestMailStartsRoutine(t *testing.T) {
 	if runs := w.runs(); len(runs) != 2 {
 		t.Fatalf("the mail of the time without a password is missing: %+v", runs)
 	}
-	// Without the account the trigger says so and pauses.
 	if err := w.apps.Disconnect(ctx, acc.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +465,6 @@ func TestEventTriggerMistakes(t *testing.T) {
 	}
 }
 
-// A run is told the time of an event as the user's clock shows it.
 func TestEventTimeIsLocal(t *testing.T) {
 	t.Parallel()
 	loc, err := time.LoadLocation("Europe/Berlin")
@@ -491,8 +478,6 @@ func TestEventTimeIsLocal(t *testing.T) {
 	}
 }
 
-// Who wrote the mails that start a run is its address, whatever else the From
-// line says.
 func TestTheSendersOfARun(t *testing.T) {
 	t.Parallel()
 	mail := func(from string, forged bool) appevents.Event {

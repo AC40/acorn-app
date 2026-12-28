@@ -17,7 +17,6 @@ import (
 	"acorn/internal/voice"
 )
 
-// waitScript works on a message with WAIT until it is stopped.
 func waitScript(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	if strings.Contains(fakeruntime.PromptText(req), "WAIT") {
 		select {
@@ -31,8 +30,6 @@ func waitScript(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptR
 	return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: "ok"}, nil
 }
 
-// An interruption in a call stops what the call asked for, and neither the
-// answer to a voice memo nor the turn of another call with the same bot.
 func TestVoiceCancelStopsOnlyTheTurnOfItsCall(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, waitScript)
@@ -103,7 +100,6 @@ func TestVoiceCancelStopsOnlyTheTurnOfItsCall(t *testing.T) {
 	}
 }
 
-// Two devices change different settings at the same time.
 func TestVoiceSettingsChangedAtTheSameTime(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, nil)
@@ -125,8 +121,6 @@ func TestVoiceSettingsChangedAtTheSameTime(t *testing.T) {
 	}
 }
 
-// Settings that cannot be read are reported, and the next change does not
-// write the defaults over them.
 func TestVoiceSettingsThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, nil)
@@ -145,7 +139,6 @@ func TestVoiceSettingsThatCannotBeRead(t *testing.T) {
 	}
 }
 
-// A sound that breaks off is an error, not a shorter answer.
 func TestVoiceSpeechThatBreaksOff(t *testing.T) {
 	t.Parallel()
 	eleven := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -160,7 +153,6 @@ func TestVoiceSpeechThatBreaksOff(t *testing.T) {
 	}
 }
 
-// A voice memo is written down by the model that knows the user's names.
 func TestVoiceMemoKnowsTheNames(t *testing.T) {
 	t.Parallel()
 	type form struct{ model, language, terms, audio string }

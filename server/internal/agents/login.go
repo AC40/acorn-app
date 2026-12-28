@@ -22,21 +22,16 @@ import (
 	"acorn/internal/runtime"
 )
 
-// loginSpec is the command a login flow runs in a PTY.
 type loginSpec struct {
 	Command string
 	Args    []string
 	Env     []string
 	Dir     string
-	// Check reports whether sign-in has completed (e.g. a credentials file
-	// appeared). Used for flows whose program does not exit by itself.
-	Check func() bool
+	Check   func() bool
 }
 
-// loginTimeout ends a flow that nobody completes.
 const loginTimeout = 15 * time.Minute
 
-// loginProc runs one flow.
 type loginProc struct {
 	mu       sync.Mutex
 	flow     domain.LoginFlow
@@ -46,26 +41,22 @@ type loginProc struct {
 	raw      []byte
 	notify   func(domain.LoginFlow)
 	lastSent time.Time
-	pending  bool          // emit held an update back
-	readDone chan struct{} // all output is read
-	exited   chan struct{} // the program has ended, and everybody has heard of it
+	pending  bool
+	readDone chan struct{}
+	exited   chan struct{}
 	onDone   func(domain.LoginFlow)
 
-	// checkEvery is the time between two looks at spec.Check, and grace what
-	// the program gets to end by itself after it said yes.
 	checkEvery, grace time.Duration
 }
 
-// logins are the sign-in flows, at most one at work per agent.
 type logins struct {
 	notify func(domain.LoginFlow)
 
-	starting sync.Mutex // held by start, so that two of one agent do not overlap
+	starting sync.Mutex
 	mu       sync.Mutex
 	flows    map[string]*loginProc
 }
 
-// start ends the agent's running flow and starts another one.
 func (l *logins) start(agentID string, spec loginSpec, onDone func(domain.LoginFlow)) (*loginProc, error) {
 	l.starting.Lock()
 	defer l.starting.Unlock()
@@ -104,7 +95,6 @@ func (l *logins) get(id string) (*loginProc, error) {
 	return p, nil
 }
 
-// close ends all flows and waits for them.
 func (l *logins) close() {
 	for _, p := range l.all() {
 		p.finish(domain.LoginCancelled, "Server is stopping.")
@@ -134,7 +124,6 @@ func newLogin(agentID string, spec loginSpec, notify, onDone func(domain.LoginFl
 }
 
 func (p *loginProc) start() error {
-	// Wide terminal so long URLs do not wrap.
 	ptmx, err := pty.StartWithSize(p.cmd, &pty.Winsize{Cols: 1000, Rows: 50})
 	if err != nil {
 		return fmt.Errorf("could not start %s: %w", p.spec.Command, err)
@@ -185,7 +174,7 @@ func (p *loginProc) waitLoop() {
 	err := p.cmd.Wait()
 	select {
 	case <-p.readDone:
-	case <-time.After(time.Second): // a program it left behind keeps the terminal open
+	case <-time.After(time.Second):
 	}
 	p.mu.Lock()
 	if !p.flow.Done() {
@@ -211,7 +200,6 @@ func (p *loginProc) waitLoop() {
 	close(p.exited)
 }
 
-// watch polls the completion check and the timeout.
 func (p *loginProc) watch() {
 	deadline := time.NewTimer(loginTimeout)
 	defer deadline.Stop()
@@ -229,7 +217,6 @@ func (p *loginProc) watch() {
 			if p.spec.Check != nil && p.spec.Check() {
 				st := p.snapshot().State
 				if st == domain.LoginWaitingUser || st == domain.LoginVerifying {
-					// Give the program a moment to finish on its own.
 					select {
 					case <-p.exited:
 						return
@@ -243,7 +230,6 @@ func (p *loginProc) watch() {
 	}
 }
 
-// finish ends the flow with a state and stops the program.
 func (p *loginProc) finish(state, msg string) {
 	p.mu.Lock()
 	if p.flow.Done() {
@@ -270,7 +256,6 @@ func (p *loginProc) kill() {
 	}
 }
 
-// input writes one line to the terminal.
 func (p *loginProc) input(text string) error {
 	p.mu.Lock()
 	if p.flow.Done() {
@@ -309,7 +294,6 @@ func (p *loginProc) emit(force bool) {
 	p.notify(f)
 }
 
-// flush sends the update that emit held back.
 func (p *loginProc) flush() {
 	p.mu.Lock()
 	pending := p.pending
@@ -326,7 +310,6 @@ var (
 	inputRe      = regexp.MustCompile(`(?i)(paste|enter|input)[^\n]{0,40}(code|token|key)|code here|authorization code`)
 )
 
-// parseLocked updates URL, code and input state from the output.
 func (p *loginProc) parseLocked() {
 	text := acp.StripANSI(string(p.raw))
 	out := text
@@ -355,7 +338,6 @@ func (p *loginProc) parseLocked() {
 		p.flow.Message = strp("Open the link and enter the code " + *p.flow.UserCode + ".")
 	}
 	if p.flow.State == domain.LoginWaitingUser && p.flow.UserCode == nil {
-		// Look for an input prompt after the URL.
 		after := text
 		if p.flow.URL != nil {
 			if i := strings.LastIndex(text, *p.flow.URL); i >= 0 {
@@ -395,7 +377,6 @@ func pickCode(text string) string {
 	if m := codeLineRe.FindStringSubmatch(text); m != nil {
 		return m[1]
 	}
-	// Only accept bare XXXX-XXXX codes that are not part of a URL.
 	for _, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "://") {
 			continue

@@ -28,7 +28,6 @@ var (
 	method      = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE)$`)
 )
 
-// goSources returns the text of all Go files of the server but tests.
 func goSources(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -46,8 +45,6 @@ func goSources(t *testing.T) map[string]string {
 	return out
 }
 
-// serverRoutes are the routes the server registers, as "GET /api/bots/{}",
-// with the file that does it.
 func serverRoutes(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -58,7 +55,7 @@ func serverRoutes(t *testing.T) map[string]string {
 	}
 	for r := range out {
 		if _, path, _ := strings.Cut(r, " "); !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/hooks/") || strings.HasPrefix(path, "/api/v1/") {
-			delete(out, r) // pages for a browser, and what others serve
+			delete(out, r)
 		}
 	}
 	if len(out) < 250 {
@@ -67,8 +64,6 @@ func serverRoutes(t *testing.T) map[string]string {
 	return out
 }
 
-// documentedRoutes are the routes that docs/PROTOCOL.md names: in tables
-// ("| GET | `/api/bots` |", "| GET, PUT | …") and in text ("`GET /api/bots`").
 func documentedRoutes(t *testing.T) map[string]bool {
 	t.Helper()
 	b, err := os.ReadFile("../../../docs/PROTOCOL.md")
@@ -123,8 +118,6 @@ func TestContractRoutesAreDocumented(t *testing.T) {
 	}
 }
 
-// exists reports whether route, maybe with a real id in it
-// ("PUT /api/providers/elevenlabs"), is one of have.
 func exists(have map[string]string, route string) bool {
 	parts := strings.Split(route, "/")
 	for r := range have {
@@ -135,7 +128,6 @@ func exists(have map[string]string, route string) bool {
 	return false
 }
 
-// eventTypes are the types of events that the server names in its source.
 func eventTypes(t *testing.T) []string {
 	t.Helper()
 	named := regexp.MustCompile(`(?m)^(?:const )?\s*(?:Type\w+|EventUpdated)\s*= "([a-z_.]+)"`)
@@ -154,9 +146,6 @@ func eventTypes(t *testing.T) []string {
 	return out
 }
 
-// domainWords are the words of internal/domain that stand in answers. The
-// constants of one block that begin with the same word (RiskLow, RiskHigh)
-// are one group, under the name of the first one.
 func domainWords(t *testing.T) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
@@ -174,7 +163,7 @@ func domainWords(t *testing.T) map[string][]string {
 			if !ok || g.Tok != token.CONST {
 				continue
 			}
-			first := map[string]string{} // of a group, by its first word
+			first := map[string]string{}
 			for _, s := range g.Specs {
 				v := s.(*ast.ValueSpec)
 				for i, x := range v.Values {
@@ -193,8 +182,6 @@ func domainWords(t *testing.T) map[string][]string {
 	return out
 }
 
-// wordOf is the text of a constant: "limit", or runtime.CauseLimit, which
-// another package of the server names.
 func wordOf(t *testing.T, x ast.Expr) (string, bool) {
 	t.Helper()
 	switch x := x.(type) {
@@ -220,7 +207,6 @@ func wordOf(t *testing.T, x ast.Expr) (string, bool) {
 	return "", false
 }
 
-// socket adds the messages that only a connection gets: hello, pong, resync.
 func (c *contract) socket(out map[string]any) {
 	c.t.Helper()
 	c.app.Hub.LastRestoreID = "backup"

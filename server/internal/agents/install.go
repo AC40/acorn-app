@@ -22,12 +22,10 @@ import (
 	"acorn/internal/runtime"
 )
 
-// install is what is on disk for an installed agent
-// (<dataDir>/<id>/install.json).
 type install struct {
 	ID          string            `json:"id"`
 	Version     string            `json:"version"`
-	Type        string            `json:"type"` // npx|binary|uvx
+	Type        string            `json:"type"`
 	Command     string            `json:"command"`
 	Args        []string          `json:"args,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
@@ -55,17 +53,16 @@ func (s *Service) readInstall(id string) (*install, bool) {
 
 func (s *Service) writeInstall(in install) error {
 	b, _ := json.MarshalIndent(in, "", "  ")
-	// In one step: a bot may open a session with this agent right now.
-	path := filepath.Join(s.agentDir(in.ID), manifestName)
+	return writeFileAtomic(filepath.Join(s.agentDir(in.ID), manifestName), b)
+}
+
+func writeFileAtomic(path string, b []byte) error {
 	if err := os.WriteFile(path+".new", b, 0o644); err != nil {
 		return err
 	}
 	return os.Rename(path+".new", path)
 }
 
-// installAgent installs one agent into a folder of its own version, next to
-// the version that is there, and then points the manifest to it. check (may be
-// nil) sees the new version first; when it fails, everything stays as it was.
 func (s *Service) installAgent(ctx context.Context, a registryAgent, check func(context.Context, *install) error) (*install, error) {
 	if err := os.MkdirAll(s.agentDir(a.ID), 0o755); err != nil {
 		return nil, err
@@ -89,8 +86,6 @@ func (s *Service) installAgent(ctx context.Context, a registryAgent, check func(
 	return in, nil
 }
 
-// installFiles puts the agent's files into dir. Preference: npx when npm
-// exists, then a binary for this platform, then uvx.
 func (s *Service) installFiles(ctx context.Context, a registryAgent, dir string) (*install, error) {
 	_, npmErr := exec.LookPath("npm")
 	bin, hasBin := a.binaryFor()
@@ -111,8 +106,6 @@ func run(ctx context.Context, env []string, dir string, name string, args ...str
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = env
 	cmd.Dir = dir
-	// npm starts programs of its own: they end with it, and one that does not
-	// cannot hold up the wait for its output.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
@@ -129,7 +122,6 @@ func run(ctx context.Context, env []string, dir string, name string, args ...str
 	return nil
 }
 
-// splitPackage turns "@scope/name@1.2.3" into ("@scope/name", "1.2.3").
 func splitPackage(spec string) (name, version string) {
 	at := strings.LastIndex(spec, "@")
 	if at > 0 {
@@ -158,7 +150,6 @@ func (s *Service) installNpm(ctx context.Context, a registryAgent, dir string) (
 	return &in, nil
 }
 
-// npmBin finds the executable of an installed npm package.
 func npmBin(prefix, name string) (string, error) {
 	pj := filepath.Join(prefix, "node_modules", filepath.FromSlash(name), "package.json")
 	b, err := os.ReadFile(pj)
@@ -291,8 +282,6 @@ func (s *Service) download(ctx context.Context, url, dst string) (string, error)
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// extract unpacks zip with Go and tar.* with the system tar (gz, bz2, xz,
-// zst). A file that is not an archive is the executable itself.
 func extract(ctx context.Context, archive, dst, command string) error {
 	name := strings.ToLower(archive)
 	switch {

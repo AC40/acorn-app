@@ -26,15 +26,11 @@ from who import Turn, mark
 
 logger = logging.getLogger("acorn-voice")
 
-# About half a minute of speech. Told to be short, the model still lectures now
-# and then (90 s were measured); then it stops after the sentence that crosses
-# this many characters. The user reacts or says "go on".
 LONG = 420
 
 
 def speech_end(said: str) -> int | None:
     """Where a reply that got too long ends; None while it may go on."""
-    # Two letters before the mark: not the dots in "z. B." or "3.5".
     m = re.compile(r"[^\W\d]{2}[.!?…]+[\"”')]*(?=\s)").search(said, LONG) if len(said) > LONG else None
     return m.end() if m else None
 
@@ -154,14 +150,12 @@ class Task:
     started: float = field(default_factory=time.monotonic)
     activity: str = ""
     reply: str = ""
-    state: str = "running"  # running | done | failed | stopped
-    told: bool = False  # the user has heard the outcome
-    accepted: asyncio.Event = field(default_factory=asyncio.Event)  # the server has it: id is known
-    settling: asyncio.Lock = field(default_factory=asyncio.Lock)  # held while it is being stopped
+    state: str = "running"
+    told: bool = False
+    accepted: asyncio.Event = field(default_factory=asyncio.Event)
+    settling: asyncio.Lock = field(default_factory=asyncio.Lock)
     runner: asyncio.Task[None] | None = None
 
-
-# How long stop_task waits for the server to take the work it should stop.
 ACCEPT = 5.0
 
 # Most answers start within 0.6 s, a few take 2 s or more. A model that has
@@ -215,12 +209,11 @@ class Talker(Listener):
         self._last_sound = time.monotonic()
         self._spoke = False
 
-    # The model's output, to know whether it said something before a tool.
     async def llm_node(self, chat_ctx: llm.ChatContext, tools: list[llm.Tool], model_settings: Any) -> AsyncIterable[Any]:
         self._spoke = False
         last = chat_ctx.items[-1] if chat_ctx.items else None
         if last is not None and last.type == "message" and last.role == "user" and not self.talk.may_be_meant(last.text_content or ""):
-            return  # thinking ahead for words that will get no answer
+            return
         if self.who:
             chat_ctx = mark(chat_ctx, self.voices, self.who.turn)
         chat_ctx = self._with_now(self.notes.put_into(chat_ctx, time.time()))
@@ -332,13 +325,11 @@ class Talker(Listener):
             for r in runs:
                 r.cancel()
 
-    # --- the thread ---
-
     def begin(self) -> None:
         super().begin()
         self._log_task = asyncio.create_task(self._write_log())
         self._news_task = asyncio.create_task(self._news())
-        if self.mode == HANDS_FREE:  # among others, do not speak up first
+        if self.mode == HANDS_FREE:
             self.session.generate_reply(instructions=GREETING, tool_choice="none")
 
     def heard(self, role: str, text: str, interrupted: bool) -> None:
@@ -377,12 +368,9 @@ class Talker(Listener):
                 await asyncio.wait_for(self._log_task, 5)
             except Exception:
                 pass
-        # The work itself goes on; its answer will be in the chat.
         for t in self.tasks:
             if t.runner and not t.runner.done():
                 t.runner.cancel()
-
-    # --- tools ---
 
     @function_tool
     async def start_task(self, ctx: RunContext, say: str, task: str, replaces_running: bool = False) -> str | None:
@@ -406,9 +394,9 @@ class Talker(Listener):
         logger.info("task started: %s", task[:200])
         self._show()
         if not spoke and say.strip():
-            self._spoke = True  # two tasks in one answer: one line is enough
+            self._spoke = True
             self.session.say(say.strip())
-        return None  # no second reply: the line was said
+        return None
 
     @function_tool
     async def check_task(self, ctx: RunContext) -> str:
@@ -503,8 +491,6 @@ class Talker(Listener):
             self.session.say(say.strip())
         self.set_mode(mode)
 
-    # --- background work ---
-
     async def _stop_running(self, why: str) -> list[Task]:
         """Stops all work; returns what the server did not stop."""
         running = [t for t in self.tasks if t.state == "running"]
@@ -526,8 +512,11 @@ class Talker(Listener):
         run = [t for t in self.tasks if t.state == "running"]
         self.status.set(activity=(run[-1].activity or "Working on it…") if run else "")
 
+    async def _thread_is_complete(self) -> None:
+        await self._log.join()
+
     async def _run(self, t: Task) -> None:
-        await self._log.join()  # the brain reads the thread: the user's words first
+        await self._thread_is_complete()
         watch = asyncio.create_task(self._reassure(t))
         try:
             async for ev in self.acorn.stream("/tasks", t.text):
@@ -538,13 +527,11 @@ class Talker(Listener):
                 elif kind == "delta":
                     t.reply += text
                 elif kind == "activity":
-                    # What it wrote before a tool is a note to itself; the
-                    # answer is what comes after the last one.
                     t.activity = text
                     t.reply = ""
                     self._show()
                 elif kind == "approval":
-                    t.activity = "Waiting for your OK"  # read out by Asks
+                    t.activity = "Waiting for your OK"
                     self._show()
                 elif kind == "error":
                     t.state, t.reply = "failed", text or "It did not work."
@@ -562,7 +549,7 @@ class Talker(Listener):
             watch.cancel()
             self._show()
         logger.info("task %s after %.1fs", t.state, time.monotonic() - t.started)
-        async with t.settling:  # else a stop on its way could be told as a result
+        async with t.settling:
             pass
         what = "The result is in" if t.state == "done" else "It did not work"
         await self._tell(t, f"{what} for \"{t.text}\"")
@@ -603,11 +590,11 @@ class Talker(Listener):
                 "Say in two to six casual words that you're still at it, without saying what you are doing. No result yet, so claim none.")
 
     async def _say_unasked(self, t: Task, note: str, how: str, outcome: bool = False) -> None:
-        async with self.floor:
+        async with self.only_speaker:
             while True:
                 await quiet(self.session, lambda: gap(self.talk.among_others))
                 if outcome and t.told:
-                    return  # they asked in the meantime and know
+                    return
                 if not outcome and t.state != "running":
                     return
                 if note:
@@ -616,14 +603,13 @@ class Talker(Listener):
                     await self.update_chat_ctx(ctx)
                     note = ""
                 if outcome:
-                    self.talk.open_up()  # "Thursday at nine." "Okay, put it in my calendar."
+                    self.talk.open_up()
                 start = time.monotonic()
                 handle = self.session.generate_reply(instructions=how, tool_choice="none")
                 await handle
                 if not outcome or not handle.interrupted or self.talk.bot_spoke_at > start:
                     t.told = t.told or outcome
                     return
-                # Somebody spoke before its first word: nobody heard it yet.
                 logger.info("the outcome was not heard, once more")
 
     async def note(self, text: str) -> None:

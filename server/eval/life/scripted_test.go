@@ -2,7 +2,6 @@ package life
 
 import "time"
 
-// Notes is what it keeps at a time.
 func (x Scripted) Notes(now time.Time) []string {
 	var out []string
 	for _, f := range x.S.Facts {
@@ -29,7 +28,6 @@ func (x Scripted) Notes(now time.Time) []string {
 	return out
 }
 
-// Record is a whole life of it.
 func (x Scripted) Record() *Record {
 	r := &Record{Set: x.S.Set, Label: x.Kind, Model: "scripted:" + x.Kind}
 	for _, p := range x.S.Parts {

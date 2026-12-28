@@ -12,7 +12,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// reached are the texts of the messages that reached the bot, oldest first.
 func (h *harness) reached(bot domain.Bot) (out []string) {
 	for _, it := range userMessages(h.items(bot.ThreadID)) {
 		out = append(out, domain.Deref(it.Text))
@@ -20,7 +19,6 @@ func (h *harness) reached(bot domain.Bot) (out []string) {
 	return out
 }
 
-// pause turns a channel off, runs f and turns it on again.
 func (h *harness) pause(c channels.Channel, f func()) {
 	h.t.Helper()
 	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"enabled": false}, 200, nil)
@@ -28,7 +26,6 @@ func (h *harness) pause(c channels.Channel, f func()) {
 	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"enabled": true}, 200, nil)
 }
 
-// question asks the user something in the bot's name and returns the card.
 func (h *harness) question(bot domain.Bot, text string) (<-chan approvals.Decision, slackSent) {
 	h.t.Helper()
 	done := make(chan approvals.Decision, 1)
@@ -40,8 +37,6 @@ func (h *harness) question(bot domain.Bot, text string) (<-chan approvals.Decisi
 	return done, h.slackCard()
 }
 
-// The history cannot be read after a break. A message that comes in later
-// does not hide the ones that were missed.
 func TestSlackHistoryThatFailsIsReadLater(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Pal", nil)
@@ -60,8 +55,6 @@ func TestSlackHistoryThatFailsIsReadLater(t *testing.T) {
 	}
 }
 
-// Slack hands the history over in pages, the newest first, and puts previews
-// at the links in it. All of it is what the user wrote.
 func TestSlackCatchesUpWithAllThatWasMissed(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Pal", nil)
@@ -82,7 +75,7 @@ func TestSlackCatchesUpWithAllThatWasMissed(t *testing.T) {
 	})
 	want = append(want, "see https://example.com/a", "said in a thread")
 	waitFor(t, "all of it", func() bool { return len(h.reached(bot)) >= len(want) })
-	got := h.reached(bot) // the engine decides on the order of what comes during a turn
+	got := h.reached(bot)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -95,8 +88,6 @@ func TestSlackCatchesUpWithAllThatWasMissed(t *testing.T) {
 	}
 }
 
-// Slack was told that a press has arrived, so it does not come again. It
-// counts, also when the settings of the channel change just then.
 func TestSlackPressBehindALongMessageCounts(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)
@@ -134,12 +125,10 @@ func TestSlackPressBehindALongMessageCounts(t *testing.T) {
 	<-patched
 }
 
-// The first connection of a channel lasts for hours after the user linked
-// their account on it. What was answered in that time does not come again.
 func TestSlackTakesNothingTwiceAfterALongFirstConnection(t *testing.T) {
 	h := newHarness(t)
 	c := h.linkedSlack(h.createBot("Pal", nil), nil)
-	const many = 210 // more than the messages that a channel remembers one by one
+	const many = 210
 	for i := range many {
 		m := h.slack.event("U1", "tasks", nil)
 		h.slack.frame(map[string]any{"type": "events_api", "envelope_id": fmt.Sprint("many-", i), "payload": map[string]any{"event": m}})
@@ -153,8 +142,6 @@ func TestSlackTakesNothingTwiceAfterALongFirstConnection(t *testing.T) {
 	}
 }
 
-// The user links their account once more. The card is still in the chat, and a
-// reply to it is still most likely the secret.
 func TestSlackSecretStaysOutAfterLinkingAgain(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)
@@ -180,8 +167,6 @@ func TestSlackSecretStaysOutAfterLinkingAgain(t *testing.T) {
 	}
 }
 
-// The vault secret of a channel gets the token of another app. The direct
-// message with the user is not there.
 func TestSlackTokenOfAnotherAppInTheVault(t *testing.T) {
 	h := newHarness(t)
 	c := h.linkedSlack(h.createBot("Pal", nil), nil)
@@ -202,7 +187,6 @@ func TestSlackTokenOfAnotherAppInTheVault(t *testing.T) {
 	})
 }
 
-// cardKept waits until Acorn knows the message of a card.
 func (h *harness) cardKept(card slackSent) {
 	h.t.Helper()
 	waitFor(h.t, "card kept", func() bool {
@@ -216,8 +200,6 @@ func (h *harness) cardKept(card slackSent) {
 	})
 }
 
-// Slack gives each message to one of the connections of an app, so two
-// channels on one app would take each other's messages.
 func TestSlackAppServesOneChannel(t *testing.T) {
 	h := newHarness(t)
 	bot, other := h.createBot("Pal", nil), h.createBot("Other", nil)
@@ -232,7 +214,6 @@ func TestSlackAppServesOneChannel(t *testing.T) {
 	create(secondBotToken, secondAppToken, 201)
 }
 
-// Another program is connected to the same app, again and again.
 func TestSlackSaysThatAnotherProgramUsesTheApp(t *testing.T) {
 	h := newHarness(t)
 	c := h.linkedSlack(h.createBot("Pal", nil), nil)
@@ -250,7 +231,6 @@ func TestSlackSaysThatAnotherProgramUsesTheApp(t *testing.T) {
 	waitFor(t, "all is well", func() bool { return h.channel(c.ID).Status.State == channels.StateConnected })
 }
 
-// The tokens of two apps: each is good, but they do not belong together.
 func TestSlackTokensOfTwoApps(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Pal", nil)
@@ -263,7 +243,6 @@ func TestSlackTokensOfTwoApps(t *testing.T) {
 	})
 }
 
-// Slack takes long to answer one channel. The others go on.
 func TestSlackSlowCardHoldsNobodyElse(t *testing.T) {
 	h := newHarness(t)
 	slow, quick := h.createBot("Slow", nil), h.createBot("Quick", nil)
@@ -294,14 +273,13 @@ func TestSlackSlowCardHoldsNobodyElse(t *testing.T) {
 	waitFor(t, "the answer", func() bool { return len(done) == 1 })
 }
 
-// "Stop" is a command, but in the thread of a question it is the answer.
 func TestSlackStopCanBeAnAnswer(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)
 	h.linkedSlack(bot, map[string]any{"sendApprovals": true})
 	done, card := h.question(bot, "Go on or stop?")
 	h.slack.message("U1", "Stop", map[string]any{"thread_ts": card.TS})
-	h.slack.message("U1", "tasks", nil) // messages are taken in order: this one last
+	h.slack.message("U1", "tasks", nil)
 	waitFor(t, "the message behind", func() bool { return h.said("No background tasks") == 1 })
 	if h.said("Nothing is running.") != 0 {
 		t.Fatal("the answer was taken as a command")
@@ -311,7 +289,6 @@ func TestSlackStopCanBeAnAnswer(t *testing.T) {
 	}
 }
 
-// Files count as an answer, with words or without.
 func TestFilesAnswerAQuestion(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)

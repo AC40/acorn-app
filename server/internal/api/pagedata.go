@@ -22,7 +22,6 @@ func (s *Server) pageDataRoutes() {
 	s.device("POST /api/pages/{id}/actions/{key}/run", s.runPageAction)
 }
 
-// dataError maps the errors of page data to API errors.
 func dataError(err error) error {
 	var c *pages.Conflict
 	var bad *pages.InvalidError
@@ -57,8 +56,6 @@ func dataError(err error) error {
 	return err
 }
 
-// GET /api/pages/{id}/data: the collections of a page (without rows) and
-// its buttons.
 func (s *Server) pageData(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -84,8 +81,6 @@ func (s *Server) pageData(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// GET /api/pages/{id}/data/{name}: a collection with all its rows, or the
-// first ones (?limit=), so that a long table shows something at once.
 func (s *Server) pageCollection(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -106,7 +101,6 @@ func (s *Server) pageCollection(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// change answers a change of a collection with its event.
 func (s *Server) changed(w http.ResponseWriter, ev domain.PageDataEvent, err error) error {
 	if err != nil {
 		return dataError(err)
@@ -172,7 +166,6 @@ func (s *Server) deletePageRows(w http.ResponseWriter, r *http.Request) error {
 	return s.changed(w, ev, err)
 }
 
-// GET /api/pages/{id}/data/{name}/changes?before=&limit=
 func (s *Server) pageDataChanges(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -199,7 +192,6 @@ func (s *Server) pageDataChanges(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// POST /api/pages/{id}/data/{name}/undo {changeId?}
 func (s *Server) undoPageData(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -222,7 +214,6 @@ func (s *Server) undoPageData(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// POST /api/pages/{id}/actions/{key}/run {confirm?}
 func (s *Server) runPageAction(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {

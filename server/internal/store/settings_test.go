@@ -48,7 +48,6 @@ func TestSeveralSettingsAreStoredTogether(t *testing.T) {
 	}
 }
 
-// A restore checks only the sealed settings it knows, so no other can be made.
 func TestSealSettingRefusesAKeyThatARestoreDoesNotCheck(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
@@ -57,5 +56,18 @@ func TestSealSettingRefusesAKeyThatARestoreDoesNotCheck(t *testing.T) {
 	}
 	if v, err := s.Setting(ctx, "new_secret"); err != nil || v != "" {
 		t.Errorf("stored %q %v", v, err)
+	}
+}
+
+func TestASecretSettingIsSealedByEveryWriter(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	if err := s.SetSetting(ctx, "ntfy_token", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := s.Setting(ctx, "ntfy_token"); raw == "" || raw == "secret" {
+		t.Errorf("stored as %q", raw)
+	}
+	if v, err := s.OpenSetting(ctx, "ntfy_token"); v != "secret" || err != nil {
+		t.Errorf("%q %v", v, err)
 	}
 }

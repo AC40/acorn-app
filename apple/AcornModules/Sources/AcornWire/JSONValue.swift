@@ -1,7 +1,5 @@
 import Foundation
 
-/// Any JSON value. Used for free-form protocol fields such as tool input,
-/// item `data`, computer action params and results.
 public enum JSONValue: Codable, Hashable, Sendable {
     case null
     case bool(Bool)
@@ -13,7 +11,6 @@ public enum JSONValue: Codable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.singleValueContainer()
         if c.decodeNil() { self = .null; return }
-        // A wrong guess is slow (the decoder makes an error for it): what is there most comes first.
         if let s = try? c.decode(String.self) { self = .string(s); return }
         if let o = try? c.decode([String: JSONValue].self) { self = .object(o); return }
         if let n = try? c.decode(Double.self) { self = .number(n); return }
@@ -34,8 +31,6 @@ public enum JSONValue: Codable, Hashable, Sendable {
         case .object(let o): try c.encode(o)
         }
     }
-
-    // MARK: Accessors
 
     public subscript(key: String) -> JSONValue? {
         if case .object(let o) = self { return o[key] }

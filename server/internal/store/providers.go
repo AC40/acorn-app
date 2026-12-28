@@ -15,7 +15,6 @@ func scanProvider(row scanner) (p domain.Provider, err error) {
 	return p, rowErr("provider", p.ID, err)
 }
 
-// PutProvider creates or replaces a provider. apiKey nil keeps the stored key.
 func (s *Store) PutProvider(ctx context.Context, p domain.Provider, apiKey *string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO providers (id, name, kind, base_url, enabled, created_at, updated_at)
@@ -40,7 +39,6 @@ func (s *Store) PutProvider(ctx context.Context, p domain.Provider, apiKey *stri
 	})
 }
 
-// KeyHint shows the start and end of an API key, e.g. "sk-…a1b2".
 func KeyHint(k string) string {
 	if len(k) <= 8 {
 		return "…"
@@ -52,17 +50,14 @@ func KeyHint(k string) string {
 	return prefix + "…" + k[len(k)-4:]
 }
 
-// Provider returns one provider.
 func (s *Store) Provider(ctx context.Context, id string) (domain.Provider, error) {
 	return scanProvider(s.db.QueryRowContext(ctx, `SELECT `+providerCols+` FROM providers WHERE id = ?`, id))
 }
 
-// Providers lists stored providers.
 func (s *Store) Providers(ctx context.Context) ([]domain.Provider, error) {
 	return list(ctx, s.db, scanProvider, `SELECT `+providerCols+` FROM providers ORDER BY created_at, id`)
 }
 
-// ProviderKey opens the API key of a provider ("" when none).
 func (s *Store) ProviderKey(ctx context.Context, id string) (string, error) {
 	p, err := s.Provider(ctx, id)
 	if err != nil {
@@ -75,7 +70,6 @@ func (s *Store) ProviderKey(ctx context.Context, id string) (string, error) {
 	return string(b), err
 }
 
-// DeleteProvider removes a provider.
 func (s *Store) DeleteProvider(ctx context.Context, id string) error {
 	return checkAffected(s.db.ExecContext(ctx, `DELETE FROM providers WHERE id = ?`, id))
 }

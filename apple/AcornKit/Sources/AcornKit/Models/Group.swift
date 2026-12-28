@@ -1,9 +1,7 @@
 import Foundation
 
-/// The live state of a group: which member answers now.
 public struct GroupStatus: Codable, Hashable, Sendable {
     public var state: BotState
-    /// The member answering now.
     public var botId: String?
     public var detail: String?
     public var doing: BotDoing?
@@ -19,13 +17,11 @@ public struct GroupStatus: Codable, Hashable, Sendable {
         self.doing = doing
     }
 
-    /// The status in the shape of a bot's, for views made for bots.
     public var botStatus: BotStatus {
         BotStatus(state: state, detail: detail, queueLength: queueLength, currentTurnId: currentTurnId, doing: doing)
     }
 }
 
-/// What a bot and a group have in common in the list of chats.
 public protocol ChatRow {
     var threadId: String { get }
     var updatedAt: Date { get }
@@ -39,7 +35,6 @@ extension ChatRow {
     public var sortDate: Date { lastActivityAt ?? updatedAt }
 }
 
-/// A chat of the user with 2 to 10 bots in one thread. The first member leads.
 public struct BotGroup: Codable, Hashable, Identifiable, Sendable, ChatRow {
     public var id: String
     @Lenient public var name: String
@@ -50,7 +45,6 @@ public struct BotGroup: Codable, Hashable, Identifiable, Sendable, ChatRow {
     public var createdAt: Date
     public var updatedAt: Date
     @Lenient public var unreadCount: Int
-    /// How far the thread was read (an item's `seq`). Nil from an older server.
     public var lastReadSeq: Int?
     public var lastItemPreview: String?
     public var lastActivityAt: Date?
@@ -72,8 +66,6 @@ public struct BotGroup: Codable, Hashable, Identifiable, Sendable, ChatRow {
 
     public static let maxNameLength = 80
 
-    /// The name of a group that got none: "Ana, Ben and Cy", "Ana, Ben, Cy and
-    /// 2 more". Long names of bots leave fewer of them. The server has the same rule.
     public static func defaultName(_ names: [String]) -> String {
         guard let first = names.first else { return "Group" }
         for shown in stride(from: min(names.count, 3), through: 1, by: -1) {
@@ -92,7 +84,6 @@ public struct BotGroup: Codable, Hashable, Identifiable, Sendable, ChatRow {
     public static let defaultMaxAnswers = 3
 }
 
-/// `POST /api/groups` body and `PATCH /api/groups/{id}` (nil fields stay).
 public struct GroupInput: Codable, Hashable, Sendable {
     public var name: String?
     public var memberIds: [String]?
@@ -105,13 +96,11 @@ public struct GroupInput: Codable, Hashable, Sendable {
     }
 }
 
-/// `group.status`.
 public struct GroupStatusEvent: Codable, Hashable, Sendable {
     public var groupId: String
     public var status: GroupStatus
 }
 
-/// One row of the bot list: a bot or a group, sorted together by activity (D35).
 public enum ChatEntry: Hashable, Identifiable, Sendable {
     case bot(Bot)
     case group(BotGroup)
@@ -139,9 +128,6 @@ public enum ChatEntry: Hashable, Identifiable, Sendable {
 }
 
 extension AcornStore {
-    /// A bot-shaped stand-in for a group, for the views made for a bot's
-    /// thread: the group's id, name, thread and status, and the lead's face.
-    /// Never sent to the server.
     public func standIn(for group: BotGroup) -> Bot {
         let lead = bot(group.memberIds.first)
         let count = group.memberIds.count

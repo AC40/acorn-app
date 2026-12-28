@@ -5,9 +5,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// A server of version 0.3.0, the last public one before this app. The file
-/// has its routes and what a real one answered: two bots, a group, one answer.
-/// Every other address gets the words it has for an address it does not know.
 nonisolated final class Server030: HTTPTransport, @unchecked Sendable {
     private struct Recording: Decodable {
         struct Answer: Decodable { var status: Int; var body: JSONValue }
@@ -18,7 +15,6 @@ nonisolated final class Server030: HTTPTransport, @unchecked Sendable {
     private let recording: Recording
     private let lock = NSLock()
     private var missed: [String] = []
-    /// What the app asked for in vain, once each.
     var unknown: Set<String> { lock.withLock { Set(missed) } }
 
     init() throws {
@@ -43,7 +39,6 @@ nonisolated final class Server030: HTTPTransport, @unchecked Sendable {
             lock.withLock { missed.append(call) }
             return answer(404, #"{"error":{"code":"not_found","message":"There is no such API endpoint.","hint":"Update the app or the server so both speak the same protocol."}}"#)
         }
-        // Known addresses that take a new meaning today.
         if call == "GET /api/channels/slack-manifest" { return answer(404, #"{"error":{"code":"not_found","message":"This channel does not exist.","hint":"Reload the list of channels."}}"#) }
         if call == "GET /api/files/search", url.query()?.contains("root=all") == true {
             return answer(400, #"{"error":{"code":"invalid_input","message":"Root must be \"shared\" or \"bot:<id>\".","hint":"Check the fields and try again."}}"#)
@@ -71,7 +66,6 @@ struct OlderServerTests {
         #expect(store.hasLoaded && Set(store.bots.map(\.name)) == ["Pip", "Fern"] && store.groups.map(\.name) == ["House"])
         #expect(store.serverInfo?.version == "0.3.0" && !store.brains.agents.isEmpty)
 
-        // The connection comes: this server names no rights, and has no list of addresses.
         let hello = #"{"deviceId":"\#(store.deviceId)","serverTime":"2026-12-26T00:36:20Z","eventSeq":9,"bootId":"b"}"#
         store.apply(.hello(try AcornJSON.decoder.decode(HelloEvent.self, from: Data(hello.utf8))))
         await store.refreshAddresses()
@@ -88,7 +82,6 @@ struct OlderServerTests {
         #expect(app.currentChat?.id == pip.id)
     }
 
-    /// Everything that came after 0.3.0 says the same, whatever part of the app asks.
     @Test func whatItDoesNotHaveIsOneError() async throws {
         let (store, server) = try await start()
         let api = store.api, bot = try #require(store.bot("pip")).id
@@ -127,17 +120,14 @@ struct OlderServerTests {
             await #expect(throws: AcornError.olderServer, "\(name)") { try await ask() }
         }
         #expect(!server.unknown.isEmpty)
-        // What it can do goes on: a code for a device that may do everything.
         #expect(try await api.createPairingCode(rights: .all).code == "312691")
     }
 }
 
 #if os(macOS)
-/// The pages of the app with that server, read as VoiceOver reads them.
 @MainActor
 @Suite("Pictures with server 0.3.0", .serialized, .pictures)
 struct OlderServerPictures {
-    /// A page, and whether something on it needs what the server does not have.
     struct Page {
         var name: String
         var isOlder: Bool
@@ -185,7 +175,6 @@ struct OlderServerPictures {
         func isLoading() -> Bool { VoiceOverTree.elements(of: window).contains { $0.label == "Loading" || $0.role == NSAccessibility.Role.busyIndicator.rawValue || $0.role == NSAccessibility.Role.progressIndicator.rawValue } }
         _ = words()
         await Snapshot.spin(1)
-        // Nothing turns forever.
         try await until("\(page.name) has loaded") { !isLoading() }
         let shown = words()
         let out = try Snapshot.output("server-0.3.0")
@@ -197,7 +186,6 @@ struct OlderServerPictures {
         #expect(shown.count >= 3, "\(page.name): \(shown)")
         let says = store.lastError == .olderServer || shown.contains { $0.contains(AcornError.olderServer.message) }
         #expect(says == page.isOlder, "\(page.name): \(shown)")
-        // No other fault hides beside it.
         #expect(store.lastError == nil || store.lastError == .olderServer, "\(page.name): \(store.lastError?.message ?? "")")
         #expect(!shown.contains { $0.contains("Not recorded") }, "\(page.name): \(shown)")
     }

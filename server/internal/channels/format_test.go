@@ -38,7 +38,7 @@ func TestSplitForTelegram(t *testing.T) {
 		b.WriteString("line of code number something something\n")
 	}
 	b.WriteString("```\n\nAfter the code.\n\n")
-	b.WriteString(strings.Repeat("word ", 2000)) // one very long line
+	b.WriteString(strings.Repeat("word ", 2000))
 	parts := splitForTelegram(b.String())
 	if len(parts) < 5 {
 		t.Fatalf("%d parts", len(parts))
@@ -65,7 +65,6 @@ func TestSplitForTelegram(t *testing.T) {
 	if p := splitForTelegram("short"); len(p) != 1 || p[0].html != "short" {
 		t.Fatalf("short: %+v", p)
 	}
-	// "<" grows when it is escaped, 😀 counts twice.
 	for _, sign := range []string{"<", "😀", "\""} {
 		kept := 0
 		for _, p := range splitForTelegram(strings.Repeat(sign, 3500)) {
@@ -78,7 +77,6 @@ func TestSplitForTelegram(t *testing.T) {
 			t.Fatalf("%d of 3500 %s kept", kept, sign)
 		}
 	}
-	// A line of code between backticks is not the start of a block.
 	for _, p := range splitForTelegram("```ls -la```\n" + strings.Repeat("word ", 1500)) {
 		if strings.Contains(p.html, "<pre>") {
 			t.Fatalf("text became code: %q", p.html[:60])

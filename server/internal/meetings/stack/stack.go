@@ -1,7 +1,3 @@
-// Package stack runs Acorn's own Attendee, the program that joins calls, as
-// containers on this computer. It writes the files, builds the image, starts
-// and stops the containers. The rest of Acorn only needs the address and the
-// key it leaves in connection.json.
 package stack
 
 import (
@@ -30,7 +26,6 @@ import (
 	"time"
 )
 
-// Version is the Attendee release this Acorn is tested with.
 const Version = "1.115.3"
 
 const (
@@ -38,48 +33,33 @@ const (
 	source = "https://github.com/attendee-labs/attendee.git#v" + Version
 )
 
-// Folder is the stack's folder in the data folder. Backups leave it out: it
-// belongs to this computer, and "acorn meetings setup" makes it again.
 const Folder = "joiner"
+
+const CallbackPath = "/api/internal/meetings/transcribe"
 
 //go:embed files
 var files embed.FS
 
-// Options say how the stack is made.
 type Options struct {
-	// Dir is where the files go (<data>/joiner).
-	Dir string
-	// Project names the containers; each Acorn on a computer has its own.
-	Project string
-	// AcornPort is where the server listens; the containers reach it there
-	// to have speech written down.
+	Dir       string
+	Project   string
 	AcornPort int
-	// Seats is how many calls can be joined at the same time (0 = as before,
-	// or 2).
-	Seats int
+	Seats     int
 }
 
-// Connection is how Acorn reaches the stack.
 type Connection struct {
-	URL string `json:"url"`
-	Key string `json:"key"`
-	// Storage is the address of the recordings as Attendee writes it into
-	// links ("storage:9000"), and StorageAddr where it is for this computer.
+	URL         string `json:"url"`
+	Key         string `json:"key"`
 	Storage     string `json:"storage"`
 	StorageAddr string `json:"storageAddr"`
-	// CallbackKey is what the containers show when they ask Acorn to write
-	// speech down.
 	CallbackKey string `json:"callbackKey"`
 	Project     string `json:"project"`
 	Seats       int    `json:"seats"`
 	Version     string `json:"version"`
 	Ready       bool   `json:"ready"`
-	// Files says which files of Acorn the stack was made with (see Files).
-	Files string `json:"files,omitempty"`
+	Files       string `json:"files,omitempty"`
 }
 
-// Files is a mark of the files in this program. A stack with another mark was
-// made by another version of Acorn.
 var Files = sync.OnceValue(func() string {
 	print := sha256.New()
 	entries, _ := files.ReadDir("files")
@@ -92,7 +72,6 @@ var Files = sync.OnceValue(func() string {
 
 const connectionFile = "connection.json"
 
-// Load reads the connection. os.ErrNotExist: there is no own stack.
 func Load(dir string) (Connection, error) {
 	var c Connection
 	raw, err := os.ReadFile(filepath.Join(dir, connectionFile))
@@ -115,14 +94,10 @@ func writePrivate(path string, raw []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// ErrNoDocker: this user cannot use Docker here.
 var ErrNoDocker = errors.New("Docker is not installed, or this user may not use it")
 
-// Docker is a way to call Docker.
 type Docker struct{ prefix []string }
 
-// FindDocker returns a way that works without a question. With ask, sudo may
-// ask for the password in the terminal.
 func FindDocker(ctx context.Context, ask bool) (*Docker, error) {
 	ways := [][]string{{"docker"}, {"sudo", "-n", "docker"}}
 	if ask {
@@ -157,7 +132,6 @@ func (d *Docker) command(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, d.prefix[0], append(d.prefix[1:len(d.prefix):len(d.prefix)], args...)...)
 }
 
-// run runs a command and passes its lines on. The error holds the last lines.
 func (d *Docker) run(ctx context.Context, line func(string), args ...string) error {
 	cmd := d.command(ctx, args...)
 	r, w := io.Pipe()
@@ -194,10 +168,8 @@ func (d *Docker) run(ctx context.Context, line func(string), args ...string) err
 	return nil
 }
 
-// Progress tells how far a setup is: a step in words and 0 to 1.
 type Progress func(step string, fraction float64)
 
-// Supported says in words why this computer cannot run the stack ("" = it can).
 func Supported() string {
 	if runtime.GOOS != "linux" {
 		return "Acorn can run the program that joins calls only on a Linux server. Connect an Attendee that runs elsewhere."
@@ -211,7 +183,6 @@ func Supported() string {
 	return ""
 }
 
-// Install makes or updates the stack and waits until it answers.
 func Install(ctx context.Context, d *Docker, o Options, report Progress) (Connection, error) {
 	if report == nil {
 		report = func(string, float64) {}
@@ -265,8 +236,6 @@ func Install(ctx context.Context, d *Docker, o Options, report Progress) (Connec
 	return c, nil
 }
 
-// freeName is the usual name of the stack, or another one when a second Acorn
-// on this computer has it: two must not take each other's containers.
 func (d *Docker) freeName(ctx context.Context, dir string) string {
 	const name = "acorn-joiner"
 	out, err := d.command(ctx, "ps", "-a", "--filter", "label=com.docker.compose.project="+name, "--format", `{{.Label "com.docker.compose.project.working_dir"}}`).Output()
@@ -284,12 +253,10 @@ func (o Options) compose(args ...string) []string {
 	return append([]string{"compose", "--project-directory", o.Dir, "--env-file", filepath.Join(o.Dir, "compose.env"), "-f", filepath.Join(o.Dir, "compose.yaml")}, args...)
 }
 
-// Stop ends the containers. With data, the stack's volumes and files go too.
-// The recordings that Acorn has fetched are not in there.
 func Stop(ctx context.Context, d *Docker, dir string, data bool) error {
 	o := Options{Dir: dir}
 	if _, err := os.Stat(filepath.Join(dir, "compose.yaml")); errors.Is(err, os.ErrNotExist) {
-		if data { // a setup that broke off early
+		if data {
 			return os.RemoveAll(dir)
 		}
 		return nil
@@ -307,7 +274,6 @@ func Stop(ctx context.Context, d *Docker, dir string, data bool) error {
 	return nil
 }
 
-// write makes the files of the stack. Keys and ports that exist stay.
 func write(o Options) (Connection, error) {
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return Connection{}, err
@@ -318,7 +284,7 @@ func write(o Options) (Connection, error) {
 	}
 	env, err := readEnv(filepath.Join(o.Dir, "joiner.env"))
 	if err != nil {
-		return old, err // with new keys the database would be lost
+		return old, err
 	}
 	keep := func(name string, make func() string) string {
 		if v := env[name]; v != "" {
@@ -386,7 +352,7 @@ func write(o Options) (Connection, error) {
 		{"ENABLE_WAITING_ROOM_STATE_FOR_WEB_BOTS", "true"},
 		{"PREJOIN_LEAVE_OR_MEETING_END_IS_FATAL_ERROR", "true"},
 		{"MASK_TRANSCRIPT_IN_LOGS", "true"},
-		{"CUSTOM_ASYNC_TRANSCRIPTION_URL", "http://host.docker.internal:" + strconv.Itoa(acornPort) + "/api/internal/meetings/transcribe"},
+		{"CUSTOM_ASYNC_TRANSCRIPTION_URL", "http://host.docker.internal:" + strconv.Itoa(acornPort) + CallbackPath},
 		{"CUSTOM_ASYNC_TRANSCRIPTION_TIMEOUT", "180"},
 		{"PYTHONUNBUFFERED", "1"},
 	}
@@ -449,7 +415,6 @@ func waitReady(ctx context.Context, c Connection, limit time.Duration) error {
 	}
 }
 
-// readEnv reads the settings of an earlier setup, none when there was none.
 func readEnv(path string) (map[string]string, error) {
 	out := map[string]string{}
 	raw, err := os.ReadFile(path)

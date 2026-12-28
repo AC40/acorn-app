@@ -1,9 +1,5 @@
 import SwiftUI
 
-// Parts for things that come from somebody else: a skill, a bot, the notes of
-// another assistant. The user looks at them before anything is saved.
-
-/// A line the user should read before saying yes.
 struct CautionNote: View {
     var text: String
     var symbol = "exclamationmark.triangle.fill"
@@ -20,7 +16,6 @@ struct CautionNote: View {
     }
 }
 
-/// Over a page while a file is held above it.
 struct ImportDropHint: View {
     var symbol: String
     var text: String

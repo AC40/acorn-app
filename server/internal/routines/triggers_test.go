@@ -53,7 +53,7 @@ func newFixture(t *testing.T) *fixture {
 	bus := events.NewBus(256)
 	f := &fixture{st: st, enq: &fakeEnq{}, env: &fakeEnv{home: t.TempDir()}, clock: mustTime("2026-12-17T10:20:00Z")}
 	f.svc = New(Deps{Store: st, Bus: bus, Notify: notify.New(st, bus), Engine: f.enq, Env: f.env, PublicURL: "http://acorn.test:7777/",
-		Apps:   struct{ EventSource }{}, // newWorld has some
+		Apps:   struct{ EventSource }{},
 		Sender: func(context.Context, string, domain.EventConfig, appevents.Event) string { return "" }})
 	f.svc.now = func() time.Time { f.mu.Lock(); defer f.mu.Unlock(); return f.clock }
 	now := domain.Now()
@@ -81,7 +81,7 @@ type fakeEnv struct {
 	err    error
 	calls  int
 	tool   string
-	web    func(botID string, base *http.Client) *http.Client // nil: the bot may open every website
+	web    func(botID string, base *http.Client) *http.Client
 }
 
 func (e *fakeEnv) RunCommand(ctx context.Context, botID, command string) (string, error) {
@@ -114,7 +114,6 @@ func (e *fakeEnv) set(out string, err error) {
 	e.output, e.err = out, err
 }
 
-// stuckEnv runs commands that end only when their context does.
 type stuckEnv struct {
 	fakeEnv
 	started, ended chan struct{}
@@ -133,7 +132,6 @@ func TestCheckSoonEndsWithTheScheduler(t *testing.T) {
 	env := &stuckEnv{started: make(chan struct{}), ended: make(chan struct{})}
 	f.svc.env = env
 	r := f.create(t, watchTrigger(domain.WatchSource{Kind: domain.WatchCommand, Command: "sleep"}))
-	// Off, or the scheduler starts the first check by itself.
 	if _, err := f.svc.Update(context.Background(), r.ID, domain.RoutinePatch{Enabled: domain.Ptr(false)}); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +185,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 		t.Fatalf("secrets %q %q %v", key, signing, err)
 	}
 
-	// No key, wrong key: refused.
 	if _, err := f.svc.Webhook(ctx, wh.ID, hookReq(`{}`, nil)); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("no key: %v", err)
 	}
@@ -198,8 +195,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 		t.Fatalf("unknown trigger: %v", err)
 	}
 
-	// Bearer works; the body goes to the run pretty-printed, with the
-	// headers that matter and without the key.
 	run, err := f.svc.Webhook(ctx, wh.ID, hookReq(`{"action":"opened","number":7}`, map[string]string{
 		"Authorization": "Bearer " + key, "Content-Type": "application/json", "X-GitHub-Event": "pull_request",
 		"X-Hub-Signature-256": "sha256=abc", "Cookie": "a=b", "User-Agent": "GitHub-Hookshot/1"}))
@@ -222,7 +217,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 		t.Errorf("detail %q", d)
 	}
 
-	// X-Acorn-Key works; a long text body is cut.
 	long := strings.Repeat("x", 40<<10)
 	if _, err := f.svc.Webhook(ctx, wh.ID, hookReq(long, map[string]string{"X-Acorn-Key": key})); err != nil {
 		t.Fatal(err)
@@ -231,7 +225,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 		t.Fatalf("long body not cut (%d bytes)", len(c))
 	}
 
-	// The rate limit: 30 calls a minute per routine, then 429.
 	for i := 0; i < WebhookRate-2; i++ {
 		if _, err := f.svc.Webhook(ctx, wh.ID, hookReq("ping", map[string]string{"X-Acorn-Key": key})); err != nil {
 			t.Fatalf("call %d: %v", i, err)
@@ -247,7 +240,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 		t.Fatalf("after the window: %v", err)
 	}
 
-	// A new key replaces the old one.
 	nk, err := f.svc.NewWebhookKey(ctx, r.ID, wh.ID)
 	if err != nil || nk == key {
 		t.Fatal(err)
@@ -256,7 +248,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 		t.Fatalf("old key still works: %v", err)
 	}
 
-	// Routine off: refused, and the history says why.
 	off := false
 	if _, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Enabled: &off}); err != nil {
 		t.Fatal(err)
@@ -271,7 +262,6 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 	}
 }
 
-// sign makes the signature header of the Standard Webhooks specification.
 func sign(secret, id string, at time.Time, body string) string {
 	key, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
 	mac := hmac.New(sha256.New, key)
@@ -302,12 +292,10 @@ func TestWebhookSignature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("signed call: %v", err)
 	}
-	// A retry of the same delivery does not start a second run.
 	again, err := f.svc.Webhook(ctx, id, hookReq(body, signed("msg_1", now, body)))
 	if err != nil || again.ID != run.ID || f.enq.count() != 1 {
 		t.Fatalf("retry: %v %s %s %d", err, again.ID, run.ID, f.enq.count())
 	}
-	// Changed body, old timestamp: refused.
 	if _, err := f.svc.Webhook(ctx, id, hookReq(`{"type":"x"}`, signed("msg_2", now, body))); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("tampered: %v", err)
 	}
@@ -316,7 +304,6 @@ func TestWebhookSignature(t *testing.T) {
 	}
 }
 
-// A sender repeats a call that takes long. Both are one delivery and one run.
 func TestTheSameDeliveryTwiceAtOnceIsOneRun(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
@@ -364,7 +351,6 @@ func TestCheckRefusesWhatCreateRefuses(t *testing.T) {
 	}
 }
 
-// page serves what body holds; status 0 means 200.
 type page struct {
 	mu     sync.Mutex
 	body   string
@@ -419,7 +405,6 @@ func TestWatchURLBaselineChangeAndPause(t *testing.T) {
 		t.Fatal("a 1-minute watch was accepted")
 	}
 
-	// First check: baseline, no run.
 	if err := f.svc.CheckNow(ctx, r.ID, w.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -430,13 +415,11 @@ func TestWatchURLBaselineChangeAndPause(t *testing.T) {
 	if b, _ := f.st.TriggerBaseline(ctx, w.ID); b != "Price: 10 EUR" {
 		t.Fatalf("baseline text %q", b)
 	}
-	// Only the menu changed: outside the selector, no run.
 	pg.set(strings.Replace(pg.body, "Menu", "Menu 2", 1), 0)
 	_ = f.svc.CheckNow(ctx, r.ID, w.ID)
 	if f.enq.count() != 0 {
 		t.Fatal("a change outside the selector started a run")
 	}
-	// The price changed: one run with the diff.
 	pg.set(strings.Replace(pg.body, "10 EUR", "8 EUR", 1), 0)
 	_ = f.svc.CheckNow(ctx, r.ID, w.ID)
 	if f.enq.count() != 1 {
@@ -448,7 +431,6 @@ func TestWatchURLBaselineChangeAndPause(t *testing.T) {
 		t.Fatalf("run %+v\n%s", run, run.Context)
 	}
 
-	// Failures: the error is shown; after 5 in a row the watch pauses itself.
 	pg.set("gone", 500)
 	for i := 1; i <= MaxWatchFailures; i++ {
 		_ = f.svc.CheckNow(ctx, r.ID, w.ID)
@@ -466,7 +448,6 @@ func TestWatchURLBaselineChangeAndPause(t *testing.T) {
 	if len(ns) == 0 || !strings.Contains(ns[0].Title, "watch paused") {
 		t.Fatalf("no notification about the pause: %+v", ns)
 	}
-	// Resume: failures start over, a check is due now.
 	tr.Paused = false
 	got, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Triggers: &[]domain.Trigger{tr}})
 	if err != nil {
@@ -488,13 +469,11 @@ func TestWatchNoChangeNoteAndScheduler(t *testing.T) {
 	if w.HumanText != "When the output of “df -h /” changes" {
 		t.Fatalf("%q", w.HumanText)
 	}
-	// The scheduler starts the first check at once (it runs in the background).
 	f.svc.tick(ctx)
 	f.svc.checks.Wait()
 	if !f.get(t, r.ID).Triggers[0].State.HasBaseline {
 		t.Fatal("no first check")
 	}
-	// Not due again yet.
 	f.svc.tick(ctx)
 	f.svc.checks.Wait()
 	if f.env.calls != 1 {
@@ -516,7 +495,6 @@ func TestWatchNoChangeNoteAndScheduler(t *testing.T) {
 	if c := f.enq.last().Context; !strings.Contains(c, "+ disk 95%") {
 		t.Fatal(c)
 	}
-	// A failing command shows its error.
 	f.env.set("", errors.New("the command ended with exit code 2: no such disk"))
 	_ = f.svc.CheckNow(ctx, r.ID, w.ID)
 	g, _ := f.svc.Get(ctx, r.ID)
@@ -559,25 +537,21 @@ func TestWatchFileAndMCPSources(t *testing.T) {
 	if b, _ := f.st.TriggerBaseline(ctx, mcp.ID); !strings.Contains(b, "\"issues\": [") || f.env.tool != `c1/list_issues {"state":"open"}` {
 		t.Fatalf("mcp baseline %q, call %q", b, f.env.tool)
 	}
-	// A line that does not contain the filter text changes: no run.
 	_ = os.WriteFile(filepath.Join(notes, "todo.md"), []byte("- buy bread\n- call Ann\n"), 0o644)
 	_ = f.svc.CheckNow(ctx, r.ID, file.ID)
 	if f.enq.count() != 0 {
 		t.Fatal("filtered change started a run")
 	}
-	// A new file in the folder: a run.
 	_ = os.WriteFile(filepath.Join(notes, "new.md"), []byte("x"), 0o644)
 	_ = f.svc.CheckNow(ctx, r.ID, dir.ID)
 	if f.enq.count() != 1 || !strings.Contains(f.enq.last().Context, "+ new.md") {
 		t.Fatalf("folder change: %d", f.enq.count())
 	}
-	// The tool's answer changed: a run.
 	f.env.set(`{"issues":[{"n":1},{"n":2}]}`, nil)
 	_ = f.svc.CheckNow(ctx, r.ID, mcp.ID)
 	if f.enq.count() != 2 {
 		t.Fatalf("mcp change: %d", f.enq.count())
 	}
-	// A symlink out of the home folder is refused.
 	_ = os.Symlink("/etc", filepath.Join(f.env.home, "etc"))
 	etc := f.create(t, watchTrigger(domain.WatchSource{Kind: domain.WatchFile, Path: "etc"}))
 	_ = f.svc.CheckNow(ctx, etc.ID, etc.Triggers[0].ID)
@@ -596,7 +570,6 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	key, _, _ := f.svc.WebhookSecrets(ctx, r.ID, r.Triggers[1].ID)
-	// A changed schedule keeps the ids of the triggers and the key of the webhook.
 	hourly := domain.Schedule{Type: domain.ScheduleCron, Cron: "0 * * * *"}
 	list := slices.Clone(r.Triggers)
 	list[0].Schedule = &hourly
@@ -607,21 +580,18 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 	if k, _, _ := f.svc.WebhookSecrets(ctx, r.ID, r.Triggers[1].ID); k != key {
 		t.Fatal("the webhook key changed on an edit")
 	}
-	// Run history: newest first; a schedule run is skipped while the last
-	// one waits for the bot.
-	f.advance(40*time.Minute + time.Second) // 11:00:01
+	f.advance(40*time.Minute + time.Second)
 	f.svc.tick(ctx)
 	if f.enq.count() != 1 {
 		t.Fatalf("runs %d", f.enq.count())
 	}
 	first := f.enq.last()
-	// Pretend the bot has not started it: its item is queued.
 	it := domain.Item{ID: domain.NewID(), ThreadID: f.bot.ThreadID, Kind: domain.KindRoutineRun, Status: domain.ItemQueued,
 		Author: domain.Author{Type: "routine"}, CreatedAt: domain.Now(), UpdatedAt: domain.Now()}
 	if err := f.st.CreateItem(ctx, &it); err != nil {
 		t.Fatal(err)
 	}
-	f.svc.SetRunItem(ctx, first.ID, it.ID)
+	f.svc.SetRunItemLocked(ctx, first.ID, it.ID)
 	f.advance(time.Hour)
 	f.svc.tick(ctx)
 	runs, _ := f.svc.Runs(ctx, r.ID)
@@ -632,7 +602,6 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 		t.Fatal("not marked running")
 	}
 
-	// Stop: the engine does not know the run, so it ends here.
 	stopped, err := f.svc.StopRun(ctx, r.ID, first.ID)
 	if err != nil || stopped.Status != domain.RunError || domain.Deref(stopped.Reason) != "Stopped." {
 		t.Fatalf("stop %+v %v", stopped, err)
@@ -643,7 +612,6 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 	if ns, _ := f.st.Notifications(ctx, 10); len(ns) != 0 {
 		t.Fatalf("a stopped run sent a notification: %+v", ns)
 	}
-	// With an engine that knows the run, the engine ends it.
 	f.enq.known = true
 	run, _ := f.svc.RunNow(ctx, r.ID)
 	if run.Trigger != domain.TriggerManual {
@@ -654,7 +622,6 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 	}
 	f.svc.FinishRun(ctx, run.ID, RunResult{Cancelled: true})
 
-	// Only the last 50 runs are kept.
 	for i := 0; i < 60; i++ {
 		f.advance(time.Second)
 		x, _ := f.svc.RunNow(ctx, r.ID)
@@ -671,8 +638,6 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 	}
 }
 
-// A change far behind in a long file starts a run, and the filter looks at
-// all of it.
 func TestWatchLongFile(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -698,7 +663,6 @@ func TestWatchLongFile(t *testing.T) {
 	if n := f.enq.count(); n != 0 {
 		t.Fatalf("%d runs without a change", n)
 	}
-	// What the version before kept is no change.
 	b, _ := f.st.TriggerBaseline(ctx, r.Triggers[0].ID)
 	old, _, _ := strings.Cut(b, "\n(The text goes on.")
 	_ = f.st.SetTriggerBaseline(ctx, r.Triggers[0].ID, old)
@@ -713,7 +677,6 @@ func TestWatchLongFile(t *testing.T) {
 	}
 }
 
-// A watched page keeps to the websites of its bot.
 func TestWatchURLUsesTheClientOfTheBot(t *testing.T) {
 	f := newFixture(t)
 	pg := &page{}

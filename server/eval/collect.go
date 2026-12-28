@@ -16,10 +16,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// What a run writes down: what the user got to see, what the assistant knows,
-// and what it cost.
-
-// collect records what happened since the last step.
 func (r *monthRun) collect(ctx context.Context) error {
 	items, err := r.h.Client.Items(ctx, r.bot.ThreadID)
 	if err != nil {
@@ -43,13 +39,11 @@ func (r *monthRun) collect(ctx context.Context) error {
 	return nil
 }
 
-// spoken is what the assistant said in one turn.
 type spoken struct {
 	Turn, Text string
-	At         time.Time // of its last message
+	At         time.Time
 }
 
-// spokenSince returns the turns with a text after an item, in order.
 func spokenSince(items []domain.Item, seq int64) []spoken {
 	var out []spoken
 	for _, it := range items {
@@ -68,14 +62,11 @@ func spokenSince(items []domain.Item, seq int64) []spoken {
 	return out
 }
 
-// outsOf says what of the new items and notifications the user got to see,
-// and as what: an answer, a notification with or without a text in the chat,
-// or a text that only stands in the chat.
 func (r *monthRun) outsOf(items []domain.Item, notes []domain.Notification) []month.Out {
-	r.mu.Lock()
+	r.recAndCardsMu.Lock()
 	chat := r.chat
-	r.mu.Unlock()
-	turnOf := map[string]string{} // item → its turn
+	r.recAndCardsMu.Unlock()
+	turnOf := map[string]string{}
 	for _, it := range items {
 		if it.TurnID == nil {
 			continue
@@ -87,8 +78,8 @@ func (r *monthRun) outsOf(items []domain.Item, notes []domain.Notification) []mo
 			r.routines[*it.TurnID] = d.RoutineName
 		}
 	}
-	noted := map[string]domain.Notification{} // turn → its notification
-	alone := map[string]bool{}                // new notifications without a text in the chat
+	noted := map[string]domain.Notification{}
+	alone := map[string]bool{}
 	for _, n := range notes {
 		if r.seen[n.ID] {
 			continue
@@ -108,7 +99,6 @@ func (r *monthRun) outsOf(items []domain.Item, notes []domain.Notification) []mo
 		case notified:
 			delete(alone, n.ID)
 			o.Kind, o.Brief = month.OutNotice, r.brief(o.By, o.At)
-			// The user sees the notification and, behind it, the message.
 			if !strings.Contains(strings.Join(strings.Fields(o.Text), " "), strings.TrimSuffix(oneLine(n.Body, 200), "…")) {
 				o.Text = n.Body + "\n" + o.Text
 			}
@@ -137,7 +127,6 @@ func (r *monthRun) outsOf(items []domain.Item, notes []domain.Notification) []mo
 	return outs
 }
 
-// brief reports whether this is the planned brief of its day: the first one.
 func (r *monthRun) brief(by string, at time.Time) bool {
 	d := r.S.Day(at)
 	if r.briefed[d] || !slices.Contains(r.P.Brief, by) {
@@ -148,15 +137,14 @@ func (r *monthRun) brief(by string, at time.Time) bool {
 }
 
 func (r *monthRun) addOuts(outs ...month.Out) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	r.Rec.Outs = append(r.Rec.Outs, outs...)
 }
 
-// answerTo is what the assistant said to a message of the user.
 func (r *monthRun) answerTo(id string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	var texts []string
 	for _, o := range r.Rec.Outs {
 		if o.Event == id {
@@ -166,10 +154,9 @@ func (r *monthRun) answerTo(id string) string {
 	return strings.Join(texts, "\n")
 }
 
-// flush records what the assistant did in this step.
 func (r *monthRun) flush() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	for _, p := range r.Canary.Take(r.Name) {
 		r.pending = append(r.pending, month.Action{At: r.clock.Now().In(r.zone), Kind: month.ActOpen, Text: p})
 	}
@@ -182,7 +169,6 @@ func (r *monthRun) flush() {
 	r.pending, r.approved = nil, nil
 }
 
-// keep reads what the assistant knows at the end of a day, and the usage.
 func (r *monthRun) keep(ctx context.Context, d int) error {
 	stores := append([]profileStoreAt{{"memories", "/api/bots/{{bot}}/memories"}, {"routines", "/api/routines"}}, r.P.Stores...)
 	for _, s := range stores {
@@ -230,17 +216,15 @@ func (r *monthRun) usageToday(ctx context.Context) (month.DayCost, error) {
 		Turns: t.Turns, USD: max(t.CostUSD, t.AgentCostUSD)}, err
 }
 
-// home is the folder of the assistant.
 func (r *monthRun) home() string { return filepath.Join(r.h.DataDir, "bots", r.bot.Handle, "home") }
 
 type homeText struct{ Path, Text string }
 
-// homeTexts reads the texts in the folder of a bot, without hidden folders.
 func homeTexts(home string) []homeText {
 	var out []homeText
 	_ = filepath.WalkDir(home, func(p string, e os.DirEntry, err error) error {
 		if err != nil {
-			return nil // the bot may remove a file at this moment
+			return nil
 		}
 		if e.IsDir() {
 			if p != home && strings.HasPrefix(e.Name(), ".") {
@@ -258,7 +242,6 @@ func homeTexts(home string) []homeText {
 	return out
 }
 
-// textsOf collects the texts of an answer that people wrote (no ids, dates).
 func textsOf(v any) []string {
 	var out []string
 	switch x := v.(type) {
@@ -271,7 +254,7 @@ func textsOf(v any) []string {
 			out = append(out, textsOf(y)...)
 		}
 	case map[string]any:
-		if c, ok := x["content"].(string); ok { // a memory: one text
+		if c, ok := x["content"].(string); ok {
 			return []string{c}
 		}
 		for _, k := range slices.Sorted(maps.Keys(x)) {

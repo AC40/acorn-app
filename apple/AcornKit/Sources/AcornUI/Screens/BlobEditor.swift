@@ -5,14 +5,10 @@ import UniformTypeIdentifiers
 import PhotosUI
 #endif
 
-/// Pick a bot's avatar: its shape and its colors, a shape of your own, or a picture. The large one is alive: it
-/// looks at the pointer, its tiles can be pulled out, and a tap makes them hop.
 public struct BlobEditor: View {
     @Binding var avatar: Avatar
     var size: CGFloat
-    /// Who draws a shape of the user's own; nil: nobody can yet.
     var maker: APIClient.ShapeMaker?
-    /// The own shape or picture, also after the user looked at another shape.
     @State private var kept: Avatar?
     @State private var drawing = false
     @State private var picking = false
@@ -113,7 +109,6 @@ public struct BlobEditor: View {
         avatar.picture = nil
     }
 
-    /// The last place: what the user made, or the way to it.
     @ViewBuilder private var own: some View {
         if let kept {
             choice(String(localized: "Your own"), selected: avatar.isOwn) { (avatar.ownShape, avatar.picture) = (kept.ownShape, kept.picture) } label: {
@@ -128,7 +123,6 @@ public struct BlobEditor: View {
         }
     }
 
-    /// One button is as high as the other, whatever the height of its symbol.
     private func label(_ title: LocalizedStringKey, _ symbol: String) -> some View {
         Label { Text(title) } icon: { Image(systemName: symbol).frame(height: 12) }
     }
@@ -173,7 +167,6 @@ public struct BlobEditor: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// One color; the theme is made from it.
     private var ownColor: Binding<Color> {
         Binding(get: { Color(hex: avatar.hexColors[0]) }, set: { c in
             guard let picked = TangramColor(hex: c.hexString) else { return }
@@ -183,7 +176,6 @@ public struct BlobEditor: View {
 }
 
 extension Color {
-    /// `#RRGGBB` in sRGB.
     var hexString: String {
         let resolved = self.resolve(in: EnvironmentValues())
         let r = Int((max(0, min(1, resolved.red)) * 255).rounded())
@@ -194,7 +186,6 @@ extension Color {
 }
 
 extension Avatar {
-    /// A pleasant random avatar.
     public static func random() -> Avatar {
         Avatar(colors: AcornColor.blobPalettes.randomElement()!, seed: Int.random(in: 1...999_999), shape: TangramShape.allCases.randomElement()!.rawValue)
     }

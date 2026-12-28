@@ -80,6 +80,10 @@ def queued(request, object_id):
     return JsonResponse({"queued": bool(bot) and bot.first_heartbeat_timestamp is None})
 
 
+def _claimed_from_queue(queue, raw):
+    return queue.lrem("seats", 1, raw) == 1
+
+
 @csrf_exempt
 def cancel(request, object_id):
     """Takes a bot out of the queue for a seat. Says no when a seat has it."""
@@ -103,8 +107,7 @@ def cancel(request, object_id):
             args = json.loads(base64.b64decode(json.loads(raw)["body"]))[0]
         except (ValueError, KeyError, IndexError, TypeError):
             continue
-        # Whoever takes the message off the queue has the bot: a seat, or this.
-        if args == [bot.id] and queue.lrem("seats", 1, raw) == 1:
+        if args == [bot.id] and _claimed_from_queue(queue, raw):
             Bot.objects.filter(id=bot.id).update(state=BotStates.ENDED)
             return JsonResponse({"cancelled": True})
     return JsonResponse({"cancelled": False})

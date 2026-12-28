@@ -4,7 +4,6 @@ import Testing
 
 @Suite("Loopback sign-in receiver")
 struct LoopbackReceiverTests {
-    /// Does not follow the redirect to the app link, so the test can read it.
     final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? { nil }
@@ -27,12 +26,10 @@ struct LoopbackReceiverTests {
         var answers = got.stream.makeAsyncIterator()
         #expect(await answers.next() == ["code": "c d", "state": "s1", "iss": "https://auth.example"])
 
-        // Microsoft sends the browser to `localhost`, which can mean ::1 first.
         let (_, named) = try await session.data(from: URL(string: "http://localhost:\(receiver.port)/oauth/callback?code=2")!, delegate: NoRedirects())
         #expect((named as? HTTPURLResponse)?.statusCode == 302)
         #expect(await answers.next() == ["code": "2"])
 
-        // Any other path is not answered with the handler.
         let (_, other) = try await session.data(from: URL(string: "http://127.0.0.1:\(receiver.port)/favicon.ico")!)
         #expect((other as? HTTPURLResponse)?.statusCode == 404)
     }

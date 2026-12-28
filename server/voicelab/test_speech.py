@@ -50,9 +50,9 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
         return {"provider": who, "baseUrl": self.url if url is None else url, "apiKey": "", "model": model, "voice": "lab_voice"}
 
     async def test_the_users_server_writes_down_with_names(self):
-        for languages, sent in ((["de"], "de"), (["de", "en"], None), ([], None)):  # Whisper takes one language or none
+        for languages, sent in ((["de"], "de"), (["de", "en"], None), ([], None)):
             stt = speech.hear(self.service("voice-server", "whisper-lab"), languages, ["Acorn", "Pip"], None)
-            self.assertFalse(stt.capabilities.streaming)  # so LiveKit cuts it with the voice detector
+            self.assertFalse(stt.capabilities.streaming)
             self.api.done.clear()
             ev = await stt.recognize([silence(1)])
             self.assertEqual(ev.alternatives[0].text, "call Nguyen about Friday")
@@ -111,13 +111,11 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
         tts.on("metrics_collected", used.append)
         f = await self.say(tts, "I am here now. What can I do for you?")
         self.assertEqual([d["input"] for k, d in self.api.asked if k == "speech"], ["I am here now.", "What can I do for you?"])
-        # Speaches answers a request for events with samples in no known format.
         self.assertEqual({(d["stream_format"], d["response_format"], d["speed"]) for _, d in self.api.asked}, {("audio", "wav", 1.1)})
         self.assertAlmostEqual(f.duration, (14 + 22) / standin_openai.CHARS_PER_S, delta=0.3)
         self.assertEqual((sum(m.characters_count for m in used), used[0].metadata.model_name), (36, "kokoro-lab"))
 
     async def test_the_acorn_server_speaks_for_openai(self):
-        # It has the key; the worker reaches it with its own secret.
         tts = speech.speak(self.service("openai", "gpt-realtime-2.1-mini", ""), 1.0, self.url + "/nothing", "worker-secret")
         errors = []
         tts.on("error", errors.append)
@@ -134,11 +132,11 @@ class SpeechTest(unittest.IsolatedAsyncioTestCase):
     def test_the_wait_follows_how_late_the_words_come(self):
         p = speech.Pace({"provider": "voice-server"}, 0.6, 2.2)
         self.assertEqual(p.wait, 1.0)
-        self.assertAlmostEqual(p.heard(1.4), 1.5)  # a turn that ends sooner loses its last words
+        self.assertAlmostEqual(p.heard(1.4), 1.5)
         self.assertAlmostEqual(p.heard(0.3), 1.2)
         for _ in range(9):
             p.heard(0.3)
-        self.assertEqual(p.wait, 0.6)  # never shorter than with ElevenLabs
+        self.assertEqual(p.wait, 0.6)
         self.assertEqual(p.heard(9), 2.2)
 
 

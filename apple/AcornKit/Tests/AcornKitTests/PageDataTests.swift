@@ -3,7 +3,6 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-/// A small page-data server in memory, with the version rules of the real one.
 actor FakeDataServer: HTTPTransport {
     var tables: [PageCollection]
     var rows: [String: [PageDataRow]]
@@ -26,7 +25,6 @@ actor FakeDataServer: HTTPTransport {
     private var isHeld = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
-    /// Every request waits from now on, until `letGo`.
     func hold() { isHeld = true }
 
     func letGo() {
@@ -35,7 +33,6 @@ actor FakeDataServer: HTTPTransport {
         held = []
     }
 
-    /// Somebody else (the bot) sets a cell; returns the event for it.
     func bot(_ table: String, _ row: String, _ column: String, _ value: JSONValue?) -> PageDataEvent {
         let t = tables.firstIndex { $0.name == table }!
         let r = rows[tables[t].id]!.firstIndex { $0.id == row }!
@@ -144,7 +141,6 @@ struct PageDataTests {
         }
     }
 
-    /// Open pages stay open until the tests end, as a view would keep them.
     static var open: [PageDataStore] = []
 
     func open(_ n: Int = 3) async throws -> (FakeDataServer, AcornStore, PageDataStore, PageTableStore) {
@@ -158,8 +154,6 @@ struct PageDataTests {
         Self.open.append(data)
         return (server, store, data, t)
     }
-
-    // MARK: Cells
 
     @Test func typedText() throws {
         let value = Self.columns[2], en = Locale(identifier: "en_US"), de = Locale(identifier: "de_DE")
@@ -185,8 +179,6 @@ struct PageDataTests {
         }
     }
 
-    // MARK: Filters, as on the server
-
     @Test func filterLines() throws {
         let rows = Self.makeRows(6)
         let today = try #require(DataCells.parseDate("2026-12-22")?.date)
@@ -197,12 +189,11 @@ struct PageDataTests {
         #expect(try ids("Stage is Open | Won") == [0, 2, 3, 5])
         #expect(try ids("Stage is not Open") == [1, 2, 4, 5])
         #expect(try ids("value >= 111") == [3, 4, 5])
-        #expect(try ids("Amount < 74") == [0, 1]) // an earlier name
+        #expect(try ids("Amount < 74") == [0, 1])
         #expect(try ids("Due is today") == [0, 2, 4])
         #expect(try ids("Due after today") == [1, 3, 5])
         #expect(try ids("Due on or before today + 2") == [0, 1, 2, 3, 4, 5])
         #expect(try ids("Due before 2026-12-24") == [0, 2, 4])
-        // A time may be written in other ways than a cell stores it, as on the server.
         for written in ["2026-12-22T09:30", "2026-12-22 9:30", "2026-12-22 09:30", "2026-12-22T09:30:15", "\"2026-12-22T9:30\""] {
             #expect(try DataQuery.filter(Self.columns, "Due before \(written)").values == ["2026-12-22T09:30"], "\(written)")
         }
@@ -218,6 +209,52 @@ struct PageDataTests {
         }
     }
 
+    @Test func theAppAndTheServerReadTablesTheSame() throws {
+        struct Query: Decodable { var `where`: [String]?; var sort: String?; var rows: [String]? }
+        struct Cell: Decodable { var column: String; var typed: String; var stored: JSONValue? }
+        struct Shared: Decodable {
+            var today: String
+            var columns: [PageColumn]
+            var rows: [PageDataRow]
+            var queries: [Query], refusedQueries: [Query]
+            var cells: [Cell], refusedCells: [Cell]
+        }
+        let url = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Contract/page-data.json")
+        let shared = try AcornJSON.decoder.decode(Shared.self, from: Data(contentsOf: url))
+        let today = try #require(DataCells.parseDate(shared.today)?.date), en = Locale(identifier: "en_US")
+        func run(_ q: Query) throws -> [String] {
+            let filters = try (q.where ?? []).map { try DataQuery.filter(shared.columns, $0, today: today) }
+            return DataQuery.run(shared.rows, columns: shared.columns, filters: filters, sort: try DataQuery.sort(shared.columns, q.sort ?? "")).map(\.id)
+        }
+        func parse(_ c: Cell) throws -> JSONValue? {
+            try DataCells.parse(try #require(DataQuery.column(shared.columns, c.column)), c.typed, locale: en)
+        }
+        for q in shared.queries { #expect(try run(q) == q.rows, "\(q)") }
+        for q in shared.refusedQueries { #expect(throws: DataProblem.self, "\(q)") { try run(q) } }
+        for c in shared.cells { #expect(try parse(c) == c.stored, "\(c)") }
+        for c in shared.refusedCells { #expect(throws: DataCells.Invalid.self, "\(c)") { try parse(c) } }
+    }
+
+    @Test func anEmptiedCellHasNoValue() {
+        #expect(JSONValue.null.orNil == Optional<JSONValue>.none)
+        #expect(JSONValue.string("").orNil == .some(.string("")))
+    }
+
+    @Test func tryAgainAddsTheSameRow() async throws {
+        let (server, _, data, t) = try await open()
+        await server.set(offline: true)
+        let id = t.add(["c_name": "New"])
+        let fitsTheServer = id.wholeMatch(of: /[a-z0-9]{6,32}/) != nil
+        #expect(fitsTheServer, "\(id)")
+        await t.flush()
+        let again = try #require(data.notice?.action)
+        await server.set()
+        again()
+        await t.flush()
+        #expect(await server.sent.filter { $0.contains(id) }.count == 2)
+        #expect(await server.rows["col1"]!.map(\.id).last == id && t.rows.last?.id == id)
+    }
+
     @Test func filteringAndSortingTwoThousandRows() throws {
         var rows = Self.makeRows(2000)
         rows[7].cells["c_value"] = nil
@@ -227,10 +264,8 @@ struct PageDataTests {
         #expect(out.count == rows.filter { $0.cells["c_stage"] != "o_won" }.count)
         let open = out.prefix { $0.cells["c_stage"] == "o_open" }.compactMap { $0.cells["c_value"]?.doubleValue }
         #expect(open.count == 667 && open == open.sorted(by: >))
-        #expect(out.last?.id == rows[7].id) // empty last, also when descending
+        #expect(out.last?.id == rows[7].id)
     }
-
-    // MARK: Blocks
 
     @Test func blocks() {
         guard case .view(let v) = PageBlock.parse("view: board\ndata: deals\ngroup: Stage\nfilter: Value >= 10\nfilter: Paid is not checked\nsort: Due\nlimit: 5") else { Issue.record("view"); return }
@@ -256,13 +291,11 @@ struct PageDataTests {
         #expect(DataViewPlan(board, bare).blocked != nil)
     }
 
-    // MARK: Live changes
-
     @Test func ownEditShowsAtOnceAndIsSentOnce() async throws {
         let (server, _, _, t) = try await open()
         await server.set(delay: .milliseconds(80))
         t.edit("r100000", ["c_value": 7])
-        t.edit("r100000", ["c_value": 8]) // again, before the first is saved: no conflict with ourselves
+        t.edit("r100000", ["c_value": 8])
         #expect(t.rows[0].cells["c_value"] == 8)
         await t.flush()
         #expect(t.rows[0].cells["c_value"] == 8 && t.info.rev == 7)
@@ -276,14 +309,13 @@ struct PageDataTests {
         let three = await server.bot("deals", "r100002", "c_name", "Third")
         store.apply(.pageData(one))
         #expect(t.rows[1].cells["c_stage"] == "o_won" && t.info.rev == 6)
-        store.apply(.pageData(one)) // twice: ignored
+        store.apply(.pageData(one))
         #expect(t.info.rev == 6)
-        store.apply(.pageData(three)) // one is missing
+        store.apply(.pageData(three))
         try await until("loaded again") { t.info.rev == 8 }
         #expect(t.rows[1].cells["c_name"] == "Renamed" && t.rows[2].cells["c_name"] == "Third" && t.info.rev == 8)
-        store.apply(.pageData(two)) // late: ignored
+        store.apply(.pageData(two))
         #expect(t.info.rev == 8)
-        // An event of another page changes nothing.
         var other = three
         other.pageId = "p2"
         other.collection.rev = 9
@@ -293,7 +325,6 @@ struct PageDataTests {
 
     @Test func aChangeOfTheSameCellIsNotLost() async throws {
         let (server, store, data, t) = try await open()
-        // The bot changes the cell while the user types in it.
         store.apply(.pageData(await server.bot("deals", "r100000", "c_value", 500)))
         t.edit("r100000", ["c_value": 9], seen: ["c_value": 0])
         await t.flush()
@@ -301,14 +332,14 @@ struct PageDataTests {
         #expect(await server.rows["col1"]![0].cells["c_value"] == 500)
         let notice = try #require(data.notice)
         #expect(notice.kind == .conflict && notice.text.contains("Ada") && notice.text.contains("500"))
-        notice.action?() // "Use Mine"
+        notice.action?()
         await t.flush()
         #expect(await server.rows["col1"]![0].cells["c_value"] == 9)
     }
 
     @Test func aConflictTheServerFindsIsShownToo() async throws {
         let (server, _, data, t) = try await open()
-        _ = await server.bot("deals", "r100000", "c_name", "From Ada") // its event is still on the way
+        _ = await server.bot("deals", "r100000", "c_name", "From Ada")
         t.edit("r100000", ["c_name": "Mine"])
         await t.flush()
         #expect(t.rows[0].cells["c_name"] == "From Ada" && data.notice?.kind == .conflict)
@@ -368,8 +399,6 @@ struct PageDataTests {
         #expect(data.notice?.kind == .failed)
     }
 
-    /// Real time says nothing on a busy machine, so this runs only on request:
-    /// `ACORN_TIMING=1 swift test --filter twoThousandRowsAreQuick`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ACORN_TIMING"] != nil)) func twoThousandRowsAreQuick() async throws {
         let filters = [try DataQuery.filter(Self.columns, "Stage is not Won")], sort = try DataQuery.sort(Self.columns, "Stage, Value desc")
         let query = ContinuousClock().measure { _ = DataQuery.run(Self.makeRows(2000), columns: Self.columns, filters: filters, search: "deal", sort: sort) }
@@ -389,26 +418,28 @@ struct PageDataTests {
         #expect(e.message == "This page was deleted.")
     }
 
-    /// Offline, a table that knows it is behind waits for the next word of the server.
+    private func holdTheRead(causedBy first: PageDataEvent, andApply second: PageDataEvent, to store: AcornStore, on server: FakeDataServer) async throws {
+        await server.hold()
+        let before = await server.paths.count
+        store.apply(.pageData(first))
+        while await server.paths.count == before { try Task.checkCancellation(); await Task.yield() }
+        store.apply(.pageData(second))
+    }
+
     @Test(.timeLimit(.minutes(1))) func aReadThatFailsIsNotRepeatedAtOnce() async throws {
         let (server, store, _, t) = try await open()
         _ = await server.bot("deals", "r100000", "c_name", "One")
         let second = await server.bot("deals", "r100000", "c_name", "Two")
         let third = await server.bot("deals", "r100000", "c_name", "Three")
         await server.set(offline: true)
-        // The third change must come while the read is on its way, however slow the machine is.
-        await server.hold()
         let before = await server.paths.count
-        // A table that asks a second time gets its answer, so that the test ends.
         let online = Task {
             while !Task.isCancelled, await server.paths.count < before + 2 { await Task.yield() }
             await server.set()
         }
-        store.apply(.pageData(second)) // a gap: the table is read again
-        while await server.paths.count == before { try Task.checkCancellation(); await Task.yield() }
-        store.apply(.pageData(third))
+        try await holdTheRead(causedBy: second, andApply: third, to: store, on: server)
         var waits = false
-        let read = Task { waits = true; await t.reload() } // joins the read that is on its way
+        let read = Task { waits = true; await t.reload() }
         try await until("the test waits for the read") { waits }
         await server.letGo()
         await read.value
@@ -418,8 +449,6 @@ struct PageDataTests {
         await t.reload()
         #expect(t.rows[0].cells["c_name"] == "Three" && t.error == nil)
     }
-
-    // MARK: The bridge of HTML pages
 
     @Test func theBridgeRefusesWhatItDoesNotKnow() {
         let bad: [Any] = [
@@ -442,7 +471,6 @@ struct PageDataTests {
         for name in ["secret", "p2", "col9"] {
             await #expect(throws: PageBridge.Refused.self) { try await bridge.handle(["op": "rows", "table": name]) }
         }
-        // A table's id is not its name either: scripts use names.
         await #expect(throws: PageBridge.Refused.self) { try await bridge.handle(["op": "rows", "table": "col1"]) }
         _ = try await bridge.handle(["op": "update", "table": "deals", "id": "r100000", "cells": ["Stage": "won", "Value": 12]])
         #expect(t.rows[0].cells["c_stage"] == "o_won" && t.rows[0].cells["c_value"] == 12)
@@ -485,17 +513,14 @@ struct PageDataTests {
         bridge.patience = .zero
         bridge.gesture(at: now)
         #expect(try await bridge.handle(["op": "action", "name": "refresh"], now: now)["state"] == "running")
-        // The same click does not count twice.
         await #expect(throws: PageBridge.Refused.self) { try await bridge.handle(["op": "action", "name": "refresh"], now: now) }
         bridge.gesture(at: now)
         await #expect(throws: PageBridge.Refused.self) { try await bridge.handle(["op": "action", "name": "other"], now: now) }
-        // The answer comes when the run has ended.
         bridge.patience = .seconds(600)
         func refresh() throws -> PageActionRun { try #require(data.actions.first { $0.name == "refresh" }?.run) }
-        /// Presses, and comes back when the page waits for the end.
         func press() async throws -> Task<JSONValue, any Error> {
             var old = try refresh()
-            old.id = "run0" // the next press is another run
+            old.id = "run0"
             old.state = .done
             data.apply(.pageAction(old))
             bridge.gesture(at: now)
@@ -508,13 +533,10 @@ struct PageDataTests {
         run.state = .done
         data.apply(.pageAction(run))
         #expect(try await end.value["state"] == "done")
-        // Nobody waits on a page that was closed.
         end = try await press()
         data.stop()
         #expect(try await end.value["state"] == "running")
     }
-
-    // MARK: Export
 
     @Test func exports() throws {
         var rows = Self.makeRows(2)

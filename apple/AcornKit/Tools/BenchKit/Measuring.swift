@@ -1,7 +1,5 @@
 import Foundation
 
-/// Pings the main queue from a background thread; the delay until the
-/// main thread runs the ping is how long it was busy.
 public nonisolated final class Watchdog: @unchecked Sendable {
     private let lock = NSLock()
     private var samples: [Double] = []
@@ -51,6 +49,4 @@ public func pct(_ xs: [Double], _ p: Double) -> Double {
     return s[min(s.count - 1, Int(Double(s.count - 1) * p))]
 }
 
-/// What this thread has computed so far, in milliseconds. Other work on the
-/// machine does not count, so two runs can be compared on a busy one.
 public nonisolated func threadCPU() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The pages of Settings, in the order of the list.
 public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case general, appearance, notifications, ntfy, shortcuts, appLock
     case agents, access, connections, secrets, rules
@@ -17,7 +16,6 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
         #endif
     }
 
-    /// The page this one is a part of. It has a row there, not in the list.
     public var parent: SettingsSection? {
         switch self {
         case .addresses, .limits, .troubleshooting: .server
@@ -30,7 +28,6 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
 
     public var title: String { name.text }
 
-    /// The title before it is translated. Its key is English in every language.
     public var name: LocalizedStringResource {
         switch self {
         case .general: "General"
@@ -62,8 +59,6 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
         }
     }
 
-    /// What the page is for. Only where its name does not say it: the page then
-    /// begins with its picture, its name and this line.
     public var purpose: String? {
         switch self {
         case .meetings: String(localized: "Bots join your calls and take notes.")
@@ -76,15 +71,12 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
         }
     }
 
-    /// The page that a text of the server names ("Settings › Connections"). The server
-    /// writes English, and an older one uses names from before.
     static func named(in text: String) -> SettingsSection? {
         let before: [(String, SettingsSection)] = [("Backup & Storage › Deleted", .deleted), ("Backup & Storage", .backup), ("Server & Devices", .server), ("Overview", .features)]
         if let old = before.first(where: { text.contains("Settings › " + $0.0) }) { return old.1 }
         return allCases.first { text.contains("Settings › \($0.name.key)") }
     }
 
-    /// The colour of the section's icon tile.
     var tint: Color {
         switch self {
         case .about, .features: AcornColor.accent

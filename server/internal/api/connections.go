@@ -24,29 +24,13 @@ func (s *Server) connectionRoutes() {
 	s.device("GET /api/connection-catalog", s.catalog)
 }
 
-// ConnectionService talks to MCP servers of connections (internal/gateway).
 type ConnectionService interface {
 	connections.Live
-	// TestConnection connects, refreshes the tool list and status, stores
-	// them, and returns the connection.
 	TestConnection(ctx context.Context, connectionID string) (domain.Connection, error)
-	// StartOAuth returns the URL the user opens in a browser. The sign-in
-	// comes back to this server's /oauth/callback, or, when the server is
-	// not reached over https and the app offers one, to the app's own
-	// loopback address (the app then calls FinishOAuth). After a completed
-	// sign-in on the server's page the browser is sent to returnURL when it
-	// is set (the app link acorn://oauth-done?connection=<id>).
 	StartOAuth(ctx context.Context, connectionID, loopback, returnURL string) (connections.OAuthStart, error)
-	// FinishOAuth takes the sign-in answer an app received on its loopback
-	// address (state, code, iss, or error and error_description) and
-	// returns the connection id.
 	FinishOAuth(ctx context.Context, answer url.Values) (string, error)
-	// OAuthCallback handles GET /oauth/callback (public).
 	OAuthCallback(w http.ResponseWriter, r *http.Request)
-	// Catalog lists well-known MCP servers.
 	Catalog(ctx context.Context) ([]domain.ConnectionTemplate, error)
-	// DismissSignIn is "Not now" on a card that asks the user to sign in
-	// again.
 	DismissSignIn(ctx context.Context, itemID string) (domain.Item, error)
 }
 
@@ -77,7 +61,6 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (s *Server) patchConnection(w http.ResponseWriter, r *http.Request) error {
-	// The body is decoded onto the current input: fields it leaves out stay.
 	c, err := s.records().Update(r.Context(), r.PathValue("id"), func(in *domain.ConnectionInput) error { return decode(r, in) })
 	if err != nil {
 		return toNotFound(err, "connection")
@@ -107,9 +90,6 @@ func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// oauthReturnURL accepts only the app link acorn://oauth-done (never an
-// arbitrary URL: that would be an open redirect) and rebuilds it for the
-// connection.
 func oauthReturnURL(redirect, connID string) string {
 	u, err := url.Parse(redirect)
 	if err != nil || u.Scheme != "acorn" || u.Host != "oauth-done" {
@@ -123,11 +103,7 @@ func (s *Server) startOAuth(w http.ResponseWriter, r *http.Request) error {
 		return toNotFound(err, "connection")
 	}
 	var body struct {
-		// Redirect is the app link the browser goes to after a sign-in on
-		// the server's page (acorn://oauth-done).
 		Redirect string `json:"redirect"`
-		// Loopback is the app's own return address
-		// (http://127.0.0.1:port/oauth/callback), when it listens on one.
 		Loopback string `json:"loopback"`
 	}
 	if err := decodeOptional(r, &body); err != nil {
@@ -141,8 +117,6 @@ func (s *Server) startOAuth(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// finishOAuth takes the sign-in answer an app received on its loopback
-// address and stores the token.
 func (s *Server) finishOAuth(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		State            string `json:"state"`
@@ -177,7 +151,6 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// dismissSignIn answers "Not now" on a sign-in card.
 func (s *Server) dismissSignIn(w http.ResponseWriter, r *http.Request) error {
 	it, err := s.Connections.DismissSignIn(r.Context(), r.PathValue("id"))
 	if err != nil {

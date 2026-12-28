@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings › Secrets: names and hints only; values are write-only.
 struct SecretsView: View {
     @Environment(AcornStore.self) private var store
     @State private var editing: SecretEditRequest?
@@ -64,7 +63,6 @@ struct SecretRow: View {
 
     var detail: String {
         var p: [String] = []
-        // The count comes first: a long label is cut at its end.
         if secret.useCount > 0 { p.append(String(localized: "Used \(secret.useCount.formatted())×")) }
         if !secret.label.isEmpty, secret.label != secret.name { p.append(secret.label) }
         return p.isEmpty ? String(localized: "Not used yet") : p.joined(separator: " · ")
@@ -81,7 +79,7 @@ struct SecretEditor: View {
     @State private var label = ""
     @State private var value = ""
     @State private var description = ""
-    @State private var botIds: [String]? = nil
+    @State private var botsOfNewSecret: [String]? = nil
     @State private var saving = false
     @State private var error: AcornError?
 
@@ -109,7 +107,7 @@ struct SecretEditor: View {
                     if !name.isEmpty && normalizedName != name { Text("Saved as \(normalizedName)").font(.acornMono) }
                     else { Text("Values are write-only and can’t be viewed after saving.") }
                 }
-                Section("Allowed bots") { if let secret { AccessToggles(item: .secret(secret.id)) } else { BotAccessPicker(botIds: $botIds) } }
+                Section("Allowed bots") { if let secret { AccessToggles(item: .secret(secret.id)) } else { BotAccessPicker(botIds: $botsOfNewSecret) } }
                 if let error { Section { ErrorMessageView(error) } }
                 if let secret {
                     Section {
@@ -124,7 +122,7 @@ struct SecretEditor: View {
             .formStyle(.grouped)
             .onAppear {
                 if let s = secret {
-                    name = s.name; label = s.label; description = s.description; botIds = s.botIds
+                    name = s.name; label = s.label; description = s.description
                 }
             }
         }
@@ -136,8 +134,7 @@ struct SecretEditor: View {
             do {
                 try await store.saveSecret(id: secret?.id, SecretInput(name: normalizedName, label: label, value: value.isEmpty ? nil : value,
                                                                      description: description,
-                                                                     // The switches of an existing one are saved by themselves.
-                                                                     botIds: secret.map { s in store.secrets.first { $0.id == s.id }?.botIds } ?? botIds))
+                                                                     botIds: secret.map { store.savedBotIds(ofSecret: $0.id) } ?? botsOfNewSecret))
                 value = ""
                 Haptics.success()
                 dismiss()

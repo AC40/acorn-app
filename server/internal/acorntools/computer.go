@@ -16,14 +16,13 @@ import (
 	"acorn/internal/vault"
 )
 
-// computerAction describes one computer_* tool.
 type computerAction struct {
 	tool, action, title, desc string
 	props                     map[string]any
 	required                  []string
 	class                     domain.ToolClass
-	shows                     string // what the answer shows, when others can have written it: a page or a mail in a window, a downloaded file
-	secrets                   bool   // resolve {{secret:NAME}} in "text"
+	shows                     string
+	secrets                   bool
 	timeout                   func(args map[string]any) time.Duration
 }
 
@@ -56,7 +55,7 @@ func (p *Provider) computerTools() []tools.Tool {
 		{tool: "computer_scroll", action: "scroll", title: "Scroll", class: works,
 			desc:  "Scroll at a position by dx/dy.",
 			props: with(map[string]any{"x": tools.Num("X"), "y": tools.Num("Y"), "dx": tools.Num("Horizontal amount"), "dy": tools.Num("Vertical amount")}), required: []string{"dy"}},
-		{tool: "computer_open", action: "open", title: "Open", class: domain.ToolClass{Effect: domain.Controls, Told: true},
+		{tool: "computer_open", action: "open", title: "Open", class: domain.ToolClass{Effect: domain.Controls, SpokenYesIsEnough: true},
 			desc:  "Open an app by name, a URL, or a file path. background: true keeps the user's front app in front.",
 			props: with(map[string]any{"target": tools.Str("App name, URL or path."), "background": tools.Flag("Open without bringing it to the front (recommended while the user works).")}), required: []string{"target"}},
 		{tool: "computer_ui_tree", action: "ui_tree", title: "Read an app's window", class: waits, shows: "A window",
@@ -152,7 +151,6 @@ func (p *Provider) computerHandler(ca computerAction) func(context.Context, tool
 		if err != nil {
 			return tools.Error(friendly(err)), nil
 		}
-		// Models often call the new value "value" (the tool is named set_value).
 		if _, ok := args["text"]; !ok && ca.action == "ui_set_value" {
 			if v, ok := args["value"].(string); ok {
 				args["text"] = v
@@ -165,9 +163,6 @@ func (p *Provider) computerHandler(ca computerAction) func(context.Context, tool
 		if err != nil {
 			return tools.Error(err.Error()), nil
 		}
-		// A result can show secrets that were typed earlier (the value of a
-		// field, a file, the output of a command). They are read before the
-		// Mac does anything: a result that cannot be cleaned must not be there.
 		hide, err := p.Store.SecretsOfBot(ctx, bot)
 		if err != nil {
 			return tools.Error("Nothing was done: the vault cannot be read, so secrets could show up in the result. Try again."), nil
@@ -181,8 +176,7 @@ func (p *Provider) computerHandler(ca computerAction) func(context.Context, tool
 				return tools.Error(errors.Unwrap(err).Error()), nil
 			}
 		}
-		maps.Copy(hide, used) // the user can have changed a value in between
-		sc := vault.NewScrubber(hide)
+		sc := scrubberFor(hide, used)
 		if ca.action == "write_file" {
 			if c, ok := args["content"].(string); ok {
 				args["contentBase64"] = base64.StdEncoding.EncodeToString([]byte(c))
@@ -205,6 +199,12 @@ func (p *Provider) computerHandler(ca computerAction) func(context.Context, tool
 		}
 		return out, nil
 	}
+}
+
+func scrubberFor(known, justTyped map[string]string) *vault.Scrubber {
+	hide := maps.Clone(known)
+	maps.Copy(hide, justTyped)
+	return vault.NewScrubber(hide)
 }
 
 func computerResult(action string, raw json.RawMessage, sc *vault.Scrubber) tools.Result {

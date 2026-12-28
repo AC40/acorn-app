@@ -16,7 +16,6 @@ func (s *Server) usageRoutes() {
 	s.device("PATCH /api/usage/spending", s.patchSpending)
 }
 
-// getUsage: GET /api/usage?range=today|7d|30d|month&botId=
 func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) error {
 	botID, err := s.botID(r.Context(), r.URL.Query().Get("botId"))
 	if err != nil {
@@ -30,7 +29,6 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// getLimits: GET /api/usage/limits?refresh=1
 func (s *Server) getLimits(w http.ResponseWriter, r *http.Request) error {
 	httpx.Write(w, 200, map[string]any{"providers": s.Limits.All(r.Context(), r.URL.Query().Get("refresh") == "1")})
 	return nil

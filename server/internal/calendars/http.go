@@ -9,13 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// Handler serves /api/calendars for paired apps:
-//
-//	GET    /api/calendars                       Overview
-//	POST   /api/calendars/accounts              Input → 201 Account
-//	PATCH  /api/calendars/accounts/{id}         Input → Account
-//	DELETE /api/calendars/accounts/{id}         → Overview
-//	POST   /api/calendars/accounts/{id}/check   → Account
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	handle := func(pattern string, status int, f func(r *http.Request) (any, error)) {
@@ -36,7 +29,7 @@ func (s *Service) Handler() http.Handler {
 		if err := httpx.Decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.Set(r.Context(), r.PathValue("id"), in) // no id: a new account
+		return s.Set(r.Context(), r.PathValue("id"), in)
 	}
 	handle("GET /api/calendars", 200, func(r *http.Request) (any, error) { return s.Overview(r.Context()) })
 	handle("POST /api/calendars/accounts", 201, set)

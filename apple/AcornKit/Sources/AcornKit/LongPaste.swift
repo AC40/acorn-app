@@ -1,7 +1,5 @@
 import Foundation
 
-/// A long text pasted into the message field becomes a file, so that the
-/// field stays readable.
 public enum LongPaste {
     public static let characters = 4000
     public static let lines = 80
@@ -16,15 +14,12 @@ public enum LongPaste {
         return false
     }
 
-    /// The part a field gained in one change, when it is a long paste. For
-    /// fields that say only what they hold (iPhone).
     public static func inserted(_ old: String, _ new: String) -> ComposerEdit? {
         guard new.utf16.count > old.utf16.count + lines else { return nil }
         let edit = ComposerEdit.between(old, new, selection: NSRange())
         return isLong(edit.text) ? edit : nil
     }
 
-    /// "Pasted Text.txt", then "Pasted Text 2.txt" and so on.
     public static func name(taken: [String]) -> String {
         var n = 1
         while true {

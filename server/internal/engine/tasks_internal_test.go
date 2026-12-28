@@ -13,8 +13,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// A watch runs its command without a session: inside the sandbox of the bot all
-// the same, and without the token that acts as the bot.
 func TestShellOfABotIsInItsSandboxAndHasNoToken(t *testing.T) {
 	t.Parallel()
 	e := newSafetyEnv(t)
@@ -34,8 +32,6 @@ func TestShellOfABotIsInItsSandboxAndHasNoToken(t *testing.T) {
 	}
 }
 
-// The session of a task can be busy with something else when the user stops
-// the task before its turn begins. The turn then ends without the brain.
 func TestTaskStoppedBeforeItsTurnBeginsNeverReachesTheBrain(t *testing.T) {
 	t.Parallel()
 	e := newSafetyEnv(t)
@@ -88,8 +84,6 @@ func TestTaskStoppedBeforeItsTurnBeginsNeverReachesTheBrain(t *testing.T) {
 	}
 }
 
-// While the check thinks about a command, a session of the bot can write
-// another script. The command runs only with a text that was checked.
 func TestCommandTaskRunsOnlyTheScriptThatWasChecked(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ changes, checks int }{

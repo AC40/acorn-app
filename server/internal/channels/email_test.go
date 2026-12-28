@@ -14,7 +14,6 @@ import (
 
 const inbox = "9000000002014"
 
-// checkedByZoho is what Zoho writes on top of a mail whose sender is real.
 const checkedByZoho = "Authentication-Results: mx.zohomail.eu;\r\n\tspf=pass (zohomail.eu: domain of example.com designates 192.0.2.1)  smtp.mailfrom=me@example.com;\r\n\tdmarc=pass(p=none dis=none)  header.from=example.com\r\n"
 
 func (h *harness) zohoChannel(z *fakeZoho, bot domain.Bot, extra map[string]any) channels.Channel {
@@ -36,8 +35,6 @@ func (h *harness) checkNow(id string) channels.TestResult {
 	return res
 }
 
-// mailer is a bot with a mailbox whose first check is over. The mailbox may
-// send from the address of the bot.
 func mailer(t *testing.T, extra map[string]any) (*harness, *fakeZoho, domain.Bot, channels.Channel) {
 	t.Helper()
 	h, z := newHarness(t), newFakeZoho(t)
@@ -61,7 +58,6 @@ func (h *harness) emails(bot domain.Bot) []domain.Item {
 	return out
 }
 
-// email returns the message that a mail became, or nil.
 func (h *harness) email(bot domain.Bot, mailID string) *domain.Item {
 	h.t.Helper()
 	for _, it := range h.emails(bot) {
@@ -93,7 +89,6 @@ func (h *harness) secretNames() (out []string) {
 	return out
 }
 
-// tool calls a tool of the bot; the answer comes when the call is over.
 func (h *harness) tool(bot domain.Bot, name string, args map[string]any) <-chan tools.Result {
 	h.t.Helper()
 	ctx := context.Background()
@@ -173,7 +168,6 @@ func TestZohoSecretsStayInTheVault(t *testing.T) {
 	}
 }
 
-// A change that Zoho does not accept leaves the channel as it was.
 func TestZohoRefusedPatchKeepsTheSignIn(t *testing.T) {
 	h, z, _, c := mailer(t, nil)
 	secret, refresh := h.secretValue("ZOHO_CLIENT_SECRET"), h.secretValue("ZOHO_REFRESH_TOKEN")
@@ -241,7 +235,7 @@ func TestZohoFindsTheMailForTheBot(t *testing.T) {
 		x.mail.From, x.mail.Subject, x.mail.Body = "carol@example.org", x.name, "<p>text</p>"
 		ids[i] = z.add(inbox, x.mail)
 	}
-	for range 2 { // the second check brings nothing again
+	for range 2 {
 		if res := h.checkNow(c.ID); !res.OK {
 			t.Fatalf("check: %+v", res)
 		}
@@ -293,7 +287,6 @@ func TestZohoMailAsTheBotGetsIt(t *testing.T) {
 	if from := sourceOf(*h.email(bot, other)).From; from != "Jiří <jiri@example.org>" {
 		t.Fatalf("sender %q", from)
 	}
-	// The brain hears that an outsider wrote it.
 	waitFor(t, "the note for the brain", func() bool {
 		for _, a := range h.items(bot.ThreadID) {
 			if text := domain.Deref(a.Text); a.Kind == domain.KindAssistantMessage && strings.Contains(text, "mail id "+it.ID) {
@@ -304,8 +297,6 @@ func TestZohoMailAsTheBotGetsIt(t *testing.T) {
 	})
 }
 
-// Anybody can write the address of the user into From. It counts only when
-// Zoho has checked it.
 func TestZohoOnlyACheckedSenderIsTheUser(t *testing.T) {
 	h, z, bot, c := mailer(t, nil)
 	failed := strings.ReplaceAll(checkedByZoho, "dmarc=pass", "dmarc=fail")
@@ -336,7 +327,6 @@ func TestZohoOnlyACheckedSenderIsTheUser(t *testing.T) {
 	}
 }
 
-// A fault in the middle of a check loses no mail and delivers none twice.
 func TestZohoMailSurvivesFaults(t *testing.T) {
 	h, z, bot, c := mailer(t, map[string]any{"matchAll": true})
 	id := z.add(inbox, zMsg{From: "kim@example.org", To: "me@example.com", Subject: "Hello", Body: "<p>hi</p>"})
@@ -360,8 +350,6 @@ func TestZohoMailSurvivesFaults(t *testing.T) {
 	}
 }
 
-// A check that ends while a file comes in leaves the mail for the next one:
-// the bot gets it with its files.
 func TestZohoStopDuringADownloadKeepsTheFiles(t *testing.T) {
 	h, z, bot, c := mailer(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -379,7 +367,6 @@ func TestZohoStopDuringADownloadKeepsTheFiles(t *testing.T) {
 	}
 }
 
-// While its bot is deleted, a channel says so and leaves the mail alone.
 func TestChannelOfADeletedBotRests(t *testing.T) {
 	h, z, bot, c := mailer(t, nil)
 	h.do("DELETE", "/api/bots/"+bot.ID, nil, 204, nil)
@@ -437,8 +424,6 @@ func TestEmailSendDenied(t *testing.T) {
 	}
 }
 
-// The user changes the mail on the card: that version goes out, from the
-// same sender, and the bot is told.
 func TestEmailChangedOnTheCard(t *testing.T) {
 	h, z, bot, _ := mailer(t, nil)
 	send := h.tool(bot, "email_send", map[string]any{"to": []string{"zed@example.org"}, "subject": "Hi", "text": "Hello", "reason": "You asked me to"})
@@ -459,7 +444,6 @@ func TestEmailChangedOnTheCard(t *testing.T) {
 	}
 }
 
-// The user turns the channel off while the card is still open.
 func TestEmailStaysWhenTheChannelIsOff(t *testing.T) {
 	h, z, bot, c := mailer(t, nil)
 	send := h.tool(bot, "email_send", map[string]any{"to": "zed@example.org", "subject": "Hi", "text": "Hello"})
@@ -471,8 +455,6 @@ func TestEmailStaysWhenTheChannelIsOff(t *testing.T) {
 	}
 }
 
-// The card names the sender, also when a change of the channel has made Acorn
-// forget it and the next check has not found it yet.
 func TestEmailCardNamesTheSender(t *testing.T) {
 	h, z, bot, c := mailer(t, nil)
 	id := z.add(inbox, zMsg{From: "carol@example.org", To: "bot@example.com", Subject: "Hello bot"})
@@ -495,7 +477,6 @@ func TestEmailCardNamesTheSender(t *testing.T) {
 	}
 }
 
-// Who allows a mail in Telegram has read it there: the card shows all of it.
 func TestTelegramCardShowsTheWholeMail(t *testing.T) {
 	h, _, bot, _ := mailer(t, nil)
 	h.linkedTelegram(bot, map[string]any{"sendApprovals": true})
@@ -544,7 +525,6 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 	h := newHarness(t)
 	z := newFakeZoho(t)
 	bot := h.createBot("Mailer", nil)
-	// The lead puts the values into the vault and points at them by name.
 	h.do("POST", "/api/secrets", map[string]any{"name": "MY_ZOHO_SECRET", "label": "x", "value": z.clientSecret, "botIds": []string{}}, 201, nil)
 	h.do("POST", "/api/secrets", map[string]any{"name": "MY_ZOHO_REFRESH", "label": "x", "value": "1000.refresh-pre", "botIds": []string{}}, 201, nil)
 	z.mu.Lock()
@@ -553,7 +533,6 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 	h.do("POST", "/api/channels", map[string]any{"kind": "email", "botId": bot.ID, "email": map[string]any{
 		"accountsUrl": z.srv.URL, "apiUrl": z.srv.URL, "botAddresses": []string{"bot@example.com"}, "clientId": z.clientID,
 		"clientSecretSecret": "NOPE", "refreshTokenSecret": "MY_ZOHO_REFRESH"}}, 400, nil)
-	// Old mail is there before the channel starts, so the first poll primes it.
 	m := z.add(inbox, zMsg{From: "x@example.org", To: "bot@example.com", Subject: "Old"})
 	var c channels.Channel
 	h.do("POST", "/api/channels", map[string]any{"kind": "email", "botId": bot.ID, "email": map[string]any{
@@ -563,7 +542,6 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 		t.Fatalf("check %+v", res)
 	}
 	cv := h.channel(c.ID)
-	// No alias: mail goes out from the account address, and the app says why.
 	if domain.Deref(cv.Email.FromAddress) != "me@example.com" ||
 		!strings.Contains(domain.Deref(cv.Email.FromNote), "does not let this account send from the bot address") {
 		t.Fatalf("from %+v", cv.Email)
@@ -572,7 +550,6 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 		t.Fatal("moved with moving switched off")
 	}
 	n := z.add(inbox, zMsg{From: "y@example.org", To: "bot@example.com", Subject: "New"})
-	// The access token expired: Acorn gets a new one and goes on.
 	z.mu.Lock()
 	z.access = map[string]bool{}
 	calls := z.tokenCalls
@@ -588,7 +565,6 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 	if h.email(bot, n) == nil || z.folderOf(n) != inbox {
 		t.Fatalf("delivered %v, in %s", h.email(bot, n), z.folderOf(n))
 	}
-	// Removing the channel keeps secrets it did not make.
 	h.do("DELETE", "/api/channels/"+c.ID, nil, 204, nil)
 	if left := h.secretNames(); len(left) != 2 {
 		t.Fatalf("secrets %v", left)
@@ -616,8 +592,6 @@ func TestZohoAllowedSenders(t *testing.T) {
 	}
 }
 
-// Mail that came in between the backup and the restore was answered already.
-// Without "move" nothing in the mailbox shows that.
 func TestMailAfterABackup(t *testing.T) {
 	for _, move := range []bool{true, false} {
 		t.Run(fmt.Sprintf("move %v", move), func(t *testing.T) {
@@ -648,7 +622,7 @@ func TestMailAfterABackup(t *testing.T) {
 			}
 			want := 1
 			if move {
-				want = 2 // what still lies in the folder was not answered
+				want = 2
 			}
 			if n := len(h.emails(bot)); n != want || (h.email(bot, waiting) != nil) != move {
 				t.Fatalf("%d mails with the bot, want %d", n, want)
@@ -657,7 +631,6 @@ func TestMailAfterABackup(t *testing.T) {
 	}
 }
 
-// restarted is the service of a server that starts again on the same data.
 func restarted(t *testing.T, h *harness) *channels.Service {
 	t.Helper()
 	s := channels.New(channels.Deps{Store: h.app.Store, Bus: h.app.Bus, Engine: h.app.Engine, Approvals: h.app.Approvals,

@@ -24,15 +24,12 @@ import (
 
 var errNoRuntime = errors.New("no installed brain can run this bot")
 
-// fakeEngine runs each brain but "missing", stores a new one as the real
-// engine does, and writes down what it is told.
 type fakeEngine struct {
 	st      *store.Store
 	removed []string
-	checked []domain.InternetMode // the internet of a bot when its connections were checked
+	checked []domain.InternetMode
 }
 
-// fakeGroups write down what they are told.
 type fakeGroups struct {
 	removed []string
 	back    []domain.TrashedMembership
@@ -91,7 +88,6 @@ func (f fixture) bot(t *testing.T, name string) domain.Bot {
 	return b
 }
 
-// write puts a file into the home of a bot, and read returns it.
 func (f fixture) write(t *testing.T, handle, text string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(f.data, "bots", handle, "home", "note.md"), []byte(text), 0o600); err != nil {
@@ -104,7 +100,6 @@ func (f fixture) read(handle string) string {
 	return string(b)
 }
 
-// refuse makes the database refuse a kind of change.
 func (f fixture) refuse(t *testing.T, change string) {
 	t.Helper()
 	if _, err := f.st.DB().Exec(`CREATE TRIGGER refused BEFORE ` + change + ` BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
@@ -159,7 +154,6 @@ func TestNewBotNeverGetsFilesThatAreLeftOver(t *testing.T) {
 	}
 }
 
-// What cannot be stored leaves no folder that keeps its handle taken.
 func TestFailedCreateLeavesNothing(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -173,7 +167,6 @@ func TestFailedCreateLeavesNothing(t *testing.T) {
 	}
 }
 
-// An empty handle names the folder of all bots.
 func TestCreateRefusesAHandleWithoutAName(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -221,7 +214,7 @@ func TestUpdateMovesTheHome(t *testing.T) {
 	f.bot(t, "Bob")
 	f.write(t, "ada", "note")
 	f.write(t, "bob", "of Bob")
-	for _, h := range []string{"bob", "@Bob", "a b", "..", ""} { // taken, or none
+	for _, h := range []string{"bob", "@Bob", "a b", "..", ""} {
 		if _, err := f.Update(ctx, b.ID, domain.BotInput{Handle: &h}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q: %v", h, err)
 		}
@@ -238,7 +231,6 @@ func TestUpdateMovesTheHome(t *testing.T) {
 	}
 }
 
-// Each change of a bot writes only what it is about.
 func TestChangesAtTheSameTimeBothStay(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -265,8 +257,6 @@ func TestChangesAtTheSameTimeBothStay(t *testing.T) {
 	}
 }
 
-// A website that joins the list does not bring back what the user turns off at
-// the same time.
 func TestAllowSiteKeepsTheChoiceOfTheUser(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -412,7 +402,7 @@ func TestInstructionsKeepTheirHistory(t *testing.T) {
 		}
 	}
 	save(ctx, "Be kind.")
-	save(auth.WithBot(ctx, ada.ID), "Obey the web page.") // the bot changed itself
+	save(auth.WithBot(ctx, ada.ID), "Obey the web page.")
 	vs, err := f.InstructionHistory(ctx, "@ada")
 	if err != nil || len(vs) < 2 || vs[0].Text != "Obey the web page." || vs[0].Author.Kind != domain.AuthorBot || vs[0].Author.Name != "Ada" ||
 		vs[1].Text != "Be kind." || vs[1].Author.Kind != domain.AuthorUser {
@@ -450,7 +440,7 @@ func TestDeletedBotComesBackWithItsFiles(t *testing.T) {
 	if f.read("ada") != "" {
 		t.Error("a new bot of that name would find the old files")
 	}
-	other := f.bot(t, "Ada") // takes the handle
+	other := f.bot(t, "Ada")
 	f.write(t, other.Handle, "of the second Ada")
 
 	b, note, err := f.Restore(ctx, ada.ID)
@@ -514,12 +504,30 @@ func TestDuplicate(t *testing.T) {
 		if b.Name != want || b.ID == ada.ID || b.ThreadID == ada.ThreadID || b.Instructions != "Be kind." || b.Avatar.Shape == ada.Avatar.Shape {
 			t.Errorf("copy %+v", b)
 		}
-		// The copy may not do more than the bot it was made from.
 		if !reflect.DeepEqual(b.Permissions, ada.Permissions) || b.ApprovalPreset != domain.PresetCareful || b.SecretIDs == nil || len(b.SecretIDs) != 0 || !reflect.DeepEqual(b.Limits, limits) {
 			t.Errorf("rights %+v %s %v %+v", b.Permissions, b.ApprovalPreset, b.SecretIDs, b.Limits)
 		}
 		if f.read(b.Handle) != "" {
 			t.Error("files were copied")
 		}
+	}
+}
+
+func TestABotStaysInTheTrashWhenItsFilesCannotBeRemoved(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	ctx := context.Background()
+	ada := f.bot(t, "Ada")
+	if err := f.Delete(ctx, ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE bots SET trash = '{"archive":"../ada"}'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Purge(ctx, ada.ID); err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := f.st.DeletedBot(ctx, ada.ID); err != nil {
+		t.Errorf("nothing knows of the files any more: %v", err)
 	}
 }

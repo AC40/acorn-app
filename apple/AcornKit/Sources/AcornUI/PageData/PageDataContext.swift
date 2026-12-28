@@ -2,21 +2,16 @@ import AcornKit
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Drawing for a file (PDF): no controls, no scrolling, every row.
     @Entry var onPaper = false
 }
 
-/// What the user set on one view of a page: it lasts while the app runs. The
-/// bot can make it part of the page.
 struct DataViewState: Equatable {
     var search = ""
     var filters: [DataFilter] = []
-    /// nil: as the page says.
     var sort: DataSort?
     var isPlain: Bool { search.isEmpty && filters.isEmpty && sort == nil }
 }
 
-/// One view of a table: a block of the page, or a whole table from the menu.
 struct DataViewRef: Hashable, Identifiable {
     var spec: DataViewSpec
     var tableId: String
@@ -37,23 +32,17 @@ enum DataSheet: Identifiable {
     }
 }
 
-/// The data of an open page and what its views share. Only a page has one in
-/// its environment: there the `acorn` blocks show live data.
 @Observable
 final class PageDataContext {
     let data: PageDataStore
-    /// An earlier version of the page: shows, but changes nothing.
     let readOnly: Bool
     var sheet: DataSheet?
-    /// The view that fills the page.
     var expanded: DataViewRef?
-    /// A button that waits for the user to agree.
     var asking: PageAction?
     private(set) var pressing: Set<String> = []
     private var states: [DataViewRef: DataViewState]
     @ObservationIgnored private var answer: ((Bool) -> Void)?
     @ObservationIgnored weak var undoManager: UndoManager?
-    /// Stands for this page on the window's undo list, which holds it weakly.
     @ObservationIgnored private let undoTarget = NSObject()
     @ObservationIgnored let bridge = PageBridgeHost()
 
@@ -68,7 +57,6 @@ final class PageDataContext {
         bridge.session = PageBridgeSession(data: data) { [weak self] action in await self?.agree(action) ?? false }
     }
 
-    /// The window outlives the page: what only this page can take back leaves its undo list.
     isolated deinit { undoManager?.removeAllActions(withTarget: undoTarget) }
 
     subscript(ref: DataViewRef) -> DataViewState {
@@ -79,10 +67,6 @@ final class PageDataContext {
         }
     }
 
-    // MARK: ⌘Z
-
-    /// Puts a change on the window's undo list, so Edit ▸ Undo, ⌘Z and a
-    /// shake of the iPhone take it back.
     private func offerUndo(_ table: PageTableStore, _ changeId: String) {
         onUndo { $0.takeBack(table, Task { changeId }) }
         undoManager?.setActionName(String(localized: "Change of “\(table.info.title)”"))
@@ -94,8 +78,6 @@ final class PageDataContext {
         }
     }
 
-    /// Undoing the undo does the change again. Its id is known only when the
-    /// server has answered, so the next one in the row waits for it.
     private func takeBack(_ table: PageTableStore, _ change: Task<String?, Never>) {
         let undone = Task { () -> String? in
             guard let id = await change.value else { return nil }
@@ -106,8 +88,6 @@ final class PageDataContext {
         }
         onUndo { $0.takeBack(table, undone) }
     }
-
-    // MARK: Buttons
 
     func press(_ action: PageAction) {
         guard !readOnly, !pressing.contains(action.key) else { return }
@@ -125,7 +105,6 @@ final class PageDataContext {
         }
     }
 
-    /// Shows what a button does and waits for the answer.
     private func agree(_ action: PageAction) async -> Bool {
         guard asking == nil else { return false }
         return await withCheckedContinuation { c in
@@ -141,7 +120,6 @@ final class PageDataContext {
         a?(yes)
     }
 
-    /// Every table with its rows, for a file.
     func loadAll() async {
         for t in data.liveTables { await t.load() }
     }
@@ -150,7 +128,6 @@ final class PageDataContext {
         data.table(name).flatMap { $0.info.deleted || !$0.isLoaded ? nil : ($0.info, $0.rows) }
     }
 
-    /// A table on its own, from the page's menu.
     func open(_ table: PageTableStore) {
         expanded = DataViewRef(spec: DataViewSpec(kind: .table, data: table.info.name), tableId: table.id)
     }
@@ -158,7 +135,6 @@ final class PageDataContext {
     func saveCSV(_ table: PageTableStore, _ rows: [PageDataRow]? = nil) {
         Task {
             do {
-                // The mark at the start tells Excel that the file is UTF-8.
                 let text = "\u{FEFF}" + PageExport.csv(table.info, rows ?? table.rows)
                 try await FileExport.saveOrShare(FileExport.temporaryFile(Data(text.utf8), name: table.info.name + ".csv"))
             } catch { data.notice = PageDataNotice(.failed, AcornError.from(error).message) }
@@ -166,8 +142,6 @@ final class PageDataContext {
     }
 }
 
-/// Puts the page's data around its content: the view that fills the page,
-/// the sheets, the question before a button's first run, and messages.
 struct PageDataHost: ViewModifier {
     var context: PageDataContext?
     var pageTitle: String
@@ -176,7 +150,6 @@ struct PageDataHost: ViewModifier {
 
     func body(content: Content) -> some View {
         ZStack {
-            // The page stays, so that it is at the same place when the user comes back.
             content
                 .opacity(context?.expanded == nil ? 1 : 0)
                 .allowsHitTesting(context?.expanded == nil)
@@ -224,7 +197,6 @@ struct PageDataHost: ViewModifier {
     }
 }
 
-/// A short message over the page, with one thing to do about it.
 struct DataNoticeBar: View {
     var notice: PageDataNotice
     var close: () -> Void
@@ -246,7 +218,6 @@ struct DataNoticeBar: View {
         .accessibilityElement(children: .contain)
         .task {
             Speak.now(notice.text)
-            // What needs an answer stays; the rest leaves by itself.
             guard notice.kind == .info || notice.kind == .undoable else { return }
             try? await Task.sleep(for: .seconds(7))
             if !Task.isCancelled { close() }
@@ -271,7 +242,6 @@ struct DataNoticeBar: View {
     }
 }
 
-/// "Data" in the menu of a page.
 struct PageDataMenu: View {
     var context: PageDataContext
 

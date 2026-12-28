@@ -1,21 +1,15 @@
 import SwiftUI
 
-/// Messages waiting for the current turn to finish, in the order they run.
-/// Each can be changed, steered into the running turn, sent now (which
-/// stops the turn), moved (drag, or the menu) or removed.
 struct QueuedList: View {
     var thread: ThreadStore
     var bot: Bot
-    /// The message being changed in the field.
     var editingId: String?
     var onEdit: (Item) -> Void
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-    /// The row a dragged message would land on.
     @State private var dropTarget: String?
 
     @Environment(\.threadKind) private var kind
-    /// Elsewhere a message can only be taken out of the queue.
     private var canChange: Bool { kind.isChat }
 
     var body: some View {
@@ -25,7 +19,6 @@ struct QueuedList: View {
             ForEach(Array(queued.enumerated()), id: \.element.id) { index, item in
                 row(item, index: index, count: queued.count)
                     .overlay {
-                        // A dragged message dropped here takes this row's place.
                         if dropTarget == item.id {
                             Color.clear.acornOutline(radius: Radius.m, stroke: AcornColor.accent, lineWidth: 1.5)
                                 .transition(.opacity)
@@ -43,8 +36,6 @@ struct QueuedList: View {
         }
         .animation(Motion.standard, value: queued.map(\.id))
         .animation(Motion.fade, value: dropTarget)
-        // Added by Return: no movement (`.move(edge: .bottom)` slid it its
-        // whole height up over the message field).
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Queued messages")
@@ -91,7 +82,7 @@ struct QueuedList: View {
                     iconButton("arrow.turn.down.right", help: AppAction.steerQueued.hint(String(localized: "Steer: give it to \(bot.name) now, without stopping")),
                                label: String(localized: "Steer")) { steer(item) }
                 }
-                iconButton("forward.end.fill", help: String(localized: "Send now: stop the current turn and run this next"), label: String(localized: "Send now")) { sendNow(item) }
+                iconButton("forward.end.fill", help: String(localized: "Interrupt: stop the current turn and run this next"), label: String(localized: "Interrupt")) { sendNow(item) }
                 iconButton("pencil", help: String(localized: "Edit (↑ in the empty message field)"), label: String(localized: "Edit")) { onEdit(item) }
             }
             iconButton("xmark", help: String(localized: "Remove"), label: String(localized: "Remove")) { remove(item) }
@@ -133,7 +124,7 @@ struct QueuedList: View {
             if bot.status.canSteer {
                 Button("Steer", systemImage: "arrow.turn.down.right") { steer(item) }
             }
-            Button("Send Now", systemImage: "forward.end.fill") { sendNow(item) }
+            Button("Interrupt", systemImage: "forward.end.fill") { sendNow(item) }
         }
         if count > 1, canChange {
             Divider()
@@ -146,7 +137,6 @@ struct QueuedList: View {
         }
     }
 
-    /// The text, or what is attached when there is none.
     private func summary(_ item: Item) -> String {
         if let t = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
             return t.replacingOccurrences(of: "\n", with: " ")
@@ -183,7 +173,6 @@ struct QueuedList: View {
     }
 }
 
-/// A queued message that can be picked up. Where the order is fixed it cannot.
 private struct Drags: ViewModifier {
     var isOn: Bool
     var id: String
@@ -201,7 +190,6 @@ private struct Drags: ViewModifier {
 
 private struct DropPlace: ViewModifier {
     var isOn: Bool
-    /// Takes the message with this id; false: it does not belong here.
     var drop: (String) -> Bool
     var isTargeted: (Bool) -> Void
 
@@ -212,7 +200,6 @@ private struct DropPlace: ViewModifier {
     }
 }
 
-/// Above the field while a queued message is being changed.
 struct EditQueuedBar: View {
     var item: Item
     var onClose: () -> Void

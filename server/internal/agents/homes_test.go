@@ -13,8 +13,6 @@ import (
 	"acorn/internal/sandbox"
 )
 
-// For every agent program: a bot changes nothing in the folder of the user but
-// the token in a file with the sign-in.
 func TestABotCannotSteerTheUsersAgents(t *testing.T) {
 	for _, d := range AgentDirs() {
 		t.Run(d.Dir, func(t *testing.T) {
@@ -29,7 +27,6 @@ func TestABotCannotSteerTheUsersAgents(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// What is listed, and what no list knows.
 			paths := []string{"settings.json", "hooks/hook.sh", "plugins/p/plugin.js", "unknown"}
 			for _, f := range d.Read {
 				if filepath.Ext(f) == "" {
@@ -96,7 +93,7 @@ func TestABotCannotSteerTheUsersAgents(t *testing.T) {
 				}
 			}
 			bot(attack.String() + "true")
-			bot("true") // the server works over what is left
+			bot("true")
 			if after := tree(); after != before {
 				t.Fatalf("a bot changed the user's folder.\nbefore:\n%s\nafter:\n%s", before, after)
 			}
@@ -112,7 +109,6 @@ func TestABotCannotSteerTheUsersAgents(t *testing.T) {
 	}
 }
 
-// homes are the agent home and the home of a bot.
 func homes(t *testing.T) (agentHome, botHome string) {
 	t.Helper()
 	agentHome, botHome = t.TempDir(), filepath.Join(t.TempDir(), "ann", "home")
@@ -137,7 +133,7 @@ func TestABotWithoutASandboxHasLinksToTheAgentFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(botHome, ".codex"), 0o755); err != nil { // the bot's own
+	if err := os.Mkdir(filepath.Join(botHome, ".codex"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	leads := func(what, dir, want string) {
@@ -152,7 +148,6 @@ func TestABotWithoutASandboxHasLinksToTheAgentFolders(t *testing.T) {
 		leads(what, ".config/github-copilot", filepath.Join(agentHome, ".config/github-copilot"))
 		leads(what, ".codex", "")
 	}
-	// The links that a sandbox made stay with it, and go without it.
 	for _, d := range []string{".claude", ".config/github-copilot"} {
 		link := filepath.Join(botHome, d)
 		if err := errors.Join(os.Remove(link), os.Symlink(sandbox.HomeLink(d), link)); err != nil {
@@ -165,8 +160,6 @@ func TestABotWithoutASandboxHasLinksToTheAgentFolders(t *testing.T) {
 	}
 }
 
-// Claude Code keeps the user's MCP servers, with their keys, in the same file
-// as the sign-in.
 func TestABotGetsOnlyTheSignInOfTheClaudeState(t *testing.T) {
 	const users = `{"hasCompletedOnboarding":true,"oauthAccount":{"accountUuid":"u"},"numStartups":7,` +
 		`"mcpServers":{"m":{"env":{"KEY":"SECRET"}}},"projects":{"/home/op/SECRET":{}}}`
@@ -218,8 +211,6 @@ func TestABotGetsOnlyTheSignInOfTheClaudeState(t *testing.T) {
 	}
 }
 
-// The copy is written from outside of the sandbox, and the bot can put a link
-// in its place.
 func TestTheClaudeStateIsNotWrittenThroughALink(t *testing.T) {
 	agentHome, botHome := homes(t)
 	victim := filepath.Join(t.TempDir(), "bashrc")
@@ -230,5 +221,33 @@ func TestTheClaudeStateIsNotWrittenThroughALink(t *testing.T) {
 	prepare(t, agentHome, botHome, true)
 	if _, err := os.Stat(victim); err == nil {
 		t.Fatal("written through the link")
+	}
+}
+
+func TestTheClaudeStateStaysWholeWhenAnOldCopyCannotBeRemoved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes everything")
+	}
+	agentHome, botHome := homes(t)
+	const users = `{"mcpServers":{"m":{"env":{"KEY":"SECRET"}}}}`
+	file, old := filepath.Join(botHome, ".claude.json"), filepath.Join(botHome, ".claude.json.backup")
+	if err := errors.Join(os.WriteFile(file, []byte(users), 0o600), os.Mkdir(old, 0o700),
+		os.WriteFile(filepath.Join(old, "f"), []byte(users), 0o600), os.Chmod(old, 0o500)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(old, 0o700) })
+	s := &Service{cfg: Config{AgentHome: agentHome}}
+	if err := s.prepareHome(botHome); err == nil {
+		t.Fatal("no error")
+	}
+	if b, _ := os.ReadFile(file); string(b) != users {
+		t.Fatalf("cut down, so the old copy is never removed: %s", b)
+	}
+	if err := os.Chmod(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prepare(t, agentHome, botHome, false)
+	if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the old copy is still there: %v", err)
 	}
 }

@@ -1,18 +1,4 @@
 #!/bin/bash
-# Takes out of a built Acorn.app what no running app needs. Runs on the Mac.
-#
-#   Tools/slim-app.sh <Acorn.app>          the Mac app or the iPhone app
-#   Tools/slim-app.sh <Acorn.app> arm64    also only for this kind of chip
-#   Tools/slim-app.sh --sign <identity> <Acorn.app> [codesign options…]
-#
-# Out go the names for the debugger (the build folder keeps them as dSYM, for
-# crash reports), the files that only a compiler reads, and the copies of the
-# resources that Xcode puts next to the one in AcornCore. This breaks the
-# signature, so sign afterwards with --sign: it keeps every entitlement and
-# signs from the inside out.
-#
-# It stops when a module is in two programs of the app: each copy has its own
-# state, and the app crashes when they meet.
 set -euo pipefail
 parts() { find "$1" \( -name '*.framework' -o -name '*.appex' \) -type d -prune "${@:2}"; }
 
@@ -47,7 +33,6 @@ while IFS= read -r file; do
   if [ -n "$chip" ] && [ "$(lipo -archs "$file")" != "$chip" ]; then lipo "$file" -thin "$chip" -output "$file"; fi
   # The types that this program defines; those of C ($sSo, $sSC) may be in many.
   nm -j -U "$file" 2>/dev/null | grep -E '^_\$s.*Mn$' | grep -vE '^_\$sS[oC]' | sort -u >> "$seen" || true
-  # Only a warning that the signature is now broken is expected here.
   strip -STx "$file" 2> >(grep -v "will invalidate the code signature" >&2 || true)
 done < <(find "$app" -type f \( -perm -u+x -o -path '*.framework/*' \) ! -name '*.js' ! -name '*.png')
 twice="$(sort "$seen" | uniq -d)"
@@ -55,7 +40,6 @@ twice="$(sort "$seen" | uniq -d)"
 while IFS= read -r framework; do
   rm -rf "$framework/Modules" "$framework/Versions/A/Modules" "$framework/Headers" "$framework/Versions/A/Headers"
 done < <(parts "$app" -name '*.framework')
-# Bundle.module finds the one in AcornCore from the app and from the extensions.
 resources=AcornKit_AcornUI.bundle
 shared="$(find "$app" -type d -path "*/AcornCore.framework/*" -name "$resources")"
 [ -n "$shared" ] || { echo "AcornCore has no $resources in $app." >&2; exit 1; }

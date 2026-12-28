@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// The test binary doubles as a fake ACP agent when ACORN_FAKE_AGENT=1.
 func TestMain(m *testing.M) {
 	if os.Getenv("ACORN_FAKE_AGENT") == "1" {
 		runFakeAgent()
@@ -32,18 +31,17 @@ func fakeCommand(t *testing.T, extra ...string) Command {
 }
 
 type fakeAgent struct {
-	out      *json.Encoder
-	outMu    sync.Mutex
-	nextID   int
-	pending  map[int]chan json.RawMessage
-	mu       sync.Mutex
-	cancel   chan struct{}
-	model    string
-	effort   string
-	mode     string
-	cwd      string
-	sysPromp string
-	// steering: a WAITSTEER prompt waits for a _session/steering message.
+	out       *json.Encoder
+	outMu     sync.Mutex
+	nextID    int
+	pending   map[int]chan json.RawMessage
+	mu        sync.Mutex
+	cancel    chan struct{}
+	model     string
+	effort    string
+	mode      string
+	cwd       string
+	sysPromp  string
 	steerCh   chan string
 	steering  bool
 	kidCancel chan struct{}
@@ -282,8 +280,6 @@ func (f *fakeAgent) say(s string) {
 	f.notify(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": s}})
 }
 
-// compact plays /compact: FAKE_COMPACT holds the updates, one JSON object on
-// each line, and what the agent says beside them (a line without "{").
 func (f *fakeAgent) compact(id json.RawMessage) {
 	for _, line := range strings.Split(os.Getenv("FAKE_COMPACT"), "\n") {
 		if strings.HasPrefix(line, "{") {

@@ -8,7 +8,6 @@ import (
 	"acorn/internal/usage"
 )
 
-// Used takes what a call used since it began (see usage.RecordCall).
 func (s *Service) Used(ctx context.Context, id string, uses []usage.CallUse) error {
 	sess, err := s.session(id)
 	if err != nil {
@@ -26,8 +25,6 @@ func (s *Service) Used(ctx context.Context, id string, uses []usage.CallUse) err
 	return s.d.Usage.RecordCall(ctx, usage.Call{ID: sess.ID, BotID: sess.BotID, BotName: name, Started: sess.Started}, uses)
 }
 
-// noNewCall says why a spending limit lets no call start. A call that runs
-// goes on.
 func noNewCall(err error) error {
 	var over *usage.OverLimit
 	if !errors.As(err, &over) {

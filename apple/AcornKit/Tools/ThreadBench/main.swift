@@ -1,13 +1,3 @@
-// Timing of the real Mac thread UI with a long thread, off screen and
-// without a server: the window sits far off screen in a process that never
-// activates (as MacShots), the store is fed by an in-memory server with a
-// generated thread, and live events are applied as the event stream would.
-//
-//   swift build -c release --product ThreadBench && .build/release/ThreadBench [items] [phase,phase…]
-//
-// It opens the long thread, then runs the phases (see `Phase`; all of them
-// unless some are named). Main-thread stalls come from a watchdog thread that
-// pings the main queue every 3 ms.
 import AppKit
 import OffscreenWindow
 import SwiftUI
@@ -15,8 +5,6 @@ import AcornKit
 import AcornUI
 import BenchKit
 
-/// Answers the API from memory: the bots, pages of the two threads, and
-/// empty lists for everything else.
 nonisolated final class BenchServer: HTTPTransport, @unchecked Sendable {
     let lock = NSLock()
     var threads: [String: [Item]] = [:]
@@ -60,7 +48,6 @@ nonisolated final class BenchServer: HTTPTransport, @unchecked Sendable {
     func append(_ item: Item) { lock.withLock { threads[item.threadId, default: []].append(item) } }
 }
 
-/// One line of results for a phase.
 func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: String = "") {
     if ProcessInfo.processInfo.environment["BENCH_STALLS"] != nil { print(String(format: "  [end of %@ at t=%.3fs]", name, Double(DispatchTime.now().uptimeNanoseconds) / 1e9 - Watchdog.origin)) }
     let over50 = stalls.filter { $0 > 50 }.count
@@ -74,9 +61,6 @@ func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: 
     static var host: NSHostingController<AnyView>!
     static let dog = Watchdog()
 
-    /// Set when wheel events do nothing (a locked screen): the clip view is
-    /// moved instead. An event may take effect a moment later, so this is
-    /// known only after some of them.
     static var wheelIsDead = false
     static var deadWheels = 0, lastWheelY: CGFloat = -1
     static func wheel(_ sv: NSScrollView, by points: Int32) {
@@ -98,7 +82,6 @@ func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: 
 
     static func settle(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
-    /// The thread's scroll view: the tallest document right of the sidebar.
     static func threadScrollView() -> NSScrollView? {
         var found: [NSScrollView] = []
         func walk(_ v: NSView) {
@@ -109,7 +92,6 @@ func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: 
         return found.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
     }
 
-    /// A picture of the window from the window server ($BENCH_SHOTS/name.png).
     static func shot(_ name: String) throws {
         guard let dir = ProcessInfo.processInfo.environment["BENCH_SHOTS"] else { return }
         guard let image = OffscreenWindow.capture(window) else { print("FAIL shot", name); return }
@@ -117,15 +99,12 @@ func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: 
         try OffscreenWindow.write(image, to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
     }
 
-    /// Points of content below the visible part of the thread (0 = at its end).
     static func endGap() -> Double {
         guard let sv = threadScrollView(), let doc = sv.documentView else { return -1 }
         let visible = sv.contentView.bounds
         return Double(doc.frame.height + sv.contentInsets.bottom - visible.maxY)
     }
 
-    /// The end gap now and over the next second: a thread that opens at its
-    /// end must stay there.
     static func gapTrace() async -> String {
         var parts: [String] = []
         for ms in [0, 50, 150, 400, 1000] {
@@ -143,22 +122,17 @@ func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: 
     }
 }
 
-/// What can be measured in the open thread.
 enum Phase: String, CaseIterable {
     case idle
     case streamEnd = "stream-end"
     case scrollUp = "scroll-up"
-    /// An answer arrives while the reader is far up.
     case streamReadup = "stream-readup"
     case scrollDown = "scroll-down"
     case idleReadup = "idle-readup"
-    /// Another bot, then the long thread again (its items are loaded by then).
     case reopen
-    /// A search hit far up: an older page must load, it is scrolled to the middle and glows.
     case jump
 }
 
-/// The time, the processor and the stalls of the main thread since it was made.
 @MainActor struct Measure {
     let cpu0: Double, t0: Double
     init() {
@@ -170,7 +144,6 @@ enum Phase: String, CaseIterable {
     }
 }
 
-/// The app with the long thread open.
 @MainActor struct Run {
     let server: BenchServer
     let store: AcornStore
@@ -201,7 +174,6 @@ enum Phase: String, CaseIterable {
         try await open("open", shot: "1-open")
     }
 
-    /// Selects the long thread and waits until its rows are laid out.
     private func open(_ name: String, shot: String) async throws {
         let m = Measure()
         app.selection = .bot(long.id)
@@ -224,7 +196,6 @@ enum Phase: String, CaseIterable {
             m.report(phase.rawValue)
         case .streamEnd: try await stream("end")
         case .streamReadup: try await stream("readup")
-        // 60 points a frame; older pages load on the way up.
         case .scrollUp: try await scroll(phase, frames: 500, by: 60)
         case .scrollDown: try await scroll(phase, frames: 200, by: -60)
         case .reopen:
@@ -264,7 +235,6 @@ enum Phase: String, CaseIterable {
         m.report("jump", String(format: "seq=%d loaded %d→%d", target.seq, before, thread.items.count))
     }
 
-    /// Streams an answer at the end of the thread the way a turn arrives.
     private func stream(_ label: String) async throws {
         let bot = store.bot(long.id) ?? long
         let deltas = deltaCount
@@ -276,8 +246,6 @@ enum Phase: String, CaseIterable {
         store.apply(.botStatus(Ev.status(bot.id, status)))
         let user = Item(id: "live_u_\(label)", threadId: bot.threadId, seq: base, turnId: turn, kind: .userMessage, author: Author(type: .user, name: "You"),
                         createdAt: Date(), status: .done, text: "Please write it up.", data: ["attachments": [], "voice": false])
-        // While reading far up the bot answers on its own (a routine, a
-        // queued turn): a message of the user would bring the end back.
         let startY = Bench.threadScrollView()?.contentView.bounds.origin.y ?? 0
         if label != "readup" {
             server.append(user)
@@ -334,8 +302,6 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let nsapp = NSApplication.shared
 nsapp.setActivationPolicy(.accessory)
 
-/// BENCH_SCROLLERS=legacy|overlay: the scroll bars macOS shows with a mouse
-/// (they take room from the text) or without one, for this process only.
 func forceScrollers(_ name: String?) {
     guard let name, let method = class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle)) else { return }
     let style = name == "legacy" ? NSScroller.Style.legacy : .overlay

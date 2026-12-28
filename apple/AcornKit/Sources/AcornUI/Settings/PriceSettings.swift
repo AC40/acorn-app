@@ -1,7 +1,6 @@
 import SwiftUI
 import AcornKit
 
-/// Whether the server looks for new prices of models.
 struct PriceRefreshGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var settings: PriceSettings?
@@ -22,7 +21,6 @@ struct PriceRefreshGroup: View {
         }
         .multilineTextAlignment(.leading)
         .task { do { settings = try await store.priceSettings() } catch {
-            // An older server has no such setting: the group is not there then.
             if !Task.isCancelled, error as? AcornError != .olderServer { self.error = AcornError.from(error) }
         } }
     }

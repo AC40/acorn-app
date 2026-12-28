@@ -13,24 +13,17 @@ import (
 	"acorn/internal/meetings/stack"
 )
 
-// dockerBridge is the network card by which containers reach this machine
-// ("host.docker.internal").
 const dockerBridge = "docker0"
 
-// containerPath is all that containers may ask for there.
 const containerPath = "/api/internal/meetings/"
 
-// serveContainers opens one more door, for the containers that join calls.
-// A server with a domain listens only on this machine itself, and containers
-// cannot come in there: the sound of a call would not reach Acorn. The door is
-// there only while Acorn's own joiner is, and leads only to its route.
 func (a *App) serveContainers(ctx context.Context, h http.Handler) {
 	host, port, err := net.SplitHostPort(a.Opts.Addr)
 	if err != nil {
 		return
 	}
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return // the usual door is open to them
+		return
 	}
 	keepDoor(ctx, a.Opts.Log, onlyMeetings(h), net.Listen, 10*time.Second, func() string {
 		if _, err := stack.Load(filepath.Join(a.Opts.DataDir, stack.Folder)); err != nil {
@@ -43,8 +36,6 @@ func (a *App) serveContainers(ctx context.Context, h http.Handler) {
 	})
 }
 
-// keepDoor serves h at the address that where names, until ctx ends. It asks
-// again after each pause, and then also opens a door that has failed.
 func keepDoor(ctx context.Context, log *slog.Logger, h http.Handler, listen func(network, address string) (net.Listener, error), pause time.Duration, where func() string) {
 	var srv *http.Server
 	var on, said string
@@ -74,7 +65,7 @@ func keepDoor(ctx context.Context, log *slog.Logger, h http.Handler, listen func
 							}
 						}
 					}(srv)
-				case err.Error() != said: // not again at each try
+				case err.Error() != said:
 					said = err.Error()
 					log.Warn("meetings: the containers cannot reach Acorn", "address", addr, "err", err)
 				}
@@ -86,7 +77,7 @@ func keepDoor(ctx context.Context, log *slog.Logger, h http.Handler, listen func
 		case err := <-fell:
 			log.Warn("meetings: the door for the containers closed", "err", err)
 			closeDoor()
-			select { // a door that falls at once must not spin
+			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:

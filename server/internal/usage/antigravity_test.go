@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// What Antigravity 1.6.2 printed, shortened.
 const antigravityOutput = `{"conversation_id":"","status":"SUCCESS","response":"…","command":{"name":"usage","data":{"description":"…","groups":[
 	{"name":"Gemini Models","buckets":[
 		{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.75,"reset_time":"2027-01-01T12:34:31Z"},
@@ -19,7 +18,6 @@ const antigravityOutput = `{"conversation_id":"","status":"SUCCESS","response":"
 		{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-30T00:16:18Z"},
 		{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1}]}]}}}`
 
-// fakeAntigravity is a program that runs script, and a home with a sign-in.
 func fakeAntigravity(t *testing.T, script string) *AntigravityReader {
 	t.Helper()
 	home, bin := t.TempDir(), filepath.Join(t.TempDir(), "antigravity")
@@ -68,7 +66,6 @@ EOF`)
 			t.Errorf("window %d = %+v, want %+v", i, w, x)
 		}
 	}
-	// The user's home stays as it was, and the other one is gone.
 	if _, err := os.Stat(filepath.Join(r.Home, ".gemini", "litter")); err == nil {
 		t.Error("the program wrote into the user's home")
 	}
@@ -84,7 +81,6 @@ EOF`)
 }
 
 func TestAntigravitySignInOutsideOfFiles(t *testing.T) {
-	// No file: the program looks into the keychain, with the real home.
 	r := fakeAntigravity(t, `[ -z "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" ] && [ -e "$HOME/real" ] && echo '`+strings.ReplaceAll(antigravityOutput, "\n", " ")+`'`)
 	if err := os.Remove(filepath.Join(r.Home, antigravityToken)); err != nil {
 		t.Fatal(err)

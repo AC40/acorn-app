@@ -2,17 +2,13 @@ import AcornKit
 import Foundation
 import Observation
 
-/// Makes the file of a chat: reads it from the server, draws the PDF, and
-/// packs it with its attachments. Cancelling the task that asks ends all of it.
 @Observable
 final class ChatExport {
     enum Format: String, CaseIterable { case markdown = "Markdown", pdf = "PDF" }
 
     enum State: Equatable {
         case idle
-        /// The server works.
         case reading
-        /// How far the PDF is, 0 to 1.
         case drawing(Double)
         case done
         case failed(AcornError)
@@ -27,7 +23,6 @@ final class ChatExport {
         }
     }
 
-    /// Nil when it was cancelled or failed; `state` says which.
     func file(of thread: String, named name: String, as format: Format, _ options: ChatExportOptions, withFiles: Bool, api: APIClient) async -> URL? {
         state = .reading
         do {
@@ -45,13 +40,13 @@ final class ChatExport {
         var pdf: URL?
         if format == .pdf {
             let text = try await api.exportChat(thread: thread, options)
-            let file = FilePreviewLoader.tempURL(name: name + ".pdf")
+            let file = FilePreviewLoader.urlDeletedAtNextLaunch(name: name + ".pdf")
             try await ChatPDF.write(String(decoding: text, as: UTF8.self), to: file) { state = .drawing($0) }
             state = .reading
             pdf = file
         }
         if withFiles {
-            let zip = FilePreviewLoader.tempURL(name: name + ".zip")
+            let zip = FilePreviewLoader.urlDeletedAtNextLaunch(name: name + ".zip")
             try await api.exportChatZip(thread: thread, options, pdf: pdf, to: zip)
             return zip
         }

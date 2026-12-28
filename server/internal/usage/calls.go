@@ -10,21 +10,10 @@ import (
 	"acorn/internal/store"
 )
 
-// What voice calls use: speech in and out at ElevenLabs or OpenAI, and the fast model
-// that talks. The voice worker counts it and reports the sums of the call so
-// far, again and again; each report replaces the one before. Nobody reports a
-// cost, so all of it is estimated.
-
-// Calls are a provider of their own on the Usage page, whoever bills them.
 const CallsID = "voice-calls"
 
-// voicePricesAsOf is when the tables below were last checked, at
-// https://elevenlabs.io/pricing/api and
-// https://developers.openai.com/api/docs/pricing. Update both together. What a plan of
-// ElevenLabs includes is not known here and not taken off.
 const voicePricesAsOf = "2026-12-25"
 
-// speechPrices are in US dollars per 1,000 characters spoken.
 var speechPrices = map[string]float64{
 	"eleven_flash_v2_5":      0.04,
 	"eleven_turbo_v2_5":      0.04,
@@ -34,20 +23,15 @@ var speechPrices = map[string]float64{
 	"gpt-realtime-2.1-mini": 0.027,
 }
 
-// hearingPrices are in US dollars per hour of audio, with the key terms
-// ($0.05) that every call sends.
 var hearingPrices = map[string]float64{
 	"scribe_v3_live":      0.22 + 0.05,
 	"gpt-live-transcribe": 0.017 * 60,
 }
 
-// talkerPrices are for talkers that prices (prices.go) do not have: this one
-// runs only at Cerebras.
 var talkerPrices = map[string]Price{
 	"qwen/qwen3.8-27b": {Input: 0.99, Output: 1.49, CacheRead: 0.99},
 }
 
-// callNames are what the report calls the models that hear and speak.
 var callNames = map[string]string{
 	"scribe_v3_live":         "Scribe v3 Live (listening)",
 	"eleven_flash_v2_5":      "Flash v2.5 (speaking)",
@@ -57,39 +41,31 @@ var callNames = map[string]string{
 	"gpt-realtime-2.1-mini":  "GPT Realtime 2.1 mini (speaking)",
 }
 
-// Call is a voice call.
 type Call struct {
 	ID, BotID, BotName string
 	Started            time.Time
 }
 
-// CallKind is what a model does in a call.
 type CallKind string
 
 const (
 	Hears  CallKind = "stt"
 	Speaks CallKind = "tts"
-	Talks  CallKind = "llm" // it thinks of what to say
+	Talks  CallKind = "llm"
 )
 
-// CallUse is what one model did in a call since it began.
 type CallUse struct {
-	Kind  CallKind `json:"kind"`
-	Model string   `json:"model"`
-	// Own: a server of the user did it, so nobody charges for it.
-	Own bool `json:"-"`
-	// Seconds of audio heard (stt), Characters spoken (tts).
-	Seconds    float64 `json:"seconds"`
-	Characters int64   `json:"characters"`
-	// InputTokens include the cached ones, as in runtime.Usage.
-	InputTokens      int64 `json:"inputTokens"`
-	CacheReadTokens  int64 `json:"cacheReadTokens"`
-	CacheWriteTokens int64 `json:"cacheWriteTokens"`
-	OutputTokens     int64 `json:"outputTokens"`
+	Kind             CallKind `json:"kind"`
+	Model            string   `json:"model"`
+	Own              bool     `json:"-"`
+	Seconds          float64  `json:"seconds"`
+	Characters       int64    `json:"characters"`
+	InputTokens      int64    `json:"inputTokens"`
+	CacheReadTokens  int64    `json:"cacheReadTokens"`
+	CacheWriteTokens int64    `json:"cacheWriteTokens"`
+	OutputTokens     int64    `json:"outputTokens"`
 }
 
-// problem says what cannot be right in a report ("" = nothing). A use that was
-// skipped in silence would be missing from the spending limits.
 func (u CallUse) problem() string {
 	switch u.Kind {
 	case Hears, Speaks, Talks:
@@ -102,7 +78,6 @@ func (u CallUse) problem() string {
 	return ""
 }
 
-// ofCall is what a use in a call costs. input leaves out the cached tokens.
 func (l *Prices) ofCall(u CallUse, input int64) (float64, bool) {
 	if u.Own {
 		return 0, true
@@ -118,11 +93,9 @@ func (l *Prices) ofCall(u CallUse, input int64) (float64, bool) {
 	if p, ok := talkerPrices[u.Model]; ok {
 		return p.cost(input, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens), true
 	}
-	return l.estimate(u.Model, input, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens)
+	return l.estimateSum(u.Model, input, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens)
 }
 
-// RecordCall stores what a call used so far. It counts towards the spending
-// limits, and never ends the call.
 func (s *Service) RecordCall(ctx context.Context, c Call, uses []CallUse) error {
 	for _, u := range uses {
 		if p := u.problem(); p != "" {

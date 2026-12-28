@@ -24,7 +24,6 @@ type sftpPlace struct {
 	folder string
 }
 
-// newSSHKey makes the key Acorn signs in with.
 func newSSHKey() (string, error) {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -37,7 +36,6 @@ func newSSHKey() (string, error) {
 	return string(pem.EncodeToMemory(block)), nil
 }
 
-// publicLine is the line for authorized_keys ("" without a key).
 func publicLine(key string) string {
 	if key == "" {
 		return ""
@@ -57,8 +55,6 @@ func fingerprint(line string) string {
 	return ssh.FingerprintSHA256(k)
 }
 
-// dialSFTP signs in. known is the key the server showed the first time, or "".
-// It returns the key the server has now.
 func dialSFTP(ctx context.Context, o Offsite, sec offsiteSecrets, known string) (*sftpPlace, string, error) {
 	var seen ssh.PublicKey
 	conf := &ssh.ClientConfig{User: o.User, HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
@@ -98,7 +94,7 @@ func dialSFTP(ctx context.Context, o Offsite, sec offsiteSecrets, known string) 
 	if err != nil {
 		return nil, "", err
 	}
-	stop := context.AfterFunc(ctx, func() { raw.Close() }) // for the whole time: ends what hangs
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
 	_ = raw.SetDeadline(time.Now().Add(30 * time.Second))
 	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, conf)
 	if err != nil {

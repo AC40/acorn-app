@@ -1,8 +1,6 @@
 import AcornSpeech
 import SwiftUI
 
-/// Who hears and who speaks in voice mode (Settings › Voice › Calls), with
-/// what each of them needs.
 struct VoiceProviderRows: View {
     var info: VoiceInfo
     var save: (VoiceSettingsPatch) -> Void
@@ -54,10 +52,8 @@ struct VoiceProviderRows: View {
     private func provider(_ kind: ProviderKind) -> ProviderInfo? { store.providers.first { $0.id == Self.id(kind) } }
 }
 
-/// The models of the user's speech server.
 struct VoiceServerModelRows: View {
     var settings: VoiceSettings
-    /// Changes when the server has another address.
     var token: String
     var save: (VoiceSettingsPatch) -> Void
     @Environment(AcornStore.self) private var store
@@ -88,11 +84,9 @@ struct VoiceServerModelRows: View {
     }
 }
 
-/// A name out of a list, or typed when the server has no list.
 struct VoiceNameRow: View {
     var title: String
     var choices: [String]
-    /// "" = the first one the server has.
     var value: String
     var save: (String) -> Void
 
@@ -112,10 +106,8 @@ struct VoiceNameRow: View {
     }
 }
 
-/// A name that is typed at the end of a settings row, saved when the field is left.
 struct VoiceNameField: View {
     var title: String
-    /// What an empty field means.
     var none: String
     var value: String
     var save: (String) -> Void
@@ -142,10 +134,7 @@ struct VoiceNameField: View {
     }
 }
 
-/// Says a sentence with the chosen voice, writes it down again, and shows
-/// how long each took.
 struct VoiceTestRow: View {
-    /// Another choice makes the last result old.
     var settings: VoiceSettings
     @Environment(AcornStore.self) private var store
     @State private var trial = Trial.none
@@ -188,7 +177,6 @@ struct VoiceTestRow: View {
         case .none, .running: return nil
         case .failed(let error): return error
         case .done(let t):
-            // Without a sentence there was nothing to hear: one problem, not two.
             let half = t.speaking.ok ? t.listening : t.speaking
             return half.ok ? nil : AcornError(code: "voice_test", message: half.message ?? String(localized: "Voice test failed."), hint: half.hint)
         }
@@ -199,7 +187,6 @@ struct VoiceTestRow: View {
         work = Task {
             do {
                 let t = try await store.api.testVoice()
-                // Another choice was made meanwhile: this says nothing about it.
                 guard !Task.isCancelled else { return }
                 trial = .done(t)
                 if let audio = t.audio, t.speaking.ok { SpeechCenter.shared.play(audio) }

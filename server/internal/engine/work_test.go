@@ -30,15 +30,15 @@ func TestStopWorkInsideATurn(t *testing.T) {
 		h.Emit(runtime.ToolCall{ID: "c1", Title: "sleep 100", Kind: "execute", Status: "in_progress"})
 		h.Emit(runtime.ToolCall{ID: "r1", Title: "Read a", Kind: "read", Status: "in_progress"})
 		h.Emit(runtime.ToolCall{ID: "k1", Title: "Helper", Kind: "think", Status: "in_progress",
-			Agent: &runtime.Subagent{ID: "k1", Name: "Helper", State: runtime.SubagentRunning}})
+			WholeAgent: &runtime.Subagent{ID: "k1", Name: "Helper", State: runtime.SubagentRunning}})
 		h.Emit(runtime.ToolCall{ID: "k2", Title: "Other", Kind: "think", Status: "in_progress",
-			Agent: &runtime.Subagent{ID: "k2", Name: "Other", State: runtime.SubagentRunning}})
+			WholeAgent: &runtime.Subagent{ID: "k2", Name: "Other", State: runtime.SubagentRunning}})
 		for range 2 {
 			switch id := <-stopped; id {
 			case "c1":
 				h.Emit(runtime.ToolCall{ID: "c1", Status: "failed", Output: "exit 143"})
 			case "k1":
-				h.Emit(runtime.ToolCall{ID: "k1", Status: "failed", Agent: &runtime.Subagent{ID: "k1", Name: "Helper", State: runtime.SubagentStopped}})
+				h.Emit(runtime.ToolCall{ID: "k1", Status: "failed", WholeAgent: &runtime.Subagent{ID: "k1", Name: "Helper", State: runtime.SubagentStopped}})
 			}
 		}
 		h.Emit(runtime.ToolCall{ID: "r1", Status: "completed"})
@@ -84,7 +84,6 @@ func TestStopWorkInsideATurn(t *testing.T) {
 	if it, d := e.call(b, "k1"); it.Status != domain.ItemCancelled || d.Agent.State != runtime.SubagentStopped {
 		t.Fatalf("%+v %+v", it, d.Agent)
 	}
-	// One that ran on when the turn ended does not show as running for ever.
 	if it, d := e.call(b, "k2"); it.Status != domain.ItemDone || d.Agent.State != runtime.SubagentDetached || d.CanStop || d.EndedAt == nil {
 		t.Fatalf("%+v %+v", it, d)
 	}
@@ -116,7 +115,6 @@ func TestStopWorkThatCannot(t *testing.T) {
 	}
 }
 
-// A subagent asks like the bot, by the same rules; its call gets no item.
 func TestSubagentPermission(t *testing.T) {
 	t.Parallel()
 	var got runtime.PermissionDecision

@@ -26,7 +26,6 @@ func TestMemoryImportAPI(t *testing.T) {
 	if list.Items[0].Known != "Lives in Oldtown" {
 		t.Fatalf("%+v", list)
 	}
-	// The user saved it: it is not "what the bot learned lately".
 	if got := h.do("GET", "/api/memories/recent?botId="+b.ID, nil, 200, nil); strings.Contains(string(got), "Oldtown") {
 		t.Fatalf("%s", got)
 	}

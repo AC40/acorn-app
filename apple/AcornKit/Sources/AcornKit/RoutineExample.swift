@@ -1,11 +1,8 @@
 import Foundation
 
-/// A ready-made routine to start from. It only fills in the editor; the user
-/// picks the bot, changes what they like and adds it.
 public struct RoutineExample: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
-    /// What it does, in one line.
     public var line: String
     public var symbol: String
     public var prompt: String

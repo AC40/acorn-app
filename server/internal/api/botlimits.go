@@ -7,8 +7,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// What the programs of the bots may take (docs/PROTOCOL.md, "Limits of
-// bots"). The own limits of a bot are changed with PATCH /api/bots/{id}.
 func (s *Server) botLimitRoutes() {
 	s.device("GET /api/bot-limits", func(w http.ResponseWriter, r *http.Request) error {
 		return s.writeBotLimits(w, r)

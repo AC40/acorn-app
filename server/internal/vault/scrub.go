@@ -16,19 +16,12 @@ import (
 	"sync"
 )
 
-// MinScrubLen is the shortest secret value that is scrubbed. Shorter values
-// would replace common text; they are still never sent to a model by Acorn.
 const MinScrubLen = 4
 
-// minEncodedLen is the shortest encoded form (base64 core, hex) that is
-// scrubbed, to avoid replacing random short runs inside other data.
 const minEncodedLen = 6
 
-// Replacement returns the text that replaces a secret value.
 func Replacement(name string) string { return "[secret:" + name + "]" }
 
-// Scrubber replaces secret values, and common encoded forms of them, with
-// [secret:NAME]. It is safe for concurrent use.
 type Scrubber struct {
 	pats     []pattern
 	replacer *strings.Replacer
@@ -39,8 +32,6 @@ type pattern struct {
 	name string
 }
 
-// NewScrubber builds a scrubber for name → value. Empty values and values
-// shorter than MinScrubLen are ignored.
 func NewScrubber(secrets map[string]string) *Scrubber {
 	seen := map[string]bool{}
 	var pats []pattern
@@ -55,7 +46,7 @@ func NewScrubber(secrets map[string]string) *Scrubber {
 	for n := range secrets {
 		names = append(names, n)
 	}
-	sort.Strings(names) // stable output when two secrets share a value
+	sort.Strings(names)
 	for _, name := range names {
 		v := secrets[name]
 		if len(v) < MinScrubLen {
@@ -69,7 +60,6 @@ func NewScrubber(secrets map[string]string) *Scrubber {
 			add(f, name, min)
 		}
 	}
-	// Longest first so a longer form wins over a shorter one it contains.
 	sort.SliceStable(pats, func(i, j int) bool { return len(pats[i].text) > len(pats[j].text) })
 	args := make([]string, 0, 2*len(pats))
 	for _, p := range pats {
@@ -78,10 +68,6 @@ func NewScrubber(secrets map[string]string) *Scrubber {
 	return &Scrubber{pats: pats, replacer: strings.NewReplacer(args...)}
 }
 
-// Variants returns the forms of v that are scrubbed: the raw value, JSON and
-// HTML escaped, URL encoded (query and path, upper and lower case hex), hex,
-// and base64 (standard and URL alphabets, with and without padding, at every
-// byte alignment, so the value is found inside a longer base64 text too).
 func Variants(v string) []string {
 	out := []string{v}
 	if b, err := json.Marshal(v); err == nil {
@@ -108,15 +94,12 @@ func Variants(v string) []string {
 	return out
 }
 
-// base64Cores returns, for each byte offset 0..2 at which v can start inside
-// a longer byte stream, the part of the base64 text that depends only on v.
 func base64Cores(enc *base64.Encoding, v []byte) []string {
 	var out []string
 	for k := 0; k < 3; k++ {
 		buf := make([]byte, k+len(v))
 		copy(buf[k:], v)
 		s := enc.EncodeToString(buf)
-		// Characters that also hold bits of the k leading bytes.
 		drop := 0
 		switch k {
 		case 1:
@@ -124,8 +107,6 @@ func base64Cores(enc *base64.Encoding, v []byte) []string {
 		case 2:
 			drop = 3
 		}
-		// The last character holds bits of following bytes unless the
-		// stream ends on a 3-byte boundary.
 		end := len(s)
 		if (k+len(v))%3 != 0 {
 			end--
@@ -143,10 +124,8 @@ func lowerHexEscapes(s string) string {
 	return hexEscape.ReplaceAllStringFunc(s, strings.ToLower)
 }
 
-// Empty reports whether the scrubber has nothing to replace.
 func (s *Scrubber) Empty() bool { return s == nil || len(s.pats) == 0 }
 
-// String scrubs one string.
 func (s *Scrubber) String(in string) string {
 	if s.Empty() || in == "" {
 		return in
@@ -154,7 +133,6 @@ func (s *Scrubber) String(in string) string {
 	return s.replacer.Replace(in)
 }
 
-// Bytes scrubs a byte slice.
 func (s *Scrubber) Bytes(in []byte) []byte {
 	if s.Empty() {
 		return in
@@ -162,7 +140,6 @@ func (s *Scrubber) Bytes(in []byte) []byte {
 	return []byte(s.replacer.Replace(string(in)))
 }
 
-// Contains reports whether in holds any scrubbed form.
 func (s *Scrubber) Contains(in string) bool {
 	if s.Empty() {
 		return false
@@ -175,9 +152,6 @@ func (s *Scrubber) Contains(in string) bool {
 	return false
 }
 
-// JSON scrubs every string (and object key) inside a JSON document. The
-// result is valid JSON. Escaped forms inside the JSON text are handled
-// because each string is decoded before it is scrubbed.
 func (s *Scrubber) JSON(raw []byte) ([]byte, error) {
 	if s.Empty() || len(raw) == 0 {
 		return raw, nil
@@ -198,8 +172,6 @@ func (s *Scrubber) JSON(raw []byte) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// Value scrubs every string inside a decoded JSON value (maps, slices,
-// strings). Other values are returned unchanged.
 func (s *Scrubber) Value(v any) any {
 	switch t := v.(type) {
 	case string:
@@ -220,15 +192,10 @@ func (s *Scrubber) Value(v any) any {
 	}
 }
 
-// Writer returns a writer that scrubs a stream before it reaches w. A value
-// split over two writes is still found: the writer holds back the tail from
-// where a secret could start. Call Close (or Flush) at the end of the
-// stream to write the held-back tail.
 func (s *Scrubber) Writer(w io.Writer) *StreamWriter {
 	return &StreamWriter{s: s, w: w}
 }
 
-// StreamWriter is the writer from Scrubber.Writer.
 type StreamWriter struct {
 	mu  sync.Mutex
 	s   *Scrubber
@@ -253,16 +220,11 @@ func (sw *StreamWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// scan replaces patterns from left to right. When final is false it stops at
-// the first position where the remaining input is an unfinished pattern and
-// returns that tail as rest, so a value split over two writes is still found.
 func (s *Scrubber) scan(b []byte, final bool) (out, rest []byte) {
 	out = make([]byte, 0, len(b))
 	i := 0
 next:
 	for i < len(b) {
-		// Longest first: a secret that another one starts with must wait
-		// until the longer one is ruled out, or the end of it gets out.
 		for _, p := range s.pats {
 			if p.text[0] != b[i] {
 				continue
@@ -282,7 +244,6 @@ next:
 	return out, nil
 }
 
-// Flush writes the held-back tail.
 func (sw *StreamWriter) Flush() error {
 	sw.mu.Lock()
 	defer sw.mu.Unlock()
@@ -295,18 +256,12 @@ func (sw *StreamWriter) Flush() error {
 	return err
 }
 
-// Close flushes. It does not close the underlying writer.
 func (sw *StreamWriter) Close() error { return sw.Flush() }
 
-// PlaceholderPattern matches {{secret:NAME}}. Spaces inside the braces are
-// allowed. NAME is letters, digits, underscore, dash and dot.
 var PlaceholderPattern = regexp.MustCompile(`\{\{\s*secret:([A-Za-z0-9_.\-]+)\s*\}\}`)
 
-// Resolver returns the value of a secret.
 type Resolver func(ctx context.Context, name string) (string, error)
 
-// Expand replaces placeholders in s with values from resolve. used maps the
-// name of every secret that was put in to its value.
 func Expand(ctx context.Context, s string, resolve Resolver, used map[string]string) (string, error) {
 	var firstErr error
 	out := PlaceholderPattern.ReplaceAllStringFunc(s, func(m string) string {
@@ -329,8 +284,6 @@ func Expand(ctx context.Context, s string, resolve Resolver, used map[string]str
 	return out, firstErr
 }
 
-// ExpandJSON replaces placeholders in every string value (not keys) of a
-// JSON document.
 func ExpandJSON(ctx context.Context, raw []byte, resolve Resolver, used map[string]string) ([]byte, error) {
 	if len(raw) == 0 || !PlaceholderPattern.Match(raw) {
 		return raw, nil
@@ -380,7 +333,6 @@ func ExpandJSON(ctx context.Context, raw []byte, resolve Resolver, used map[stri
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// PlaceholderError says which secret could not be resolved.
 type PlaceholderError struct {
 	Name string
 	Err  error

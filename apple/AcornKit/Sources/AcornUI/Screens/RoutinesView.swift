@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// All routines, grouped by bot (or one bot's routines).
 public struct RoutinesView: View {
     var botId: String?
     @Environment(AcornStore.self) private var store
@@ -15,7 +14,6 @@ public struct RoutinesView: View {
     struct RoutineEditorRequest: Identifiable {
         var routine: Routine?
         var botId: String?
-        /// A filled-in form for a new routine: a copy or an example.
         var draft: RoutineInput?
         var id: String { routine?.id ?? "new-\(botId ?? "")-\(draft?.name ?? "")" }
     }
@@ -106,7 +104,6 @@ struct RoutineRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Very large text needs the whole width: the switch goes below it.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             HStack(spacing: 12) { about; Spacer(minLength: 0) }
@@ -187,14 +184,12 @@ struct RoutineRow: View {
 }
 
 extension Routine {
-    /// The last run failed, or a trigger paused itself or failed its last check.
     var needsAttention: Bool {
         lastStatus == .error || triggers.contains { $0.state?.pausedReason != nil || $0.state?.lastError != nil }
     }
 }
 
 enum RoutineTiming {
-    /// "next in 3 hours", or "due now" when the server has not moved the time on yet.
     static func next(_ date: Date, now: Date = Date()) -> String {
         date.timeIntervalSince(now) < 30 ? String(localized: "due now") : String(localized: "next \(date.formatted(.relative(presentation: .named)))")
     }

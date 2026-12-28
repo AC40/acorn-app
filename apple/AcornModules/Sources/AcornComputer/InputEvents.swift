@@ -3,8 +3,6 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
-/// Posts real input events. Every function needs the Accessibility permission
-/// (macOS drops the events silently without it, so callers check first).
 enum InputEvents {
     private static func source() -> CGEventSource? {
         let s = CGEventSource(stateID: .hidSystemState)
@@ -12,8 +10,6 @@ enum InputEvents {
         return s
     }
 
-    /// Posts to the whole system, or (background mode) only to the process `pid`,
-    /// which neither moves the pointer nor changes focus.
     private static func post(_ e: CGEvent?, pid: pid_t? = nil) {
         guard let e else { return }
         if let pid { e.postToPid(pid) } else { e.post(tap: .cghidEventTap) }
@@ -61,7 +57,6 @@ enum InputEvents {
                 try await Task.sleep(for: .milliseconds(12))
             }
         } catch {
-            // Stopped half way: Escape takes the drop back, and the button may not stay down.
             press(KeyPress(.escape))
             send(.leftMouseUp, at)
             throw error
@@ -69,10 +64,8 @@ enum InputEvents {
         send(.leftMouseUp, b)
     }
 
-    /// `dy` > 0 scrolls down (content moves up), `dx` > 0 scrolls right. Pixels.
     static func scroll(at p: CGPoint, dx: Int32, dy: Int32) async throws {
         move(to: p)
-        // Send in steps so apps with momentum handling see a natural scroll.
         let steps = max(abs(dx), abs(dy)) / 120 + 1
         for _ in 0..<steps {
             try await Task.sleep(for: .milliseconds(16))
@@ -81,7 +74,6 @@ enum InputEvents {
         }
     }
 
-    /// Types any text (emoji, accents, any script) as Unicode key events.
     static func type(_ text: String, toPid pid: pid_t? = nil) async throws {
         let src = pid == nil ? source() : CGEventSource(stateID: .privateState)
         var pending: [UniChar] = []
@@ -91,7 +83,6 @@ enum InputEvents {
             var i = 0
             while i < pending.count {
                 var end = min(i + 20, pending.count)
-                // Don't split a surrogate pair.
                 if end < pending.count, UTF16.isLeadSurrogate(pending[end - 1]) { end -= 1 }
                 let slice = Array(pending[i..<end])
                 let down = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true)
@@ -143,12 +134,10 @@ enum InputEvents {
     }
 }
 
-/// A key of the keyboard in use, with its modifiers.
 struct KeyPress: Sendable, Equatable {
     let code: UInt16
     let modifiers: KeyCombo.Modifiers
 
-    /// A key that is at the same place in every layout.
     init(_ key: KeyCombo.Special) { (code, modifiers) = (key.keyCode, key.impliesFunctionFlag ? [.function] : []) }
 
     @MainActor
@@ -160,9 +149,6 @@ struct KeyPress: Sendable, Equatable {
     }
 }
 
-/// Finds which key produces a character in the user's current keyboard layout,
-/// so "cmd+z" hits Z on a German keyboard too. The system gives the layout to
-/// the main thread only.
 @MainActor
 final class KeyboardLayout {
     static let shared = KeyboardLayout()
@@ -202,7 +188,6 @@ final class KeyboardLayout {
                                                 &dead, 4, &length, &chars)
                     guard status == noErr, length > 0,
                           let s = String(utf16CodeUnits: chars, count: length).first else { continue }
-                    // Skip keypad and special keys that also produce characters.
                     if (65...92).contains(code) || s.isWhitespace || s.unicodeScalars.first!.value < 32 { continue }
                     if map[s] == nil { map[s] = (code, shift) }
                 }

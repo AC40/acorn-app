@@ -7,13 +7,11 @@ import AppKit
 import UIKit
 #endif
 
-/// Whether the system lets Acorn show notifications (Settings › Notifications).
 @MainActor
 @Observable
 public final class NotificationAccess {
     public enum Status: Sendable { case unknown, notAsked, denied, allowed }
     public private(set) var status: Status = .unknown
-    /// A fixed status for pictures of the settings page (no system to ask).
     private let isPreview: Bool
 
     public init() { isPreview = false }
@@ -36,7 +34,6 @@ public final class NotificationAccess {
         }
     }
 
-    /// Shows the system's question once; later calls only read the answer.
     public func request() async {
         guard !isPreview else { return }
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
@@ -48,7 +45,6 @@ public final class NotificationAccess {
         if status == .notAsked { await request() }
     }
 
-    /// Acorn's page in the system's notification settings.
     public func openSystemSettings() {
         #if os(macOS)
         let id = Bundle.main.bundleIdentifier ?? "app.acorn.mac"
@@ -61,11 +57,9 @@ public final class NotificationAccess {
     }
 }
 
-/// What a notification carries for the answer to it.
 struct NotificationNote: Equatable, Sendable {
     var link: URL?
     var approvalId: String?
-    /// The server it came from; nil for a call on this Mac.
     var account: String?
 
     init(link: URL?, approvalId: String? = nil, account: String? = nil) {
@@ -85,36 +79,25 @@ struct NotificationNote: Equatable, Sendable {
     }
 }
 
-/// Posts system notifications for the live events of the active server, as
-/// `NotificationPolicy` decides, and keeps the Dock (or app icon) badge.
-/// Works only while the app runs and is connected: there is no server push.
-/// No timers and no polling: it reacts to events, to the app's selection
-/// (Observation) and to the app becoming active.
 @MainActor
 public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     public static let approvalCategory = "acorn.approval"
-    /// High risk, on a device that asks for its owner: the yes is given in the app.
     static let riskyCategory = "acorn.approval-risky"
     static let allowAction = "acorn.allow-once"
     static let reviewAction = "acorn.review"
     static let denyAction = "acorn.deny"
-    /// Set once the app asked for permission on its own (first launch with notifications).
     static let askedKey = "notifications.asked"
 
     public let access = NotificationAccess()
-    /// The bot whose thread is on screen in the focused key window, or nil.
     public var focusedBotId: () -> String? = { nil }
-    /// Opens a clicked notification's link (the Mac app also brings its window forward).
     public var openLink: ((URL) -> Void)?
 
     weak var app: AppModel?
     private weak var store: AcornStore?
     private var listener: UUID?
     private var policy = NotificationPolicy()
-    /// What VoiceOver says about the chat on screen.
     private var announcements = AnnouncementPolicy()
     private(set) var prefs = NotificationPrefs.load()
-    /// The call the user was asked about (Meetings/CallNotice.swift).
     var askedCall: DetectedCall?
     private var inboxCount = 0
     private var shownBadge: Int?
@@ -166,9 +149,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         askOnce()
     }
 
-    /// Asks for the system's permission once, as the switch is on by default.
-    /// Not during the setup: a question over the welcome page, before there is
-    /// a bot that could notify, is easily refused. It comes when setup ends.
     func askOnce() {
         Task {
             if app?.isOnboarding == true || app?.store == nil {
@@ -182,7 +162,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Follows a server's events (the active one).
     public func attach(_ store: AcornStore) {
         if let listener, let old = self.store { old.removeEventListener(listener) }
         self.store = store
@@ -191,11 +170,8 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         listener = store.addLiveEventListener { [weak self] event, replayed in self?.handle(event, replayed: replayed) }
     }
 
-    // MARK: Events
-
     private func handle(_ event: ServerEvent, replayed: Bool) {
         guard let store else { return }
-        // Streamed text arrives many times a second: only collect it.
         if case .itemDelta = event {
             _ = policy.handle(event, NotificationPolicy.Context())
             _ = announcements.handle(event, NotificationPolicy.Context(), appIsActive: true)
@@ -240,18 +216,17 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.threadIdentifier = alert.botId
         content.targetContentIdentifier = alert.botId
         content.userInfo = NotificationNote(link: alert.link.url, approvalId: alert.approvalId, account: account).userInfo
-        // With the app lock on, a decision needs the unlocked app.
-        if alert.approvalId != nil, lock?.settings.isOn != true, app?.store?.mayApprove != false {
-            content.categoryIdentifier = alert.isHighRisk && lock?.settings.confirmsRisky == true ? Self.riskyCategory : Self.approvalCategory
-        }
+        if let category = Self.answerButtons(for: alert, lock: lock?.settings, mayApprove: app?.store?.mayApprove != false) { content.categoryIdentifier = category }
         if prefs.sound { content.sound = .default }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
     }
 
-    /// The app lock hides content now: take away what the system still shows.
-    public func hideContent() { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
+    static func answerButtons(for alert: LocalAlert, lock: AppLockSettings?, mayApprove: Bool) -> String? {
+        guard alert.approvalId != nil, lock?.isOn != true, mayApprove else { return nil }
+        return alert.isHighRisk && lock?.confirmsRisky == true ? riskyCategory : approvalCategory
+    }
 
-    // MARK: Prefs, badge, focus
+    public func hideContent() { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
 
     private func prefsChanged() {
         let new = NotificationPrefs.load()
@@ -260,7 +235,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         applyBadge()
     }
 
-    /// Re-registers itself on each change of the inbox count (or of the active store).
     private func trackInboxCount() {
         inboxCount = withObservationTracking { app?.store?.inboxCount ?? 0 } onChange: { [weak self] in
             Task { @MainActor in self?.trackInboxCount() }
@@ -290,7 +264,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         focusChanged()
     }
 
-    /// The user now looks at a bot's thread: its notifications are read.
     private func focusChanged() {
         guard let botId = focusedBotId() else { return }
         let center = UNUserNotificationCenter.current()
@@ -300,14 +273,11 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    // MARK: UNUserNotificationCenterDelegate
-
     // These two take the system's completion handler and are not `async`: Swift
     // calls the handler of a `nonisolated async` method on a background thread.
     // UIKit then takes its picture of the app there, which must happen on the
     // main thread, and stops the app: a tap opened Acorn and it closed at once.
 
-    /// Also while the app is in front: the policy already left out the thread the user is reading.
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                                    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])
@@ -318,8 +288,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         take(NotificationNote(response.notification.request.content.userInfo), action: response.actionIdentifier, done: completionHandler)
     }
 
-    /// Does what the user chose, then calls `done` once, on the main thread.
-    /// Not before: with no window open, the system may stop the app after it.
     nonisolated func take(_ note: NotificationNote, action: String, done: @escaping () -> Void) {
         // The system's handler is not marked Sendable. It is only called, once, on the main actor.
         nonisolated(unsafe) let done = done
@@ -332,8 +300,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     func respond(to note: NotificationNote, action: String) async {
         switch action {
         case Self.allowAction, Self.denyAction:
-            // Shown before the user turned the app lock, or the question for
-            // high-risk requests, on.
             let settings = app?.system?.lock.settings
             let mayBeRisky = action == Self.allowAction && settings?.confirmsRisky == true && app?.store?.approvals.first { $0.id == note.approvalId }?.isHighRisk != false
             if settings?.isOn == true || mayBeRisky { open(note) } else { await decide(note, action == Self.allowAction ? .allowOnce : .deny) }
@@ -343,7 +309,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Opens what the notification is about, on its own server.
     private func open(_ note: NotificationNote) {
         guard let app, let link = note.link else { return }
         guard let account = account(of: note) else { return isGone() }
@@ -351,8 +316,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         follow(link)
     }
 
-    /// Answers on the server that asked. The window stays where it is, unless
-    /// the answer failed: then it shows that server and the reason.
     private func decide(_ note: NotificationNote, _ decision: ApprovalDecision) async {
         guard let app, let id = note.approvalId else { return }
         guard let account = account(of: note) else { return isGone() }
@@ -364,15 +327,12 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
                 try await api.decide(approval: id, ApprovalDecisionRequest(decision))
             }
         } catch {
-            // Decided meanwhile (in the app, on another device, expired): nothing to say.
             if AcornError.from(error).code == "already_decided" { return }
             if app.store?.account.id != account.id { app.activate(account) }
             app.store?.report(error)
         }
     }
 
-    /// The sign-in for the server a notification came from, also when the
-    /// device was paired with it again since. Nil: signed out of it.
     private func account(of note: NotificationNote) -> ServerAccount? {
         guard let id = note.account else { return app?.store?.account }
         return app?.accounts.first { id.hasPrefix($0.serverURL.absoluteString + "#") }

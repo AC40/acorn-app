@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Shown at the very top of a thread.
 struct ThreadIntro: View {
     var bot: Bot
-    /// Nobody has written yet: offer a first message.
     var starters = false
 
     var body: some View {
@@ -22,7 +20,6 @@ struct ThreadIntro: View {
     }
 }
 
-/// The top of a group's thread: the members, the group's name, who leads.
 struct GroupIntro: View {
     var group: BotGroup
     @Environment(AcornStore.self) private var store
@@ -70,9 +67,6 @@ struct ThreadSkeleton: View {
         }
     }
 
-    /// A share of the thread's width, at most `max` points. Fixed widths
-    /// (up to 380) made the thread wider than an iPhone, and the message
-    /// field was cut off at both sides with it.
     private func line(_ fraction: CGFloat, max: CGFloat, height: CGFloat = 11, radius: CGFloat = 5) -> some View {
         SkeletonBlock(width: nil, height: height, radius: radius)
             .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in min(max, width * fraction) }

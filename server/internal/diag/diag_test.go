@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -99,5 +102,19 @@ func TestTheTextStaysSmall(t *testing.T) {
 	text := Text(nil, logs, NewCleaner(nil, nil))
 	if len(text) > maxLog+100 || !strings.Contains(text, fmt.Sprintf("times=%d ", keep-1)) || strings.Contains(text, "times=0 ") {
 		t.Fatalf("%d bytes", len(text))
+	}
+}
+
+func TestTheRelayTakesAsMuchAsTheReportCanHold(t *testing.T) {
+	relay, err := os.ReadFile("../../../feedback/relay.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`\bdiagnostics: ([\d_]+)`).FindSubmatch(relay)
+	if found == nil {
+		t.Fatal("relay.js names no limit for the diagnostics")
+	}
+	if n, err := strconv.Atoi(strings.ReplaceAll(string(found[1]), "_", "")); err != nil || n != relayDiagnosticsLimit {
+		t.Errorf("relay.js takes %s, the report counts on %d", found[1], relayDiagnosticsLimit)
 	}
 }

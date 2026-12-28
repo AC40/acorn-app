@@ -16,20 +16,17 @@ import (
 	"acorn/internal/voice"
 )
 
-// A new route is not reachable for a limited device by accident, and nobody
-// forgets to decide.
 func TestEveryRouteHasRights(t *testing.T) {
 	h := newHarness(t, nil)
 	if miss := h.app.API.UnsortedRoutes(); len(miss) > 0 {
 		t.Errorf("say in internal/api/rights.go who may use these routes:\n%s", strings.Join(miss, "\n"))
 	}
-	none := slices.DeleteFunc(h.app.API.RoutesNobodyHas(), func(p string) bool { return strings.Contains(p, "/api/chief/") }) // its own mux has them
+	none := slices.DeleteFunc(h.app.API.RoutesNobodyHas(), func(p string) bool { return strings.Contains(p, "/api/chief/") })
 	if len(none) > 0 {
 		t.Errorf("rights.go names routes that do not exist:\n%s", strings.Join(none, "\n"))
 	}
 }
 
-// pair makes a device with rights and returns its token and id.
 func (h *harness) pair(rights domain.Rights) (token, id string) {
 	h.t.Helper()
 	var code struct {
@@ -56,8 +53,6 @@ func (h *harness) as(token string, fn func()) {
 	fn()
 }
 
-// dial opens the socket of a device and returns a reader for the next event,
-// which is "closed" when the server ended the connection.
 func (h *harness) dial(token, more string) (*websocket.Conn, func() events.Event) {
 	h.t.Helper()
 	c, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/ws?token="+token+more, nil)
@@ -81,9 +76,6 @@ func (h *harness) dial(token, more string) (*websocket.Conn, func() events.Event
 	}
 }
 
-// untilClosed reads to the end of a stream. An event that was sent before the
-// rights changed can still be on its way; read fails the test when the
-// connection stays open.
 func untilClosed(read func() events.Event) {
 	for read().Type != "closed" {
 	}
@@ -137,7 +129,6 @@ func TestLimitedDevices(t *testing.T) {
 			}
 		})
 	}
-	// It cannot sign out others, or offer itself as a computer, or move the user's clock.
 	var mine domain.Device
 	h.as(chat, func() {
 		h.do("DELETE", "/api/devices/"+approveID, nil, 403, nil)
@@ -147,10 +138,9 @@ func TestLimitedDevices(t *testing.T) {
 		t.Fatalf("%+v", mine)
 	}
 
-	// Chat: questions only. Approve: one request at a time.
 	question, tool, second := h.card(b, "question"), h.card(b, "execute"), h.card(b, "execute")
 	site := h.card(b, "site")
-	decide(approve, site, "allow_once", 403) // it stays on the list
+	decide(approve, site, "allow_once", 403)
 	decide(approve, site, "deny", 200)
 	decide(chat, tool, "allow_once", 403)
 	decide(chat, tool, "deny", 403)
@@ -166,8 +156,6 @@ func TestLimitedDevices(t *testing.T) {
 	})
 }
 
-// The yes to "Keep this in your vault?" saves a secret for good, so a device
-// that approves single requests does not give it, by a tap or in a call.
 func TestLimitedDeviceSavesNoSecret(t *testing.T) {
 	c := newCall(t, nil)
 	keep := approvals.Request{Kind: "acorn", Server: "acorn", Tool: "secret_keep", Title: "Keep this in your vault: Wi-Fi?",
@@ -176,7 +164,6 @@ func TestLimitedDeviceSavesNoSecret(t *testing.T) {
 	watch, _ := c.ask(approvals.Request{Kind: "execute", Server: "acorn", Tool: "routine_watch_command", Title: "Run a command every 5 minutes"})
 	approve, id := c.pair(domain.RightsApprove)
 	c.as(approve, func() {
-		// A routine runs it again and again.
 		c.do("POST", "/api/approvals/"+watch.ID, map[string]any{"decision": "allow_once"}, 403, nil)
 		c.do("POST", "/api/approvals/"+watch.ID, map[string]any{"decision": "deny"}, 200, nil)
 		for _, d := range []string{"allow_once", "allow_always", "", "yes"} {
@@ -217,8 +204,6 @@ func TestLimitedDeviceSeesNoSetup(t *testing.T) {
 	})
 }
 
-// A spoken yes counts no more than a tap: a call from a device that only
-// chats leaves the request on the screen, also when its rights end mid-call.
 func TestVoiceYesNeedsTheRightToApprove(t *testing.T) {
 	c := newCall(t, nil)
 	r, _ := c.ask(issue("Fix the roof"))
@@ -229,7 +214,7 @@ func TestVoiceYesNeedsTheRightToApprove(t *testing.T) {
 	if err != nil || len(ds) != 1 {
 		t.Fatal(ds, err)
 	}
-	c.pair(domain.RightsAll) // so that this one can be lowered
+	c.pair(domain.RightsAll)
 	if _, err := c.app.Store.SetDeviceRights(context.Background(), ds[0].ID, domain.RightsChat); err != nil {
 		t.Fatal(err)
 	}
@@ -266,13 +251,11 @@ func TestLimitedDeviceEvents(t *testing.T) {
 	if ev := read(); ev.Type != events.TypeBotStatus {
 		t.Fatalf("it got %s", ev.Type)
 	}
-	// Also not when they are sent again.
 	_, again := h.dial(chat, "&since="+jsonNum(float64(max(since, 1))))
 	again()
 	if ev := again(); ev.Type != events.TypeBotStatus {
 		t.Fatalf("replayed: %s", ev.Type)
 	}
-	// It is no computer for bots.
 	ctx := context.Background()
 	if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"computer.status","data":{"enabled":true}}`)); err != nil {
 		t.Fatal(err)
@@ -289,7 +272,6 @@ func TestLimitedDeviceEvents(t *testing.T) {
 	if err := h.app.Hub.SendTo(id, events.TypeComputerRequest, nil); err != events.ErrOffline {
 		t.Fatal(err)
 	}
-	// New rights: the open connection ends, the next one sees everything.
 	h.do("PATCH", "/api/devices/"+id, map[string]any{"rights": "all"}, 200, nil)
 	untilClosed(read)
 	_, read = h.dial(chat, "")
@@ -300,7 +282,6 @@ func TestLimitedDeviceEvents(t *testing.T) {
 	}
 }
 
-// A stream with every event must not go on after the device may only chat.
 func TestLoweredRightsCutTheOpenConnection(t *testing.T) {
 	h := newHarness(t, nil)
 	token, id := h.pair(domain.RightsAll)
@@ -322,11 +303,11 @@ func TestChangeRights(t *testing.T) {
 	}
 	h.do("PATCH", "/api/devices/"+me, map[string]any{"rights": "chat"}, 409, nil)
 	_, limited := h.pair(domain.RightsApprove)
-	h.do("PATCH", "/api/devices/"+me, map[string]any{"rights": "chat"}, 409, nil) // a limited one does not help
+	h.do("PATCH", "/api/devices/"+me, map[string]any{"rights": "chat"}, 409, nil)
 	h.do("PATCH", "/api/devices/"+limited, map[string]any{"rights": "king"}, 400, nil)
 	h.do("PATCH", "/api/devices/nobody", map[string]any{"rights": "chat"}, 404, nil)
 	h.do("POST", "/api/devices/pairing-code", map[string]any{"rights": "king"}, 400, nil)
-	h.do("POST", "/api/devices/pairing-code", nil, 200, nil) // an older app sends no body
+	h.do("POST", "/api/devices/pairing-code", nil, 200, nil)
 
 	other, _ := h.pair(domain.RightsAll)
 	h.do("PATCH", "/api/devices/me", map[string]any{"computer": map[string]any{"enabled": true}}, 200, nil)
@@ -334,7 +315,7 @@ func TestChangeRights(t *testing.T) {
 	if h.do("PATCH", "/api/devices/"+me, map[string]any{"rights": "chat"}, 200, &d); d.Computer != nil || d.Rights != domain.RightsChat {
 		t.Fatalf("%+v", d)
 	}
-	h.do("GET", "/api/secrets", nil, 403, nil) // at once
+	h.do("GET", "/api/secrets", nil, 403, nil)
 	h.do("PATCH", "/api/devices/"+me, map[string]any{"rights": "all"}, 403, nil)
 	h.as(other, func() { h.do("PATCH", "/api/devices/"+me, map[string]any{"rights": "all"}, 200, nil) })
 	h.do("GET", "/api/secrets", nil, 200, nil)
@@ -353,7 +334,6 @@ func TestSignOutIdleDevices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Off by default: whoever comes back after a long time is let in.
 	var set domain.DeviceSettings
 	if h.do("GET", "/api/device-settings", nil, 200, &set); set.SignOutAfterDays != 0 {
 		t.Fatalf("%+v", set)
@@ -367,9 +347,8 @@ func TestSignOutIdleDevices(t *testing.T) {
 	h.do("PUT", "/api/device-settings", map[string]any{"signOutAfterDays": 7}, 400, nil)
 	h.do("PUT", "/api/device-settings", map[string]any{"signOutAfterDays": 30}, 200, &set)
 	h.as(old, func() { h.do("GET", "/api/bots", nil, 401, nil) })
-	h.as(online, func() { h.do("GET", "/api/bots", nil, 200, nil) }) // an open connection is use
+	h.as(online, func() { h.do("GET", "/api/bots", nil, 200, nil) })
 
-	// The last device with every right gets in however long it was away.
 	h.do("GET", "/api/devices", nil, 200, &ds)
 	if len(ds) != 2 {
 		t.Fatalf("%+v", ds)

@@ -1,10 +1,3 @@
-// Package secretrun is the logic of `acorn secret run` and `acorn secret
-// list`, used by bots in their shell:
-//
-//	acorn secret run --env GITHUB_TOKEN=GITHUB_TOKEN -- gh repo list
-//
-// The values come from the Acorn server (bot token auth), go only into the
-// environment of the command, and are removed from its stdout and stderr.
 package secretrun
 
 import (
@@ -26,7 +19,6 @@ import (
 	"acorn/internal/vault"
 )
 
-// APIError is an error answer of the Acorn server.
 type APIError struct {
 	Status  int    `json:"-"`
 	Code    string `json:"code"`
@@ -41,13 +33,13 @@ func (e *APIError) Error() string {
 	return e.Message
 }
 
-// Client talks to the internal secrets API with a bot token.
 type Client struct {
 	ServerURL string
 	Token     string
-	// Command is shown on the approval card (what the secrets are for).
-	Command string
+	Command   string
 }
+
+var clientWithoutTimeout = http.DefaultClient
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
 	var rd io.Reader
@@ -67,9 +59,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// Resolving may wait for the user to approve. How long is their setting
-	// ("until answered" too), so the server decides, not a time limit here.
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := clientWithoutTimeout.Do(req)
 	if err != nil {
 		return &APIError{Code: "unreachable", Message: "The Acorn server could not be reached: " + err.Error() + ".", Hint: "Check ACORN_URL."}
 	}
@@ -100,8 +90,6 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	return nil
 }
 
-// Resolve returns the values of the named secrets.
-// POST /api/internal/secrets/resolve {"names":[...]} → {"values":{NAME:value}}.
 func (c *Client) Resolve(ctx context.Context, names []string) (map[string]string, error) {
 	var out struct {
 		Values map[string]string `json:"values"`
@@ -125,37 +113,27 @@ func (c *Client) Resolve(ctx context.Context, names []string) (map[string]string
 	return out.Values, nil
 }
 
-// SecretInfo is one secret the bot may use (never the value).
 type SecretInfo struct {
 	Name        string `json:"name"`
 	Label       string `json:"label,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 
-// List returns the secrets the bot may use.
-// GET /api/internal/secrets → [Secret].
 func (c *Client) List(ctx context.Context) ([]SecretInfo, error) {
 	var out []SecretInfo
 	err := c.do(ctx, http.MethodGet, "/api/internal/secrets", nil, &out)
 	return out, err
 }
 
-// Options for Run.
 type Options struct {
-	ServerURL string
-	BotToken  string
-	// Env maps environment variable → secret name.
-	Env  map[string]string
-	Argv []string
-	// Stdin, Stdout, Stderr default to the process's own.
+	ServerURL      string
+	BotToken       string
+	Env            map[string]string
+	Argv           []string
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 }
 
-// Run resolves the secrets, runs the command with them in its environment and
-// streams stdout and stderr with the values hidden. The exit code is 127 when
-// the command is not found and 128+N when a signal N ended it. On errors before
-// the command starts, the code is 1 and err says why.
 func Run(ctx context.Context, o Options) (int, error) {
 	if len(o.Argv) == 0 {
 		return 2, errors.New("no command given: use acorn secret run --env VAR=NAME -- <command> [args]")
@@ -211,7 +189,6 @@ func Run(ctx context.Context, o Options) (int, error) {
 		return 126, fmt.Errorf("could not start %s: %w", o.Argv[0], err)
 	}
 
-	// Pass Ctrl-C and stop requests on to the command; cancel kills it.
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigs)
@@ -251,8 +228,6 @@ func Run(ctx context.Context, o Options) (int, error) {
 	return 1, werr
 }
 
-// ParseEnvFlags parses "VAR=NAME" values (from --env flags). A bare "NAME"
-// means VAR=NAME.
 func ParseEnvFlags(flags []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, f := range flags {
@@ -269,7 +244,6 @@ func ParseEnvFlags(flags []string) (map[string]string, error) {
 	return out, nil
 }
 
-// ToolCall is a call of a tool that an agent brings along.
 type ToolCall struct {
 	Tool  string          `json:"tool"`
 	Input json.RawMessage `json:"input"`
@@ -277,9 +251,6 @@ type ToolCall struct {
 	Cwd   string          `json:"cwd"`
 }
 
-// ToolCheck asks the server whether an agent may use one of its own tools.
-// It waits for the user when they have to decide.
-// POST /api/internal/tools/check.
 func (c *Client) ToolCheck(ctx context.Context, call ToolCall) (allowed bool, reason string, err error) {
 	var out struct {
 		Allowed bool   `json:"allowed"`

@@ -13,30 +13,25 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// Outgoing is a mail to send or to keep as a draft.
 type Outgoing struct {
-	From   mail.Address
-	To, Cc []string // plain addresses
-	// Bcc is written into the mail for everybody who gets it to read. So it is
-	// only for a draft and for the copy in the sent folder.
+	From      mail.Address
+	To, Cc    []string
 	Bcc       []string
-	ReplyTo   string // where answers go, "" = to the sender
+	ReplyTo   string
 	Subject   string
 	Text      string
-	MessageID string // without the brackets
+	MessageID string
 	InReplyTo string
 	Refs      []string
 	Date      time.Time
 	Files     []Attachment
 }
 
-// Attachment is a file in an outgoing mail.
 type Attachment struct {
 	Name, Type string
 	Data       []byte
 }
 
-// NewMessageID makes a fresh id in the domain of the sender.
 func NewMessageID(from string) string {
 	_, domain, _ := strings.Cut(from, "@")
 	if d, err := idna.Lookup.ToASCII(domain); err == nil && d != "" {
@@ -49,8 +44,6 @@ func NewMessageID(from string) string {
 	return fmt.Sprintf("%x@%s", b, domain)
 }
 
-// Compose writes the mail as it goes over the wire: plain text and the files,
-// nothing the caller did not give.
 func Compose(o Outgoing) ([]byte, error) {
 	var h mail.Header
 	h.SetDate(o.Date)

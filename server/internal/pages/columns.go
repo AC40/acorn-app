@@ -12,18 +12,14 @@ import (
 	"acorn/internal/domain"
 )
 
-// ColumnInput describes a new column.
 type ColumnInput struct {
 	Name    string               `json:"name"`
 	Type    string               `json:"type"`
 	Unit    string               `json:"unit,omitempty"`
 	Options []domain.OptionInput `json:"options,omitempty"`
-	// After is the column it goes behind ("" = the end).
-	After string `json:"after,omitempty"`
+	After   string               `json:"after,omitempty"`
 }
 
-// shortID makes a random id of 9 characters. A bot copies ids by hand, so
-// they are short and do not look alike (ULIDs made at once differ only at the end).
 func shortID(prefix string) string {
 	const letters = "0123456789abcdefghjkmnpqrstvwxyz"
 	b := make([]byte, 8)
@@ -51,7 +47,6 @@ func checkColumnName(name string) (string, error) {
 	return name, nil
 }
 
-// nameFree refuses a name that another live column has.
 func nameFree(cols []domain.Column, name, exceptID string) error {
 	for _, c := range cols {
 		if !c.Deleted && c.ID != exceptID && foldName(c.Name) == foldName(name) {
@@ -145,7 +140,6 @@ func cloneColumns(cols []domain.Column) []domain.Column {
 	return out
 }
 
-// ColumnChange changes one column.
 type ColumnChange struct {
 	Column        string               `json:"column"`
 	Name          string               `json:"name"`
@@ -156,20 +150,15 @@ type ColumnChange struct {
 	DeleteOptions []string             `json:"deleteOptions"`
 }
 
-// ColumnsInput changes the columns of a collection, all or nothing.
 type ColumnsInput struct {
 	Add     []ColumnInput  `json:"add"`
 	Change  []ColumnChange `json:"change"`
 	Delete  []string       `json:"delete"`
 	Restore []string       `json:"restore"`
-	// Order lists columns from the left; the rest follow as they are.
-	Order []string `json:"order"`
-	Title string   `json:"title"`
+	Order   []string       `json:"order"`
+	Title   string         `json:"title"`
 }
 
-// ChangeColumns changes columns without losing cells: names and choices
-// have ids, a deleted column keeps its cells, and a type changes only when
-// every value fits the new type.
 func (s *Service) ChangeColumns(ctx context.Context, pageID, ref string, in ColumnsInput, by Actor) (domain.PageDataEvent, error) {
 	return s.change(ctx, pageID, ref, by, func(e *edit) error {
 		ce := columnEdit{edit: e, cols: cloneColumns(e.t.C.Columns), title: e.t.C.Title}
@@ -181,7 +170,6 @@ func (s *Service) ChangeColumns(ctx context.Context, pageID, ref string, in Colu
 		}
 		op := domain.ChangeOp{Op: domain.OpColumns, ColumnsBefore: e.t.C.Columns, ColumnsAfter: ce.cols, TitleBefore: e.t.C.Title, TitleAfter: ce.title}
 		e.t.C.Columns, e.t.C.Title = ce.cols, ce.title
-		// First, so that an undo puts the columns back last.
 		e.ch.Ops = append([]domain.ChangeOp{op}, e.ch.Ops...)
 		e.ch.Kind = domain.ChangeColumns
 		e.ch.Summary = ce.summary()
@@ -189,13 +177,11 @@ func (s *Service) ChangeColumns(ctx context.Context, pageID, ref string, in Colu
 	})
 }
 
-// columnEdit is a change of columns in the making. Its cells are changed in
-// the edit at once; the columns and the title are stored at the end.
 type columnEdit struct {
 	*edit
 	cols  []domain.Column
 	title string
-	done  []string // what was done, for the summary
+	done  []string
 }
 
 func (ce *columnEdit) say(format string, a ...any) {
@@ -215,8 +201,6 @@ func (ce *columnEdit) index(ref string) (int, error) {
 	return slices.IndexFunc(ce.cols, func(x domain.Column) bool { return x.ID == c.ID }), err
 }
 
-// run does the steps in this order: a column that comes back can be renamed
-// in the same call, and the order can name the new columns.
 func (ce *columnEdit) run(in ColumnsInput) error {
 	for _, name := range in.Restore {
 		if err := ce.restore(name); err != nil {
@@ -353,7 +337,6 @@ func (ce *columnEdit) retitle(title string) error {
 	return nil
 }
 
-// sameColumns compares columns; an empty list and none are the same.
 func sameColumns(a, b []domain.Column) bool {
 	return reflect.DeepEqual(cloneColumns(a), cloneColumns(b))
 }
@@ -392,8 +375,6 @@ func changeOptions(c *domain.Column, cc ColumnChange) error {
 	return addOptions(c, cc.AddOptions)
 }
 
-// convert changes a column's type together with its cells. When a value
-// does not fit, nothing changes.
 func (e *edit) convert(c *domain.Column, cc ColumnChange) error {
 	to, err := checkColumnType(cc.Type)
 	if err != nil {

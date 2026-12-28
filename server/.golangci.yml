@@ -1,5 +1,3 @@
-# Few linters, only those whose findings are nearly always faults. Style is
-# gofmt and nothing else. tools/check.sh runs this.
 version: "2"
 linters:
   default: none
@@ -15,7 +13,6 @@ linters:
       checks: ["SA*", "S*", "-ST*", "-S1034"]
   exclusions:
     rules:
-      # Tests of the bots, run by hand: what one run leaves out does no harm.
       - path: ^eval/
         linters: [unused, rowserrcheck]
       - path: _test\.go$

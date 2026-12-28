@@ -6,7 +6,6 @@ struct EchoTests {
     @Test func theLoudspeakerIsTakenOut() {
         let others = words("we should move the launch to Tuesday because the page is late", from: 10)
         #expect(EchoFilter.clean(words("we should move the lunch to Tuesday because the page is late", from: 10.2), others: others).isEmpty)
-        // Badly heard, but most of it.
         #expect(EchoFilter.clean(words("we should prove the launch to choose day because the page is late", from: 10.15), others: others).isEmpty)
     }
 
@@ -14,10 +13,8 @@ struct EchoTests {
         let others = words("we should move the launch to Tuesday", from: 10)
         let own = words("I think Tuesday is fine for me", from: 12.5)
         #expect(EchoFilter.clean(own, others: others) == own)
-        // Said again a moment later: no echo.
         let again = words("move the launch to Tuesday", from: 13)
         #expect(EchoFilter.clean(again, others: others) == again)
-        // One equal word at the same moment is chance.
         let both = words("yes but the budget is gone", from: 10)
         #expect(EchoFilter.clean(both, others: words("okay the yes thing", from: 10)) == both)
         #expect(EchoFilter.clean([], others: others).isEmpty)
@@ -32,7 +29,6 @@ struct EchoTests {
 
 struct PlaceTests {
     @Test func theRestsAreAddedAgain() {
-        // Heard 0...5 at 10 s of the recording, then on from 60 s.
         let places = [(heard: 0.0, at: 10.0), (heard: 5.0, at: 60.0)]
         func at(_ from: Double, _ to: Double) -> [Double] {
             let w = TrackRecognizer.place([HeardWord(raw: "a", start: from, end: to)], places)[0]
@@ -40,7 +36,6 @@ struct PlaceTests {
         }
         #expect(at(1, 1.5) == [11, 11.5])
         #expect(at(6, 6.5) == [61, 61.5])
-        // A first word that seems to begin in the rest.
         #expect(at(3, 5.5) == [60, 60.5])
         #expect(TrackRecognizer.place([HeardWord(raw: "a", start: 1, end: 2)], [])[0].start == 1)
     }
@@ -53,7 +48,6 @@ struct BuilderTests {
         var b = TranscriptBuilder(room: false)
         let a = b.heard(words("hello", from: 1), final: false, from: .others)
         #expect(a == [S(key: "others-1", startMs: 1000, endMs: 1250, speaker: .others, text: "hello", final: false)])
-        // Not more often than people can read.
         #expect(b.heard(words("hello all", from: 1), final: false, from: .others).isEmpty)
         #expect(b.heard(words("hello all of you", from: 1), final: false, from: .others).first?.text == "hello all of you")
         let f = b.heard(words("Hello, all of you.", from: 1), final: true, from: .others)
@@ -87,7 +81,6 @@ struct BuilderTests {
 
     @Test func aLineThatWasShownIsTakenAway() {
         var b = TranscriptBuilder(room: false)
-        // Shown before anybody knew that the others speak.
         let shown = b.heard(words("we should move the launch", from: 10.2), final: false, from: .me)
         #expect(shown.count == 1)
         b.othersSpeak(from: 10, to: 12)
@@ -132,10 +125,8 @@ struct BuilderTests {
         func hear(_ rms: Double, _ times: Int) -> [Bool] { (0..<times).map { _ in g.hear(rms) } }
         #expect(!hear(0.0004, 50).contains(true))
         #expect(hear(0.05, 1) == [true])
-        // Short rests between words stay open, a long one closes.
         #expect(!hear(0.0004, 10).contains(false))
         #expect(hear(0.0004, 10).last == false)
-        // A minute without a rest stays open.
         #expect(!hear(0.05, 600).contains(false))
     }
 }

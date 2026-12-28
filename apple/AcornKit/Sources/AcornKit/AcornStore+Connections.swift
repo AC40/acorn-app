@@ -2,8 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-    // MARK: Secrets, connections, devices
-
     public func refreshSecrets() async {
         await refresh({ try await self.api.secrets() }) { self.secrets = $0.sorted { $0.name < $1.name } }
     }
@@ -42,14 +40,11 @@ extension AcornStore {
         connections.change(c.id) { $0 = c }
     }
 
-    /// What the server says after a change of who may use something.
     func takeAccess(_ now: AccessResult) {
         if let c = now.connection { connections.change(c.id) { $0 = c } }
         if let s = now.secret { secrets.change(s.id) { $0 = s } }
         for b in now.bots where bot(b.id) != nil { upsertBot(b) }
     }
-
-    // MARK: Channels
 
     public func refreshChannels() async { await refresh({ try await self.api.channels() }) { self.channels = $0 } }
 
@@ -99,7 +94,6 @@ extension AcornStore {
         if let i = devices.firstIndex(where: { $0.id == device.id }) { devices[i] = device }
     }
 
-    /// This device was limited: what it may not see any more goes.
     func forgetSetup() {
         routines = []
         routineRuns = [:]

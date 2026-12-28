@@ -1,13 +1,10 @@
 import AcornKit
 import SwiftUI
 
-/// What the user typed and chose for a row that is not saved yet.
 struct DataRowDraft {
-    /// What a new row starts with: no change of the user.
     let preset: PageCells
     private var typed: [String: String] = [:]
     private var picked: PageCells
-    /// What the user saw when they began to change a value.
     private(set) var seen: PageCells = [:]
     private(set) var problems: [String: String] = [:]
 
@@ -26,7 +23,6 @@ struct DataRowDraft {
     func text(_ c: PageColumn, in row: PageDataRow?) -> String { typed[c.id] ?? DataCells.editText(c, value(c, in: row)) }
 
     mutating func type(_ c: PageColumn, _ new: String, in row: PageDataRow?) {
-        // A field says its text again when it gets the keyboard: no change yet.
         if typed[c.id] == nil, new == text(c, in: row) { return }
         see(c, in: row)
         typed[c.id] = new
@@ -42,7 +38,6 @@ struct DataRowDraft {
         if seen[c.id] == nil { seen[c.id] = row?.cells[c.id] ?? .null }
     }
 
-    /// The cells to save; nil when a text does not fit, then `problems` says why.
     mutating func cells(_ columns: [PageColumn]) -> PageCells? {
         var out = picked
         problems = [:]
@@ -54,11 +49,8 @@ struct DataRowDraft {
     }
 }
 
-/// One row with all its values, to read, change or add. Values the user did
-/// not touch follow changes from elsewhere while the sheet is open.
 struct DataRowSheet: View {
     var table: PageTableStore
-    /// nil: a new row.
     var rowId: String?
     @Environment(PageDataContext.self) private var context
     @Environment(\.dismiss) private var dismiss
@@ -66,7 +58,6 @@ struct DataRowSheet: View {
     @State private var dateColumn: String?
     @FocusState private var focus: String?
 
-    /// `preset`: what a new row starts with.
     init(table: PageTableStore, rowId: String?, preset: PageCells = [:]) {
         self.table = table
         self.rowId = rowId
@@ -107,7 +98,6 @@ struct DataRowSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .onAppear { if rowId == nil { focus = DataCells.titleColumn(columns)?.id } }
-        // What was typed goes only with Cancel, not with a swipe.
         .interactiveDismissDisabled(draft.isChanged)
         .accessibilityIdentifier("page.row")
     }
@@ -115,8 +105,6 @@ struct DataRowSheet: View {
     private var title: String {
         rowId == nil ? String(localized: "New Row") : row.map { DataCells.title($0, columns) } ?? table.info.title
     }
-
-    // MARK: Fields
 
     private func value(_ c: PageColumn) -> JSONValue? { draft.value(c, in: row) }
     private func pick(_ c: PageColumn, _ v: JSONValue) { draft.pick(c, v, in: row) }
@@ -215,8 +203,6 @@ struct DataRowSheet: View {
         }
     }
 
-    // MARK: Saving
-
     private func save() {
         guard let cells = draft.cells(columns) else {
             focus = columns.first { draft.problems[$0.id] != nil }?.id
@@ -244,11 +230,9 @@ struct DataRowSheet: View {
     }
 }
 
-/// Search and filters of one view.
 struct DataFilterPanel: View {
     var table: PageTableStore
     var ref: DataViewRef
-    /// The filters the page itself sets.
     var fixed: [DataFilter]
     @Environment(PageDataContext.self) private var context
     @Environment(\.dismiss) private var dismiss
@@ -389,14 +373,12 @@ struct DataFilterPanel: View {
     }
 }
 
-/// What changed in a table, by whom, with Undo for each change.
 struct DataHistorySheet: View {
     var table: PageTableStore
     @Environment(PageDataContext.self) private var context
     @State private var changes: [PageDataChange]?
     @State private var error: AcornError?
     @State private var hasMore = false
-    /// The earlier changes did not come. It shows in their place, at the end.
     @State private var moreError: AcornError?
     @State private var busy: String?
     @State private var note: String?
@@ -475,7 +457,6 @@ struct DataHistorySheet: View {
         guard let last = changes?.last else { return }
         do {
             let page = try await context.data.changes(table, before: last.rev)
-            // A second click, or a list that was read anew meanwhile.
             guard changes?.last?.id == last.id else { return }
             changes?.append(contentsOf: page.items)
             (hasMore, moreError) = (page.hasMore, nil)

@@ -20,7 +20,6 @@ struct FeatureTests {
         #expect(Feature.allCases.allSatisfy(store.has))
     }
 
-    /// A refused change must not leave a switch that lies.
     @Test func aRefusedSwitchGoesBack() async {
         struct Refuses: HTTPTransport {
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -74,7 +73,6 @@ struct AllBotsTests {
         #expect(store.share(of: ids) == .all)
         #expect(store.share(of: [ids[0]]) == .some)
         #expect(store.share(of: [String]()) == .none)
-        // A bot that is gone counts for nothing.
         #expect(store.share(of: ["gone"]) == .none)
     }
 
@@ -83,7 +81,6 @@ struct AllBotsTests {
         let part = AccessPart(.secrets, all: items, open: false)
         #expect(part?.items.count == 8 && part?.rest.count == 72 && part?.foldTitle == "Show 72 More")
         #expect(AccessPart(.secrets, all: items, open: true)?.items.count == 80)
-        // Two more rows are not worth a click.
         #expect(AccessPart(.secrets, all: Array(items.prefix(10)), open: false)?.folds == false)
         #expect(AccessPart(.secrets, all: [], open: false) == nil)
     }

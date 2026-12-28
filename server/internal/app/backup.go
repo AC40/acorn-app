@@ -17,8 +17,6 @@ import (
 	"acorn/internal/store"
 )
 
-// ErrRestart is what Run returns when a prepared restore waits: the caller
-// closes the app and starts the server from the beginning.
 var ErrRestart = errors.New("the server restarts to go back to a backup")
 
 func (a *App) newBackups() *backup.Service {
@@ -34,8 +32,6 @@ func (a *App) newBackups() *backup.Service {
 	return backup.New(o)
 }
 
-// BackupOptions are enough to make and list backups. "acorn backup" does that
-// beside the running server.
 func BackupOptions(st *store.Store, bus events.Publisher, dataDir string, log *slog.Logger) backup.Options {
 	return backup.Options{Store: st, Bus: bus, DataDir: dataDir, Version: api.Version, Log: log,
 		ServerName: func(ctx context.Context) string {
@@ -51,9 +47,7 @@ func BackupOptions(st *store.Store, bus events.Publisher, dataDir string, log *s
 		}}
 }
 
-// ApplyRestore puts a prepared restore in place. Call it before anything
-// opens the data folder; without a prepared restore it does nothing.
-func ApplyRestore(ctx context.Context, dataDir string, log *slog.Logger) error {
+func ApplyRestoreBeforeOpenLocked(ctx context.Context, dataDir string, log *slog.Logger) error {
 	if log == nil {
 		log = slog.Default()
 	}

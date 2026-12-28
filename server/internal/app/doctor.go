@@ -23,8 +23,6 @@ import (
 	"acorn/internal/vault"
 )
 
-// MachineChecks are the checks of "acorn doctor", for a data folder whose
-// server may not run.
 func MachineChecks(dataDir, addr string) []doctor.Probe {
 	return slices.Concat([]doctor.Probe{doctor.DataDir(dataDir), keyCheck(dataDir),
 		{ID: "database", Name: "Database", Run: func(ctx context.Context) doctor.Check {
@@ -85,7 +83,6 @@ func databaseCheck(ctx context.Context, st *store.Store, err error) doctor.Check
 	return doctor.Check{State: doctor.OK, Message: fmt.Sprintf("OK · %s (schema v%d)", n, schema)}
 }
 
-// newDoctor checks the running server: the machine, and what bots need.
 func (a *App) newDoctor() *doctor.Service {
 	dir := a.Opts.DataDir
 	probes := []doctor.Probe{doctor.DataDir(dir), keyCheck(dir),
@@ -152,7 +149,6 @@ func sandboxCheck(active, missing bool, reason, goos string) doctor.Check {
 	return c
 }
 
-// limitsCheck says how the limits of the bots are held. Both ways work.
 var limitsCheck = doctor.Probe{ID: "limits", Name: "Bot limits", Run: func(context.Context) doctor.Check {
 	if err := botlimits.Check(); err != nil {
 		return doctor.Check{State: doctor.OK, Message: "Polling bot processes every 2s (no systemd: " + err.Error() + ")"}
@@ -173,7 +169,6 @@ func (a *App) backupCheck(ctx context.Context) doctor.Check {
 		return doctor.Check{State: doctor.Fail, Message: "Last backup failed: " + last.Message, Page: doctor.PageBackups}
 	}
 	if o.Settings.Every == backup.EveryOff {
-		// A choice of the user, not a fault.
 		return doctor.Check{State: doctor.OK, Message: "automatic backups are off"}
 	}
 	if len(o.Backups) == 0 {
@@ -189,7 +184,6 @@ func (a *App) copyCheck(ctx context.Context) doctor.Check {
 	}
 	switch o.State {
 	case backup.OffsiteOff:
-		// A choice too.
 		return doctor.Check{State: doctor.OK, Message: "not set up"}
 	case backup.OffsiteFailed, backup.OffsiteLate:
 		return doctor.Check{State: doctor.Fail, Message: o.Message, Hint: o.Hint, Page: doctor.PageCopies}
@@ -199,7 +193,6 @@ func (a *App) copyCheck(ctx context.Context) doctor.Check {
 	return doctor.Check{State: doctor.OK, Message: "Last uploaded " + a.clock(ctx, *o.LastOK)}
 }
 
-// clock says a moment as the user's clock shows it.
 func (a *App) clock(ctx context.Context, t time.Time) string {
 	return t.In(usertz.Location(ctx, a.Store)).Format("January 2, 15:04")
 }

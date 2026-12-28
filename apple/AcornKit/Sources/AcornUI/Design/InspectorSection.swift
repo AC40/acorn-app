@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// A titled part of the side panel. On the iPhone, where the panel is a page,
-/// the part is a card, as in a contact's page.
 struct InspectorSection<Content: View>: View {
     var title: String
-    /// The words of the button beside the title, and what it does.
     var action: (String, () -> Void)?
     var content: Content
 

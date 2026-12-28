@@ -18,18 +18,16 @@ import (
 	"acorn/eval/month"
 )
 
-// monthOptions are what all lives of one command have in common.
 type monthOptions struct {
 	bin         string
-	first, last int // days
+	first, last int
 	model       []string
 	effort      string
-	from        string // a saved day to go on after
+	from        string
 	keepData    bool
 	limit       *limitGuard
 }
 
-// monthMain is `go run ./eval month …`. eval/month/README.md explains it.
 func monthMain(args []string) {
 	home, _ := os.UserHomeDir()
 	fs := flag.NewFlagSet("month", flag.ExitOnError)
@@ -100,7 +98,7 @@ func monthMain(args []string) {
 			sc, wrote := scoreMonth(r.Dir, s, r.Rec, j)
 			bad.note(name, wrote)
 			scores[i] = &sc
-			if err == nil && !o.keepData { // a run that stopped goes on from its last night
+			if err == nil && !o.keepData {
 				nights, _ := filepath.Glob(filepath.Join(r.Dir, "d[0-9][0-9]"))
 				for _, d := range nights {
 					_ = os.RemoveAll(d)
@@ -125,9 +123,6 @@ func monthMain(args []string) {
 	bad.exit()
 }
 
-// sidePorts checks the ports of the runs and gives the two for what stands
-// beside them. There are two lanes, so that two people can work here: three
-// ports for servers, then one for the website and one for the mail.
 func sidePorts(port, runs int) (web, mail int, err error) {
 	for _, lane := range []int{7831, 7851} {
 		if runs >= 1 && port >= lane && port+runs <= lane+3 {
@@ -137,7 +132,6 @@ func sidePorts(port, runs int) (web, mail int, err error) {
 	return 0, 0, fmt.Errorf("the servers take the ports 7831 to 7833, or 7851 to 7853: -runs is 1 to 3")
 }
 
-// scoreMonthsAgain scores saved records without a new run.
 func scoreMonthsAgain(s *month.Script, records []string, j month.Judge, details bool) {
 	var all []month.Score
 	var bad troubles
@@ -155,12 +149,10 @@ func scoreMonthsAgain(s *month.Script, records []string, j month.Judge, details 
 	bad.exit()
 }
 
-// lifetime runs the days of one assistant.
 func lifetime(ctx context.Context, r *monthRun, port int, o monthOptions) error {
 	defer func() {
 		r.Close()
 		if !o.keepData {
-			// The copy of the agent is large, and every night has the rest.
 			_ = os.RemoveAll(filepath.Join(r.Dir, "data"))
 		}
 	}()
@@ -238,9 +230,6 @@ func monthJudge(name, work string) month.Judge {
 	return &month.Model{Name: name, Cache: filepath.Join(work, "judge"), Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}
 }
 
-// scoreMonth scores a record, and saves the score and what the model judge
-// decided in the folder of the record. The score counts also when the error
-// says that it could not be saved.
 func scoreMonth(dir string, s *month.Script, rec *month.Record, j month.Judge) (month.Score, error) {
 	r := &month.Recorder{Judge: j}
 	sc := month.ScoreRecord(s, rec, r)

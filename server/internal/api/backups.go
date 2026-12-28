@@ -51,7 +51,7 @@ func (s *Server) patchBackupSettings(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	if err := decode(r, &in); err != nil { // fields that are not sent stay
+	if err := decode(r, &in); err != nil {
 		return err
 	}
 	if err := s.Backups.SetSettings(r.Context(), in); err != nil {
@@ -75,7 +75,6 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request) error {
 	return s.backupsNow(w, r, 200)
 }
 
-// downloadBackup is a POST so that the password never stands in an address.
 func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Password string `json:"password"`
@@ -102,16 +101,17 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) error {
 	if in.Password == "" {
 		h.Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
 	} else {
-		h.Set("X-Acorn-Size", strconv.FormatInt(fi.Size(), 10)) // about, for the progress
+		h.Set("X-Acorn-Size", strconv.FormatInt(fi.Size(), 10))
 	}
 	if err := s.Backups.Send(w, id, in.Password); err != nil {
 		s.Log.Warn("api: a backup download broke off", "id", id, "err", err)
-		panic(http.ErrAbortHandler) // the client must not take half a file for a whole one
+		breakOffAnswer()
 	}
 	return nil
 }
 
-// cancelledErr has words for a request whose job was cancelled on the backup page.
+func breakOffAnswer() { panic(http.ErrAbortHandler) }
+
 func cancelledErr(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return httpx.Err(409, "not_possible", "This was cancelled.", "Nothing was changed.")

@@ -27,7 +27,6 @@ enum Stage {
     #endif
 }
 
-/// Whole screens rendered from fixtures, light and dark, at Mac and iPhone sizes.
 @MainActor
 @Suite("Screens", .serialized, .pictures)
 struct ScreenSnapshots {
@@ -81,7 +80,6 @@ struct ScreenSnapshots {
             NavigationStack { UsageView() }.environment(app).environment(app.store!)
         }
         #endif
-        // The whole page, tall enough to show the chart and the breakdown.
         #if os(macOS)
         let page = CGSize(width: 860, height: 1900)
         #else
@@ -112,8 +110,6 @@ struct ScreenSnapshots {
         }
     }
 
-    /// The options of a routine: the editor with all of them on, the list
-    /// with missed, paused and ended routines, and the examples.
     @Test func routineOptions() async {
         let app = await Stage.app()
         let store = app.store!
@@ -157,7 +153,6 @@ struct ScreenSnapshots {
         }
     }
 
-    /// The thread with tool calls as one line, and with all extras hidden.
     @Test func threadDisplay() async {
         var display = ThreadDisplay()
         display.toolCalls = .line
@@ -176,8 +171,6 @@ struct ScreenSnapshots {
         }
     }
 
-    /// The Quiet and Glass themes: a thread, a page, the theme picker.
-    /// Glass is drawn over a stand-in for the desktop that shows through on screen.
     @Test func themes() async {
         for theme in [AcornTheme.quiet, .glass] {
             let look = Look(theme: theme)
@@ -204,7 +197,6 @@ struct ScreenSnapshots {
     }
     #endif
 
-    /// The glow of a blob must fade out inside its frame, on a light and a dark ground.
     @Test func blobHalo() async {
         await Snapshot.record("\(p)-blob-halo", size: CGSize(width: 560, height: 260), settle: 0.6) {
             HStack(spacing: 30) {
@@ -294,7 +286,6 @@ struct ScreenSnapshots {
             BrainPicker(current: bot.brain) { _ in }
                 .environment(app).environment(app.store!)
         }
-        // Every logo in the bundle, to check them by eye.
         let names = ["claude-acp", "codex-acp", "gemini", "cursor", "github-copilot-cli", "opencode", "amp-acp", "goose", "cline", "kiro",
                      "junie", "qwen-code", "mistral-vibe", "grok-build", "devin", "auggie", "not-in-any-set"]
         let providers = ["anthropic", "openai", "openrouter", "google", "groq", "deepseek", "ollama", "together", "my-proxy"]
@@ -369,8 +360,6 @@ struct ScreenSnapshots {
         }
     }
     #endif
-
-    // MARK: -
 
     func root(_ app: AppModel) -> some View {
         FlatRoot().environment(app)

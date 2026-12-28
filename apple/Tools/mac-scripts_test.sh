@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests the scripts that build and install on a Mac, on Linux and without a Mac:
-# "ssh" runs its command in a folder here, and Apple's programs are stand-ins.
-# What runs "on the Mac" comes from the committed HEAD, as it does for real.
 set -euo pipefail
 command -v zsh >/dev/null && command -v rsync >/dev/null || { echo "This needs zsh and rsync."; exit 1; }
 tools="$(cd "$(dirname "$0")" && pwd)"
@@ -20,7 +17,6 @@ stub scp <<'S'
 args=(); for a in "$@"; do [[ "$a" != *:* ]] || a="$mac/${a#*:}"; args+=($a); done
 exec cp "${args[@]}"
 S
-# -c (clone) is there only on a Mac.
 stub cp <<'S'
 [ "$1" != -cRp ] || { shift; set -- -Rp "$@"; }
 exec /bin/cp "$@"
@@ -108,7 +104,6 @@ run install-mac.sh || bad "the update"
 [ ! -e "$app/mark" ] && [ -e "$mac/acorn-build/Acorn-previous.app/mark" ] && [ -e "$top/running" ] || bad "the app was not replaced, kept and opened again"
 echo "✓ an update keeps the old app aside and opens the new one"
 echo old > "$app/mark"
-# The disk is full only when the finished app goes to its place.
 sed -i 's|^\[ ! -e|[[ "${@: -1}" != */Applications/* ]] \|\| &|' "$stubs/ditto"; touch "$top/disk-full"
 ! run install-mac.sh || bad "a failed copy counts as installed"
 [ -e "$app/mark" ] && [ -e "$top/running" ] || bad "a failed copy took the app away"
@@ -139,7 +134,6 @@ echo "✓ gui-run ends with its job, and the job with gui-run"
 grep -q "only 1 GB free" "$top/log" || bad "it does not say how much is free"
 echo "✓ no build on a full disk"
 
-# "swift" for this test: it unpacks a library into the folder it builds in, if there is none.
 stub swift <<'S'
 library="$PWD/.build/artifacts/webrtc/WebRTC/WebRTC.xcframework"
 [ ! -e "$library" ] || { echo "library is there"; exit 0; }
@@ -167,7 +161,6 @@ grep -qx "library unpacked" "$top/log" && [ "$(cat "$shared/$library")" = 2 ] ||
 [ -z "$(find "$mac/acorn-build" -name '.packages-*' -o -name '.new-*')" ] || bad "files are left behind"
 echo "✓ build folders share their libraries, and each stays whole when another goes"
 
-# "swift" builds a tool that writes down what it was started with.
 stub swift <<'S'
 mkdir -p .build/debug && printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\nmkdir -p "$2"\n' "$top" > .build/debug/MacShots && chmod +x .build/debug/MacShots
 S

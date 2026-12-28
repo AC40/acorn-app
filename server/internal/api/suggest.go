@@ -7,9 +7,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// suggestNext answers with a suggested next message of the user. It is a
-// nicety: when the brain cannot give one, the text is empty and the reason
-// is in the server's log.
 func (s *Server) suggestNext(w http.ResponseWriter, r *http.Request) error {
 	th, err := s.thread(r)
 	if err != nil {

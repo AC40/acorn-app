@@ -28,8 +28,6 @@ extension PageColumnType {
     }
 }
 
-/// A choice: its colour as a dot, its name in the text colour, so it reads
-/// in every theme.
 struct OptionPill: View {
     var option: PageColumnOption
     var isOn = true
@@ -45,7 +43,6 @@ struct OptionPill: View {
     }
 }
 
-/// The heading of a group: its value, and how many rows have it.
 struct GroupLabel: View {
     var group: DataGroup
 
@@ -59,7 +56,6 @@ struct GroupLabel: View {
     }
 }
 
-/// The box of a checkbox cell.
 struct CheckMark: View {
     var on: Bool
     var size: CGFloat = 15
@@ -70,7 +66,6 @@ struct CheckMark: View {
     }
 }
 
-/// A value as it reads in a table, on a card or in a list.
 struct DataValueView: View {
     var column: PageColumn
     var value: JSONValue?
@@ -93,7 +88,6 @@ struct DataValueView: View {
     }
 }
 
-/// The choices of a column in a popover: arrows and Return on the Mac.
 struct OptionPicker: View {
     var column: PageColumn
     var value: String?
@@ -146,7 +140,6 @@ struct OptionPicker: View {
     }
 }
 
-/// A day, with a time if the user wants one.
 struct DateEditor: View {
     var value: String?
     var save: (String?) -> Void

@@ -9,7 +9,7 @@ import (
 func TestTurnFromEventsAndThread(t *testing.T) {
 	r := NewRecorder()
 	r.Add(Event{Type: "item.updated", Data: []byte(`{"id":"other","turnId":"t0"}`)})
-	r.Add(Event{Type: "item.created", Data: []byte(`{"id":"i1"}`)}) // waits in the queue: no turn yet
+	r.Add(Event{Type: "item.created", Data: []byte(`{"id":"i1"}`)})
 	if id, ok := r.WaitTurnStart(t.Context(), "i1", 0, 0); ok {
 		t.Fatalf("turn %q before it started", id)
 	}

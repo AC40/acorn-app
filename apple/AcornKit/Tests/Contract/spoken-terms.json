@@ -1,0 +1,19 @@
+{
+  "terms": [
+    {"term": "Kees", "say": "Case", "heard": ["kase", "case Jansen"]},
+    {"term": "Nguyen", "say": "Win", "heard": []},
+    {"term": "C++", "say": "see plus plus", "heard": []},
+    {"term": "Case", "say": "Kees", "heard": []}
+  ],
+  "pronounced": {
+    "Kees and nguyen met.": "Case and Win met.",
+    "Keeshond, KEES's": "Keeshond, Case's",
+    "I like C++.": "I like see plus plus.",
+    "Kees_x stays": "Kees_x stays",
+    "": "",
+    "Grüße an Nguyen, ünguyen": "Grüße an Win, ünguyen"
+  },
+  "corrected": {
+    "Call Kase and case jansen in this case.": "Call Kees and Kees in this case."
+  }
+}

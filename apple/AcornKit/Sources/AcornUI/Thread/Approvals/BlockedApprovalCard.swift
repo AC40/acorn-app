@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The safety check stopped an action. The bot went on without it; the user
-/// can allow it after all.
 struct BlockedApprovalCard: View {
     var request: ApprovalRequest
     var bot: String
@@ -45,7 +43,6 @@ struct BlockedApprovalCard: View {
     }
 }
 
-/// "Allow anyway", with a question before: the check had a reason.
 struct OverruleButton: View {
     var requestId: String
     var bot: String

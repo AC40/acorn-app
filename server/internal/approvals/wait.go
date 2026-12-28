@@ -16,43 +16,39 @@ import (
 	"acorn/internal/domain"
 )
 
-// Waiting for a person. The bot's call blocks here. Three things can end it:
-// an answer, the end of the waiting time, or the caller going away.
-//
-// The caller can go away while the turn still runs: agents give up on a
-// slow tool call after some minutes, also with progress messages (D33), and
-// a shell command has a time limit of its own. The card then stays open
-// ("detached"). If the bot makes the same call again, it waits on the same
-// card. If the user answers first, the bot is told in a message, and a yes
-// is kept as a grant: the next call with exactly the same input goes
-// through once, within grantTime.
-
-// ErrBadWait is returned for a waiting time that is not one of WaitChoices.
 var ErrBadWait = errors.New("a card can wait 30 minutes, 2, 8 or 24 hours, or until it is answered")
 
-// SettingWait is the settings key for how long a card waits, in seconds.
 const SettingWait = "approval_wait_seconds"
 
-// WaitChoices are the waiting times a user can set; 0 = until answered.
 var WaitChoices = []int64{1800, 7200, 28800, 86400, 0}
 
-// How often finishWaiter tries, and the pause in between.
 const (
 	finishTries = 5
 	finishPause = time.Second
 )
 
-// grantTime is how long a late yes can be used.
 const grantTime = 30 * time.Minute
 
 type waiter struct {
 	id, key, turnID string
 	req             domain.ApprovalRequest
-	expires         time.Time // zero = no limit
+	expires         time.Time
 	ch              chan Decision
-	// back is closed when a call waits on the card again; nil while the
-	// first call waits (then no goroutine of waitDetached runs).
-	back chan struct{}
+	reattached      chan struct{}
+}
+
+func (w *waiter) detachLocked() <-chan struct{} {
+	w.reattached = make(chan struct{})
+	return w.reattached
+}
+
+func (w *waiter) reattachLocked() bool {
+	if w.reattached == nil {
+		return false
+	}
+	close(w.reattached)
+	w.reattached = nil
+	return true
 }
 
 type grant struct {
@@ -61,13 +57,10 @@ type grant struct {
 	until           time.Time
 }
 
-// Settings returns the user's approval settings.
 func (s *Service) Settings(ctx context.Context) domain.ApprovalSettings {
 	return domain.ApprovalSettings{WaitSeconds: int64(s.waitTime(ctx) / time.Second), EndChoices: EndChoices()}
 }
 
-// SetSettings stores the user's approval settings. Cards that wait already
-// keep their time.
 func (s *Service) SetSettings(ctx context.Context, in domain.ApprovalSettings) error {
 	if !slices.Contains(WaitChoices, in.WaitSeconds) {
 		return ErrBadWait
@@ -75,7 +68,6 @@ func (s *Service) SetSettings(ctx context.Context, in domain.ApprovalSettings) e
 	return s.store.SetSetting(ctx, SettingWait, strconv.FormatInt(in.WaitSeconds, 10))
 }
 
-// waitTime is how long a card waits; 0 = until it is answered.
 func (s *Service) waitTime(ctx context.Context) time.Duration {
 	v, err := s.store.Setting(ctx, SettingWait)
 	if err == nil && v != "" {
@@ -86,7 +78,6 @@ func (s *Service) waitTime(ctx context.Context) time.Duration {
 	return s.DefaultTimeout
 }
 
-// describe fills in what the card says about the request.
 func (s *Service) describe(ctx context.Context, ar *domain.ApprovalRequest, req Request) {
 	ar.Reason, ar.Because, ar.Changes = CleanReason(req.Reason), req.Because, req.Changes
 	ar.Questions, ar.SecretRequest, ar.Editable = req.Questions, req.SecretRequest, req.Editable
@@ -104,8 +95,6 @@ func (s *Service) describe(ctx context.Context, ar *domain.ApprovalRequest, req 
 	}
 	var choices []choice
 	choices, ar.NoRule = allowChoices(*ar, rules)
-	// The standard choice is the one an old client makes; it is first, and
-	// the others follow from narrow to wide.
 	for _, c := range choices {
 		if c.standard {
 			ar.RuleChoices = append([]domain.RuleChoice{c.RuleChoice}, ar.RuleChoices...)
@@ -118,12 +107,6 @@ func (s *Service) describe(ctx context.Context, ar *domain.ApprovalRequest, req 
 	}
 }
 
-// requestKey names a call by what it does: two calls with the same key are
-// the same action of the same bot. Words that only explain the call are left
-// out, because a bot writes them anew each time. What stands in the files that a
-// command starts belongs to it: another script is another action.
-// The preview counts as it stands on the card, because a late yes is made from
-// the stored request.
 func requestKey(req Request) string {
 	input := []byte(req.Input)
 	var v any
@@ -135,7 +118,7 @@ func requestKey(req Request) string {
 				delete(m, k)
 			}
 		}
-		input, _ = json.Marshal(v) // sorted keys
+		input, _ = json.Marshal(v)
 	}
 	h := sha256.New()
 	for _, part := range []string{req.BotID, req.ThreadID, req.Kind, req.Server, req.Tool, Visible(req.Preview), string(input), req.ScriptsKey} {
@@ -155,14 +138,11 @@ func (s *Service) takeGrant(key string) (Decision, bool) {
 	return g.d, ok && time.Now().Before(g.until)
 }
 
-// reattach finds the open card of the same call and takes it over.
 func (s *Service) reattach(key string) *waiter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, w := range s.waiters {
-		if w.key == key && w.back != nil {
-			close(w.back)
-			w.back = nil
+		if w.key == key && w.reattachLocked() {
 			return w
 		}
 	}
@@ -175,7 +155,6 @@ func (s *Service) forget(id string) {
 	s.mu.Unlock()
 }
 
-// deliver hands a decision to whoever waits on the card.
 func (s *Service) deliver(id string, d Decision) {
 	s.mu.Lock()
 	w := s.waiters[id]
@@ -188,7 +167,6 @@ func (s *Service) deliver(id string, d Decision) {
 	}
 }
 
-// expiry returns a channel that fires when the card ends (nil = never).
 func (w *waiter) expiry() (<-chan time.Time, func()) {
 	if w.expires.IsZero() {
 		return nil, func() {}
@@ -210,35 +188,31 @@ func (s *Service) wait(ctx context.Context, w *waiter) Decision {
 		if w.turnID == "" || !s.Engine.TurnAlive(w.turnID) {
 			return s.finishWaiter(w, domain.ApprovalCancelled)
 		}
-		back := make(chan struct{})
 		s.mu.Lock()
-		w.back = back
+		reattached := w.detachLocked()
 		s.mu.Unlock()
-		go s.waitDetached(w, back)
+		go s.waitDetached(w, reattached)
 		return Decision{Allowed: false, Outcome: OutcomeCancelled, RequestID: w.id}
 	}
 }
 
-// waitDetached waits on a card whose call went away, until it ends or a
-// call waits on it again (back is closed).
-func (s *Service) waitDetached(w *waiter, back <-chan struct{}) {
+func (s *Service) waitDetached(w *waiter, reattached <-chan struct{}) {
 	expired, stop := w.expiry()
 	defer stop()
 	select {
-	case <-back:
+	case <-reattached:
 	case <-expired:
 		select {
-		case <-back: // the new call watches the time itself
+		case <-reattached:
 			return
 		default:
 		}
-		// finishWaiter returns the answer of a person who was as fast.
 		s.late(w, s.finishWaiter(w, domain.ApprovalExpired))
 	case d := <-w.ch:
 		s.mu.Lock()
 		select {
-		case <-back:
-			w.ch <- d // the new call takes it
+		case <-reattached:
+			w.ch <- d
 			s.mu.Unlock()
 			return
 		default:
@@ -249,7 +223,6 @@ func (s *Service) waitDetached(w *waiter, back <-chan struct{}) {
 	}
 }
 
-// late gives a bot the answer to a call that no longer waits.
 func (s *Service) late(w *waiter, d Decision) {
 	if d.Outcome == OutcomeCancelled || d.Outcome == OutcomeExpired {
 		return
@@ -267,14 +240,11 @@ func (s *Service) late(w *waiter, d Decision) {
 	s.Engine.LateDecision(w.req, d)
 }
 
-// finishWaiter ends a request on timeout or cancel. If a person decided at
-// the same moment, their decision wins: it is on its way to w.ch.
 func (s *Service) finishWaiter(w *waiter, state domain.ApprovalState) Decision {
 	defer s.forget(w.id)
 	for try := 1; ; try++ {
 		_, err := s.resolve(context.Background(), w.id, state, "", Decision{}, nil)
 		if err != nil && !errors.Is(err, ErrNotPending) {
-			// The card is still open in the apps, so somebody has to wait for it.
 			s.log.Error("approvals: end a card", "try", try, "err", err)
 		}
 		if err == nil || try == finishTries {
@@ -288,11 +258,6 @@ func (s *Service) finishWaiter(w *waiter, state domain.ApprovalState) Decision {
 	}
 }
 
-// --- answers to questions ---
-
-// questionAnswer turns what a client sent into the answer of a question:
-// the text kept on the request and, when the card has Questions, the answer
-// to each of them.
 func questionAnswer(r domain.ApprovalRequest, in Answer) (string, []domain.QuestionAnswer, error) {
 	if len(r.Questions) == 0 {
 		answer := in.Decision
@@ -303,13 +268,12 @@ func questionAnswer(r domain.ApprovalRequest, in Answer) (string, []domain.Quest
 			}
 		}
 		if len(in.Attachments) > 0 && in.Note == "" && answer == domain.DecisionAllowOnce {
-			answer = "" // only files
+			answer = ""
 		}
 		return answer, nil, nil
 	}
 	answers := in.Answers
 	if len(answers) == 0 {
-		// An old client, or Telegram: one option, or free text for all.
 		a := domain.QuestionAnswer{QuestionID: r.Questions[0].ID, Text: in.Note}
 		if hasOption(r.Questions[0], in.Decision) {
 			a.OptionIDs = []string{in.Decision}
@@ -350,7 +314,6 @@ func hasOption(q domain.Question, id string) bool {
 	return slices.ContainsFunc(q.Options, func(o domain.ApprovalOption) bool { return o.ID == id })
 }
 
-// AnswersText writes answers for people and for the bot.
 func AnswersText(qs []domain.Question, as []domain.QuestionAnswer) string {
 	var lines []string
 	for _, q := range qs {

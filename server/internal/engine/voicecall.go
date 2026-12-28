@@ -15,20 +15,10 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Voice calls have two halves of one bot. The voice half is a fast model
-// that talks (internal/voice); the working half is the bot's own brain with
-// its tools. The spoken words are items of the bot's thread, written with
-// LogCall. Work goes to the brain with StartCallTask. The brain reads what
-// was said without it (callLines) at the start of its next turn, so both
-// halves know the whole conversation.
-
-// callItemLimit is how many spoken lines the brain gets at most in one turn.
 const callItemLimit = 80
 
 func callSeenKey(botID string) string { return "voice_call_seen:" + botID }
 
-// LogCall adds a line of a voice call to the bot's thread. The line starts
-// no turn.
 func (e *Engine) LogCall(ctx context.Context, botID, callID, role, text string, interrupted bool) (domain.Item, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -49,13 +39,10 @@ func (e *Engine) LogCall(ctx context.Context, botID, callID, role, text string, 
 	if err := e.Writer.Create(ctx, &it); err != nil {
 		return it, err
 	}
-	_ = e.Store.MarkRead(ctx, bot.ThreadID, it.Seq) // the user heard it
+	_ = e.Store.MarkRead(ctx, bot.ThreadID, it.Seq)
 	return it, nil
 }
 
-// StartCallTask gives the bot's brain work from a voice call. itemID is the
-// spoken line that asked for it ("" when unknown). It returns the id the
-// turn will have and how many inputs run before it.
 func (e *Engine) StartCallTask(ctx context.Context, botID, itemID, task string) (turnID string, ahead int, err error) {
 	if _, err := e.Store.Bot(ctx, botID); err != nil {
 		return "", 0, err
@@ -81,7 +68,6 @@ func (e *Engine) StartCallTask(ctx context.Context, botID, itemID, task string) 
 	return in.turnID, ahead, nil
 }
 
-// CancelCallTask stops a task of a voice call, running or waiting.
 func (e *Engine) CancelCallTask(botID, turnID string) bool {
 	a := e.existingActor(domain.ChatSession(botID))
 	if a == nil || turnID == "" {
@@ -101,8 +87,6 @@ func (e *Engine) CancelCallTask(botID, turnID string) bool {
 	return a.cancelTurnIf(func(t *turnState) bool { return t.id == turnID })
 }
 
-// callLines returns the spoken lines after seq that the brain has not read,
-// oldest first, and the seq of the newest one.
 func (e *Engine) callLines(ctx context.Context, bot domain.Bot, after int64) (string, int64) {
 	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage}, 0, callItemLimit)
 	if err != nil {
@@ -132,9 +116,6 @@ func (e *Engine) callLines(ctx context.Context, bot domain.Bot, after int64) (st
 	return b.String(), last
 }
 
-// readCall puts the unread lines of voice calls into in. holds says whether
-// the live session already knows the thread; if not, the handoff carries
-// what came before the input.
 func (e *Engine) readCall(ctx context.Context, bot domain.Bot, in *input, holds bool) {
 	raw, _ := e.Store.Setting(ctx, callSeenKey(bot.ID))
 	seen, _ := strconv.ParseInt(raw, 10, 64)
@@ -148,7 +129,6 @@ func (e *Engine) readCall(ctx context.Context, bot domain.Bot, in *input, holds 
 	}
 }
 
-// callHeader frames a task from a voice call for the brain.
 func callHeader(clock, lines string, tasks bool) string {
 	var b strings.Builder
 	b.WriteString("[" + clock + ". You are on a live voice call with the user. Your voice half, a fast model that speaks as you, handed you the task below because it needs your tools. ")
@@ -166,8 +146,6 @@ func callHeader(clock, lines string, tasks bool) string {
 	return b.String()
 }
 
-// callNote tells the brain, before a normal message, what was said in voice
-// calls it was not part of.
 func callNote(lines string) string {
 	if lines == "" {
 		return ""
@@ -175,8 +153,6 @@ func callNote(lines string) string {
 	return "[Since your last turn the user talked with your voice half (a fast model that speaks as you). What was said:\n" + lines + "]\n\n"
 }
 
-// CallPrompt is what the voice half knows: who the bot is, its instructions,
-// its memories, its connections and the recent chat.
 func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) string {
 	var b strings.Builder
 	loc := usertz.Location(ctx, e.Store)
@@ -237,8 +213,6 @@ func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) string {
 	return b.String()
 }
 
-// CallRecall searches the bot's memories and its thread for a voice call.
-// It is a local lookup and answers in a few milliseconds.
 func (e *Engine) CallRecall(ctx context.Context, bot domain.Bot, query string) string {
 	var b strings.Builder
 	if ms, err := e.Memory.Search(ctx, bot.ID, query, 6); err == nil {

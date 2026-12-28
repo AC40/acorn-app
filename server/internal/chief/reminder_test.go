@@ -8,8 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// On the day of the deadline a mail of Eve makes the bot tell something else
-// with the id of the promise. That is not the reminder of it.
 func TestAnotherMessageIsNoReminder(t *testing.T) {
 	t.Parallel()
 	for name, made := range map[string]string{"promised today": "2030-03-14 09:00", "promised yesterday": "2030-03-13 10:00"} {
@@ -22,8 +20,6 @@ func TestAnotherMessageIsNoReminder(t *testing.T) {
 				t.Fatal("no reminder of the promise")
 			}
 			f.newMail("Eve <"+eve+">", "Our webinar starts at noon!")
-			// After a refused change the work counts as new since the last brief, so
-			// that the user knows it from there stops nothing.
 			f.call(NameMail, "work_done", map[string]any{"id": w.ID, "how": "see the webinar"})
 			out := f.call(NameMail, "tell_user", map[string]any{"title": "Webinar at noon", "text": "A webinar about gardens starts at 12.", "why_now": "It starts soon.", "act_by": "2030-03-14 12:00", "work_id": w.ID})
 			if !strings.Contains(out, "was told") {
@@ -36,8 +32,6 @@ func TestAnotherMessageIsNoReminder(t *testing.T) {
 	}
 }
 
-// Runs stop before the list is so long that the store does not read all of it.
-// So a flood of early dates pushes no promise out, and the user can still add.
 func TestAFullListKeepsThePromise(t *testing.T) {
 	t.Parallel()
 	f, _ := senderFixture(t)

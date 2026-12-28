@@ -18,37 +18,23 @@ import (
 	"acorn/internal/runtime"
 )
 
-// RuntimeOptions configure a native runtime.
 type RuntimeOptions struct {
-	Provider     Provider
-	ProviderKind string
-	// WindowOf returns the context window of a model in tokens, 0 when the
-	// provider did not say. Nil: it says so for none.
+	Provider      Provider
+	ProviderKind  string
 	WindowOf      func(model string) int
 	ClientVersion string
-	// HTTPClient is for the web tools (nil: one with a time limit).
-	HTTPClient *http.Client
-	// PriceOf estimates what one call cost, for providers that do not say it
-	// (ok = false: the price of the model is not known). Optional.
-	PriceOf func(model string, u ChatUsage) (usd float64, ok bool)
-	// CheapBelow is the length of a prompt above which a model costs more,
-	// 0 = the same price for all. Optional.
-	CheapBelow func(model string) int
-	// MaySpend returns an error when a spending limit stops the turn, which
-	// cost usd so far. It is asked between two model calls. Optional.
-	MaySpend func(ctx context.Context, botID string, usd float64) error
-	// SearchKey is the key for Brave Search that a bot may use, "" when there
-	// is none (websearch.go). use: a search follows. Optional.
-	SearchKey func(ctx context.Context, botID string, use bool) string
+	HTTPClient    *http.Client
+	PriceOf       func(model string, u ChatUsage) (usd float64, ok bool)
+	CheapBelow    func(model string) int
+	MaySpend      func(ctx context.Context, botID string, usd float64) error
+	SearchKey     func(ctx context.Context, botID string, use bool) string
 }
 
-// Runtime is the native agent loop. It implements runtime.Runtime. The
-// history lives in memory only; ResumeID is ignored (the engine hands off).
 type Runtime struct {
 	opts   RuntimeOptions
 	model  string
 	effort string
-	known  int // context window that the provider or the user gave, 0 = guess
+	known  int
 	work   work
 
 	cfg    runtime.SessionConfig
@@ -57,22 +43,18 @@ type Runtime struct {
 	byName map[string]*tool
 	conns  []*mcpConn
 
-	mu      sync.Mutex
-	history []Message
-	cancel  context.CancelFunc
-	running bool
-	toolUse []ChatUsage     // model calls that tools made (websearch.go)
-	allowed map[string]bool // tools allowed "always" in this session
-	// steers are messages the user gave to the running turn; they go into
-	// the history before the next model call. accepting is false once the
-	// turn has decided to end (Steer then returns ErrNoTurn).
+	mu        sync.Mutex
+	history   []Message
+	cancel    context.CancelFunc
+	running   bool
+	toolUse   []ChatUsage
+	allowed   map[string]bool
 	steers    []Part
 	accepting bool
 }
 
 var _ runtime.Runtime = (*Runtime)(nil)
 
-// NewRuntime makes a native runtime for a brain.
 func NewRuntime(b runtime.Brain, opts RuntimeOptions) *Runtime {
 	opts.HTTPClient = cmp.Or(opts.HTTPClient, &http.Client{Timeout: time.Minute})
 	r := &Runtime{opts: opts, allowed: map[string]bool{}}
@@ -80,8 +62,6 @@ func NewRuntime(b runtime.Brain, opts RuntimeOptions) *Runtime {
 	return r
 }
 
-// use sets the model and all of its options: what is not in them has the
-// default of the provider.
 func (r *Runtime) use(model string, options map[string]string) {
 	r.model, r.effort, r.known = model, options["effort"], 0
 	if r.opts.WindowOf != nil {
@@ -92,7 +72,6 @@ func (r *Runtime) use(model string, options map[string]string) {
 	}
 }
 
-// Open implements runtime.Runtime.
 func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runtime.Host) (string, bool, error) {
 	if r.model == "" {
 		return "", false, errors.New("native: no model selected")
@@ -112,7 +91,6 @@ func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runt
 			sh: acp.ShellOf(cfg), web: web,
 			fs: acp.NewFSPolicy(cfg.WorkDir, cfg.SharedDir).WithReadOnly(cfg.ReadOnlyDirs...),
 		}.tools()
-		// A search runs at the provider, where the list of websites does not count.
 		if t := r.webSearch(ctx); t != nil && !cfg.Limited {
 			r.tools = append(r.tools, t)
 		}
@@ -129,11 +107,8 @@ func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runt
 	return "native-" + cfg.BotID, false, nil
 }
 
-// DeliversDenialNotes implements runtime.DenialNoter: the note of a denial
-// is part of the tool result.
 func (r *Runtime) DeliversDenialNotes() {}
 
-// denialText is the tool result of a denied call.
 func denialText(d runtime.PermissionDecision) string {
 	note := strings.TrimSpace(d.Note)
 	switch {
@@ -161,7 +136,6 @@ func (r *Runtime) toolDefs() []ToolDef {
 	return defs
 }
 
-// window returns the context window in tokens.
 func (r *Runtime) window() int {
 	if r.known > 0 {
 		return r.known
@@ -184,8 +158,6 @@ func (r *Runtime) workWindow() int {
 	return w
 }
 
-// defaultWindow guesses a model's context window when the provider does not
-// report it.
 func defaultWindow(kind, model string) int {
 	m := strings.ToLower(model)
 	switch {
@@ -209,7 +181,6 @@ func defaultWindow(kind, model string) int {
 	return 0
 }
 
-// estimateTokens approximates tokens as characters / 4 (+ 1600 per image).
 func estimateTokens(system string, tools []ToolDef, msgs []Message) int {
 	n := len(system)
 	for _, t := range tools {
@@ -246,11 +217,8 @@ func contentParts(content []runtime.ContentBlock) []Part {
 	return parts
 }
 
-// CanSteer implements runtime.Steerer: the loop reads steered messages
-// before each model call.
 func (r *Runtime) CanSteer() bool { return true }
 
-// Steer implements runtime.Steerer.
 func (r *Runtime) Steer(ctx context.Context, content []runtime.ContentBlock) error {
 	parts := contentParts(content)
 	if len(parts) == 0 {
@@ -281,9 +249,6 @@ func (r *Runtime) messages() []Message {
 	return slices.Clone(r.history)
 }
 
-// injectSteers puts the steered messages into the history: with the tool
-// results when the last message is the user's, else as a new message.
-// Reports whether there were any.
 func (r *Runtime) injectSteers() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -302,9 +267,6 @@ func (r *Runtime) injectSteers() bool {
 	return true
 }
 
-// endOrSteer is called when the model wants to end the turn: with steered
-// messages waiting it takes them and the turn goes on (true); otherwise the
-// turn stops taking messages.
 func (r *Runtime) endOrSteer() bool {
 	r.mu.Lock()
 	r.accepting = len(r.steers) > 0
@@ -324,7 +286,6 @@ func (r *Runtime) userMessage(req runtime.PromptRequest) Message {
 	return m
 }
 
-// Cancel implements runtime.Runtime.
 func (r *Runtime) Cancel(ctx context.Context) error {
 	r.mu.Lock()
 	c := r.cancel
@@ -335,8 +296,6 @@ func (r *Runtime) Cancel(ctx context.Context) error {
 	return nil
 }
 
-// SetModel implements runtime.Runtime. The history stays; Anthropic drops
-// thinking blocks it cannot read on its own.
 func (r *Runtime) SetModel(ctx context.Context, model string, options map[string]string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -344,9 +303,6 @@ func (r *Runtime) SetModel(ctx context.Context, model string, options map[string
 	return nil
 }
 
-// addUsage adds the usage of one model call to a turn's usage. The cost is
-// estimated here, call by call: some models cost more for a long prompt, and
-// the sum of a turn does not show how long each one was.
 func (r *Runtime) addUsage(u *runtime.Usage, c ChatUsage) {
 	source := runtime.CostByProvider
 	if !c.CostKnown && r.opts.PriceOf != nil {
@@ -356,12 +312,11 @@ func (r *Runtime) addUsage(u *runtime.Usage, c ChatUsage) {
 	if !c.CostKnown {
 		source = ""
 	}
-	u.Add(runtime.Usage{InputTokens: c.InputTokens, OutputTokens: c.OutputTokens,
+	u.Add(runtime.Usage{InputTokensWithCache: c.InputTokens, OutputTokens: c.OutputTokens,
 		CacheReadTokens: c.CacheReadTokens, CacheWriteTokens: c.CacheWriteTokens,
 		CostUSD: c.CostUSD, CostKnown: c.CostKnown, CostSource: source})
 }
 
-// Close implements runtime.Runtime.
 func (r *Runtime) Close() error {
 	_ = r.Cancel(context.Background())
 	for _, c := range r.conns {

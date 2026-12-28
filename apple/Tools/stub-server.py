@@ -20,7 +20,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "AcornKit", "Sources", "AcornFixtures", "Fixtures")
 TOKEN = "stub-token"
 CODE = "123456"
-# What a server says about the parts nobody uses yet, for the lists the app reads at its start.
 UNUSED = {"/api/addresses": {"addresses": []}, "/api/apple": {"devices": [], "bots": {}}, "/api/chat-list": {"pins": [], "sections": [], "chats": {}},
           "/api/features": {"off": []}, "/api/groups": [], "/api/pages": [], "/api/tasks": [], "/api/turn-settings": {"fallback": None, "autoResume": False}}
 
@@ -110,7 +109,6 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print("[stub]", self.command, self.path, flush=True)
 
-    # --- helpers
     def send_json(self, obj, status=200):
         body = json.dumps(obj).encode()
         self.send_response(status)
@@ -134,7 +132,6 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization", "")
         return auth == f"Bearer {TOKEN}" or query.get("token", [None])[0] == TOKEN
 
-    # --- verbs
     def do_GET(self):
         self.route("GET")
 
@@ -228,7 +225,6 @@ class Handler(BaseHTTPRequestHandler):
                     dec, note = body.get("decision", ""), body.get("note") or ""
                     a["state"] = "denied" if dec in ("deny", "deny_always") else "allowed"
                     if a.get("kind") == "question" and a["state"] == "allowed":
-                        # Mirrors the server: the answer is the option id, or the note.
                         a["answer"] = note if note and dec == "allow_once" else (f"{dec}: {note}" if note else dec)
                     a["decidedAt"] = now()
                     STATE.emit("approval.resolved", a)
@@ -298,7 +294,6 @@ class Handler(BaseHTTPRequestHandler):
         bot["status"] = {"state": "thinking", "detail": None, "queueLength": 0, "currentTurnId": "turn_x"}
         STATE.emit("bot.status", {"botId": bot["id"], "status": bot["status"]})
         time.sleep(0.8)
-        # Names the message, so that a test knows this answer from an older one.
         text = f"On it! I'll keep you posted on “{asked}”."
         item = {"id": "itm_" + uuid.uuid4().hex[:8], "threadId": thread, "seq": items[-1]["seq"] + 1, "turnId": "turn_x",
                 "kind": "assistant_message", "author": {"type": "bot", "id": bot["id"], "name": bot["name"]},
@@ -333,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
                 op, data = ws_recv(sock)
                 if op == 0x8:
                     break
-                if op == 0x9:  # ping
+                if op == 0x9:
                     sock.sendall(bytes([0x8A, len(data)]) + data)
                 elif op == 0x1:
                     try:

@@ -8,18 +8,14 @@ import (
 
 const (
 	localLayout = "2006-01-02T15:04"
-	// On cards:
-	dayText  = "Mon 2 Jan 2006"
-	timeText = "Mon 2 Jan 2006, 15:04"
+	dayText     = "Mon 2 Jan 2006"
+	timeText    = "Mon 2 Jan 2006, 15:04"
 )
 
-// Day is a calendar day such as "2026-03-05". It has no time zone.
 type Day string
 
-// DayOf is the day that a time shows in its zone.
 func DayOf(t time.Time) Day { return Day(t.Format(time.DateOnly)) }
 
-// UnmarshalJSON refuses a day that a device wrote in another way.
 func (d *Day) UnmarshalJSON(raw []byte) error {
 	var s string
 	if err := json.Unmarshal(raw, &s); err != nil {
@@ -34,8 +30,6 @@ func (d *Day) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// Start is the first moment of the day in a time zone. A day is checked where
-// it is made, so it can be read.
 func (d Day) Start(loc *time.Location) time.Time {
 	t, _ := time.Parse(time.DateOnly, string(d))
 	return startOfDay(t, 0, loc)
@@ -55,14 +49,11 @@ func startOfDay(t time.Time, later int, loc *time.Location) time.Time {
 	return at
 }
 
-// moment is a time a model gave: a day, or a point in time.
 type moment struct {
-	at      time.Time // start of the day in the user's zone when dayOnly
+	at      time.Time
 	dayOnly bool
 }
 
-// parseMoment reads "2026-03-05", "2026-03-05T14:00" (the user's zone) or a
-// time with an offset or Z.
 func parseMoment(name, v string, loc *time.Location) (moment, error) {
 	v = strings.TrimSpace(v)
 	if t, err := time.Parse(time.DateOnly, v); err == nil {
@@ -87,8 +78,6 @@ func parseMoment(name, v string, loc *time.Location) (moment, error) {
 	return moment{}, errorf("%s: %q is not a time. Write a day as 2026-03-05 or a time as 2026-03-05T14:00 (the user's time zone).", name, v)
 }
 
-// span is a range of time: from is part of it, to is not. The days name the
-// same range for all-day events, which have no time zone (lastDay is part of it).
 type span struct {
 	from, to          time.Time
 	firstDay, lastDay Day
@@ -103,8 +92,6 @@ func (s span) query(loc *time.Location) EventQuery {
 	return EventQuery{From: s.from.UTC().Truncate(time.Second), To: s.to.UTC().Truncate(time.Second), FromDay: s.firstDay, ToDay: s.lastDay, TimeZone: loc.String()}
 }
 
-// parseSpan reads a range. Without from it starts now or today (startToday);
-// without to it is days long. A to that is only a day includes that day.
 func parseSpan(from, to string, now time.Time, loc *time.Location, days, maxDays int, startToday bool) (span, error) {
 	now = now.In(loc)
 	start := now
@@ -138,7 +125,6 @@ func parseSpan(from, to string, now time.Time, loc *time.Location, days, maxDays
 	return span{start, end, DayOf(start), DayOf(end.Add(-time.Nanosecond))}, nil
 }
 
-// local writes a time in the user's zone: "2026-03-05T14:00".
 func local(t time.Time, loc *time.Location) string {
 	if t.IsZero() {
 		return ""
@@ -146,7 +132,6 @@ func local(t time.Time, loc *time.Location) string {
 	return t.In(loc).Format(localLayout)
 }
 
-// weekday of a day or time that starts with 2006-01-02.
 func weekday(v string) string {
 	if len(v) < 10 {
 		return ""

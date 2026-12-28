@@ -4,16 +4,27 @@ import AcornKit
 import AppleFixtures
 import Foundation
 
-// AppleBridge probe
-//   Times the readers on this Mac's own Notes, Mail and Messages files. It
-//   prints counts and milliseconds, never any content. Run it over ssh (which
-//   has Full Disk Access) so that macOS asks nothing.
-//
-// AppleBridge serve <server url> <device token> <folder> [mac|phone] [off=<kind>,…] [denied=<kind>,…]
-//   A device with made-up data: the app's own controller and readers, test
-//   databases in <folder>, and a recorder in place of AppleScript.
+enum HTMLTag: String {
+    case p, div, td, tr, table, a, span, html, body, style, head, b, i, strong, li, ul, title, script, h1, h2, font, center, img, other
+}
 
-func timed<T>(_ name: String, _ body: () async throws -> T, _ count: (T) -> String) async {
+struct Counts: ExpressibleByStringInterpolation, CustomStringConvertible {
+    struct StringInterpolation: StringInterpolationProtocol {
+        fileprivate var text = ""
+        init(literalCapacity: Int, interpolationCount: Int) {}
+        mutating func appendLiteral(_ literal: String) { text += literal }
+        mutating func appendInterpolation(_ number: Int) { text += String(number) }
+        mutating func appendInterpolation(_ tags: [HTMLTag: Int]) {
+            text += tags.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue) \($0.value)" }.joined(separator: ", ")
+        }
+    }
+
+    let description: String
+    init(stringLiteral value: String) { description = value }
+    init(stringInterpolation: StringInterpolation) { description = stringInterpolation.text }
+}
+
+func timed<T>(_ name: String, _ body: () async throws -> T, _ count: (T) -> Counts) async {
     let start = ContinuousClock.now
     do {
         let r = try await body()
@@ -42,12 +53,11 @@ func probe() async {
     await timed("mail, read the newest 300", { () -> [MailRecord] in try mail.search(q).items.compactMap { try mail.mail($0.id) } }) { all in
         "\(all.count) mails, \(all.filter { !$0.partial }.count) with text from their file, \(all.filter { !$0.to.isEmpty }.count) with recipients, \(all.filter { ($0.text ?? "").contains("</") }.count) with leftover tags, \(all.filter { ($0.text ?? "").contains("\u{FFFD}") }.count) with broken letters"
     }
-    let tags: Set<String> = ["p", "div", "td", "tr", "table", "a", "span", "html", "body", "style", "head", "b", "i", "strong", "li", "ul", "title", "script", "h1", "h2", "font", "center", "img"]
-    await timed("mail, which tags are left over", { () -> [String: Int] in
-        var n: [String: Int] = [:]
-        for m in try mail.search(q).items { for t in Set((try mail.mail(m.id)?.text ?? "").matches(of: #/<\/([a-zA-Z0-9]{1,8})/#).map { tags.contains($0.1.lowercased()) ? $0.1.lowercased() : "other" }) { n[t, default: 0] += 1 } }
+    await timed("mail, which tags are left over", { () -> [HTMLTag: Int] in
+        var n: [HTMLTag: Int] = [:]
+        for m in try mail.search(q).items { for t in Set((try mail.mail(m.id)?.text ?? "").matches(of: #/<\/([a-zA-Z0-9]{1,8})/#).map { HTMLTag(rawValue: $0.1.lowercased()) ?? .other }) { n[t, default: 0] += 1 } }
         return n
-    }) { "\($0.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))" }
+    }) { "\($0)" }
     await timed("messages, chats", { try await messages.chats("", unread: false, limit: 100, cursor: "") }) { "\($0.items.count) chats, \($0.items.filter { !$0.lastText.isEmpty }.count) with a last text" }
     await timed("messages, newest 200", { try await messages.messages(chat: "", query: "", since: nil, before: nil, limit: 200, cursor: "") }) { "\($0.items.count) messages, \($0.items.filter { !$0.text.isEmpty }.count) with text" }
     await timed("messages, a word nobody uses (reads all)", { try await messages.messages(chat: "", query: "qzxwvkqj", since: nil, before: nil, limit: 20, cursor: "") }) { "\($0.items.count) found" }

@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# A scratch Acorn server built from this checkout, for real-run checks. It has
-# its own data folder; the live server (port 7777, ~/.acorn) is never touched.
-# Brains are real: agents are copied from ~/.acorn/agents and use this user's
-# sign-ins.
-#
-#   tools/testserver.sh start <port>    build, start (or restart), pair; prints URL and token file
-#   tools/testserver.sh stop <port>
-#   tools/testserver.sh token <port>    device token
-#   tools/testserver.sh wipe <port>     stop and delete its data
-#
-# Ports 7801-7899. Voice is off unless ACORN_VOICE=on is set.
 set -euo pipefail
 cmd="${1:?start|stop|token|wipe}"; port="${2:?port}"
 [[ "$port" =~ ^78[0-9][0-9]$ && "$port" != 7800 ]] || { echo "use a port from 7801 to 7899" >&2; exit 2; }
@@ -30,6 +19,14 @@ stop() {
     rm -f "$data/pid"
   fi
 }
+copy_agents() {
+  if [ "${ACORN_TEST_AGENTS:-live}" = none ]; then mkdir -p "$data/agents"; return; fi
+  cp -al "$HOME/.acorn/agents" "$data/agents" 2>/dev/null || cp -a "$HOME/.acorn/agents" "$data/agents"
+}
+unlink_small_files_from_live_agents() {
+  find "$data/agents" -name node_modules -prune -o -type f -links +1 -size -1024k -print0 |
+    while IFS= read -r -d '' f; do cp -p "$f" "$f.own" && mv -f "$f.own" "$f"; done
+}
 case "$cmd" in
   stop) stop ;;
   wipe) stop; rm -rf "$data" ;;
@@ -38,15 +35,10 @@ case "$cmd" in
     mkdir -p "$data"; chmod 700 "$data"
     (cd "$root/server" && go build -o "$data/acorn-new" ./cmd/acorn)
     stop
-    # Its answers would be taken for those of the new server.
     ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || { echo "another program uses port $port" >&2; exit 1; }
     mv "$data/acorn-new" "$data/acorn-bin"
-    [ -d "$data/agents" ] || cp -al "$HOME/.acorn/agents" "$data/agents" 2>/dev/null || cp -a "$HOME/.acorn/agents" "$data/agents"
-    # Hard links share content with the live agents: every small file a server or
-    # an agent may write gets a copy of its own; installed packages stay linked.
-    find "$data/agents" -name node_modules -prune -o -type f -links +1 -size -1024k -print0 |
-      while IFS= read -r -d '' f; do cp -p "$f" "$f.own" && mv -f "$f.own" "$f"; done
-    # install.json names the live folder, which the bots' sandbox hides.
+    [ -d "$data/agents" ] || copy_agents
+    unlink_small_files_from_live_agents
     for f in "$data"/agents/*/install.json; do
       [ ! -f "$f" ] || sed -i "s|$HOME/.acorn/agents/|$data/agents/|g" "$f"
     done

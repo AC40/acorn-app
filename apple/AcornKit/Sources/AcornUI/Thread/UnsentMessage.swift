@@ -1,17 +1,14 @@
 import SwiftUI
 
 extension Item {
-    /// The outbox id of a message this device has not handed over yet.
     var unsentId: String? { isLocal ? clientId : nil }
 
-    /// How far it has come.
     var localSend: LocalSend? {
         guard unsentId != nil, case .userMessage(let d) = payload else { return nil }
         return d.local
     }
 }
 
-/// Under a message that is not sent: where it is, and what the user can do.
 struct UnsentFooter: View {
     var item: Item
     var send: LocalSend
@@ -44,8 +41,6 @@ struct UnsentFooter: View {
     }
 }
 
-/// Resend, Edit and Delete: under a message that was refused, in the menu of
-/// one that waits.
 struct UnsentActions: View {
     var item: Item
     /// Red in the menu. As a button in the row it has no destructive role:

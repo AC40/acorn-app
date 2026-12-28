@@ -17,8 +17,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// longWork holds every turn whose message says "long" until release is
-// closed (or it is stopped); any other gets an answer at once.
 func longWork(release chan struct{}) fakeruntime.Script {
 	return func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		text := fakeruntime.PromptText(req)
@@ -47,7 +45,6 @@ func frontOf(r *fakeruntime.Runtime) bool {
 	return fakeruntime.SessionOf(r.Config()).Kind == domain.SessionFront
 }
 
-// prompts of the chat's own session, and of its front sessions.
 func (e *env) promptsBySession() (own, front []string) {
 	for _, r := range e.fake.Runtimes() {
 		for _, p := range r.Prompts() {
@@ -71,8 +68,6 @@ func (e *env) answers(b domain.Bot) []string {
 	return out
 }
 
-// freeEnv is for a bubble (synctest): a turn takes no time there while anything
-// works, so it gets long only when a test lets time pass.
 func freeEnv(t *testing.T, after time.Duration) (*env, chan struct{}) {
 	release := make(chan struct{})
 	return newEnvCfg(t, longWork(release), nil, engine.Config{FreeAfter: after}), release
@@ -92,7 +87,6 @@ func TestChatStaysFreeDuringLongWork(t *testing.T) {
 		e.busy(b)
 		work := *e.status(b).CurrentTurnID
 
-		// It waits first: the work could end soon.
 		msg := e.say(b, "how far are you?")
 		if st := e.status(b); !slices.Contains(st.Queue, msg.ID) {
 			t.Fatalf("the message does not wait: %+v", st)
@@ -111,7 +105,6 @@ func TestChatStaysFreeDuringLongWork(t *testing.T) {
 			t.Fatalf("front prompts: %q", front)
 		}
 
-		// The second message meets the same session; it hears only what is new.
 		e.say(b, "and the weather?")
 		e.waitFor("the second answer", func() bool { _, f := e.promptsBySession(); return len(f) == 2 && len(e.status(b).Answers) == 0 })
 		if _, front = e.promptsBySession(); strings.Contains(front[1], "how far are you?") {
@@ -123,7 +116,6 @@ func TestChatStaysFreeDuringLongWork(t *testing.T) {
 		if a := e.answers(b); !slices.Contains(a, "I start with it. The work is done.") {
 			t.Fatalf("answers %q", a)
 		}
-		// The next message goes to the chat's own session, which learns of it once.
 		e.say(b, "thanks")
 		e.waitFor("the third", func() bool { own, _ := e.promptsBySession(); return len(own) == 2 && e.idle(b) })
 		e.say(b, "bye")
@@ -150,7 +142,6 @@ func TestMoreThanOneLongTurn(t *testing.T) {
 		e.waitFor("two at work", func() bool { return len(e.status(b).Answers) == 1 })
 		e.say(b, "hello?")
 		e.waitFor("an answer", func() bool { return slices.Contains(e.answers(b), "Quick answer.") })
-		// Stop ends all that runs in the chat.
 		if !e.eng.Cancel(e.ctx, b.ID) {
 			t.Fatal("nothing stopped")
 		}
@@ -200,7 +191,6 @@ func TestHeldMessageStaysWithTheWork(t *testing.T) {
 	})
 }
 
-// The front session sees the work, steers it and stops it.
 func TestFrontSteersTheWork(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -228,7 +218,7 @@ func TestFrontSteersTheWork(t *testing.T) {
 			}
 			turns := 1
 			if !steerable {
-				turns = 2 // the message is the next turn
+				turns = 2
 			}
 			e.waitFor("idle", func() bool { own, _ := e.promptsBySession(); return len(own) == turns && e.idle(b) })
 			own, _ := e.promptsBySession()
@@ -247,7 +237,6 @@ func TestFrontSteersTheWork(t *testing.T) {
 	})
 }
 
-// What one session read marks the other one: their words go back and forth.
 func TestFrontPassesTheMarks(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -260,7 +249,7 @@ func TestFrontPassesTheMarks(t *testing.T) {
 		labels := func(s domain.Session) (out []string) {
 			ms, _ := e.store.OutsideMarks(e.ctx, s, time.Time{})
 			for _, m := range ms {
-				out = append(out, m.Label)
+				out = append(out, m.UntrustedLabel)
 			}
 			return out
 		}
@@ -275,7 +264,27 @@ func TestFrontPassesTheMarks(t *testing.T) {
 	})
 }
 
-// A request for approval of the front session shows on the chat.
+func TestWorkIsMarkedBeforeItsBrainGetsAMessageOfAFront(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e, release := freeEnv(t, time.Hour)
+		defer close(release)
+		b := e.bot("ada", domain.BotPermissions{})
+		var atSteer []string
+		e.fake.Steerable = true
+		e.fake.OnSteer = func() { atSteer = e.marks(domain.ChatSession(b.ID)) }
+		e.busy(b)
+		front := domain.FrontSession(b.ID, 1)
+		e.appr.MarkSession(e.ctx, front, outside.Source{Kind: "web", Label: "one.example", BotID: b.ID})
+		if now, err := e.eng.MessageWork(e.ctx, front, engine.MainWork, "leave out Berlin"); err != nil || !now {
+			t.Fatalf("now %v, %v", now, err)
+		}
+		if !slices.Contains(atSteer, "one.example") {
+			t.Fatalf("marks when the brain got the message: %v", atSteer)
+		}
+	})
+}
+
 func TestFrontApproval(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
@@ -299,16 +308,12 @@ func TestFrontApproval(t *testing.T) {
 		st := e.status(b)
 		return st.State == domain.StateWaitingApproval && len(st.Answers) == 1 && st.Answers[0].State == domain.StateWaitingApproval
 	})
-	// The user can go on talking meanwhile: the next session answers.
 	e.say(b, "wait, what is it?")
 	e.waitFor("another session", func() bool { return len(e.status(b).Answers) == 2 })
 }
 
-// After a restart the work and the answer beside it go on apart, each once.
-// None of them takes up what the other was asked, also when that waits for
-// "Continue" because one of its actions may have taken effect.
 func TestRestartKeepsTheSessionsApart(t *testing.T) {
-	for _, unclear := range []int{-1, 0, 1} { // the turn with a running action
+	for _, unclear := range []int{-1, 0, 1} {
 		t.Run([]string{"both go on", "the work waits", "the question waits"}[unclear+1], func(t *testing.T) {
 			restartApart(t, unclear)
 		})

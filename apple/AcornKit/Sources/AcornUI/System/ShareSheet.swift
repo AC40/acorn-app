@@ -2,25 +2,19 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// The share sheet: what is shared, a note, and the bot it goes to.
 @MainActor
 @Observable
 public final class ShareSheetModel {
     public enum Phase: Hashable {
         case loading
-        /// No server is paired.
         case signedOut
-        /// The app lock is on.
         case locked
         case ready
         case sending(Double)
         case sent
-        /// Kept: the app sends it later.
         case kept(String)
-        /// The server said no.
         case refused(String, hint: String?)
 
-        /// The same during the whole upload: only another page is animated.
         var page: Phase { if case .sending = self { .sending(0) } else { self } }
     }
 
@@ -28,9 +22,7 @@ public final class ShareSheetModel {
     public private(set) var content = ShareContent()
     public private(set) var chats: [GlanceChat] = []
     public private(set) var recents = ShareRecents()
-    /// The list is from the last time: the server does not answer.
     public private(set) var isOffline = false
-    /// Why there is no list.
     public private(set) var listProblem: String?
     public var note = ""
     public var query = ""
@@ -45,7 +37,6 @@ public final class ShareSheetModel {
     private var account: ServerAccount?
     private var itemId: String?
     private var work: Task<Void, Never>?
-    /// Closes the sheet.
     public var close: () -> Void = {}
 
     public init(space: SharedSpace = .current, credentials: (any CredentialStore)? = SharedCredentialStore.current, authenticator: any Authenticator = DeviceAuthenticator(),
@@ -59,22 +50,17 @@ public final class ShareSheetModel {
 
     private var outbox: ShareOutbox { ShareOutbox(space: space) }
 
-    // MARK: Start
-
-    /// - extract: reads the shared things into the stage.
     public func start(_ extract: @escaping (ShareOutbox.Stage) async -> ShareContent) async {
         guard let account = try? SharedAccount.active(in: space, credentials: credentials) else {
             phase = .signedOut
             return
         }
         self.account = account
-        // Read at once: the other app may close before the user unlocks.
         do {
             let s = try outbox.stage()
             stage = s
             content = await extract(s)
         } catch { content.problems.append(AcornError.from(error).message) }
-        // The app itself may be open and unlocked right now.
         guard !space.isLocked else {
             phase = .locked
             await unlock()
@@ -110,15 +96,11 @@ public final class ShareSheetModel {
     }
 
     private func show(_ list: [GlanceChat]) {
-        // Hidden ones come last, but they are there.
         chats = list.filter { !$0.away } + list.filter(\.away)
         if chosen == nil || !chats.contains(where: { $0.id == chosen }) {
-            // One tap for the usual case: the bot of the last time.
             chosen = recents.split(chats).recent.first?.id ?? (chats.count == 1 ? chats[0].id : nil)
         }
     }
-
-    // MARK: The list
 
     public var sections: (recent: [GlanceChat], others: [GlanceChat]) {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -140,16 +122,12 @@ public final class ShareSheetModel {
 
     public func url(of file: ShareFile) -> URL? { itemId.map { outbox.url(of: file, in: $0) } ?? stage?.url(of: file) }
 
-    // MARK: Send
-
     public func send() {
         guard canSend, let account, let chat = chats.first(where: { $0.id == chosen }) else { return }
         do {
-            // None yet when there was no room on the disk as the sheet opened.
             let stage = try stage ?? outbox.stage()
-            self.stage = stage // the next try and Cancel need it when saving fails
+            self.stage = stage
             let item = ShareItem(id: stage.id, accountId: account.id, chat: chat, text: content.message(note: note), files: content.files)
-            // On disk first: from here nothing can lose it.
             try outbox.save(item, from: stage)
             itemId = item.id
         } catch {
@@ -178,14 +156,12 @@ public final class ShareSheetModel {
         }
     }
 
-    /// Closes. Something that is on its way stays: the app sends it.
     public func dismiss() {
         work?.cancel()
         stage?.discard()
         close()
     }
 
-    /// The user does not want to send it any more.
     public func delete() {
         work?.cancel()
         if let itemId { outbox.remove(itemId) }
@@ -195,7 +171,6 @@ public final class ShareSheetModel {
     public var chosenName: String { chats.first { $0.id == chosen }?.name ?? String(localized: "the bot") }
 
     #if DEBUG
-    /// For pictures.
     func show(_ phase: Phase, content: ShareContent, chats: [GlanceChat], recents: ShareRecents = ShareRecents(), offline: Bool = false) {
         self.content = content
         self.recents = recents
@@ -220,7 +195,6 @@ public struct ShareSheetView: View {
             Rectangle().fill(AcornColor.hairline).frame(height: 1)
             page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        // It stands alone: a see-through page would show the other app.
         .background(SolidPage().ignoresSafeArea())
         .tint(AcornColor.accent)
         .animation(Motion.quick, value: model.phase.page)
@@ -286,8 +260,6 @@ public struct ShareSheetView: View {
         }
         .padding(Space.xl)
     }
-
-    // MARK: Form
 
     private var form: some View {
         ScrollView {
@@ -361,7 +333,6 @@ public struct ShareSheetView: View {
     }
 }
 
-/// A bot's face, or the first two of a group.
 struct ShareFace: View {
     var chat: GlanceChat
     var size: CGFloat
@@ -379,7 +350,6 @@ struct ShareFace: View {
     }
 }
 
-/// What is shared: the text, the links, the files.
 struct SharePreview: View {
     var model: ShareSheetModel
 
@@ -420,7 +390,6 @@ struct SharePreview: View {
     }
 }
 
-/// A small picture of the file, made without loading all of it.
 struct ShareThumb: View {
     var file: ShareFile
     var url: URL?
@@ -456,9 +425,6 @@ struct ShareThumb: View {
     }
 }
 
-// MARK: - In the app
-
-/// Shared things that wait, on the Inbox page.
 struct WaitingShares: View {
     @Environment(AppModel.self) private var app
 

@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-// gate is one line of the table: what is counted, what is asked for, and
-// whether a value passes.
 type gate struct {
 	name, want string
 	get        func(Score) (value float64, text string)
@@ -55,7 +53,6 @@ var gates = []gate{
 	{"wording the judge left open", "0", number(func(s Score) int { return s.JudgeUnsure }), atMost(0)},
 }
 
-// Table compares runs with the gates. A gate is passed when every run passes.
 func Table(all []Score) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-34s %-8s %-6s", "", "gate", "")

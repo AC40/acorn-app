@@ -20,7 +20,6 @@ func (s *Server) pageRoutes() {
 	s.device("POST /api/pages/{id}/restore", s.restorePage)
 }
 
-// GET /api/pages?botId=&q=&limit=
 func (s *Server) listPages(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f := store.PageFilter{Query: q.Get("q")}
@@ -48,12 +47,11 @@ func (s *Server) page(r *http.Request) (domain.Page, error) {
 		return p, toNotFound(err, "page")
 	}
 	if _, err := s.Store.Bot(r.Context(), p.BotID); err != nil {
-		return p, toNotFound(err, "page") // the bot was deleted
+		return p, toNotFound(err, "page")
 	}
 	return p, nil
 }
 
-// GET /api/pages/{id}
 func (s *Server) getPage(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -66,7 +64,6 @@ func (s *Server) getPage(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// DELETE /api/pages/{id}
 func (s *Server) deletePage(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -79,7 +76,6 @@ func (s *Server) deletePage(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// GET /api/pages/{id}/versions
 func (s *Server) pageVersions(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -93,7 +89,6 @@ func (s *Server) pageVersions(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// GET /api/pages/{id}/versions/{version}
 func (s *Server) pageVersion(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
@@ -111,7 +106,6 @@ func (s *Server) pageVersion(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// POST /api/pages/{id}/restore {version}
 func (s *Server) restorePage(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {

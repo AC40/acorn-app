@@ -32,7 +32,6 @@ func TestQueries(t *testing.T) {
 		{pages.Query{Where: []string{"Due after 2026-12-22 18:00", "Due before 2026-12-23"}}, ""},
 		{pages.Query{Where: []string{"Due is 2026-12-22T15:30:00"}}, "Initech"},
 		{pages.Query{Where: []string{"Due before 2026-12-22 15:30"}}, ""},
-		// Letters whose lower case has another length.
 		{pages.Query{Where: []string{"Name is İİİ"}}, "İİİ"},
 		{pages.Query{Where: []string{"NAME is Kaş İzmir"}}, "Kaş İzmir"},
 		{pages.Query{Where: []string{"Name is ȺȺȺȺȺȺȺȺȺȺ"}}, ""},

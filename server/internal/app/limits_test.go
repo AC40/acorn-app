@@ -13,8 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// What a routine watches for a bot has the limits of the bot: the websites its
-// user chose, for a page and for a command, and the memory of all its programs.
 func TestAWatchKeepsToTheLimitsOfItsBot(t *testing.T) {
 	t.Parallel()
 	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(), Full: true, AgentHome: t.TempDir(), RegistryURL: "-", SandboxMode: sandbox.ModeAuto})
@@ -47,7 +45,6 @@ func TestAWatchKeepsToTheLimitsOfItsBot(t *testing.T) {
 	if _, ok := st.Usage[bot.ID]; !ok {
 		t.Error("nothing counts the memory of the command")
 	}
-	// Bubblewrap says it in its arguments. A machine without it has no such limit.
 	if a.Sandbox.Kind() == sandbox.ModeBwrap && a.Sandbox.CanLimitNet() && !slices.Contains(cmd.Args, "--unshare-net") {
 		t.Errorf("the command has the whole network: %q", cmd.Args)
 	}

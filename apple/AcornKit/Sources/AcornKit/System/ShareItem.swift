@@ -1,25 +1,20 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// Something the user shared from another app, on its way to a bot.
 public struct ShareItem: Codable, Hashable, Identifiable, Sendable {
-    /// Also the message's `clientId`: the server takes it once.
     public var id: String
     public var accountId: String
     public var chatId: String
     public var chatName: String
     public var threadId: String
-    /// The note, then what was shared as text or as a link.
     public var text: String
     @Lenient public var files: [ShareFile]
     public var createdAt: Date
-    /// Why the last try did not work.
     public var problem: Problem?
 
     public struct Problem: Codable, Hashable, Sendable {
         public var message: String
         public var hint: String?
-        /// The server said no: trying again by itself does not help.
         @Lenient public var isFinal: Bool
         public var at: Date
 
@@ -43,10 +38,8 @@ public struct ShareItem: Codable, Hashable, Identifiable, Sendable {
         problem = nil
     }
 
-    /// Waits for the server and goes out by itself.
     public var isWaiting: Bool { problem?.isFinal != true }
 
-    /// What it is, in a few words: the first line, or the names of the files.
     public var title: String {
         if let line = Glance.line(text) { return line }
         if files.count == 1 { return files[0].name }
@@ -54,14 +47,11 @@ public struct ShareItem: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// A file of a shared item, kept in the item's folder.
 public struct ShareFile: Codable, Hashable, Identifiable, Sendable {
-    /// Its name in the item's folder.
     public var id: String
     public var name: String
     public var mimeType: String
     public var size: Int
-    /// The server's copy, once it is there.
     public var ref: AttachmentRef?
 
     public init(id: String = UUID().uuidString, name: String, mimeType: String, size: Int, ref: AttachmentRef? = nil) {
@@ -79,12 +69,10 @@ public struct ShareFile: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// What came out of the other app, before a bot is chosen.
 public struct ShareContent: Hashable, Sendable {
     public var texts: [String] = []
     public var links: [Link] = []
     public var files: [ShareFile] = []
-    /// What could not be taken, in words for the user.
     public var problems: [String] = []
 
     public struct Link: Hashable, Sendable {
@@ -105,7 +93,6 @@ public struct ShareContent: Hashable, Sendable {
 
     public var isEmpty: Bool { texts.isEmpty && links.isEmpty && files.isEmpty }
 
-    /// The message: the note first, then the text, then the links.
     public func message(note: String) -> String {
         var parts: [String] = []
         func add(_ s: String) {
@@ -117,29 +104,23 @@ public struct ShareContent: Hashable, Sendable {
         let shared = texts.joined(separator: "\n")
         for l in links where !shared.contains(l.url.absoluteString) {
             let title = l.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            // Safari gives the page's name as text too.
             add(title.isEmpty || shared.contains(title) ? l.url.absoluteString : title + "\n" + l.url.absoluteString)
         }
         return parts.joined(separator: "\n\n")
     }
 
-    /// Longer than this, a text goes along as a file.
     public static let longText = 60_000
 }
 
-/// What was shared with whom, so the picker lists those chats first.
-public struct ShareRecents: Codable, Hashable, Sendable {
-    /// Chat id → when.
+public struct ShareRecents: Codable, Hashable, Sendable, TokenFreeContent {
     @Lenient public var used: [String: Date]
     public init(used: [String: Date] = [:]) { self.used = used }
 
     public mutating func note(_ chat: String, at date: Date = Date()) {
         used[chat] = date
-        // Forget the oldest: bots come and go.
         if used.count > 30, let old = used.min(by: { $0.value < $1.value })?.key { used[old] = nil }
     }
 
-    /// The chats for the picker: those shared with lately, then the others in their own order.
     public func split(_ chats: [GlanceChat], recent limit: Int = 4) -> (recent: [GlanceChat], others: [GlanceChat]) {
         let recent = chats.filter { used[$0.id] != nil }.sorted { used[$0.id]! > used[$1.id]! }.prefix(limit)
         let ids = Set(recent.map(\.id))

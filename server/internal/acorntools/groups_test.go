@@ -19,7 +19,6 @@ func TestGroupTools(t *testing.T) {
 	bob := mkBot(t, a, ctx, "Bob", domain.BotPermissions{})
 	boss := mkBot(t, a, ctx, "Boss", domain.BotPermissions{ManageBots: true})
 
-	// Only a bot that may manage bots can make groups.
 	ts, _ := a.BotTools.ToolsFor(ctx, ada.ID)
 	if find(ts, "groups_list") == nil || find(ts, "group_create") != nil || find(ts, "group_update") != nil {
 		t.Fatal("ada's group tools are wrong")
@@ -42,8 +41,6 @@ func TestGroupTools(t *testing.T) {
 		t.Fatalf("list: %s", out)
 	}
 
-	// A message in the group; then react from ada's group session goes on
-	// the group's message, and search_history looks in the group.
 	it, err := a.Engine.SendGroupMessage(ctx, g.ID, engine.MessageInput{Text: "@ada the zebra plan"})
 	if err != nil {
 		t.Fatal(err)
@@ -70,14 +67,12 @@ func TestGroupTools(t *testing.T) {
 	if out := text(inGroup("search_history", map[string]any{"query": "zebra"})); !strings.Contains(out, "user: @ada the [[zebra]] plan") {
 		t.Fatalf("group search: %s", out)
 	}
-	// Without the group, ada's own thread has no zebra, and she cannot react there.
 	if out := text(call(t, ctx, find(ts, "search_history"), ada.ID, map[string]any{"query": "zebra"})); !strings.Contains(out, "Nothing") {
 		t.Fatalf("own search: %s", out)
 	}
 	if res := call(t, ctx, find(ts, "react"), ada.ID, map[string]any{"emoji": "👍", "itemId": it.ID}); !res.IsError {
 		t.Fatal("reacted into the group from her own session")
 	}
-	// Files and page cards from ada's group session go to the group's thread.
 	os.WriteFile(filepath.Join(a.Files.HomeDir(ada.Handle), "plan.txt"), []byte("zebra plan"), 0o644)
 	if res := inGroup("attach_file", map[string]any{"path": "plan.txt"}); res.IsError {
 		t.Fatalf("attach: %s", text(res))
@@ -93,7 +88,6 @@ func TestGroupTools(t *testing.T) {
 			t.Fatalf("%s: %d in the group, %d in ada's thread", kind, len(inG), len(own))
 		}
 	}
-	// A bot that is not a member gets no access through the header.
 	raw, _ = json.Marshal(map[string]any{"query": "zebra"})
 	res, _ := find(bts, "search_history").Handler(ctx, tools.Call{Session: domain.GroupSession(boss.ID, g.ID), Args: raw})
 	if !strings.Contains(text(res), "Nothing") {

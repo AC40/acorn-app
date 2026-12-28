@@ -14,20 +14,18 @@ import (
 	"acorn/internal/domain"
 )
 
-// Limits of collections.
 const (
 	MaxCollections  = 12
 	MaxColumns      = 40
 	MaxOptions      = 60
 	MaxRows         = 5000
 	MaxRowsPerCall  = 500
-	MaxCell         = 10000   // characters in one cell
-	MaxData         = 8 << 20 // bytes of cells in one collection
+	MaxCell         = 10000
+	MaxData         = 8 << 20
 	MaxColumnName   = 60
 	optionNameRunes = 80
 )
 
-// optionColors are the colours of choices; the apps draw them in their theme.
 var optionColors = []string{"blue", "green", "yellow", "purple", "red", "gray"}
 
 const (
@@ -55,7 +53,6 @@ func columnNames(cols []domain.Column) string {
 
 func foldName(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 
-// FindColumn returns the column with this name, id or earlier name.
 func FindColumn(cols []domain.Column, ref string) (domain.Column, error) {
 	want := foldName(ref)
 	for _, pass := range []func(domain.Column) bool{
@@ -101,8 +98,6 @@ func optionNames(c domain.Column) string {
 	return strings.Join(n, ", ")
 }
 
-// parseCell checks a value for a column and returns it as it is stored
-// (nil = empty). loc is the user's time zone.
 func parseCell(c domain.Column, v any, loc *time.Location) (any, error) {
 	bad := func(want string) *InvalidError {
 		return invalid("%q is not valid for the column %q: %s", domain.Truncate(plainValue(v), 60), c.Name, want)
@@ -202,7 +197,6 @@ var (
 	reDomain = regexp.MustCompile(`^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(:\d+)?([/?#]\S*)?$`)
 )
 
-// cleanLink accepts http, https and mailto addresses only.
 func cleanLink(s string) (string, bool) {
 	switch {
 	case reMail.MatchString(s):
@@ -223,7 +217,6 @@ func cleanLink(s string) (string, bool) {
 	return "", false
 }
 
-// plainValue is a raw JSON value as text.
 func plainValue(v any) string {
 	switch t := v.(type) {
 	case nil:
@@ -239,7 +232,6 @@ func plainValue(v any) string {
 	return string(b)
 }
 
-// cellText is a stored value as people and bots read it.
 func cellText(c domain.Column, v any) string {
 	if v == nil {
 		return ""
@@ -257,7 +249,6 @@ func cellText(c domain.Column, v any) string {
 	return plainValue(v)
 }
 
-// CellForBot is a stored value for a tool result: choices by name.
 func CellForBot(c domain.Column, v any) any {
 	if c.Type == domain.ColChoice {
 		return cellText(c, v)
@@ -265,8 +256,6 @@ func CellForBot(c domain.Column, v any) any {
 	return v
 }
 
-// rowLabel names a row in a summary: its first text cell, else its first
-// cell with a value.
 func rowLabel(cols []domain.Column, r domain.CollectionRow) string {
 	live := liveColumns(cols)
 	for _, textOnly := range []bool{true, false} {

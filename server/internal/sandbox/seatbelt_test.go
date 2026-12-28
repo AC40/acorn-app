@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"slices"
 	"strconv"
@@ -14,7 +15,6 @@ import (
 	"time"
 )
 
-// belt is a data folder inside a home, like on a real Mac, with a bot "ann".
 type belt struct {
 	t                           *testing.T
 	sb                          *Sandbox
@@ -35,7 +35,6 @@ func write(t *testing.T, path, text string) string {
 
 func newBelt(t *testing.T, change func(*Config)) *belt {
 	t.Helper()
-	// Not below TMPDIR, which is closed anyway.
 	base := os.Getenv("ACORN_TEST_ROOT")
 	if base == "" {
 		var err error
@@ -76,7 +75,6 @@ func newBelt(t *testing.T, change func(*Config)) *belt {
 		change(&cfg)
 	}
 	if goruntime.GOOS != "darwin" && cfg.Mode == ModeSeatbelt {
-		// Enough for what only reads the profile.
 		b.sb = &Sandbox{cfg: cfg, kind: ModeSeatbelt, home: b.host, userTemp: []string{t.TempDir()}}
 		b.sb.cfg.Log = testLog()
 		b.sb.signIns = newSignIns(b.sb.cfg)
@@ -117,7 +115,6 @@ func (b *belt) run(script string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// works fails the test when the script does not end well with this output.
 func (b *belt) works(what, script, want string) {
 	b.t.Helper()
 	if out, err := b.run(script); err != nil || want != "" && !strings.Contains(out, want) {
@@ -125,7 +122,6 @@ func (b *belt) works(what, script, want string) {
 	}
 }
 
-// refuses fails the test when the script succeeds or shows a secret.
 func (b *belt) refuses(what, script string) {
 	b.t.Helper()
 	if out, err := b.run(script); err == nil || strings.Contains(out, "SECRET") {
@@ -185,9 +181,33 @@ func TestSeatbeltWritesOnlyWhereItMay(t *testing.T) {
 	} {
 		b.refuses(what, `mkdir -p "$(dirname "`+p+`")" 2>/dev/null; echo x > "`+p+`"`)
 	}
+	b.refuses("its home moved away with a link in its place", "cd / && mv "+b.home+" "+b.shared+"/away && ln -s "+b.host+" "+b.home)
 }
 
-// The programs of macOS that act for others outside the sandbox.
+func TestSeatbeltKeepsTheWritableFoldersInTheirPlace(t *testing.T) {
+	b := newBelt(t, nil)
+	args := b.sb.seatbeltArgs(b.dir, nil)
+	folders := func(rule, filter string) (out []string) {
+		_, rest, _ := strings.Cut(args[1], "("+rule+" ("+filter+" ")
+		line, _, _ := strings.Cut(rest, "\n")
+		for _, m := range regexp.MustCompile(`\(param "(P\d+)"\)`).FindAllStringSubmatch(line, -1) {
+			for _, a := range args {
+				if path, ok := strings.CutPrefix(a, "-D"+m[1]+"="); ok {
+					out = append(out, path)
+				}
+			}
+		}
+		return out
+	}
+	open, kept := folders("allow file-write*", "subpath"), folders("deny file-write-unlink", "literal")
+	if !slices.Contains(open, realPath(b.home)) || !slices.Equal(open, kept) {
+		t.Errorf("a bot writes in %q and cannot move %q", open, kept)
+	}
+	if strings.Index(args[1], "(deny file-write-unlink") < strings.Index(args[1], "(allow file-write*") {
+		t.Error("the last rule counts, so the one against moving must come later")
+	}
+}
+
 func TestSeatbeltHasNoHelpersOutside(t *testing.T) {
 	b := newBelt(t, nil).mac()
 	job := write(t, filepath.Join(b.home, "job.plist"), `<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>app.acorn.test-escape</string><key>ProgramArguments</key><array><string>/usr/bin/touch</string><string>`+b.home+`/escaped</string></array><key>RunAtLoad</key><true/></dict></plist>`)
@@ -208,7 +228,6 @@ func TestSeatbeltHasNoHelpersOutside(t *testing.T) {
 	} {
 		b.refuses(what, script)
 	}
-	// launchd knows a job from the moment it takes it, and starts it when it likes.
 	for _, domain := range []string{"gui", "user"} {
 		job := domain + "/" + strconv.Itoa(os.Getuid()) + "/app.acorn.test-escape"
 		if exec.Command("launchctl", "print", job).Run() == nil {
@@ -218,8 +237,6 @@ func TestSeatbeltHasNoHelpersOutside(t *testing.T) {
 	}
 }
 
-// The temporary folders are outside of the bot's folder, under a name that a
-// later bot with the same handle has too.
 func TestANewBotFindsNoTemporaryFilesOfADeletedOne(t *testing.T) {
 	for what, agents := range map[string][]AgentDir{"with agent programs": testAgents(), "without one": nil} {
 		t.Run(what, func(t *testing.T) { newBotAfterADeletedOne(t, agents) })
@@ -256,7 +273,6 @@ func TestSeatbeltClosesTheHomesUnlessTheyAreShown(t *testing.T) {
 	}
 }
 
-// TestMain lets this program be the "security" of a bot, like acorn is.
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "security" {
 		os.Exit(Security(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -272,7 +288,7 @@ func TestSeatbeltKeychain(t *testing.T) {
 	b := newBelt(t, func(c *Config) { c.ReadOnly = append(c.ReadOnly, exe) }).mac()
 	prog, _ := fakeSecurity(t, signIn)
 	if err := (&Keychain{AgentHome: b.host, Security: prog}).Serve(t.Context(), b.data, exe); err != nil {
-		t.Skip(err) // the path of a socket may have 104 characters
+		t.Skip(err)
 	}
 	b.works("the Claude sign-in", `security find-generic-password -a op -w -s "Claude Code-credentials"`, `"old"`)
 	b.refuses("another item", `security find-generic-password -a op -w -s gh:github.com`)
@@ -281,11 +297,10 @@ func TestSeatbeltKeychain(t *testing.T) {
 
 func TestSeatbeltSockets(t *testing.T) {
 	b := newBelt(t, nil).mac()
-	// Where a bot can read, like /var/run/docker.sock.
 	sock := filepath.Join(b.agents, "docker.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
-		t.Skip(err) // the path of a socket may have 104 characters
+		t.Skip(err)
 	}
 	defer ln.Close()
 	b.refuses("a socket of somebody else", "ls "+sock+" >/dev/null && echo hi | nc -U "+sock)
@@ -298,8 +313,6 @@ func TestSeatbeltSockets(t *testing.T) {
 	b.works("the Acorn server", "nc -z 127.0.0.1 "+port, "")
 }
 
-// A bot owns its folder and can put links there. The server must not follow
-// them out of it when it prepares the folder.
 func TestSeatbeltPrepareStaysInTheBotsFolder(t *testing.T) {
 	b := newBelt(t, nil)
 	victim := filepath.Join(b.root, "victim")
@@ -311,7 +324,6 @@ func TestSeatbeltPrepareStaysInTheBotsFolder(t *testing.T) {
 	}
 }
 
-// Only the parts of the folder are open, and none that is a link.
 func TestSeatbeltOpensNoLinkInTheBotsFolder(t *testing.T) {
 	b := newBelt(t, nil)
 	os.Symlink(b.data, filepath.Join(b.dir, "aside"))

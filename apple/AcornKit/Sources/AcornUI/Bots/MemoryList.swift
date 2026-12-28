@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A bot's memories: search, add, pin, edit, forget.
 public struct MemoryListView: View {
     var botId: String
     var limit: Int?
@@ -14,9 +13,7 @@ public struct MemoryListView: View {
     @State private var loading = true
     @State private var error: AcornError?
     @State private var editing: Memory?
-    /// Which memories are always in front of the bot. Nil until it is read.
     @State private var reach: MemoryReach?
-    /// New in the last week.
     @State private var learned: [Learned] = []
     @State private var forgets = false
     @State private var imports = false
@@ -75,18 +72,15 @@ public struct MemoryListView: View {
         #if os(iOS)
         .modifier(PageSearch(isOn: limit == nil, text: $query, prompt: String(localized: "Search memories")))
         #endif
-        // Opened from a search hit: the same words.
         .onAppear { if limit == nil, let q = app.memoryQuery { query = q; app.memoryQuery = nil } }
         .task(id: botId + "\n" + query) {
             if memories.first.map({ $0.botId != nil && $0.botId != botId }) ?? false { memories = []; loading = true }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             await load()
         }
-        // The bot may have saved something during its turn.
         .onChange(of: store.bot(botId)?.status.state.isBusy) { _, busy in
             if busy == false { Task { await load() } }
         }
-        // An undo brought one back.
         .onChange(of: store.memoriesTick) { Task { await load() } }
         .sheet(item: $editing) { m in MemoryEditSheet(memory: m) { updated in replace(updated) } }
         .sheet(isPresented: $imports) { MemoryImportSheet(botId: botId) }
@@ -111,7 +105,6 @@ public struct MemoryListView: View {
             await loadReach()
         } catch {
             let e = AcornError.from(error)
-            // Another bot or another search took its place, and loads now.
             if e.code == "cancelled" { return }
             self.error = e
             loading = false
@@ -130,7 +123,6 @@ public struct MemoryListView: View {
         }
     }
 
-    /// Stays in the memory, but is no longer meant to be there all the time.
     func searchOnly(_ m: Memory) {
         Task {
             do { replace(try await store.api.updateMemory(m.id, MemoryPatch(pinned: false, kind: .fact))) } catch { self.error = AcornError.from(error) }
@@ -147,7 +139,6 @@ public struct MemoryListView: View {
                 return
             }
             Haptics.success()
-            // A search shows it only when it matches.
             await load()
         }
     }
@@ -170,8 +161,6 @@ public struct MemoryListView: View {
     }
 }
 
-/// The newest memories on the iPhone's bot page stand in the group of that
-/// page: no second box in it.
 private struct MemoryGround: ViewModifier {
     var isPart: Bool
     func body(content: Content) -> some View {
@@ -187,13 +176,11 @@ struct MemoryRow: View {
     @Environment(AcornStore.self) private var store: AcornStore?
     var memory: Memory
     var compact: Bool
-    /// It should always be there but has no room.
     var isLeftOut = false
     var onPin: () -> Void
     var onEdit: () -> Void
     var onDelete: () -> Void
 
-    /// How the bot comes to it.
     private var reach: String {
         guard memory.pinned || memory.kind == .core else { return memory.kind == .episode ? String(localized: "What happened, found by search") : String(localized: "Found by search") }
         return isLeftOut ? String(localized: "No room, found by search") : memory.pinned ? String(localized: "Pinned, always there") : String(localized: "Key memory, always there")

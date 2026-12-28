@@ -3,11 +3,8 @@ import Foundation
 public struct HelloEvent: Codable, Hashable, Sendable {
     public var deviceId: String
     @Lenient public var eventSeq: Int
-    /// Changes when the server restarts.
     public var bootId: String?
-    /// Changes when a backup was put back: the data went back in time.
     public var restoreId: String?
-    /// What this device may do; nil from an older server.
     public var rights: DeviceRights?
 }
 
@@ -28,8 +25,6 @@ public struct TurnEvent: Codable, Hashable, Sendable {
     public var botId: String
     public var turnId: String
     public var trigger: String?
-    /// False on a turn that reads the results of background tasks when a
-    /// routine or another bot waits for them, not the user.
     public var forUser: Bool?
     public var status: String?
 }
@@ -42,7 +37,6 @@ public struct RequestIDPayload: Codable, Hashable, Sendable {
     public var requestId: String
 }
 
-/// `skills.changed`: a skill was created, updated or deleted; reload the list.
 public struct SkillsChangedEvent: Codable, Hashable, Sendable {
     public var name: String?
     public var action: String?
@@ -52,8 +46,6 @@ public struct SkillsChangedEvent: Codable, Hashable, Sendable {
     }
 }
 
-/// `bot.commands`: the bot's agent changed its slash commands. `commands` is
-/// the whole new list.
 public struct BotCommandsEvent: Codable, Hashable, Sendable {
     public var botId: String
     @Lenient public var commands: [AgentCommand]
@@ -64,14 +56,12 @@ public struct BotCommandsEvent: Codable, Hashable, Sendable {
     }
 }
 
-/// `computer.request`: the server asks this device to act on its computer.
 public struct ComputerRequest: Codable, Hashable, Identifiable, Sendable {
     public var requestId: String
     public var botId: String
     @Lenient public var botName: String
     public var action: String
     @Lenient public var params: [String: JSONValue]
-    /// Where the bot works on this: its chat, a group, a side chat or a task. Nil from an older server.
     public var threadId: String?
     public var id: String { requestId }
 
@@ -85,7 +75,6 @@ public struct ComputerRequest: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// A server → client WebSocket event.
 public enum ServerEvent: Hashable, Sendable {
     case hello(HelloEvent)
     case botUpdated(Bot)
@@ -107,11 +96,9 @@ public enum ServerEvent: Hashable, Sendable {
     case taskUpdated(BotTask)
     case taskDeleted(id: String)
     case notification(AcornNotification)
-    /// A note changed: snoozed, back from a snooze, marked unread, restored.
     case notificationUpdated(AcornNotification)
     case notificationDeleted(id: String)
     case chatListUpdated(ChatList)
-    /// Something was deleted, restored or removed for good.
     case deletedChanged
     case agentUpdated(AgentInfo)
     case favoriteModelsUpdated([FavoriteModel])
@@ -132,7 +119,6 @@ public enum ServerEvent: Hashable, Sendable {
     case meetingSegments(MeetingSegments)
     case meetingDeleted(id: String)
     case meetingSetup(MeetingSetup)
-    /// The calendar changed: read what comes up again.
     case meetingsUpcoming
     case computerRequest(ComputerRequest)
     case computerCancel(requestId: String)
@@ -141,22 +127,16 @@ public enum ServerEvent: Hashable, Sendable {
     case calendarsUpdated(CalendarOverview)
     case chiefUpdated(botId: String)
     case features(FeatureStates)
-    /// A backup was made, deleted, or its progress changed: read again.
     case backupsChanged
     case serverDisk(ServerDisk)
-    /// The server cannot replay what was missed: read everything again.
     case resync
     case unknown(type: String)
 }
 
-/// `{"type": "...", "data": {...}, "seq": n}`.
 public struct EventEnvelope: Decodable, Sendable {
     public var type: String
     public var seq: Int?
     public var event: ServerEvent
-    /// Set by `EventStream`: the event happened before this connection
-    /// opened and is replayed after a reconnect (`since`). It is applied to
-    /// the state, but it is no news to tell the user about now.
     public var replayed = false
 
     enum CodingKeys: String, CodingKey { case type, data, seq }
@@ -234,7 +214,6 @@ public struct EventEnvelope: Decodable, Sendable {
     }
 }
 
-/// A client → server WebSocket message.
 public enum ClientMessage: Sendable {
     case computerResponse(ComputerResponse)
     case computerStatus(ComputerCapabilities)
@@ -255,7 +234,6 @@ public struct ComputerResponse: Codable, Hashable, Sendable {
     public var ok: Bool
     public var result: JSONValue?
     public var error: String?
-    /// Why an Apple data request failed ("permission_denied", …).
     public var code: String?
 
     public init(requestId: String, ok: Bool, result: JSONValue?, error: String?, code: String? = nil) {

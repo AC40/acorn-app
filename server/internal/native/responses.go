@@ -19,12 +19,9 @@ import (
 type OpenAI struct {
 	OpenAICompat
 
-	// What a model turned out not to take (its name is the key), for the life
-	// of the client.
 	chatOnly, noSummary sync.Map
 }
 
-// Chat implements Provider.
 func (o *OpenAI) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error) {
 	if _, ok := o.chatOnly.Load(req.Model); ok {
 		return o.OpenAICompat.Chat(ctx, req, onEvent)
@@ -51,8 +48,6 @@ func (o *OpenAI) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamE
 	return readAnswer(ctx, resp, &responsesStream{onEvent: onEvent})
 }
 
-// noResponsesAPI: the server has no such address, or the model is one that
-// only chat completions serve.
 func noResponsesAPI(err error) bool {
 	var ae *APIError
 	if !errors.As(err, &ae) {
@@ -74,8 +69,6 @@ func refusesSummary(err error) bool {
 	return errors.As(err, &ae) && ae.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(ae.Message), "summar")
 }
 
-// openAIReasons says that a model of OpenAI reasons: the o models, and GPT
-// from 5 on without the chat models.
 func openAIReasons(id string) bool {
 	if len(id) > 1 && id[0] == 'o' && id[1] >= '0' && id[1] <= '9' {
 		return true
@@ -89,13 +82,11 @@ func openAIReasons(id string) bool {
 	return n >= 5
 }
 
-// toResponses builds the input items. What came from this API goes back as it
-// came (Part.Item); the rest of a history can be from anywhere.
 func toResponses(msgs []Message) []any {
 	var out []any
 	for _, m := range msgs {
 		if m.Role == "assistant" {
-			var thoughts []any // sent only in front of what they led to
+			var thoughts []any
 			add := func(item any) {
 				out = append(append(out, thoughts...), item)
 				thoughts = nil
@@ -154,7 +145,6 @@ func inputImage(p Part) any {
 	return map[string]any{"type": "input_image", "image_url": "data:" + p.MimeType + ";base64," + p.Data}
 }
 
-// rItem is an output item: a message, reasoning or a function call.
 type rItem struct {
 	Type    string `json:"type"`
 	Content []struct {
@@ -215,13 +205,10 @@ func responsesRequest(req ChatRequest, summary bool) rRequest {
 	return out
 }
 
-// responsesStream puts an answer together from its events.
 type responsesStream struct {
-	onEvent func(StreamEvent)
-	parts   []Part
-	open    string // text of the message that is being written
-	// Two messages of one answer (a word on what comes next, then the answer)
-	// and two parts of a summary are paragraphs.
+	onEvent         func(StreamEvent)
+	parts           []Part
+	open            string
 	texts, thoughts int
 	usage           ChatUsage
 	stop            string
@@ -246,7 +233,6 @@ type rEvent struct {
 			} `json:"input_tokens_details"`
 		} `json:"usage"`
 	} `json:"response"`
-	// An error event has its fields at the top or in "error".
 	Error   *wireError `json:"error"`
 	Code    any        `json:"code"`
 	Message string     `json:"message"`
@@ -303,7 +289,6 @@ func (s *responsesStream) say(kind, text string) {
 	}
 }
 
-// gap stands before the n-th text.
 func gap(n int) string {
 	if n > 1 {
 		return "\n\n"
@@ -315,7 +300,7 @@ func (s *responsesStream) whole() bool { return s.ended }
 
 func (s *responsesStream) response() ChatResponse {
 	out := ChatResponse{Message: Message{Role: "assistant", Parts: s.parts}, StopReason: s.stop, Usage: s.usage}
-	if s.open != "" { // broken off in the middle
+	if s.open != "" {
 		out.Message.Parts = append(out.Message.Parts, Part{Type: "text", Text: s.open})
 	}
 	if s.stop == "" && s.ended {
@@ -327,7 +312,6 @@ func (s *responsesStream) response() ChatResponse {
 	return out
 }
 
-// partOf is a finished output item as a part. text is what was streamed.
 func partOf(raw json.RawMessage, text string) (Part, bool) {
 	var it rItem
 	if json.Unmarshal(raw, &it) != nil {

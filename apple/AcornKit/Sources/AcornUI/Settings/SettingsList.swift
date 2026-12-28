@@ -1,7 +1,6 @@
 #if os(iOS)
 import SwiftUI
 
-/// iPhone: settings as a list of sections.
 public struct SettingsList: View {
     @Environment(AppModel.self) private var app
     @State private var writesFeedback = false
@@ -61,7 +60,6 @@ public struct SettingsList: View {
         .navigationDestination(for: SettingsSection.self) { s in SettingsPhonePage(section: s) }
     }
 
-    /// The hits below the page they are on.
     @ViewBuilder private var results: some View {
         let groups = SettingsHits.groups(app.searchSettings(query))
         if groups.isEmpty {
@@ -84,7 +82,6 @@ public struct SettingsList: View {
     }
 }
 
-/// iPhone: one page of Settings, with the row a search hit asked for.
 private struct SettingsPhonePage: View {
     var section: SettingsSection
     @Environment(AppModel.self) private var app

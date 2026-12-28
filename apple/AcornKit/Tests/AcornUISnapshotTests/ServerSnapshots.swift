@@ -5,7 +5,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// Pictures of the groups on Settings › Server.
 @MainActor
 @Suite("Server pictures", .serialized, .pictures)
 struct ServerSnapshots {
@@ -94,7 +93,6 @@ struct ServerSnapshots {
         try await record("update-nightlies", app, height: 320) { ServerUpdateGroup(status: try! status { $0.latest = "0.4.1-nightly.1234"; $0.canAuto = true; $0.auto = true; $0.canNightlies = true; $0.nightlies = true }) }
         try await record("update-auto-hint", app, height: 330) { ServerUpdateGroup(status: try! status { $0.can = false; $0.reason = "System-wide install. Can’t update itself."; $0.command = "sudo acorn update"; $0.autoHint = "Re-run the installer on the server to enable automatic updates without changing your data."; $0.autoCommand = "curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install.sh | sudo bash" }) }
         try await record("update-question", app, height: 240) { AutoUpdateQuestion(status: try! status { $0.canAuto = true }) }
-        // The notice and its details.
         func notice(_ change: (inout ServerUpdate) -> Void) throws -> UpdateNotice {
             let defaults = try #require(UserDefaults(suiteName: "pictures-\(UUID().uuidString)"))
             return UpdateNotice(found: AppUpdate(latest: "0.4.0"), defaults: defaults, appVersion: "0.3.0", status: try status(change)) { nil }

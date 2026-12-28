@@ -2,8 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-    // MARK: Groups
-
     @discardableResult
     public func createGroup(_ input: GroupInput) async throws -> BotGroup {
         let group = try await api.createGroup(input)
@@ -23,10 +21,6 @@ extension AcornStore {
         groups.removeAll { $0.id == id }
     }
 
-    // MARK: Bots
-
-    /// Makes a bot with the routines of its template. The bot stays when a
-    /// routine cannot be saved, and the user hears which one is missing.
     @discardableResult
     public func createBot(_ input: BotInput, routines: [RoutineInput] = []) async throws -> Bot {
         let bot = try await api.createBot(input)

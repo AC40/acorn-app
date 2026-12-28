@@ -1,7 +1,5 @@
 package chief
 
-// What the check and the bot get to read about a piece of work.
-
 import (
 	"cmp"
 	"context"
@@ -15,31 +13,23 @@ import (
 	"acorn/internal/tools"
 )
 
-// ChangeKind is what a change does. The names are those of the tools.
 type ChangeKind string
 
 const (
 	ChangeAdd    ChangeKind = "work_add"
 	ChangeUpdate ChangeKind = "work_update"
 	ChangeDone   ChangeKind = "work_done"
-	ChangeRule   ChangeKind = "tell_me_rule" // about being told things, and not about work
+	ChangeRule   ChangeKind = "tell_me_rule"
 )
 
-// Change is what the check judges: is the user, or a mail of theirs, the reason
-// for it?
 type Change struct {
-	Kind ChangeKind
-	// Title is the work on the list that it is about.
-	Title string
-	// New is what the change brings. Work that is closed gets nothing new.
-	New string
-	// Others are the titles of what the user could also mean.
-	Others []string
-	// ToCompany: the mail went to the company of the person in the entry.
+	Kind      ChangeKind
+	Title     string
+	New       string
+	Others    []string
 	ToCompany bool
 }
 
-// Text is the change as the check reads it.
 func (c Change) Text() string {
 	out := c.New
 	switch c.Kind {
@@ -56,15 +46,10 @@ func (c Change) Text() string {
 
 var quoteMarks = strings.NewReplacer("“", "'", "”", "'", "„", "'", "\"", "'", "«", "'", "»", "'")
 
-// titleOf is what is to be done, in one line that cannot end its own quotes.
 func titleOf(w domain.WorkItem) string {
 	return quoteMarks.Replace(strings.Join(strings.Fields(w.What), " "))
 }
 
-// otherWork names the other open work, for a change in the chat: the check has
-// to see which one the user means. Comparing words would miss "the tax" and
-// "the VAT return", so it gets all, those of the user first: no mail can push
-// them out.
 func (s *Service) otherWork(ctx context.Context, call tools.Call, w domain.WorkItem) []string {
 	if from, user := s.reading(ctx, call); !user || len(from) == 0 {
 		return nil
@@ -85,7 +70,6 @@ func (s *Service) otherWork(ctx context.Context, call tools.Call, w domain.WorkI
 
 const maxShown = 40
 
-// dueText is the date as a tool takes it.
 func (s *Service) dueText(ctx context.Context, w domain.WorkItem) string {
 	switch {
 	case w.Due == nil:
@@ -98,8 +82,6 @@ func (s *Service) dueText(ctx context.Context, w domain.WorkItem) string {
 
 var dayRE = regexp.MustCompile(`\b\d{4}-\d\d-\d\d\b`)
 
-// withDay puts the weekday to each date: the user says "Friday", and the check
-// does not have to work it out.
 func (s *Service) withDay(ctx context.Context, text string) string {
 	return dayRE.ReplaceAllStringFunc(text, func(d string) string {
 		if t, err := time.ParseInLocation(time.DateOnly, d, s.loc(ctx)); err == nil {
@@ -114,11 +96,8 @@ func (s *Service) sameDate(ctx context.Context, w domain.WorkItem, due string) b
 	return err == nil && t != nil && w.Due != nil && day == w.DayOnly && t.Equal(*w.Due)
 }
 
-// addText is a new piece of work as the check reads it: the thing itself, with
-// the name of the person. The note and an address are details that the bot may
-// add (extras).
-func (s *Service) addText(ctx context.Context, w domain.WorkItem) string {
-	out := "Put on the list: “" + w.What + "”"
+func (s *Service) addText(ctx context.Context, w domain.WorkItem) (out string, leftOut bool) {
+	out = "Put on the list: “" + w.What + "”"
 	if w.Who != "" {
 		out += "\nWith or for: " + nameOf(w.Who)
 	}
@@ -126,20 +105,15 @@ func (s *Service) addText(ctx context.Context, w domain.WorkItem) string {
 	if due := s.dueText(ctx, w); due != "" {
 		out += "\nDue: " + s.withDay(ctx, due)
 	}
-	return out
+	return out, w.Note != "" || addressRE.MatchString(w.Who)
 }
 
-// doer is who does the work, in words.
 var doer = map[string]string{domain.WorkOfUser: "the user", domain.WorkOfOther: "the other person", domain.WorkOfBot: "the bot"}
 
 func nameOf(who string) string {
 	return strings.Trim(strings.Join(strings.Fields(addressRE.ReplaceAllString(who, "")), " "), " <>(),")
 }
 
-// updateText is what is new about a piece of work, in one line, so that the
-// check takes nothing in it for the list of other work. A note is a detail of the
-// bot. It is judged only when it is all there is: else a word in it would lose
-// the new date.
 func (s *Service) updateText(ctx context.Context, a workArgs, w domain.WorkItem) string {
 	text := s.withDay(ctx, changeText(a, nameOf(domain.Deref(cmp.Or(a.Who, &w.Who)))))
 	if text == "" {
@@ -148,11 +122,6 @@ func (s *Service) updateText(ctx context.Context, a workArgs, w domain.WorkItem)
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// extras reports whether an entry holds more than what the check has read.
-func extras(w domain.WorkItem) bool { return w.Note != "" || addressRE.MatchString(w.Who) }
-
-// changeText lists what is different. other is the name of the other person, when
-// it is known.
 func changeText(a workArgs, other string) string {
 	var l []string
 	for _, f := range []struct {
@@ -174,7 +143,6 @@ func changeText(a workArgs, other string) string {
 	return strings.Join(l, ", ")
 }
 
-// lines writes work the way a model reads it.
 func (s *Service) lines(ctx context.Context, l []domain.WorkItem) string {
 	loc := s.loc(ctx)
 	now := s.Now().In(loc)

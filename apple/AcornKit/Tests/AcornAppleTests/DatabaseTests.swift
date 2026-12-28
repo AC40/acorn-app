@@ -27,7 +27,7 @@ import AppleFixtures
         ], scripts: scripts)
         #expect(try db.search("", folder: "", limit: 9, cursor: "").items.map(\.id) == ["A", "B", "E"])
         #expect(try db.search("CAFE milk", folder: "", limit: 9, cursor: "").items.map(\.id) == ["A"])
-        #expect(try db.search("door", folder: "work", limit: 9, cursor: "").items.map(\.id) == ["B"]) // only in the body
+        #expect(try db.search("door", folder: "work", limit: 9, cursor: "").items.map(\.id) == ["B"])
         #expect(throws: AppleDataError.self) { try db.search("", folder: "Nope", limit: 9, cursor: "") }
         let a = try #require(try db.note("A"))
         #expect(a.text == "Café list\nMilk\nBread [attachment]" && a.hasAttachments && a.folder == "Notes" && a.account == "iCloud" && a.created == now - 3600)
@@ -39,7 +39,7 @@ import AppleFixtures
     }
 
     @Test func notesPaging() throws {
-        let db = notes((0..<25).map { .init(id: "N\($0)", title: "t", text: "t\nx", changed: now - Double($0 / 2)) }) // equal times
+        let db = notes((0..<25).map { .init(id: "N\($0)", title: "t", text: "t\nx", changed: now - Double($0 / 2)) })
         var seen: [String] = [], cursor = ""
         repeat {
             let r = try db.search("", folder: "", limit: 10, cursor: cursor)
@@ -77,7 +77,7 @@ import AppleFixtures
             change(&q)
             return try db.search(q).items.map(\.id)
         }
-        #expect(try ids { _ in } == ["12345", "7", "10", "13"]) // no junk, nothing twice, nothing deleted
+        #expect(try ids { _ in } == ["12345", "7", "10", "13"])
         #expect(try ids { $0.words = "größe anna" } == ["12345"])
         #expect(try ids { $0.to = "bo@" } == ["12345"])
         #expect(try ids { $0.from = "y@example" } == ["10"])
@@ -91,13 +91,12 @@ import AppleFixtures
         #expect(try db.mail("7")?.text == "from all mail")
         let p = try #require(try db.mail("10"))
         #expect(p.partial && p.attachments == ["a.pdf"])
-        // Only an attachment, but the whole file is here.
         let photo = try #require(try db.mail("13"))
         #expect(!photo.partial && photo.attachments == ["b.jpg"] && photo.text == "")
         #expect(try db.mail("999") == nil && db.mail("x") == nil)
         #expect(try db.mailboxes().map(\.name) == ["Archive", "INBOX", "Junk", "[Gmail]/All Mail", "Old Mail"])
-        try await db.send(MailDraft(from: "", to: ["a@example.org"], cc: ["b@example.org"], bcc: [], subject: "S", text: "T"))
-        #expect(await scripts.sent.first?.arguments == ["", "S", "T", "1", "1", "a@example.org", "b@example.org"])
+        try await db.send(MailDraft(from: "", to: ["a@example.org"], cc: ["b@example.org"], bcc: ["c@example.org"], subject: "S", text: "T"))
+        #expect(await scripts.sent.first?.arguments == ["", "S", "T", "1", "1", "a@example.org", "b@example.org", "c@example.org"])
     }
 
     @Test func mailPaging() throws {
@@ -128,7 +127,7 @@ import AppleFixtures
         let db = messages()
         let chats = try await db.chats("", unread: false, limit: 9, cursor: "").items
         #expect(chats.map(\.name) == ["Team", "Anna"] && chats[1].lastText == "Hi, lunch?" && chats[1].lastFromUser && chats[1].unread == 1 && chats[0].group && chats[0].people.count == 2)
-        #expect(try await db.chats("anna", unread: true, limit: 1, cursor: "").next == "1~any;+;c") // Anna is in both
+        #expect(try await db.chats("anna", unread: true, limit: 1, cursor: "").next == "1~any;+;c")
         #expect(try await db.chat(with: "+491")?.id == "any;-;+491")
         #expect(try await db.chat("nope") == nil)
         let one = try await db.messages(chat: "any;-;+491", query: "", since: nil, before: nil, limit: 9, cursor: "").items
@@ -138,7 +137,6 @@ import AppleFixtures
         #expect(try await db.messages(chat: "", query: "LUNCH", since: nil, before: nil, limit: 1, cursor: found.next).items.map(\.text) == ["Hi, lunch?"])
         #expect(try await db.messages(chat: "any;+;c", query: "", since: nil, before: now - 45, limit: 9, cursor: "").items.first?.attachments == ["photo.heic"])
         #expect(try await db.messages(chat: "", query: "", since: now - 45, before: nil, limit: 9, cursor: "").items.count == 1)
-        // Dates outside of what the database can hold.
         let first = try #require(Params.parse("0001-01-01T00:00:00Z")), last = try #require(Params.parse("9999-12-31T00:00:00Z"))
         #expect(try await db.messages(chat: "", query: "", since: first, before: last, limit: 9, cursor: "").items.count == 4)
     }
@@ -161,13 +159,11 @@ import AppleFixtures
         await #expect { try await bad.send("x", to: .chat("any;-;+491")) } throws: { ($0 as? AppleDataError)?.message.contains("could not deliver") == true }
     }
 
-    /// The text is out: an error here would make the bot send it a second time.
     @Test func aSentMessageThatCannotBeCheckedIsNoFailure() async throws {
         let file = dir.appending(path: "chat.db")
         try await messages(scripts: RecordingScripts { _, _ in try! FileManager.default.removeItem(at: file) }).send("ok", to: .chat("any;-;+491"))
     }
 
-    /// The user writes to somebody else at the same moment.
     @Test func onlyTheOwnMessageIsLookedAt() async throws {
         let file = dir.appending(path: "chat.db")
         try await messages(scripts: RecordingScripts { _, a in

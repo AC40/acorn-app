@@ -3,6 +3,7 @@ package mailaccounts
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,7 +35,6 @@ func TestSendAsksAndSendsWhatWasApproved(t *testing.T) {
 		t.Fatalf("the sent folder: %q", s)
 	}
 
-	// The same mail again needs the word of the user, and says so on the card.
 	d.no("mailbox_send", note("kim@work.test"), "already went out")
 	if len(d.mail.Got()) != 1 || len(d.cards()) != 1 {
 		t.Fatal("asked or sent a second time")
@@ -48,6 +48,28 @@ func TestSendAsksAndSendsWhatWasApproved(t *testing.T) {
 	if len(d.mail.Got()) != 2 {
 		t.Fatal("the user said yes")
 	}
+}
+
+func TestTwoSendsAtOnceSendTheMailOnce(t *testing.T) {
+	d := newDesk(t)
+	_, a := d.add("me@home.test", d.ada.ID)
+	d.ready(a)
+	var asked, done sync.WaitGroup
+	asked.Add(2)
+	d.answer = func(approvals.Request) approvals.Decision {
+		asked.Done()
+		asked.Wait()
+		return approvals.Decision{Allowed: true}
+	}
+	said := make([]string, 2)
+	for i := range said {
+		done.Go(func() { said[i] = text(d.callAs(d.ada, "mailbox_send", note("kim@work.test"))) })
+	}
+	done.Wait()
+	if n := len(d.mail.Got()); n != 1 {
+		t.Fatalf("the mail went out %d times", n)
+	}
+	contains(t, strings.Join(said, "\n"), "Sent from me@home.test", "Nothing was sent now")
 }
 
 func TestSendTakesTheChangesOfTheUser(t *testing.T) {
@@ -84,7 +106,6 @@ func TestSendNot(t *testing.T) {
 	}
 	d.no("mailbox_send", note("kim@work.test"), "Not today.")
 	none()
-	// The bot loses the account while the card waits.
 	d.answer = func(approvals.Request) approvals.Decision {
 		none := []string{}
 		if _, err := d.s.Update(d.ctx, a.ID, Input{BotIDs: &none}); err != nil {
@@ -120,7 +141,6 @@ func TestSendNot(t *testing.T) {
 	if l := u.Mails("Sent"); len(l) != 0 {
 		t.Fatalf("the sent folder claims a mail: %q", l)
 	}
-	// All of these certainly did not go out, so the same mail may go now.
 	d.mail.SMTP(mailtest.Works)
 	d.ok("mailbox_send", note("kim@work.test"))
 	if n := len(d.mail.Got()); n != 1 {
@@ -128,8 +148,6 @@ func TestSendNot(t *testing.T) {
 	}
 }
 
-// The line breaks after the whole mail was handed over. Acorn must neither
-// claim that it went out nor send it again.
 func TestSendBreaksOff(t *testing.T) {
 	for _, mode := range []string{mailtest.LostAfterDot, mailtest.VanishAfterDot} {
 		t.Run(mode, func(t *testing.T) {
@@ -148,7 +166,6 @@ func TestSendBreaksOff(t *testing.T) {
 	}
 }
 
-// The server of Acorn stops in the middle of sending.
 func TestSendAfterACrash(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)
@@ -194,7 +211,7 @@ func TestReply(t *testing.T) {
 	}
 	raw := string(d.mail.Got()[0].Raw)
 	contains(t, raw, "In-Reply-To: <q@x.test>", "<p@x.test>")
-	without(t, raw, "What now?") // nothing is added that the card did not show
+	without(t, raw, "What now?")
 	contains(t, strings.Join(u.Flags("INBOX")[0], " "), "Answered")
 }
 
@@ -222,7 +239,6 @@ func TestDrafts(t *testing.T) {
 		t.Fatal("a draft went out")
 	}
 	d.no("mailbox_send", map[string]any{"draft": first}, "not a draft")
-	// The user changes the draft in their mail program while the card waits.
 	d.answer = func(approvals.Request) approvals.Decision {
 		u.Remove("Drafts")
 		u.Folder("Drafts", `\Drafts`)
@@ -244,7 +260,6 @@ func TestDrafts(t *testing.T) {
 	}
 }
 
-// The server stops again before it could look for a mail that was cut off.
 func TestSendAfterTwoCrashes(t *testing.T) {
 	d := newDesk(t)
 	_, a := d.add("me@home.test", d.ada.ID)
@@ -267,7 +282,6 @@ func TestSendAfterTwoCrashes(t *testing.T) {
 	contains(t, d.told()[0], "“Two” to kim@work.test", "may not have gone out")
 }
 
-// Some servers keep all folders inside the inbox and refuse one beside it.
 func TestSentFolderIsMadeWhereTheServerWantsIt(t *testing.T) {
 	d := newDesk(t)
 	u := d.mail.User("me@home.test", "pw")
@@ -282,8 +296,6 @@ func TestSentFolderIsMadeWhereTheServerWantsIt(t *testing.T) {
 	}
 }
 
-// A draft that is read back says that it is one, so that an address in it does
-// not count as one the bot was given (approvals/evidence/links.go).
 func TestDraftIsNamedOneWhenItIsReadBack(t *testing.T) {
 	d := newDesk(t)
 	_, a := d.add("me@home.test", d.ada.ID)

@@ -15,7 +15,7 @@ func TestUsageEndpoints(t *testing.T) {
 	var bot domain.Bot
 	h.do("POST", "/api/bots", map[string]any{"name": "Ada", "role": "r", "brain": map[string]any{"kind": "acp", "agentId": "fake"}}, 201, &bot)
 	h.app.Usage.Record(context.Background(), usage.Event{BotID: bot.ID, BotName: bot.Name,
-		Brain: runtime.Brain{Kind: "api", Provider: "openai", Model: "gpt-5"}, Usage: runtime.Usage{InputTokens: 1_000_000, OutputTokens: 100_000}})
+		Brain: runtime.Brain{Kind: "api", Provider: "openai", Model: "gpt-5"}, Usage: runtime.Usage{InputTokensWithCache: 1_000_000, OutputTokens: 100_000}})
 
 	var rep usage.Report
 	h.do("GET", "/api/usage?range=today", nil, 200, &rep)
@@ -43,7 +43,7 @@ func TestSpendingEndpoints(t *testing.T) {
 	var bot domain.Bot
 	h.do("POST", "/api/bots", map[string]any{"name": "Ada", "role": "r", "brain": map[string]any{"kind": "acp", "agentId": "fake"}}, 201, &bot)
 	h.app.Usage.Record(context.Background(), usage.Event{BotID: bot.ID, BotName: bot.Name,
-		Brain: runtime.Brain{Kind: "api", Provider: "openai", Model: "gpt-5"}, Usage: runtime.Usage{InputTokens: 1_000_000}})
+		Brain: runtime.Brain{Kind: "api", Provider: "openai", Model: "gpt-5"}, Usage: runtime.Usage{InputTokensWithCache: 1_000_000}})
 	var got usage.Spending
 	h.do("GET", "/api/usage/spending", nil, 200, &got)
 	if got.LimitUSD != nil || got.SpentUSD < 1.24 || got.SpentUSD > 1.26 || got.ResetsAt.IsZero() {

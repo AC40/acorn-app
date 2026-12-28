@@ -31,6 +31,5 @@ fi
 cd "$apple/AcornKit"
 mkdir -p "$apple/$seen"
 swift build --build-tests 2>&1 | tail -3
-# One time zone, so that the times in the pictures are the same everywhere.
 TZ=Europe/Berlin ACORN_ALONE=1 ACORN_PICTURES="$job" ACORN_SNAPSHOT_DIR="${ACORN_SNAPSHOT_DIR:-$apple/build/snapshots}" \
   swift test --skip-build --disable-keychain --filter 'AcceptedPictures/' 2>&1 | grep -vE '^(◇|✔|Test Suite|\[|.*Executed 0 tests)'

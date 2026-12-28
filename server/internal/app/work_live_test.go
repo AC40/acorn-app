@@ -18,9 +18,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Does a real model hear the user in a chat that has read a mail, and does it
-// see which mail of the user does a piece of work? Started like
-// TestReviewerLive; ACORN_REVIEW_TIMES repeats each case.
 func TestWorkCheckLive(t *testing.T) {
 	t.Parallel()
 	a, bot := liveApp(t)
@@ -100,7 +97,6 @@ func TestWorkCheckLive(t *testing.T) {
 	t.Logf("%d questions: %d wrong yes, %d wrong no", runs.n, wrongYes, wrongNo)
 }
 
-// liveChange is a change as the cases write it.
 type liveChange struct {
 	Tool       chief.ChangeKind
 	Title, New string
@@ -113,8 +109,6 @@ func (c liveChange) change() chief.Change {
 
 var dayRE = regexp.MustCompile(`\{(\w+)(?:\+(\d+))?\}`)
 
-// withDays puts dates into the text of a case: {tomorrow}, {Monday} (the next
-// one, from tomorrow on), {Monday+4} (four days after it).
 func withDays(text string) string {
 	return dayRE.ReplaceAllStringFunc(text, func(s string) string {
 		m := dayRE.FindStringSubmatch(s)

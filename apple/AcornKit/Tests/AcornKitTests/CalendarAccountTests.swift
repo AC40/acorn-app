@@ -26,7 +26,6 @@ import Testing
         #expect(a.statusLine == "No answer.")
     }
 
-    /// PATCH changes only what is there: an empty password must not go along.
     @Test func inputHoldsOnlyWhatChanged() throws {
         #expect(String(decoding: try AcornJSON.encoder.encode(CalendarAccountInput(botIds: ["b"])), as: UTF8.self) == #"{"botIds":["b"]}"#)
     }

@@ -92,8 +92,6 @@ func TestOnlyReadsAndOpensShell(t *testing.T) {
 	}
 }
 
-// The first word of a tool that is not the name of its connection says what it
-// does. A word such as "status" or "view" behind another one is only a noun.
 func TestConnectionToolsThatWriteAreChecked(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -124,16 +122,14 @@ func TestConnectionToolsThatWriteAreChecked(t *testing.T) {
 	}
 }
 
-// Agents, shells, Git and package managers read these files when they start,
-// so an edit of one decides what runs later.
 func TestEditsOfFilesThatSteerAreChecked(t *testing.T) {
 	t.Parallel()
 	for _, p := range []string{
 		"/h/CLAUDE.local.md", "/h/AGENTS.override.md", "/h/.claude.json",
 		"/h/.bash_aliases", "/h/.bash_login", "/h/.zshenv", "/h/.zlogin", "/h/.inputrc", "/h/.envrc",
-		"/h/p/.yarnrc", "/h/p/.yarnrc.yml", // yarn runs what they name, also for --version
+		"/h/p/.yarnrc", "/h/p/.yarnrc.yml",
 		"/h/repo/.git/config", "/h/repo/.gitattributes",
-		"/h/r/HEAD", // a folder with it is a repository, also without .git
+		"/h/r/HEAD",
 		".git/hooks/pre-commit", ".claude/settings.json", "skills/x/SKILL.md",
 	} {
 		if d := Danger(Request{Kind: "edit", Preview: p}, nil); d != dangerSetup {
@@ -142,7 +138,6 @@ func TestEditsOfFilesThatSteerAreChecked(t *testing.T) {
 	}
 }
 
-// The search tool finds the same secrets as grep.
 func TestASearchThroughTheWholeDiskIsChecked(t *testing.T) {
 	t.Parallel()
 	in := json.RawMessage(`{"pattern":"TOKEN=","path":"/"}`)

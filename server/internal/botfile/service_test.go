@@ -42,7 +42,6 @@ func setup(t *testing.T) fixture {
 	return fixture{botfile.New(botfile.Deps{Store: a.Store, Bots: a.Bots, Routines: a.Routines, Pages: a.Pages, Skills: a.Skills, Memory: a.Memory, Web: web, CanRun: a.Engine.CanRun}), a}
 }
 
-// file makes a bot file: bot.json and pairs of a name and a text.
 func file(t *testing.T, manifest string, more ...string) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -108,7 +107,6 @@ func (f fixture) exec(t *testing.T, sql string) {
 
 const pdf = "---\nname: pdf\ndescription: Reads PDFs.\n---\nHello\n"
 
-// The user corrects what was wrong and presses again, with the same skills.
 func TestAnInstallThatFailedCanBeTriedAgain(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -124,7 +122,6 @@ func TestAnInstallThatFailedCanBeTriedAgain(t *testing.T) {
 	if list, _ := f.app.Skills.List(t.Context()); len(list) != 0 {
 		t.Fatalf("skills without a bot: %+v", list)
 	}
-	// Other imports beside it do not close its skills.
 	for range 4 {
 		found, err := skills.FromZip(t.Context(), file(t, "", "SKILL.md", pdf))
 		if err != nil {
@@ -149,7 +146,6 @@ func TestAnInstallThatFailedCanBeTriedAgain(t *testing.T) {
 	}
 }
 
-// Nothing stays of a bot that could not be finished, and no app hears of it.
 func TestABotThatIsNotFinishedLeavesNothing(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -302,7 +298,6 @@ func TestNamesOfConnectionsAreCleanedToo(t *testing.T) {
 	}
 }
 
-// Without the secrets nobody knows what must not go along.
 func TestNoShareWhenTheSecretsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -337,7 +332,6 @@ func TestWhatDoesNotGoAlongIsNamed(t *testing.T) {
 	}
 }
 
-// A second press comes while the first one still makes the bot.
 func TestAFileMakesOneBot(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -356,7 +350,6 @@ func TestAFileMakesOneBot(t *testing.T) {
 	}
 }
 
-// The name of a page is made from its title.
 func TestTheNameOfAPageIsCleanedToo(t *testing.T) {
 	t.Parallel()
 	f := setup(t)

@@ -1,12 +1,9 @@
 import AcornWire
 import Foundation
 
-/// A name or term the user taught Acorn.
 public struct SpokenTerm: Equatable, Sendable {
     public var term: String
-    /// Spelled as it sounds ("" = as written).
     public var say: String
-    /// What recognition writes instead.
     public var heard: [String]
 
     public init(term: String, say: String = "", heard: [String] = []) {
@@ -16,10 +13,7 @@ public struct SpokenTerm: Equatable, Sendable {
     }
 }
 
-/// Turns a written answer into words to say.
 public enum SpeechText {
-    /// Markdown as plain sentences: no signs, no code, no tables, no
-    /// addresses. What is left out is named, so the listener knows.
     public static func plain(_ markdown: String) -> String {
         var out: [String] = []
         var fence: CodeFence?
@@ -50,7 +44,6 @@ public enum SpeechText {
             text = inline(text)
             if !text.isEmpty { out.append(sentence(text)) }
         }
-        // An unfinished fence hides nothing but the code.
         return out.reduce(into: "") { all, line in
             if line.isEmpty { if !all.isEmpty, !all.hasSuffix("\n") { all += "\n" } } else { all += (all.isEmpty || all.hasSuffix("\n") ? "" : " ") + line }
         }
@@ -72,7 +65,6 @@ public enum SpeechText {
         return t.trimmingCharacters(in: .whitespaces)
     }
 
-    /// A line without an end gets one, so that the voice makes a pause.
     private static func sentence(_ s: String) -> String {
         guard let last = s.last else { return s }
         if ".!?:;…,".contains(last) { return s }
@@ -80,8 +72,6 @@ public enum SpeechText {
         return s + "."
     }
 
-    /// Cuts a text into pieces of whole sentences. The first is short, so
-    /// that the voice starts soon.
     public static func pieces(_ text: String, first: Int = 160, most: Int = 600) -> [String] {
         var out: [String] = []
         var cur = ""
@@ -103,7 +93,6 @@ public enum SpeechText {
         return out
     }
 
-    /// A sentence that is longer than a piece is cut between words.
     private static func split(_ s: String, most: Int) -> [String] {
         guard s.count > most else { return [s] }
         var out: [String] = [], cur = ""
@@ -115,18 +104,14 @@ public enum SpeechText {
         return out
     }
 
-    /// Spells the terms the way they sound.
     public static func pronounce(_ text: String, _ terms: [SpokenTerm]) -> String {
         replaceWords(text, Dictionary(terms.filter { !$0.say.isEmpty }.map { ($0.term, $0.say) }, uniquingKeysWith: { a, _ in a }))
     }
 
-    /// Writes the terms the way the user does, after recognition.
     public static func correct(_ text: String, _ terms: [SpokenTerm]) -> String {
         replaceWords(text, Dictionary(terms.flatMap { t in t.heard.map { ($0, t.term) } }, uniquingKeysWith: { a, _ in a }))
     }
 
-    /// The twin of `replaceWords` in server/internal/voice/terms.go: whole
-    /// words, whatever their case, the longest first, in one pass.
     static func replaceWords(_ text: String, _ pairs: [String: String]) -> String {
         let to = Dictionary(pairs.filter { !$0.key.isEmpty }.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
         guard !to.isEmpty, !text.isEmpty else { return text }

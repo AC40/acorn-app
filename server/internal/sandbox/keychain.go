@@ -18,23 +18,13 @@ import (
 	"time"
 )
 
-// Claude Code keeps its sign-in on macOS in the login keychain and reaches it
-// with the program "security". Bots cannot open the keychain: "security" would
-// give them the tokens of every other program that uses it the same way. So a
-// bot finds a "security" of Acorn on its PATH (the acorn binary under that
-// name). It asks the server through a socket, and the server answers for the
-// sign-in of Claude Code and for nothing else. All bots and the user's own
-// Claude Code then share one sign-in, as they share the file on Linux.
-
-// KeychainEnv tells the "security" of a bot where the server listens.
 const KeychainEnv = "ACORN_KEYCHAIN"
 
-// KeychainSocket is where the server answers it.
 func KeychainSocket(dataDir string) string { return filepath.Join(dataDir, "keychain.sock") }
 
 const (
-	claudeItem    = "Claude Code-credentials" // JSON: the subscription, and sign-ins to MCP servers
-	claudeKeyItem = "Claude Code"             // an API key made at a sign-in with a Console account
+	claudeItem    = "Claude Code-credentials"
+	claudeKeyItem = "Claude Code"
 	maxKeychain   = 1 << 20
 )
 
@@ -49,25 +39,19 @@ type keychainAnswer struct {
 	Stderr string `json:"stderr,omitempty"`
 }
 
-// Keychain answers the "security" of bots.
 type Keychain struct {
-	// AgentHome has the file .claude/.credentials.json, which Claude Code
-	// uses where it has no keychain (a server started over SSH).
 	AgentHome string
-	// Security is the program of macOS; tests replace it.
-	Security string
+	Security  string
 
 	mu sync.Mutex
 }
 
-// Serve listens until ctx ends. acornBin is the program bots find as
-// "security".
 func (k *Keychain) Serve(ctx context.Context, dataDir, acornBin string) error {
 	if err := writeHelpers(dataDir, acornBin); err != nil {
 		return err
 	}
 	sock := KeychainSocket(dataDir)
-	_ = os.Remove(sock) // of a server that was killed
+	_ = os.Remove(sock)
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		return err
@@ -106,10 +90,8 @@ func refused(msg string) keychainAnswer {
 	return keychainAnswer{Code: 1, Stderr: "security: " + msg + "\n"}
 }
 
-// notFound is what security says when there is no such item (errSecItemNotFound).
 var notFound = keychainAnswer{Code: 44, Stderr: "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n"}
 
-// account is what Claude Code uses: the name of the user.
 var account = regexp.MustCompile(`^[A-Za-z0-9_.@][A-Za-z0-9_.@ -]{0,63}$`)
 
 func (k *Keychain) answer(ctx context.Context, req keychainRequest) keychainAnswer {
@@ -126,7 +108,7 @@ func (k *Keychain) answer(ctx context.Context, req keychainRequest) keychainAnsw
 		return refused("no command")
 	}
 	if args[0] == "show-keychain-info" {
-		return keychainAnswer{} // "is it unlocked?"
+		return keychainAnswer{}
 	}
 	var acct, service, value string
 	var haveValue, print bool
@@ -188,7 +170,6 @@ func (k *Keychain) answer(ctx context.Context, req keychainRequest) keychainAnsw
 		}
 		return k.renew(ctx, acct, value)
 	}
-	// Deleting would sign the user out.
 	return refused("not available to bots")
 }
 
@@ -210,7 +191,6 @@ func (k *Keychain) run(ctx context.Context, stdin string, args ...string) (strin
 	return strings.TrimSpace(out.String()), err
 }
 
-// read returns an item, for the sign-in also from the file.
 func (k *Keychain) read(ctx context.Context, acct, service string) (string, bool) {
 	if v, err := k.run(ctx, "", "find-generic-password", "-a", acct, "-w", "-s", service); err == nil && v != "" {
 		return v, true
@@ -223,9 +203,6 @@ func (k *Keychain) read(ctx context.Context, acct, service string) (string, bool
 	return "", false
 }
 
-// renew stores a sign-in that Claude Code renewed. It only replaces one that
-// is there, and takes what a renewal changes (renewal.go): a new sign-in is
-// made in the app.
 func (k *Keychain) renew(ctx context.Context, acct, value string) keychainAnswer {
 	cur, err := k.run(ctx, "", "find-generic-password", "-a", acct, "-w", "-s", claudeItem)
 	inKeychain := err == nil && cur != ""
@@ -264,7 +241,6 @@ func (k *Keychain) renew(ctx context.Context, acct, value string) keychainAnswer
 	return keychainAnswer{}
 }
 
-// splitSecurity reads one line of "security -i": words, some in quotes.
 func splitSecurity(line string) ([]string, error) {
 	if strings.ContainsAny(line, "\r\n") {
 		return nil, errors.New("one command at a time")
@@ -301,8 +277,6 @@ func splitSecurity(line string) ([]string, error) {
 	return out, nil
 }
 
-// Security is the "security" of a bot: it hands the call to the server and
-// returns the exit code.
 func Security(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	req := keychainRequest{Args: args}
 	if len(args) == 1 && args[0] == "-i" {

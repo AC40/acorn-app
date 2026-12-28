@@ -31,7 +31,6 @@ struct BrainOptionsTests {
         #expect(step("low", 1) == "medium")
         #expect(step("high", 1) == nil)
         #expect(step("low", -1) == nil)
-        // From automatic up is the least, down is the most.
         #expect(step(nil, 1) == "low")
         #expect(step(nil, -1) == "high")
         #expect(BrainLevel.stepped(.acp("a", model: "other"), models: models, by: 1) == nil)

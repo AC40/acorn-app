@@ -69,7 +69,6 @@ func TestItemPages(t *testing.T) {
 	}
 }
 
-// With one kind and with several, the newest come, in the order of the thread.
 func TestItemsByKind(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	b := newBot(t, s, "ada")
@@ -111,8 +110,6 @@ func TestUnreadCountsOnlyAnswers(t *testing.T) {
 	}
 }
 
-// A quiet answer (a routine run with nothing to report) is in the thread but
-// is neither unread nor the preview. When it becomes a finding, it is both.
 func TestQuietAnswer(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	b := newBot(t, s, "ada")

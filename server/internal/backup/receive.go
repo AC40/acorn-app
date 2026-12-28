@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 )
 
-// Upload stores a backup that comes from elsewhere. It counts against the
-// limit like the others.
 func (s *Service) Upload(ctx context.Context, r io.Reader) (Backup, error) {
 	c, err := s.roomFor(ctx)
 	if err != nil {
@@ -29,7 +27,6 @@ func (s *Service) Upload(ctx context.Context, r io.Reader) (Backup, error) {
 	return b, err
 }
 
-// Unlock takes the password off a stored backup.
 func (s *Service) Unlock(ctx context.Context, id, password string) (Backup, error) {
 	p, err := s.Path(id)
 	if err != nil {
@@ -58,7 +55,7 @@ func (s *Service) Unlock(ctx context.Context, id, password string) (Backup, erro
 		return b, err
 	}
 	open, err := s.receive(jctx, r, c.MaxBytes, b.Size, func(part string) (string, error) {
-		if _, err := s.Path(id); err != nil { // deleted meanwhile
+		if _, err := s.Path(id); err != nil {
 			return "", err
 		}
 		return p, os.Rename(part, p)
@@ -69,7 +66,6 @@ func (s *Service) Unlock(ctx context.Context, id, password string) (Backup, erro
 	return open, err
 }
 
-// untilDone is a reader that ends with its context.
 type untilDone struct {
 	ctx context.Context
 	r   io.Reader
@@ -82,8 +78,6 @@ func (u untilDone) Read(p []byte) (int, error) {
 	return u.r.Read(p)
 }
 
-// receive writes a file beside the backups and checks that it is a backup.
-// Then put gives it its place. freed is the size of the file that it replaces.
 func (s *Service) receive(ctx context.Context, r io.Reader, limit, freed int64, put func(part string) (string, error)) (Backup, error) {
 	dir := s.dir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {

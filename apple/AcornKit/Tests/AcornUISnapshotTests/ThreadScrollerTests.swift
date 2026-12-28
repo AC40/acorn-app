@@ -6,7 +6,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// A server with long threads. It can refuse pages, and hold a thread back.
 nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _asked: [String] = []
@@ -14,13 +13,11 @@ nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendab
     private var _held: Set<String> = []
     private var _waiting: Set<String> = []
 
-    /// The threads whose older pages were asked for.
     var asked: [String] { lock.withLock { _asked } }
     var refuses: Bool {
         get { lock.withLock { _refuses } }
         set { lock.withLock { _refuses = newValue } }
     }
-    /// The threads that were asked for while they are held back.
     var waiting: Set<String> { lock.withLock { _waiting } }
     func hold(_ thread: String) { lock.withLock { _ = _held.insert(thread) } }
     func release(_ thread: String) { lock.withLock { _ = _held.remove(thread) } }
@@ -35,7 +32,6 @@ nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendab
         guard parts.count == 5, parts[2] == "threads", parts[4] == "items" else { return try await FixtureTransport().send(request) }
         let thread = parts[3], query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func number(_ name: String) -> Int? { query.first { $0.name == name }?.value.flatMap(Int.init) }
-        // An answer that comes although nobody waits for it any more: a sleep would end with the task.
         while lock.withLock({ _held.contains(thread) }) {
             lock.withLock { _ = _waiting.insert(thread) }
             await withCheckedContinuation { go in DispatchQueue.global().asyncAfter(deadline: .now() + 0.005) { go.resume() } }
@@ -53,7 +49,6 @@ nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendab
     }
 }
 
-/// What moves a thread, on a real scroll view without the views of the thread.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct ThreadScrollerTests {
@@ -89,14 +84,12 @@ struct ThreadScrollerTests {
         .init(content: page.frame.height, container: scroll.contentView.bounds.size, offset: offset, bottomInset: 0, topInset: 0)
     }
 
-    /// What SwiftUI tells after each layout or scroll.
     private func report() {
         let new = metrics(), old = last.value ?? new
         last.value = new
         scroller.scrolled(from: old, to: new)
     }
 
-    /// The rows are laid out, each 86 points high.
     private func layOut(extra: CGFloat = 0) {
         let rows = scroller.rows
         for row in rows { scroller.room.note(row.id, 86) }
@@ -117,7 +110,6 @@ struct ThreadScrollerTests {
         report()
     }
 
-    /// A jump that looks for its goal until it is let go.
     private func search(_ goal: ThreadScroller.Goal?) async throws -> (jump: Task<Bool, any Error>, letGo: () -> Void) {
         let (gate, open) = AsyncStream<Void>.makeStream(), scroller = scroller
         var looks = false
@@ -142,17 +134,13 @@ struct ThreadScrollerTests {
         await open(thread)
         #expect(scroller.mode == .following)
         #expect(offset == end)
-        // An answer grows.
         layOut(extra: 500)
         #expect(offset == end)
-        // The window gets lower, and the message field higher.
         scroll.setFrameSize(NSSize(width: 700, height: 600))
         report()
         #expect(offset == page.frame.height - 600)
     }
 
-    /// The bot writes all the time: a turn of the wheel counts also right
-    /// after the text got longer.
     @Test func theReaderLeavesTheEndWhileTheBotWrites() async throws {
         let thread = thread()
         await open(thread)
@@ -163,7 +151,6 @@ struct ThreadScrollerTests {
         layOut(extra: 400)
         #expect(offset == there && scroller.mode == .reading)
         #expect(scroller.isFarUp)
-        // Down to the end again: it follows.
         wheel(by: end - offset)
         #expect(scroller.mode == .following)
         layOut(extra: 900)
@@ -211,7 +198,6 @@ struct ThreadScrollerTests {
         #expect(scroller.mode == .following && offset == end)
     }
 
-    /// Without a goal the thread is as before, and says so.
     @Test func aJumpToNothingChangesNothing() async throws {
         struct Broken: Error {}
         let thread = thread()
@@ -225,7 +211,6 @@ struct ThreadScrollerTests {
         #expect(scroller.mode == .reading)
     }
 
-    /// The bot writes while a jump looks for its goal, and another one begins.
     @Test func afterAJumpToNothingTheThreadIsAtItsNewEnd() async throws {
         let thread = thread()
         await open(thread)
@@ -238,7 +223,6 @@ struct ThreadScrollerTests {
         #expect(scroller.mode == .following && offset == end)
     }
 
-    /// Who scrolls up while a jump looks for its goal stays there without one.
     @Test func aTurnOfTheWheelDuringASearchIsNotUndone() async throws {
         let thread = thread()
         await open(thread)
@@ -250,7 +234,6 @@ struct ThreadScrollerTests {
         #expect(scroller.mode == .reading && offset == there)
     }
 
-    /// The thread springs back after a pull beyond its end.
     @Test func aPullBeyondTheEndStillFollows() async throws {
         let thread = thread()
         await open(thread)
@@ -294,7 +277,6 @@ struct ThreadScrollerTests {
         #expect(offset == before && scroller.mode == .reading)
     }
 
-    /// A page that does not come is asked for once, not on each scrolled point.
     @Test func aFailedPageIsNotAskedForAgainAndAgain() async throws {
         let thread = thread()
         await open(thread)
@@ -307,7 +289,6 @@ struct ThreadScrollerTests {
         #expect(server.asked.count == 1)
         #expect(store.lastError == nil)
 
-        // Away and back near the top: one more try.
         wheel(by: 2_000)
         wheel(by: -2_000)
         try await until("the second try") { server.asked.count == 2 && scroller.olderError != nil }
@@ -318,7 +299,6 @@ struct ThreadScrollerTests {
         try await until("the page") { thread.firstSeq == 191 }
     }
 
-    /// One chat is left for another while its first page is on its way.
     @Test func aChatThatWasLeftDoesNotMoveTheNext() async throws {
         let slow = thread("slow"), next = thread(), scroller = scroller
         server.hold("slow")
@@ -334,7 +314,6 @@ struct ThreadScrollerTests {
         #expect(scroller.rows.contains { $0.contains(itemId: "t-300") })
     }
 
-    /// The thread as the app shows it, in a window far off the screen.
     @Test func theThreadOnScreenFollowsItsEnd() async throws {
         await store.refreshAll()
         let bot = try #require(store.bot("fern"))
@@ -353,7 +332,6 @@ struct ThreadScrollerTests {
         let thread = store.thread(for: bot)
         try await until("the thread") { thread.loaded && find(window.contentView) != nil }
         let shown = try #require(find(window.contentView))
-        /// What is below the last visible line.
         func missing() -> CGFloat {
             let clip = shown.contentView
             return clip.constrainBoundsRect(CGRect(origin: CGPoint(x: 0, y: 1e7), size: clip.bounds.size)).origin.y - clip.bounds.origin.y

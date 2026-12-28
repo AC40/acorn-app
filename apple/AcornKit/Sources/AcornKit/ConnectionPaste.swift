@@ -1,15 +1,6 @@
 import Foundation
 
-/// Turns what people copy from an MCP server's instructions into a
-/// connection: a URL, a command line, or a JSON config snippet.
-///
-/// Server docs give one of these forms:
-/// - `https://mcp.example.com/mcp`
-/// - `npx -y @acme/mcp-server --flag` (also with `KEY=value` in front)
-/// - `claude mcp add --transport http acme https://mcp.example.com/mcp`
-/// - `{"mcpServers": {"acme": {"command": "npx", "args": ["-y", "@acme/mcp"], "env": {"KEY": "…"}}}}`
 public enum ConnectionPaste {
-    /// The connection a pasted text describes, or nil when it is not one of the known forms.
     public static func parse(_ text: String) -> ConnectionInput? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
@@ -20,27 +11,20 @@ public enum ConnectionPaste {
         return fromCommand(tokens(text))
     }
 
-    // MARK: URL
-
     private static func httpURL(_ s: String) -> URL? {
         guard let u = URL(string: s), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http", u.host() != nil else { return nil }
         return u
     }
 
-    /// "Executor" for `https://mcp.executor.sh/mcp`: the name of the site, without `mcp.`, `api.` and the ending.
     public static func name(forURL url: URL) -> String {
         guard let host = url.host()?.lowercased() else { return String(localized: "Server") }
         if host == "localhost" || host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return String(localized: "Local server") }
         var labels = host.split(separator: ".").map(String.init)
         if labels.count > 1 { labels.removeLast() }
-        // Two-part endings such as co.uk.
         if labels.count > 1, ["co", "com", "org", "net", "ac"].contains(labels.last!), labels.count > 2 { labels.removeLast() }
         return title(labels.last ?? host)
     }
 
-    // MARK: Command line
-
-    /// Splits like a shell: spaces separate, quotes group, a backslash keeps the next character.
     public static func tokens(_ line: String) -> [String] {
         var out: [String] = []
         var current = ""
@@ -67,20 +51,17 @@ public enum ConnectionPaste {
     private static func fromCommand(_ tokens: [String]) -> ConnectionInput? {
         var tokens = tokens
         var env: [NameValue] = []
-        // KEY=value in front of the command.
         while let first = tokens.first, let eq = first.firstIndex(of: "="), isEnvName(String(first[..<eq])) {
             env.append(NameValue(name: String(first[..<eq]), value: String(first[first.index(after: eq)...])))
             tokens.removeFirst()
         }
         guard let first = tokens.first else { return nil }
-        // `claude mcp add …`, `codex mcp add …`, and the like.
         if tokens.count >= 4, tokens[1] == "mcp", tokens[2] == "add" { return fromMcpAdd(Array(tokens.dropFirst(3)), env: env) }
         let args = Array(tokens.dropFirst())
         guard isCommand(first, args: args) else { return nil }
         return ConnectionInput(name: name(forCommand: first, args: args), transport: .stdio, command: first, args: args, env: env.isEmpty ? nil : env)
     }
 
-    /// The arguments after `mcp add`: flags, a name, then a URL or `-- command…`.
     private static func fromMcpAdd(_ tokens: [String], env: [NameValue]) -> ConnectionInput? {
         var env = env
         var headers: [NameValue] = []
@@ -123,9 +104,6 @@ public enum ConnectionPaste {
 
     private static let runners: Set<String> = ["npx", "bunx", "pnpx", "uvx", "uv", "pipx", "docker", "podman", "node", "python", "python3", "deno", "pnpm", "yarn", "bun", "npm", "go", "cargo", "java", "dotnet", "php", "ruby"]
 
-    /// True for a command line, false for prose. A command starts with a
-    /// known runner or a path, is one word, or has an argument that looks
-    /// like a flag, a package or a file.
     private static func isCommand(_ first: String, args: [String]) -> Bool {
         guard !first.isEmpty, first.allSatisfy({ $0.isLetter || $0.isNumber || "._-/~@+".contains($0) }) else { return false }
         if first.contains("/") || runners.contains(first) { return true }
@@ -133,13 +111,11 @@ public enum ConnectionPaste {
         return args.isEmpty || args.contains { $0.hasPrefix("-") || $0.contains("/") || $0.contains("@") || $0.contains(".") && !$0.hasSuffix(".") }
     }
 
-    /// "Playwright" for `npx -y @playwright/mcp@latest`, "Fetch" for `uvx mcp-server-fetch`.
     public static func name(forCommand command: String, args: [String]) -> String {
         let skip: Set<String> = ["run", "exec", "dlx", "tool", "x", "-y", "--yes", "-i", "--rm", "-q"]
         let base = (command as NSString).lastPathComponent
         var subject = base
         if runners.contains(base), let pkg = args.first(where: { !$0.hasPrefix("-") && !skip.contains($0) }) { subject = pkg }
-        // @scope/name@version → scope and name without the version.
         var scope = ""
         if subject.hasPrefix("@"), let slash = subject.firstIndex(of: "/") {
             scope = String(subject[subject.index(after: subject.startIndex)..<slash])
@@ -154,10 +130,7 @@ public enum ConnectionPaste {
         return words.map(title).joined(separator: " ")
     }
 
-    // MARK: JSON
-
     private static func fromJSON(_ text: String) -> ConnectionInput? {
-        // A fragment such as `"acme": { … }` is common in docs: wrap it.
         let candidates = [text, "{" + text.trimmingCharacters(in: CharacterSet(charactersIn: ", \n\t")) + "}"]
         for candidate in candidates {
             guard let object = try? JSONSerialization.jsonObject(with: Data(candidate.utf8)) as? [String: Any] else { continue }
@@ -184,7 +157,6 @@ public enum ConnectionPaste {
             let env = pairs(object["env"] ?? object["environment"])
             return ConnectionInput(name: name.map(title) ?? self.name(forCommand: first, args: args), transport: .stdio, command: first, args: args, env: env.isEmpty ? nil : env)
         }
-        // {"acme": {…}}: the first entry that is a server.
         for key in object.keys.sorted() {
             if let inner = object[key] as? [String: Any], let found = server(in: inner, name: key) { return found }
         }

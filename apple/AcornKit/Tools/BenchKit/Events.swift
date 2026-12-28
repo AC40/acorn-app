@@ -10,7 +10,6 @@ extension ItemPage {
     }
 }
 
-/// Events built the way the event stream decodes them.
 public nonisolated enum Ev {
     public static func decode<T: Decodable>(_ v: some Encodable, as: T.Type) -> T {
         try! AcornJSON.decoder.decode(T.self, from: AcornJSON.encoder.encode(v))

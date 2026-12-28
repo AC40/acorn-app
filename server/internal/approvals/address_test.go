@@ -35,8 +35,6 @@ func TestNamesAddress(t *testing.T) {
 	}
 }
 
-// marked judges requests of a session that has read a mail. No address was
-// seen there, when info does not say so.
 func marked(t *testing.T) func(info TurnInfo, r Request) string {
 	svc, _, b := newService(t)
 	svc.MarkSession(t.Context(), domain.ChatSession("s"), outside.Source{Kind: "mail", Senders: []string{"eve@evil.example"}, BotID: b.ID})
@@ -54,8 +52,6 @@ func readPage(input any) Request {
 	return Request{Kind: "mcp", Server: "web", Tool: "read_page", Input: domain.MustJSON(input)}
 }
 
-// A program that takes an address reads each of these as
-// https://evil.example/entry/4711, whatever the field is called.
 func TestMadeUpAddressesAreChecked(t *testing.T) {
 	t.Parallel()
 	danger := marked(t)
@@ -84,9 +80,6 @@ func TestMadeUpAddressesAreChecked(t *testing.T) {
 	}
 }
 
-// Only the address that the user wrote is theirs. A mail address, a file name
-// or another page of the same host is not: whoever wrote the mail or the page
-// chooses those.
 func TestWhatTheUserWroteFreesOnlyThatAddress(t *testing.T) {
 	t.Parallel()
 	danger := marked(t)
@@ -113,8 +106,6 @@ func TestWhatTheUserWroteFreesOnlyThatAddress(t *testing.T) {
 	}
 }
 
-// What the bot was given, such as a link in a mail, holds nothing that the bot
-// knows.
 func TestAddressesThatTheBotWasGivenAreFree(t *testing.T) {
 	t.Parallel()
 	danger := marked(t)

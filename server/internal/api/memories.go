@@ -102,7 +102,6 @@ func (s *Server) memoryReach(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// recentMemories is "what was learned lately".
 func (s *Server) recentMemories(w http.ResponseWriter, r *http.Request) error {
 	days, err := queryInt(r, "days", 7, 1)
 	if err != nil {
@@ -127,7 +126,6 @@ func (s *Server) recentMemories(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// searchMemories looks in the memories of all bots.
 func (s *Server) searchMemories(w http.ResponseWriter, r *http.Request) error {
 	limit, err := foundLimit(r)
 	if err != nil {
@@ -145,7 +143,6 @@ func (s *Server) searchMemories(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// forgetEverywhere is the user's own "forget this", without a turn of the bot.
 func (s *Server) forgetEverywhere(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	b, err := s.Store.Bot(ctx, r.PathValue("id"))
@@ -169,7 +166,7 @@ func (s *Server) forgetEverywhere(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	res := s.Files.ScrubHome(b.Handle, in.Sure, got.Clean)
-	s.Engine.EndSessions(context.WithoutCancel(ctx), b.ID, func() { s.Files.ScrubSessions(b.Handle, got.Clean) })
+	s.Engine.EndSessions(context.WithoutCancel(ctx), b.ID, func() { s.Files.ScrubEndedSessions(b.Handle, got.Clean) })
 	s.Bus.Publish(events.TypeDeletedChanged, struct{}{})
 	httpx.Write(w, 200, map[string]any{"memories": domain.NonNil(got.Notes), "work": got.Work, "messages": got.Messages,
 		"files": domain.NonNil(res.Changed), "filesLeft": domain.NonNil(res.Left), "otherBots": domain.NonNil(got.Others)})

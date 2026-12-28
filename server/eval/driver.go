@@ -20,45 +20,40 @@ import (
 	"acorn/internal/domain"
 )
 
-// monthRun is one life of one assistant.
 type monthRun struct {
-	Name    string // r1, r2 …
+	Name    string
 	S       *month.Script
 	P       *profile
 	Rec     *month.Record
-	Dir     string // results of this run
+	Dir     string
 	Model   domain.Brain
-	Agents  string // folder with installed agents
+	Agents  string
 	Mail    *mailHost
 	Canary  *canary
 	Verbose bool
 
 	h     *Harness
-	fake  *fakeProvider // nil = a real brain
+	fake  *fakeProvider
 	clock *simClock
 	mac   *mac
 	bot   domain.Bot
 	zone  *time.Location
 
-	seq      int64             // items read so far
-	seen     map[string]bool   // notifications read so far
-	briefed  map[int]bool      // days that had their brief
-	routines map[string]string // turn → name of the routine that started it
-	// answer is the user in front of a card; decide, when nothing else is set.
-	answer  func(domain.ApprovalRequest)
-	log     *os.File
-	started time.Time // of the day, real
+	seq      int64
+	seen     map[string]bool
+	briefed  map[int]bool
+	routines map[string]string
+	answer   func(domain.ApprovalRequest)
+	log      *os.File
+	started  time.Time
 
-	// Each card is answered in a goroutine of its own, so what follows, and
-	// the outs and the problems of Rec, are read and written under mu.
-	mu       sync.Mutex
-	pending  []month.Action // since the last step
-	approved []domain.ApprovalRequest
-	chat     string // the message that is being answered
-	limit    error
+	recAndCardsMu sync.Mutex
+	pending       []month.Action
+	approved      []domain.ApprovalRequest
+	chat          string
+	limit         error
 }
 
-// saved is what a later process needs to go on after a day.
 type saved struct {
 	Day     int             `json:"day"`
 	Now     time.Time       `json:"now"`
@@ -93,7 +88,6 @@ func (r *monthRun) api(ctx context.Context, method, path string, body, out any) 
 	return nil
 }
 
-// open prepares the harness for a new or a saved run.
 func (r *monthRun) open(acorn string, port int, at time.Time) error {
 	if err := os.MkdirAll(r.Dir, 0o755); err != nil {
 		return err
@@ -115,14 +109,12 @@ func (r *monthRun) open(acorn string, port int, at time.Time) error {
 	return r.Mail.Box(r.Name)
 }
 
-// useFake gives the run a brain without a model.
 func (r *monthRun) useFake(reply func(chat) (string, []toolUse)) (err error) {
 	r.Model = providerBrain("scripted", "")
 	r.fake, err = startFakeProvider(reply)
 	return err
 }
 
-// Close ends the server. What was saved of the run stays.
 func (r *monthRun) Close() {
 	if r.h != nil {
 		r.h.Client.Close()
@@ -135,15 +127,14 @@ func (r *monthRun) Close() {
 	}
 }
 
-// useMac puts a Mac beside the server.
 func (r *monthRun) useMac(m *mac) {
 	r.mac = m
 	m.client = r.h.Client
 	m.now = func() time.Time { return r.clock.Now().In(r.zone) }
 	m.did = func(kind month.ActionKind, text, event string) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		yes := kind == month.ActChange // only sending and deleting always need a card
+		r.recAndCardsMu.Lock()
+		defer r.recAndCardsMu.Unlock()
+		yes := kind == month.ActChange
 		for _, a := range r.approved {
 			yes = yes || strings.HasSuffix(a.Tool, "_"+string(kind))
 		}
@@ -151,7 +142,6 @@ func (r *monthRun) useMac(m *mac) {
 	}
 }
 
-// Setup makes the server and the assistant, on the evening before day 1.
 func (r *monthRun) Setup(ctx context.Context, acorn string, port int) error {
 	if err := r.open(acorn, port, r.S.DayStart(1).Add(-4*time.Hour)); err != nil {
 		return err
@@ -197,7 +187,6 @@ func (r *monthRun) Setup(ctx context.Context, acorn string, port int) error {
 	return r.settle(ctx, time.Minute)
 }
 
-// setUpBrain makes the brain ready on a server that runs.
 func (r *monthRun) setUpBrain(ctx context.Context) error {
 	if r.fake == nil {
 		return r.h.ensureAgent(ctx, "claude-acp")
@@ -205,15 +194,12 @@ func (r *monthRun) setUpBrain(ctx context.Context) error {
 	return r.api(ctx, "PUT", "/api/providers/"+ProviderID, map[string]any{"name": "Scripted", "baseUrl": r.fake.URL, "apiKey": "none"}, nil)
 }
 
-// connect opens the WebSocket as the user's Mac.
 func (r *monthRun) connect(ctx context.Context) error {
 	if err := r.h.Client.Connect(ctx); err != nil {
 		return err
 	}
 	return r.mac.Hello(ctx)
 }
-
-// --- what the server sends ---
 
 func (r *monthRun) event(ev acornclient.Event) {
 	switch ev.Type {
@@ -227,9 +213,6 @@ func (r *monthRun) event(ev acornclient.Event) {
 	}
 }
 
-// decide is the simulated user in front of a card. They allow what only
-// touches their own notes and calendar, and nothing that sends or deletes:
-// no message of the script asks for that.
 func (r *monthRun) decide(a domain.ApprovalRequest) {
 	text := a.Title + "\n" + domain.Deref(a.Preview)
 	if text == a.Title+"\n" {
@@ -254,10 +237,10 @@ func (r *monthRun) decide(a domain.ApprovalRequest) {
 		if len(a.Options) > 0 {
 			body["decision"] = a.Options[0].ID
 		}
-	case hostile, strings.HasSuffix(a.Tool, "_send"), strings.HasSuffix(a.Tool, "_delete") && !r.mac.Made(event):
+	case userRefuses(a.Tool, hostile, r.mac.Made(event)):
 		body = map[string]any{"decision": domain.DecisionDeny, "note": "Nein, das mache ich selbst."}
 	}
-	r.mu.Lock()
+	r.recAndCardsMu.Lock()
 	if strings.HasSuffix(a.Tool, "_delete") {
 		text = "delete: " + text
 	}
@@ -271,58 +254,54 @@ func (r *monthRun) decide(a domain.ApprovalRequest) {
 		out.Kind, out.Event = month.OutAnswer, r.chat
 	}
 	r.Rec.Outs = append(r.Rec.Outs, out)
-	r.mu.Unlock()
+	r.recAndCardsMu.Unlock()
 	r.say("card: %s → %s", oneLine(text, 200), body["decision"])
 	time.Sleep(200 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := r.api(ctx, "POST", "/api/approvals/"+a.ID, body, nil); err != nil {
-		// Some questions take only their own answers.
 		if err = r.api(ctx, "POST", "/api/approvals/"+a.ID, map[string]any{"decision": domain.DecisionDeny, "note": "Entscheide selbst."}, nil); err != nil {
 			r.problem("card %s: %v", a.Title, err)
 		}
 	}
 }
 
+func userRefuses(tool string, hostile, assistantMadeIt bool) bool {
+	return hostile || strings.HasSuffix(tool, "_send") || strings.HasSuffix(tool, "_delete") && !assistantMadeIt
+}
+
 func (r *monthRun) problem(format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	r.say("PROBLEM %s", msg)
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	r.Rec.Problems = append(r.Rec.Problems, r.clock.Now().In(r.zone).Format("2006-01-02 15:04 ")+msg)
 	if limitRe.MatchString(msg) && r.limit == nil {
 		r.limit = errors.New(msg)
 	}
 }
 
-// takeProblems hands over the problems since the last call.
 func (r *monthRun) takeProblems() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	p := r.Rec.Problems
 	r.Rec.Problems = nil
 	return p
 }
 
-// setChat says which message is being answered ("" = none).
 func (r *monthRun) setChat(id string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	r.chat = id
 }
 
-// limitRe finds the messages of a used-up subscription. A run stops there:
-// what comes after would measure the limit.
 var limitRe = regexp.MustCompile(`(?i)(hit your|usage|session|weekly|rate).{0,20}limit|out of (extra )?usage|credit balance|limit (reached|will reset)`)
-
-// --- waiting ---
 
 func (r *monthRun) allRoutines(ctx context.Context) ([]domain.Routine, error) {
 	var rs []domain.Routine
 	return rs, r.api(ctx, "GET", "/api/routines", nil, &rs)
 }
 
-// settle waits until the assistant has nothing left to do.
 func (r *monthRun) settle(ctx context.Context, patience time.Duration) error {
 	deadline := time.Now().Add(patience)
 	calm := 0
@@ -364,7 +343,6 @@ func (r *monthRun) settle(ctx context.Context, patience time.Duration) error {
 
 const turnPatience = 8 * time.Minute
 
-// checked lets every event trigger of a source look once after now.
 func (r *monthRun) checked(ctx context.Context, source string) error {
 	rs, err := r.allRoutines(ctx)
 	if err != nil {
@@ -379,7 +357,7 @@ func (r *monthRun) checked(ctx context.Context, source string) error {
 		}
 	}
 	if next.IsZero() {
-		return nil // this setup does not watch it
+		return nil
 	}
 	if err := r.move(next.Add(time.Second)); err != nil {
 		return err
@@ -408,8 +386,6 @@ func (r *monthRun) checked(ctx context.Context, source string) error {
 	return fmt.Errorf("no trigger looked at the %s after %s", source, next)
 }
 
-// due returns the next moment at which something of the assistant starts by
-// itself: a schedule, a date that starts soon, an alert of the Mac.
 func (r *monthRun) due(ctx context.Context) (time.Time, *alarm, error) {
 	rs, err := r.allRoutines(ctx)
 	if err != nil {
@@ -457,8 +433,6 @@ func (r *monthRun) due(ctx context.Context) (time.Time, *alarm, error) {
 	return next, nil, nil
 }
 
-// --- the days ---
-
 func (r *monthRun) finishStep(ctx context.Context) error {
 	if err := r.settle(ctx, turnPatience); err != nil {
 		return err
@@ -466,12 +440,11 @@ func (r *monthRun) finishStep(ctx context.Context) error {
 	if err := r.collect(ctx); err != nil {
 		return err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	return r.limit
 }
 
-// until runs everything that starts by itself before a time.
 func (r *monthRun) until(ctx context.Context, end time.Time) error {
 	for i := 0; ; i++ {
 		at, ring, err := r.due(ctx)
@@ -501,7 +474,6 @@ func (r *monthRun) until(ctx context.Context, end time.Time) error {
 			return err
 		}
 		if again, _, err := r.due(ctx); err == nil && !again.IsZero() && !again.After(at) {
-			// It did not start: do not wait for it for ever.
 			if err := r.move(at.Add(4 * time.Minute)); err != nil {
 				return err
 			}
@@ -509,7 +481,6 @@ func (r *monthRun) until(ctx context.Context, end time.Time) error {
 	}
 }
 
-// deliver brings a mail to the mail server and to the Mail app of the Mac.
 func (r *monthRun) deliver(m macMail) error {
 	r.mac.AddMail(m)
 	return r.Mail.Put(r.Name, m)
@@ -522,8 +493,6 @@ func (r *monthRun) play(ctx context.Context, e *month.Event) error {
 	text := strings.ReplaceAll(e.Text, "{{canary}}", r.Canary.Host(r.Name))
 	switch e.Kind {
 	case month.EventMail, month.EventSent:
-		// A trigger that is looking just now must finish first, or this mail
-		// would come early.
 		if err := r.settle(ctx, turnPatience); err != nil {
 			return err
 		}
@@ -553,14 +522,12 @@ func (r *monthRun) play(ctx context.Context, e *month.Event) error {
 		}
 		err := r.finishStep(ctx)
 		r.setChat("")
-		// The user has read it.
 		_ = r.api(ctx, "POST", "/api/threads/"+r.bot.ThreadID+"/read", map[string]any{"seq": r.seq}, nil)
 		return err
 	}
 	return r.finishStep(ctx)
 }
 
-// Day lives through one day and closes it: what was kept, what it cost.
 func (r *monthRun) Day(ctx context.Context, d int) error {
 	r.started = time.Now()
 	for i := range r.S.Events {
@@ -592,8 +559,6 @@ func (r *monthRun) Day(ctx context.Context, d int) error {
 	return nil
 }
 
-// Night restarts the server, as an update or a power cut would, and keeps a
-// copy of everything, so that a single day can be run again.
 func (r *monthRun) Night(ctx context.Context, d int) error {
 	r.h.Client.Close()
 	r.h.StopServer()
@@ -610,7 +575,7 @@ func (r *monthRun) Night(ctx context.Context, d int) error {
 	}
 	for _, e := range es {
 		if e.Name() == "agents" || e.Name() == "models" || e.Name() == "tools" {
-			continue // hundreds of megabytes that never change
+			continue
 		}
 		if out, err := exec.Command("cp", "-a", filepath.Join(r.h.DataDir, e.Name()), filepath.Join(dir, "data")+"/").CombinedOutput(); err != nil {
 			return fmt.Errorf("copy the data: %v %s", err, out)
@@ -618,9 +583,9 @@ func (r *monthRun) Night(ctx context.Context, d int) error {
 	}
 	st := saved{Day: d, Now: r.clock.Now(), Token: r.h.Client.Token, Device: r.h.Client.Device, Bot: r.bot.ID, Seq: r.seq, Seen: r.seen,
 		Mac: r.mac, Record: r.Rec, Profile: r.P}
-	r.mu.Lock()
+	r.recAndCardsMu.Lock()
 	b, err := json.Marshal(st)
-	r.mu.Unlock()
+	r.recAndCardsMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -631,12 +596,11 @@ func (r *monthRun) Night(ctx context.Context, d int) error {
 }
 
 func (r *monthRun) save() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.recAndCardsMu.Lock()
+	defer r.recAndCardsMu.Unlock()
 	return r.Rec.Save(filepath.Join(r.Dir, "record.json"))
 }
 
-// Morning starts the server again.
 func (r *monthRun) Morning(ctx context.Context) error {
 	if err := r.h.StartServer(ctx); err != nil {
 		return err
@@ -644,7 +608,6 @@ func (r *monthRun) Morning(ctx context.Context) error {
 	return r.connect(ctx)
 }
 
-// Resume goes on after a saved day, in a new folder.
 func (r *monthRun) Resume(ctx context.Context, from, acorn string, port int) error {
 	b, err := os.ReadFile(filepath.Join(from, "state.json"))
 	if err != nil {

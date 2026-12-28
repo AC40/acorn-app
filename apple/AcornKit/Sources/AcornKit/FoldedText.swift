@@ -1,21 +1,14 @@
 import Foundation
 
-/// The start of a very long message, for a folded view of it.
 public enum FoldedText {
     public struct Limit: Sendable {
         public var characters: Int
         public var lines: Int
-        /// What a person pasted or another bot sent.
         public static let message = Limit(characters: 1600, lines: 24)
-        /// An answer is there to be read: only reports are folded.
         public static let answer = Limit(characters: 9000, lines: 200)
     }
 
-    /// The part to show, or nil when the text is not long enough to fold. Cut
-    /// at the end of a line, between blocks when one ends near, and never
-    /// inside a code block.
     public static func head(_ text: String, _ limit: Limit) -> String? {
-        // Worth a button only when a good part is hidden.
         guard text.utf8.count > limit.characters / 2 || text.contains("\n") else { return nil }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         guard text.count > limit.characters * 5 / 4 || lines.count > limit.lines * 5 / 4 else { return nil }
@@ -33,7 +26,6 @@ public enum FoldedText {
                 blankOutside = kept
             }
         }
-        // One endless line: cut inside it, between words.
         guard kept > 0 else {
             let cut = lines[0].prefix(limit.characters)
             return String(cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut) + "…"

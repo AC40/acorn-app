@@ -10,11 +10,8 @@ import (
 	"acorn/internal/tools"
 )
 
-// changesFunc says what a call would change, before and after.
 type changesFunc func(ctx context.Context, call tools.Call) []domain.ApprovalChange
 
-// gated adds an approval check in front of a tool. preview and changes say
-// what the card shows; both can be nil.
 func (p *Provider) gated(t tools.Tool, preview func(json.RawMessage) string, changes changesFunc) tools.Tool {
 	inner := t.Handler
 	t.InputSchema = withReason(t.InputSchema)
@@ -38,8 +35,6 @@ func (p *Provider) gated(t tools.Tool, preview func(json.RawMessage) string, cha
 	return t
 }
 
-// denied is what the bot reads after a card that asked for more than a yes:
-// said, or expired when nobody answered, and what the user wrote with it.
 func denied(d approvals.Decision, said, expired string) string {
 	if d.Outcome == approvals.OutcomeExpired {
 		said = expired
@@ -50,7 +45,6 @@ func denied(d approvals.Decision, said, expired string) string {
 	return said
 }
 
-// allowOrDeny are the buttons of a card that no rule can answer.
 var allowOrDeny = []domain.ApprovalOption{
 	{ID: domain.DecisionAllowOnce, Name: "Allow", Kind: domain.DecisionAllowOnce},
 	{ID: domain.DecisionDeny, Name: "Deny", Kind: domain.DecisionDeny},
@@ -81,8 +75,6 @@ func argString(key string) func(json.RawMessage) string {
 	}
 }
 
-// withReason adds the optional argument "reason" to a tool that asks for
-// approval. It is taken out again before the tool sees the arguments.
 func withReason(schema json.RawMessage) json.RawMessage {
 	var s map[string]any
 	if json.Unmarshal(schema, &s) != nil {

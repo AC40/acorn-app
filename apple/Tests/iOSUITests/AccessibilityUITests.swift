@@ -1,9 +1,6 @@
 import UIKit
 import XCTest
 
-/// Holds the main screens of the iPhone to `AccessibilityRules`, with 44
-/// points for each control, and asks the system's own audit. The app runs its
-/// demo, so no server is needed. Command: see "Accessibility" in apple/README.md.
 @MainActor
 final class AccessibilityUITests: XCTestCase {
     private func demo(_ arguments: [String] = [], welcome: (XCUIApplication) throws -> Void = { _ in }) throws -> XCUIApplication {
@@ -22,7 +19,6 @@ final class AccessibilityUITests: XCTestCase {
         return app
     }
 
-    /// Every main screen, one after the other.
     private func visit(_ app: XCUIApplication, _ look: (String) throws -> Void) throws {
         try look("bots")
         app.buttons["bot.pip"].tap()
@@ -31,7 +27,6 @@ final class AccessibilityUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         for tab in ["Inbox", "Library", "Settings"] {
             let button = app.tabBars.buttons[tab]
-            // The bar folds when a long page scrolls down.
             for _ in 0..<6 where !button.exists { app.swipeDown() }
             XCTAssertTrue(button.waitForExistence(timeout: 10), tab)
             button.tap()
@@ -39,8 +34,6 @@ final class AccessibilityUITests: XCTestCase {
             guard tab == "Library" else { continue }
             for page in ["routines", "files", "skills"] {
                 let row = app.buttons["library.\(page)"]
-                // With the largest text the list is longer than the screen,
-                // and only rows on the screen exist.
                 _ = row.waitForExistence(timeout: 2)
                 for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp() }
                 guard row.exists else { XCTFail("No row for \(page)"); continue }
@@ -63,14 +56,12 @@ final class AccessibilityUITests: XCTestCase {
         func walk(_ e: any XCUIElementSnapshot, parent: Int, system: Bool) {
             groups += 1
             let id = groups
-            // The keyboard and what lies outside the screen are not ours to judge.
             if e.elementType == .keyboard { return }
             if e.frame.isEmpty || screen.intersects(e.frame) {
                 if let role = controls[e.elementType] {
                     out.append(SpokenElement(role: role, label: e.label.isEmpty ? e.placeholderValue ?? "" : e.label, value: e.value.map { "\($0)" } ?? "",
                                              frame: e.frame, isControl: true, isEnabled: e.isEnabled,
                                              isSystems: system || own.contains(e.elementType), parent: parent))
-                    // What lies in a button belongs to it.
                     if e.elementType == .button || e.elementType == .switch { return }
                 } else if e.elementType == .image || e.elementType == .staticText {
                     out.append(SpokenElement(role: e.elementType == .image ? "image" : "text", label: e.label, frame: e.frame, isControl: false, parent: parent))
@@ -84,7 +75,6 @@ final class AccessibilityUITests: XCTestCase {
     }
 
     private func check(_ app: XCUIApplication, _ screen: String, touch: CGFloat?, width: CGFloat?) throws {
-        // The last animation of a page ends.
         Thread.sleep(forTimeInterval: 0.8)
         for f in AccessibilityRules.faults(in: try elements(of: app), touch: touch, width: width, isSymbol: { UIImage(systemName: $0) != nil }) {
             XCTFail("\(screen): \(f)")
@@ -95,7 +85,6 @@ final class AccessibilityUITests: XCTestCase {
         let app = try demo { try check($0, "welcome", touch: 44, width: nil) }
         try visit(app) { screen in
             try check(app, screen, touch: 44, width: nil)
-            // Contrast is not asked here: `ThemeContrastTests` calculates it for every look.
             try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait]) { issue in
                 XCTFail("\(screen): \(issue.compactDescription) \(issue.element?.debugDescription.prefix(200) ?? "")")
                 return true
@@ -103,7 +92,6 @@ final class AccessibilityUITests: XCTestCase {
         }
     }
 
-    /// The area that `fingerSized`, `fingerMenu` and `typesWhenTapped` promise is really there.
     func testTapsBesideTheDrawingCount() throws {
         var app = try demo()
         app.buttons["bot.pip"].tap()
@@ -111,7 +99,6 @@ final class AccessibilityUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 8)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A tap below the line should start typing")
-        // A button: 6 points above the box that is drawn. The frame has the 44.
         let brain = app.buttons["composer.brain"]
         brain.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(brain.waitForNonExistence(timeout: 5) || !brain.isHittable, "A tap above the chip should open the brains")
@@ -122,7 +109,6 @@ final class AccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 10))
         app.tabBars.buttons["Library"].tap()
         app.buttons["library.files"].tap()
-        // A menu: anywhere in its row, not only on the words at the left.
         let place = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Files of '")).firstMatch
         XCTAssertTrue(place.waitForExistence(timeout: 10))
         place.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()

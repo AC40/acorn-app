@@ -37,7 +37,7 @@ async def hear(http, key, name, voice, lines):
             for i in range(0, len(pcm), RATE // 20):
                 part = pcm[i:i + RATE // 20]
                 s.push_frame(rtc.AudioFrame(part.tobytes(), RATE, 1, len(part)))
-                await asyncio.sleep(0.02)  # 2.5 times as fast as speech
+                await asyncio.sleep(0.02)
         for line in lines:
             text = line.format(n=name)
             await push(np.concatenate([np.zeros(RATE // 3, np.int16), lab.speech("", text, voice), np.zeros(RATE // 2, np.int16)]))

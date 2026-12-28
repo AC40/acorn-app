@@ -1,14 +1,10 @@
-// Draws in the hidden web view of Drawings.swift. Each function returns
-// { w, h, d, png } (points, base64) or { error }, the words for the reader.
 
-// Read by the MathJax script when it loads after this one.
 window.MathJax = { startup: { typeset: false }, svg: { fontCache: 'none' },
   options: { enableMenu: false, enableAssistiveMml: false },
   loader: { load: [] },
   tex: { packages: ['base','ams','newcommand','boldsymbol','braket','cancel','cases','color','mathtools','mhchem','noerrors','noundefined','physics','textmacros','unicode','upgreek','bbox','centernot','gensymb','textcomp'],
          maxMacros: 1000, maxBuffer: 20480 } };
 
-// SVG to PNG, inside the web view.
 window.acornPNG = async function(svg, w, h, scale) {
   const img = new Image();
   img.width = w * scale; img.height = h * scale;

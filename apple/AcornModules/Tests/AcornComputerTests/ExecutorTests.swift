@@ -1,11 +1,9 @@
-#if os(macOS) // AcornComputer is macOS-only; on iOS it is an empty shell.
+#if os(macOS)
 import AppKit
 import Foundation
 import Testing
 @testable import AcornComputer
 
-/// These tests never move the mouse, press keys, open apps or show windows.
-/// Input actions are only tested without the permission for them.
 @Suite("Computer executor on this Mac", .serialized)
 @MainActor
 struct ExecutorTests {
@@ -15,7 +13,7 @@ struct ExecutorTests {
 
     init() throws {
         safety = ComputerSafety(isEnabled: true)
-        safety.showsIndicator = false // never put a window on the user's screen in tests
+        safety.showsIndicator = false
         executor = ComputerExecutor(safety: safety)
         temp = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-computer-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)

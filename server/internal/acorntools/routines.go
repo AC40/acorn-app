@@ -26,7 +26,6 @@ type routineCreateArgs struct {
 	optionArgs
 }
 
-// routineView is a routine as a bot reads it.
 type routineView struct {
 	ID         string                 `json:"id"`
 	Name       string                 `json:"name"`
@@ -44,7 +43,6 @@ type routineView struct {
 	Progress   domain.RoutineProgress `json:"progress"`
 }
 
-// triggerView has the fields that belong to the type of the trigger.
 type triggerView struct {
 	ID           string              `json:"id"`
 	Type         domain.TriggerType  `json:"type"`
@@ -87,7 +85,6 @@ func viewRoutine(r domain.Routine) routineView {
 	return v
 }
 
-// triggerArg is a trigger as a bot writes it.
 type triggerArg struct {
 	ID       string             `json:"id"`
 	Type     domain.TriggerType `json:"type"`
@@ -111,8 +108,6 @@ type watchArg struct {
 	PostNoChanges bool            `json:"postNoChanges"`
 }
 
-// resolveTriggers turns the arguments into triggers for bot (the routine's
-// bot) and checks that the bot may use each source.
 func (p *Provider) resolveTriggers(ctx context.Context, bot domain.Bot, args []triggerArg, loc *time.Location) ([]domain.Trigger, error) {
 	out := make([]domain.Trigger, 0, len(args))
 	for i, a := range args {
@@ -168,7 +163,6 @@ func (p *Provider) resolveTriggers(ctx context.Context, bot domain.Bot, args []t
 	return out, nil
 }
 
-// findConnection finds one of the bot's connections by id or name.
 func (p *Provider) findConnection(ctx context.Context, bot domain.Bot, ref string) (domain.Connection, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -186,8 +180,6 @@ func (p *Provider) findConnection(ctx context.Context, bot domain.Bot, ref strin
 	return domain.Connection{}, fmt.Errorf("@%s has no connection %q", bot.Handle, ref)
 }
 
-// askForCommands asks the user, every time and without rules, before a
-// routine gets a watch that runs a new shell command unattended.
 func (p *Provider) askForCommands(ctx context.Context, call tools.Call, routineName string, old, ts []domain.Trigger) error {
 	known := map[string]bool{}
 	for _, t := range old {
@@ -220,9 +212,6 @@ func (p *Provider) askForCommands(ctx context.Context, call tools.Call, routineN
 	return nil
 }
 
-// scheduleArg is a schedule as a bot writes it: like domain.Schedule, but
-// the time zone may be left out (the user's zone is meant) and "at" may be
-// a local time without an offset.
 type scheduleArg struct {
 	Type         string `json:"type"`
 	Cron         string `json:"cron"`
@@ -233,7 +222,6 @@ type scheduleArg struct {
 
 var localTimeLayouts = []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04"}
 
-// resolve turns the argument into a schedule. userLoc is the user's zone.
 func (a scheduleArg) resolve(userLoc *time.Location) (domain.Schedule, error) {
 	s := domain.Schedule{Type: a.Type, Cron: strings.TrimSpace(a.Cron), Timezone: strings.TrimSpace(a.Timezone), EverySeconds: a.EverySeconds}
 	loc := userLoc
@@ -274,7 +262,6 @@ func (a scheduleArg) resolve(userLoc *time.Location) (domain.Schedule, error) {
 	return s, nil
 }
 
-// triggerNotes adds what the bot should know about webhooks and watches.
 func triggerNotes(r domain.Routine) string {
 	var b strings.Builder
 	for _, t := range r.Triggers {
@@ -292,7 +279,6 @@ func triggerNotes(r domain.Routine) string {
 	return b.String()
 }
 
-// nextRunText says when a routine runs next, in the user's time.
 func nextRunText(r domain.Routine, loc *time.Location) string {
 	if r.NextRunAt == nil {
 		for _, t := range r.Triggers {
@@ -382,7 +368,6 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		}
 		return r, nil
 	}
-	// changeable: the routines of the chief of staff follow its settings.
 	changeable := func(ctx context.Context, botID, id string) (domain.Routine, error) {
 		r, err := ownRoutine(ctx, botID, id)
 		if err == nil && r.CreatedBy == domain.CreatedByChief {
@@ -426,7 +411,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 				if err != nil {
 					return tools.Result{}, err
 				}
-				p.routineWritten(ctx, call, r.ID)
+				p.passOutsideMarksToRoutine(ctx, call, r.ID)
 				return tools.Text(fmt.Sprintf("Created routine %s (%s). %s Notify: %s.%s", r.ID, r.HumanSchedule, nextRunText(r, loc), r.Notify, triggerNotes(r))), nil
 			}),
 		}, argString("name"), p.newRoutine),
@@ -506,7 +491,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 					return tools.Result{}, err
 				}
 				if a.Name != nil || a.Prompt != nil {
-					p.routineWritten(ctx, call, r.ID)
+					p.passOutsideMarksToRoutine(ctx, call, r.ID)
 				}
 				return tools.Text(fmt.Sprintf("Updated routine %s (%s). %s Notify: %s.%s", r.ID, r.HumanSchedule, nextRunText(r, loc), r.Notify, triggerNotes(r))), nil
 			}),
@@ -545,8 +530,6 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 	}
 }
 
-// startsOf turns a schedule and a list of triggers into the triggers of a
-// new routine; it needs at least one.
 func (p *Provider) startsOf(ctx context.Context, bot domain.Bot, schedule *scheduleArg, more []triggerArg, loc *time.Location) ([]domain.Trigger, error) {
 	var ts []domain.Trigger
 	if schedule != nil {
@@ -566,13 +549,10 @@ func (p *Provider) startsOf(ctx context.Context, bot domain.Bot, schedule *sched
 	return ts, nil
 }
 
-// routineWritten notes which session wrote the prompt of a routine.
-func (p *Provider) routineWritten(ctx context.Context, call tools.Call, routineID string) {
+func (p *Provider) passOutsideMarksToRoutine(ctx context.Context, call tools.Call, routineID string) {
 	p.Approvals.PassMarks(ctx, p.Engine.PlaceOfCall(ctx, call).Session, domain.PromptSession(routineID), call.BotID)
 }
 
-// withSchedule gives the first schedule trigger of a list this schedule, or
-// adds one.
 func withSchedule(list []domain.Trigger, sched domain.Schedule) []domain.Trigger {
 	list = slices.Clone(list)
 	for i := range list {

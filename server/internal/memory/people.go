@@ -10,11 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// People are asked for by what they are to the user ("my niece", "Jule's
-// grandpa"), and a note can say it with another word, in the other language,
-// or in two steps: "sister Anne, her daughter Ida".
-
-// kin are words for the same relation.
 var kin = map[string][]string{
 	"mother":      {"mother", "mum", "mom", "mama", "mutter", "mutti"},
 	"father":      {"father", "dad", "papa", "vater"},
@@ -43,7 +38,6 @@ var kin = map[string][]string{
 	"boss":        {"boss", "chef", "chefin"},
 }
 
-// steps say through whom a relation goes.
 var steps = map[string][]string{
 	"grandma":     {"mother", "motherinlaw"},
 	"grandpa":     {"father", "fatherinlaw"},
@@ -59,8 +53,6 @@ var steps = map[string][]string{
 	"broinlaw":    {"brother", "sister", "husband"},
 }
 
-// relations returns other words for the relations in a query, and the words
-// of the steps they go through.
 func relations(query string) (same, through []string) {
 	words := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && r != '-' })
 	add := func(to *[]string, keys ...string) {
@@ -81,9 +73,6 @@ func relations(query string) (same, through []string) {
 	return same, slices.DeleteFunc(through, func(w string) bool { return slices.Contains(same, w) })
 }
 
-// Search runs a full-text search for a bot (own + shared memories). Notes
-// that know a relation by another word count like the word itself; those that
-// know a step to it come after.
 func (s *Service) Search(ctx context.Context, botID, query string, limit int) ([]domain.Memory, error) {
 	f := store.MemoryFilter{BotID: botID, IncludeShared: true, Limit: limit}
 	same, through := relations(query)
@@ -102,5 +91,4 @@ func (s *Service) Search(ctx context.Context, botID, query string, limit int) ([
 	return list, err
 }
 
-// stepNotes is how many notes a step may add.
 const stepNotes = 5

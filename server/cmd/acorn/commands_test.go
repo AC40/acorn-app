@@ -20,7 +20,6 @@ import (
 	"acorn/internal/store"
 )
 
-// output is what a command prints.
 func output(t *testing.T, run func() error) (string, error) {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -43,7 +42,6 @@ func clearEnv(t *testing.T) {
 	}
 }
 
-// addr is an address where nothing listens.
 func addr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -54,7 +52,6 @@ func addr(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// server is a data folder that "acorn setup" made.
 func server(t *testing.T) string {
 	t.Helper()
 	clearEnv(t)
@@ -170,7 +167,6 @@ func TestBackupAndRestore(t *testing.T) {
 	id := strings.Fields(out)[0]
 	setName(t, dir, "Changed")
 
-	// No terminal, no answer: nothing is replaced.
 	if _, err := output(t, func() error { return cmdRestore([]string{"--data", dir, id}) }); err == nil || !strings.Contains(err.Error(), "--yes") {
 		t.Errorf("without a yes: %v", err)
 	}
@@ -225,7 +221,6 @@ func TestLockedBackup(t *testing.T) {
 	if n := nameOf(t, dir); n != "Box" {
 		t.Errorf("restored, but the name is %q", n)
 	}
-	// Nothing that was unlocked stays behind.
 	if left, _ := filepath.Glob(filepath.Join(dir, ".unlock-*")); len(left) != 0 {
 		t.Errorf("left %v", left)
 	}
@@ -273,7 +268,7 @@ func TestDoctor(t *testing.T) {
 
 	look("data", filepath.Join(dir, "missing"), doctor.Fail)
 	look("key", t.TempDir(), doctor.Fail)
-	look("database", t.TempDir(), doctor.Warn) // comes with the first start
+	look("database", t.TempDir(), doctor.Warn)
 	if ch := doctor.Tool("no-such-program-of-acorn", "Why.", "Install it.").Run(t.Context()); ch.State != doctor.Warn || ch.Hint == "" {
 		t.Errorf("%+v", ch)
 	}
@@ -292,7 +287,6 @@ func TestDoctor(t *testing.T) {
 	}
 }
 
-// machineCheck runs one check of "acorn doctor".
 func machineCheck(t *testing.T, id, dir, addr string) doctor.Check {
 	t.Helper()
 	for _, p := range app.MachineChecks(dir, addr) {

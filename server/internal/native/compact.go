@@ -12,12 +12,8 @@ import (
 
 const compactPrompt = "The conversation above is getting long. Write a summary of it that lets you continue the work without the original messages: the user's goals and preferences, decisions, facts learned, files and resources touched, tool results that still matter, open tasks and next steps. Be complete but compact. Call no tools. Reply with the summary only."
 
-// compactAt is the share of the window that a history can fill.
 const compactAt = 0.75
 
-// compactWhenFull puts a summary in place of old messages when the history
-// gets too long for the window. A failure is reported to the user; the turn
-// goes on with what there is.
 func (r *Runtime) compactWhenFull(ctx context.Context) {
 	msgs, window := r.messages(), r.workWindow()
 	if estimateTokens(r.system(), r.toolDefs(), msgs) >= int(float64(window)*compactAt) {
@@ -25,9 +21,6 @@ func (r *Runtime) compactWhenFull(ctx context.Context) {
 	}
 }
 
-// splitForCompaction returns the index where the kept tail starts: a user
-// message that is not a tool result, so tool_use/tool_result pairs stay
-// together. The tail holds at most keepTokens.
 func splitForCompaction(msgs []Message, keepTokens int) int {
 	cut := len(msgs)
 	for i := len(msgs) - 1; i > 0; i-- {
@@ -39,7 +32,6 @@ func splitForCompaction(msgs []Message, keepTokens int) int {
 		}
 	}
 	if cut == len(msgs) {
-		// Keep at least the last real user message.
 		for i := len(msgs) - 1; i > 0; i-- {
 			if msgs[i].Role == "user" && !isToolResults(msgs[i]) {
 				return i
@@ -59,9 +51,6 @@ func isToolResults(m Message) bool {
 	return false
 }
 
-// splitInTurn cuts inside the turn that runs now, before an answer of the
-// model: what was asked and the work done so far go into the summary, and
-// tool calls stay with their results. 0 means there is no such place.
 func splitInTurn(msgs []Message, keepTokens int) int {
 	cut := 0
 	for i := len(msgs) - 1; i > 0; i-- {
@@ -79,12 +68,10 @@ func splitInTurn(msgs []Message, keepTokens int) int {
 func (r *Runtime) compact(ctx context.Context, msgs []Message, window int) {
 	cut, asked := splitForCompaction(msgs, window/4), ""
 	if cut >= len(msgs) || cut <= 1 || estimateTokens("", nil, msgs[cut:]) > window/4 {
-		// One long turn fills the window.
 		if cut = splitInTurn(msgs, window/4); cut > 0 {
 			asked = lastAsked(msgs[:cut])
 		}
 	}
-	// A head that is only the last summary gets no shorter.
 	if cut < 1 || cut == 1 && (isSummary(msgs[0]) || len(msgs) < 3) || cut == 2 && isSummary(msgs[0]) {
 		return
 	}
@@ -109,7 +96,6 @@ func isSummary(m Message) bool {
 	return m.Role == "user" && len(m.Parts) > 0 && strings.HasPrefix(m.Parts[0].Text, summaryTag)
 }
 
-// lastAsked is the text of the last message that the user wrote.
 func lastAsked(msgs []Message) string {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if m := msgs[i]; m.Role == "user" && !isToolResults(m) && !isSummary(m) {
@@ -119,26 +105,21 @@ func lastAsked(msgs []Message) string {
 	return ""
 }
 
-// replaceWithSummary puts a summary in place of the first cut messages.
-func (r *Runtime) replaceWithSummary(cut int, summary string) {
+func (r *Runtime) replaceWithSummary(cutOfAppendOnlyHistory int, summary string) {
 	head := []Message{userText(summaryTag + "\n" + summary + "\n</conversation_summary>\n\nThis summary replaces the earlier part of our conversation.")}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// The history may have grown meanwhile only at the end.
-	tail := withoutThinking(r.history[cut:])
+	tail := withoutThinking(r.history[cutOfAppendOnlyHistory:])
 	if len(tail) == 0 || tail[0].Role == "user" {
 		head = append(head, Message{Role: "assistant", Parts: []Part{{Type: "text", Text: "Understood. I will continue from this summary."}}})
 	}
 	r.history = append(head, tail...)
 }
 
-// keepOnCompact is how much of the end of the conversation a compaction the
-// user asked for keeps word for word, in tokens.
 const keepOnCompact = 4000
 
 var _ runtime.Compactor = (*Runtime)(nil)
 
-// Compact implements runtime.Compactor. It runs between turns.
 func (r *Runtime) Compact(ctx context.Context) (string, error) {
 	r.mu.Lock()
 	msgs := append([]Message(nil), r.history...)
@@ -149,7 +130,7 @@ func (r *Runtime) Compact(ctx context.Context) (string, error) {
 	}
 	cut := splitForCompaction(msgs, keepOnCompact)
 	if cut <= 1 {
-		cut = len(msgs) // one long exchange: all of it goes into the summary
+		cut = len(msgs)
 	}
 	if cut < 2 || estimateTokens("", nil, msgs[:cut]) < 200 {
 		return "", runtime.ErrNothingToCompact
@@ -159,12 +140,10 @@ func (r *Runtime) Compact(ctx context.Context) (string, error) {
 		return "", err
 	}
 	r.replaceWithSummary(cut, summary)
-	r.host.Emit(runtime.Context{}) // known again after the next call
+	r.host.Emit(runtime.Context{})
 	return summary, nil
 }
 
-// summarizeMessages asks the model for a summary. Its usage is emitted with
-// the given source ("" inside a turn).
 func (r *Runtime) summarizeMessages(ctx context.Context, msgs []Message, instructions string, source runtime.UseSource) (string, error) {
 	// The summary request must end with a user message; if the history ends
 	// with one, add the instructions to it.
@@ -185,12 +164,9 @@ func (r *Runtime) summarizeMessages(ctx context.Context, msgs []Message, instruc
 		}
 		return strings.TrimSpace(resp.Message.TextOf()), err
 	}
-	// The same tools and effort as in the turns: the conversation then comes
-	// from the prompt cache, and its thinking stays valid.
 	c := ChatRequest{Model: r.model, System: r.system(), Messages: req, Tools: r.toolDefs(), MaxTokens: 16000, Effort: r.effort}
 	s, err := ask(c)
 	if err == nil && s == "" && len(c.Tools) > 0 {
-		// It called a tool instead of writing.
 		c.Tools, c.Messages, c.OneShot = nil, withoutThinking(req), true
 		s, err = ask(c)
 	}
@@ -203,9 +179,6 @@ func (r *Runtime) summarizeMessages(ctx context.Context, msgs []Message, instruc
 	return s, nil
 }
 
-// fit returns a copy of the messages that has room in a window: when they are
-// too long, the results of tools lose most of their text, then all texts do.
-// Thinking goes first: it is valid only after the messages as they were.
 func fit(msgs []Message, room int) []Message {
 	msgs = slices.Clone(msgs)
 	if estimateTokens("", nil, msgs) > room {
@@ -231,7 +204,6 @@ func fit(msgs []Message, room int) []Message {
 	return msgs
 }
 
-// Summarize implements runtime.Runtime.
 func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, error) {
 	msgs := r.messages()
 	if len(msgs) == 0 {

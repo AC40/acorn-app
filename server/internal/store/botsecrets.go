@@ -8,8 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// SecretForBot opens a secret for a bot that may use it, and counts the use.
-// The errors are texts for the bot.
 func (s *Store) SecretForBot(ctx context.Context, bot domain.Bot, name string) (string, error) {
 	x, err := s.Secret(ctx, name)
 	if errors.Is(err, ErrNotFound) {
@@ -28,9 +26,6 @@ func (s *Store) SecretForBot(ctx context.Context, bot domain.Bot, name string) (
 	return v, nil
 }
 
-// SecretsOfBot returns the values of all secrets a bot may use, by name, to
-// take them out of texts. That is no use of them. When they cannot be read,
-// the caller gets the error and must show nothing.
 func (s *Store) SecretsOfBot(ctx context.Context, bot domain.Bot) (map[string]string, error) {
 	all, err := s.Secrets(ctx)
 	if err != nil {
@@ -43,13 +38,11 @@ func (s *Store) SecretsOfBot(ctx context.Context, bot domain.Bot) (map[string]st
 		}
 		sealed, err := s.SealedSecret(ctx, x.ID)
 		if errors.Is(err, ErrNotFound) {
-			continue // deleted since the list was read
+			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		// A value that the key does not open can be used by nobody. It must
-		// not keep the others from being taken out.
 		if v, err := s.open(sealed.sealed); err == nil {
 			out[x.Name] = string(v)
 		}

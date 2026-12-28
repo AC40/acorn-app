@@ -10,33 +10,23 @@ import (
 	"acorn/internal/domain"
 )
 
-// SearchFilter narrows a message search.
 type SearchFilter struct {
-	BotID     string            // "" = all live bots
-	GroupID   string            // "" = all; else only this group's thread
-	Kinds     []domain.ItemKind // empty = every searchable kind
-	BeforeSeq int64             // only items with seq < BeforeSeq (with BotID)
-	Limit     int               // default 20, at most 200
-	// Newest orders by time (newest first) instead of by relevance; find
-	// in a thread uses it.
-	Newest bool
-	Now    time.Time // for the recency boost; zero = now
+	BotID     string
+	GroupID   string
+	Kinds     []domain.ItemKind
+	BeforeSeq int64
+	Limit     int
+	Newest    bool
+	Now       time.Time
 }
 
-// SearchKinds are the item kinds that message search finds.
 func SearchKinds() []string { return append([]string(nil), searchKinds...) }
 
-// Snippet markers inside the FTS5 snippet; they never occur in item text
-// that the user can type.
 const (
 	markOpen  = "\x01"
 	markClose = "\x02"
 )
 
-// SearchItems runs a full-text search over messages, routine prompts and
-// tool-call titles. Results are best first: bm25, made stronger for newer
-// items (an item from today counts about twice as much as a very old one)
-// and weaker for tool-call titles. It also reports whether there are more.
 func (s *Store) SearchItems(ctx context.Context, query string, f SearchFilter) ([]domain.SearchHit, bool, error) {
 	q := MessageQuery(query)
 	if q == "" {
@@ -109,9 +99,6 @@ func scanHit(row scanner) (h domain.SearchHit, err error) {
 	return h, rowErr("item", h.ItemID, err)
 }
 
-// parseSnippet removes the match markers and returns the plain snippet
-// (on one line) with the marked ranges in UTF-16 code units, as Swift's
-// NSRange and String.Index(utf16Offset:) count them.
 func parseSnippet(s string) (string, []domain.TextRange) {
 	var b strings.Builder
 	var ranges []domain.TextRange
@@ -150,10 +137,6 @@ func parseSnippet(s string) (string, []domain.TextRange) {
 	return text, ranges
 }
 
-// MessageQuery turns what the user typed into an FTS5 query: every word
-// must occur and matches as a prefix ("deplo" finds "deployment"), text in
-// double quotes is an exact phrase, and -word leaves out items with that
-// word. Punctuation cannot break the syntax. "" when nothing is left.
 func MessageQuery(text string) string {
 	var must, not []string
 	add := func(chunk string, phrase, neg bool) {
@@ -164,7 +147,7 @@ func MessageQuery(text string) string {
 			return
 		}
 		if !phrase && len(words) == 1 && len([]rune(words[0])) < 2 && !isWide(words[0]) {
-			return // a single letter would match half of everything
+			return
 		}
 		term := `"` + strings.Join(words, " ") + `"`
 		switch {
@@ -213,8 +196,6 @@ func MessageQuery(text string) string {
 	return q
 }
 
-// isWide reports whether a word is in a script without spaces between
-// words (one character can be a word there).
 func isWide(w string) bool {
 	for _, r := range w {
 		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {

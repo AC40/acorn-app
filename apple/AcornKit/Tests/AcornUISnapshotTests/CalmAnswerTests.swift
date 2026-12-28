@@ -14,7 +14,6 @@ struct CalmAnswerTests {
         #expect(LinkLine(long)?.lead == "")
         #expect(LinkLine("<\(long)>")?.url.absoluteString == long)
         #expect(LinkLine("[\(long)](\(long))") != nil)
-        // A named link, words before the address, or a second line stay text.
         #expect(LinkLine("[the thread](\(long))") == nil)
         #expect(LinkLine("Open " + long) == nil)
         #expect(LinkLine(long + "\nmore") == nil)

@@ -6,7 +6,6 @@ public enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
     public var colorScheme: ColorScheme? { self == .light ? .light : self == .dark ? .dark : nil }
 }
 
-/// Settings › Appearance, on the Mac and on the iPhone.
 struct AppearanceSettings: View {
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @AppStorage(AcornTheme.key) private var theme: AcornTheme = .acorn
@@ -46,8 +45,6 @@ struct AppearanceSettings: View {
         }
     }
 
-    // MARK: Theme
-
     private var themes: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -70,7 +67,6 @@ struct AppearanceSettings: View {
                 }
             }
             #if os(iOS)
-            // A third of the phone is too narrow for a sentence.
             note(theme)
             #endif
         }
@@ -85,7 +81,6 @@ struct AppearanceSettings: View {
         #if os(macOS)
         ThemeSwatch(theme: option, mode: appearance).frame(height: 84)
         #else
-        // The sketch of one window, drawn at its own size and scaled to the column.
         GeometryReader { g in
             ThemeSwatch(theme: option, mode: scheme == .dark ? .dark : .light)
                 .frame(width: 106, height: 76)
@@ -94,8 +89,6 @@ struct AppearanceSettings: View {
         .aspectRatio(106 / 76, contentMode: .fit)
         #endif
     }
-
-    // MARK: Thread
 
     private var toolCallsNote: String {
         switch display.toolCalls {
@@ -147,7 +140,6 @@ struct AppearanceSettings: View {
     }
 }
 
-/// A small sketch of a window in a theme: page, card, text and accent.
 struct ThemeSwatch: View {
     var theme: AcornTheme
     var mode: AppearanceMode
@@ -167,8 +159,6 @@ struct ThemeSwatch: View {
         .accessibilityHidden(true)
     }
 
-    /// Flexible in width: three cards side by side fit a 720 point window
-    /// also when each shows a light and a dark half.
     private func half(dark: Bool) -> some View {
         let p = theme.sample(dark: dark)
         return VStack(alignment: .leading, spacing: 7) {

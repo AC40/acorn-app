@@ -1,8 +1,5 @@
 import Foundation
 
-/// "/routine jeden Morgen um 9 …": the words for times in the language of the
-/// app, put into the English ones that `ScheduleDraft.guess` knows. A language
-/// without a list here loses only this guess; the time is then picked by hand.
 enum ScheduleWords {
     static func inEnglish(_ text: String, language: String = Locale.app.language.languageCode?.identifier ?? "en") -> String {
         guard let words = lists[language] else { return text }

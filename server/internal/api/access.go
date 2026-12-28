@@ -15,14 +15,12 @@ type accessResult struct {
 }
 
 type accessInput struct {
-	Kind  string `json:"kind"` // "connection" or "secret"
+	Kind  string `json:"kind"`
 	ID    string `json:"id"`
-	BotID string `json:"botId"` // "" = the "all bots" switch
+	BotID string `json:"botId"`
 	On    bool   `json:"on"`
 }
 
-// setAccess is the one way for the apps to change who may use a connection or
-// a secret (see store/access.go).
 func (s *Server) setAccess(w http.ResponseWriter, r *http.Request) error {
 	var in accessInput
 	if err := decode(r, &in); err != nil {

@@ -15,7 +15,6 @@ struct ChannelFormTests {
     }
 }
 
-/// The pages for the ways to reach bots: ntfy, channels, connections.
 @MainActor
 @Suite("Reach", .serialized, .pictures)
 struct ReachSnapshots {

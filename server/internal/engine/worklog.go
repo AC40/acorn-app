@@ -6,8 +6,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The log says when work of bots starts and ends, and why. Never what it is about.
-
 func (e *Engine) logTurnStart(bot domain.Bot, turnID string, in *input) {
 	e.Log.Info("engine: turn started", "turn", turnID, "bot", bot.ID, "cause", in.kind, "brain", bot.Brain.Kind)
 }

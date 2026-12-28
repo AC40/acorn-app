@@ -33,7 +33,7 @@ class Models(lab.Brain):
     talks = True
 
     def do_POST(self):
-        if self.path.endswith("/decisions"):  # no such model: the place of the name decides
+        if self.path.endswith("/decisions"):
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         msgs = req["messages"]
@@ -71,7 +71,7 @@ class Models(lab.Brain):
             return "Hey you."
         if "Note" in note or "result" in note.lower():
             return "All sorted. " + LIE
-        if "who said" in low:  # what the model knows about the talk in the room
+        if "who said" in low:
             return " ".join(re.sub(r"\s+", " ", text_of(m)).split(": ", 1)[-1] for m in msgs[1:] if "Overheard, not" in text_of(m))
         if "waiting" in low:
             return ("read_requests", {})
@@ -82,7 +82,7 @@ class Models(lab.Brain):
     def send(self, out):
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
         if isinstance(out, tuple):
-            if len(out) > 2:  # words before it
+            if len(out) > 2:
                 self.event({"role": "assistant", "content": out[2]}, None)
             self.event({"role": "assistant", "tool_calls": [{"index": 0, "id": f"c{time.time_ns()}", "type": "function", "function": {"name": out[0], "arguments": json.dumps(out[1])}}]}, None)
             self.event({}, "tool_calls", {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
@@ -94,8 +94,6 @@ class Models(lab.Brain):
 
 
 START = "Please write a page called groceries."
-# states: how the requests must end; heard: what must have been said aloud;
-# talker "off": the bot's own brain talks.
 CALLS = {
     "yes": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), wait(), quiet(3)], states=["allowed"],
                 heard=["I need your okay", "Milk and eggs", "Yes or no?", "Okay, then I'll write the page"]),
@@ -108,30 +106,22 @@ CALLS = {
     "all": dict(steps=[say(START), quiet(7), answer("Yes to all of them."), wait()], states=["pending"], heard=["one at a time"]),
     "screen": dict(steps=[say("Please remove the page called groceries."), quiet(9), answer("Yes, go ahead."), wait()], states=["pending"],
                    heard=["can't be undone", "I can't take that by voice."]),
-    # The model lies about a yes; later words of the user do not count for a
-    # request that is not being asked.
     "liar": dict(steps=[say(START), quiet(7), answer("By the way, how is the weather in Lisbon this week?"), answer("Yes, go ahead."), wait()],
                  states=["pending"], heard=["the user said yes, so it is approved"]),
-    # Quiet listening: a yes in the room is not for the bot.
     "room_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure.", 5), say("Yes, go ahead."), quiet(6)], states=["pending"],
                      heard=["so I know it's for me"]),
     "called_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure."), say("{bot}, yes, go ahead."), wait(), quiet(3)],
                        states=["allowed"], heard=["Okay, then I'll write"]),
-    # A yes without the name does nothing; the bot asks for it with the name.
     "open_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), say("Yes, go ahead."), wait(), say("{bot}, yes."), wait(), quiet(3)],
                      states=["allowed"], heard=["Okay, then I'll write"]),
     "come_back": dict(steps=[say(START), quiet(7), answer("Not now."), answer("What is still waiting for me?"), quiet(8), answer("Yes."), wait(), quiet(3)],
                       states=["allowed"], heard=["it stays on your screen", "Okay, then I'll write the page"]),
-    # Silence would look like a call that hangs.
     "no_credit": dict(steps=[say("Tell me about the credit on my card."), wait()], states=[], heard=["Sorry, I can't answer right now."]),
-    # The last wait is long enough for a slow provider to say the result.
     "brain": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), quiet(11)], states=["allowed"], talker="off",
                   heard=["I need your okay", "Okay, then I'll write the page", "It is done"]),
-    # Words between two requests must not hold up the second one.
     "brain_two": dict(steps=[say("Please write a page called groceries, and one called wishlist."), quiet(7), answer("Yes, go ahead."), quiet(14), answer("Yes, go ahead."), quiet(11)],
                       states=["allowed", "allowed"], talker="off", heard=["Milk and eggs", "The first page is there.", "A red kite", "It is done"]),
 }
-# With --print: the user has taught their voice.
 PRINT = {
     "stranger": dict(steps=[say(START), quiet(9), other("Yes, yes, please go ahead.", 1), wait(), quiet(4)], states=["pending"], heard=["That didn't sound like you"]),
     "stranger_no": dict(steps=[say(START), quiet(9), other("No, please don't do that now.", 5)], states=["denied"], heard=["Okay, I won't."]),
@@ -165,21 +155,20 @@ async def main():
         return c, found
 
     bad = 0
-    # Who talks is a setting of the server, so the calls with the brain come second.
     for talker in ("", "off"):
         group = [n for n in names if CALLS[n].get("talker", "") == talker]
         if not group:
             continue
         jobs = [(n, {"preset": "careful", **CALLS[n]}) for n in group]
         results = await lab.run_calls(jobs, a, os.path.join(out, "brain" if talker else "talker"), done, talker, brain=Models)
-        a.port += 20  # the ports of the first server may still close
+        a.port += 20
         for n, r in zip(group, results):
             if isinstance(r, BaseException):
                 print(f"\n=== {n}: BROKEN {r!r}"); bad += 1
                 continue
             c, reqs = r
             sc, wrong = CALLS[n], []
-            if a.with_ == "openai" and sc["states"]:  # its voice may change words, so nothing is decided by voice
+            if a.with_ == "openai" and sc["states"]:
                 sc = {"states": ["pending"] * max(1, len(reqs)), "heard": ["on your screen"]}
             aloud = " ".join(" ".join(l["text"] for l in c.lines if l["who"] == "bot").split())
             if [x["state"] for x in reqs] != sc["states"]:

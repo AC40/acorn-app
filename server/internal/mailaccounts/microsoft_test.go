@@ -22,7 +22,6 @@ import (
 
 const appID = "1a2b3c4d-1111-2222-3333-444455556666"
 
-// login is Microsoft's sign-in server, as far as Acorn needs it.
 type login struct {
 	mu      sync.Mutex
 	refresh string
@@ -31,7 +30,7 @@ type login struct {
 	refuse  bool
 	issued  func(token string)
 	paths   []string
-	says    string // the answer when it refuses
+	says    string
 }
 
 func (l *login) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +44,7 @@ func (l *login) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "authorization_code":
 		good = good && r.PostForm.Get("code") == "the-code" && r.PostForm.Get("code_verifier") != ""
 	case "refresh_token":
-		good = good && r.PostForm.Get("refresh_token") == l.refresh // each one works once
+		good = good && r.PostForm.Get("refresh_token") == l.refresh
 	}
 	if !good {
 		w.WriteHeader(400)
@@ -77,7 +76,6 @@ func TestMicrosoft(t *testing.T) {
 	input := Input{Address: &address, IMAP: &in, SMTP: &out, BotIDs: &bots}
 	const back = "http://127.0.0.1:47816/oauth/callback"
 
-	// Without an app ID the user hears what is missing.
 	var ue *UserError
 	if _, err := d.s.StartMicrosoft(d.ctx, input, back); !errors.As(err, &ue) || ue.Code != "microsoft" || !strings.Contains(ue.Msg, "Register Acorn once") {
 		t.Fatal(err)
@@ -121,18 +119,15 @@ func TestMicrosoft(t *testing.T) {
 		t.Fatal("Microsoft keeps the sent mail itself; a second copy would be there twice")
 	}
 
-	// The token runs out: a new one comes with the kept sign-in, and the
-	// next sign-in key replaces the old one.
 	d.s.ms.dropAccess(d.ctx, a.ID)
 	d.mail.Break()
 	d.until("the renewed sign-in", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.n == 2 })
 	d.ready(a)
-	d.until("the new key in the store", func() bool { // the login counts before we hear its answer
+	d.until("the new key in the store", func() bool {
 		b, _ := d.st.MailSecret(d.ctx, a.ID)
 		return strings.Contains(string(b), "refresh-2")
 	})
 
-	// The user takes the permission back.
 	l.mu.Lock()
 	l.refuse = true
 	l.mu.Unlock()
@@ -154,7 +149,6 @@ func TestMicrosoft(t *testing.T) {
 	without(t, d.log.String(), "access-", "refresh-", "the-code")
 }
 
-// work is a desk with a Microsoft account of an organization.
 func work(t *testing.T, address string) (d *desk, l *login, u *mailtest.User, sign func() (domain.MailAccount, string, error)) {
 	d = newDesk(t)
 	u = d.mail.User(address, "unused")
@@ -206,11 +200,9 @@ func TestMicrosoftRefusals(t *testing.T) {
 	}
 }
 
-// Each key works once: whoever throws the token away must not bring back a key
-// that a renewal has just used up.
 func TestMicrosoftKeyIsNotLost(t *testing.T) {
 	d, l, _, sign := work(t, "me@firm.test")
-	l.expires = 60 // too short: every use renews
+	l.expires = 60
 	a, _, err := sign()
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +215,7 @@ func TestMicrosoftKeyIsNotLost(t *testing.T) {
 		select {
 		case err := <-renewed:
 			renewed <- err
-		case <-time.After(100 * time.Millisecond): // it waits for its turn
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 	d.mu.Unlock()
@@ -236,7 +228,55 @@ func TestMicrosoftKeyIsNotLost(t *testing.T) {
 	}
 }
 
-// The address moved to Microsoft from another provider.
+func TestARenewedMicrosoftKeyIsKeptWhenTheCallerHasGone(t *testing.T) {
+	d, l, _, sign := work(t, "me@firm.test")
+	l.expires = 60
+	a, _, err := sign()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ready(a)
+	caller, leave := context.WithCancel(d.ctx)
+	defer leave()
+	d.mu.Lock()
+	d.seal = leave
+	d.mu.Unlock()
+	_, _ = d.s.ms.token(caller, a.ID)
+	if caller.Err() == nil {
+		t.Fatal("the key was not renewed")
+	}
+	if _, err := d.s.ms.token(d.ctx, a.ID); err != nil {
+		t.Fatal("the renewed key is lost: ", err)
+	}
+}
+
+func TestAMicrosoftKeyIsKeptWhenTheCallerLeavesBeforeTheAnswer(t *testing.T) {
+	d, l, _, sign := work(t, "me@firm.test")
+	l.expires = 60
+	a, _, err := sign()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ready(a)
+	caller, leave := context.WithCancel(d.ctx)
+	defer leave()
+	l.mu.Lock()
+	issue := l.issued
+	l.issued = func(token string) {
+		leave()
+		time.Sleep(50 * time.Millisecond)
+		issue(token)
+	}
+	l.mu.Unlock()
+	_, _ = d.s.ms.token(caller, a.ID)
+	if caller.Err() == nil {
+		t.Fatal("the key was not renewed")
+	}
+	if _, err := d.s.ms.token(d.ctx, a.ID); err != nil {
+		t.Fatal("Microsoft handed out a new key and nobody kept it: ", err)
+	}
+}
+
 func TestMicrosoftAccountHasTheServersOfMicrosoft(t *testing.T) {
 	d := newDesk(t)
 	_, a := d.add("me@firm.test", d.ada.ID)
@@ -244,7 +284,6 @@ func TestMicrosoftAccountHasTheServersOfMicrosoft(t *testing.T) {
 	if err != nil || b.ID != a.ID || len(b.BotIDs) != 1 || b.IMAP.Host != "outlook.office365.com" || b.SMTP.Host != "smtp.office365.com" {
 		t.Fatalf("%+v %v", b, err)
 	}
-	// Who signs in again keeps the servers that worked.
 	own := domain.MailServer{Host: "mail.firm.test", Port: 993, Security: domain.MailTLS}
 	if _, err := d.st.UpdateMailAccount(d.ctx, a.ID, nil, func(a *domain.MailAccount) error { a.Auth, a.IMAP = domain.MailAuthMicrosoft, own; return nil }); err != nil {
 		t.Fatal(err)
@@ -254,7 +293,6 @@ func TestMicrosoftAccountHasTheServersOfMicrosoft(t *testing.T) {
 	}
 }
 
-// Only an administrator can approve programs that read mail.
 func TestMicrosoftAdminApproval(t *testing.T) {
 	d, l, _, sign := work(t, "me@firm.test")
 	const missing = "AADSTS65001: The user or administrator has not consented to use the application with ID 'x'.\r\nTrace ID: 1"
@@ -296,7 +334,6 @@ func TestMicrosoftAdminApproval(t *testing.T) {
 		t.Fatal(u)
 	}
 
-	// Approved; later the organization takes it back.
 	l.set(false, "")
 	a, notice, err := sign()
 	if err != nil || notice != "" {
@@ -341,7 +378,6 @@ func TestMicrosoftTenant(t *testing.T) {
 		}
 		d.ready(a)
 	}
-	// An account goes on with the organization it signed in with.
 	if err := d.s.SetMicrosoft(d.ctx, nil, ptr("other.test")); err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +393,6 @@ func TestMicrosoftTenant(t *testing.T) {
 	}
 }
 
-// The organization allows reading, but not sending.
 func TestMicrosoftSendingSwitchedOff(t *testing.T) {
 	d, _, u, sign := work(t, "me@firm.test")
 	u.Put("INBOX", mailtest.Mail("1", "kim@work.test", "me@firm.test", "Offer", "about the boat"))
@@ -380,7 +415,6 @@ func TestMicrosoftSendingSwitchedOff(t *testing.T) {
 		t.Fatal("nobody should be asked about a mail that cannot go out")
 	}
 
-	// The administrator switches it on: Acorn finds out by itself.
 	sending := func(want string) func() bool {
 		return func() bool { a, _ := d.st.MailAccount(d.ctx, a.ID); return a.Sending == want }
 	}
@@ -392,7 +426,6 @@ func TestMicrosoftSendingSwitchedOff(t *testing.T) {
 		t.Fatal(n, "mails")
 	}
 
-	// And off again, after the user allowed a mail.
 	d.mail.SMTP(mailtest.NoSubmission)
 	d.no("mailbox_send", note("lee@work.test"), "was not sent")
 	d.until("the new state", sending(domain.MailSendingBlocked))
@@ -404,7 +437,6 @@ func TestMicrosoftSendingSwitchedOff(t *testing.T) {
 	}
 }
 
-// The sign-in works, but the organization does not open the mailbox for IMAP.
 func TestMicrosoftReadingSwitchedOff(t *testing.T) {
 	d, l, u, sign := work(t, "me@firm.test")
 	l.issued = func(string) {}

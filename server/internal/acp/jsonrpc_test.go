@@ -14,10 +14,8 @@ type noHandler struct{}
 func (noHandler) HandleRequest(context.Context, string, json.RawMessage) (any, error) {
 	return nil, nil
 }
-func (noHandler) HandleNotification(string, json.RawMessage) {}
+func (noHandler) HandleNotificationOnReadLoop(string, json.RawMessage) {}
 
-// The trace has both directions from the first line on, also a line that the
-// agent wrote before Acorn listened.
 func TestTraceHasEveryLine(t *testing.T) {
 	lines := make(chan string, 2)
 	in, agent := io.Pipe()

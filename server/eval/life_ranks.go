@@ -16,12 +16,6 @@ import (
 	"acorn/internal/store"
 )
 
-// lifeRanks asks how large the memory can grow before its search no longer
-// finds what it holds. It needs no model: it takes the words that the bot
-// really searched for in saved lives, and searches again with today's code in
-// a copy of that memory, to which the notes of other lives are added.
-//
-//	go run ./eval life-ranks -add <lives of the other set> <life> <life>
 func lifeRanks(args []string) {
 	fs := flag.NewFlagSet("life-ranks", flag.ExitOnError)
 	add := fs.String("add", "", "lives whose notes fill the memory up, folders like …/r1, with commas")
@@ -52,8 +46,6 @@ func lifeRanks(args []string) {
 	fmt.Print(ranksText(sizes, sums))
 }
 
-// spread mixes the notes, so that each step of the size adds notes of every
-// life.
 func spread(notes []string) []string {
 	out := make([]string, 0, len(notes))
 	for i := range 7 {
@@ -64,14 +56,11 @@ func spread(notes []string) []string {
 	return out
 }
 
-// search is what a bot looked for to answer a question about one thing.
 type search struct {
 	queries []string
 	need    life.Need
 }
 
-// lifeSearches are the searches of a saved life, by the part they were made
-// after.
 type lifeSearches struct {
 	dir   string
 	start time.Time
@@ -104,7 +93,6 @@ func readSearches(dir string) (*lifeSearches, error) {
 	return out, nil
 }
 
-// queriesOf are the words that the bot gave to the search of its memory.
 func queriesOf(ans life.Answer) []string {
 	var out []string
 	for _, t := range ans.Tools {
@@ -119,14 +107,11 @@ func queriesOf(ans life.Answer) []string {
 	return out
 }
 
-// rankSum counts at which place the searches found what they needed.
 type rankSum struct{ of, held, top5, top20, notes int }
 
-// addLife makes the searches of one life again, each in the memory of its
-// part with more notes in it.
 func (c *rankSum) addLife(ctx context.Context, l *lifeSearches, more []string) error {
 	for part, searches := range l.parts {
-		if err := c.addPart(ctx, filepath.Join(l.dir, fmt.Sprintf("d%02d", part)), l.start, searches, more); err != nil && !errors.Is(err, os.ErrNotExist) { // the folder of a part can be deleted
+		if err := c.addPart(ctx, filepath.Join(l.dir, fmt.Sprintf("d%02d", part)), l.start, searches, more); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%s part %d: %w", l.dir, part, err)
 		}
 	}
@@ -159,7 +144,6 @@ func (c *rankSum) addPart(ctx context.Context, part string, start time.Time, sea
 	return nil
 }
 
-// count adds a search that found its note at a place, from 1 (0 = nowhere).
 func (c *rankSum) count(rank int) {
 	c.of++
 	if rank == 0 {
@@ -174,8 +158,6 @@ func (c *rankSum) count(rank int) {
 	}
 }
 
-// rankOf is the best place at which one of the queries finds the note that
-// was needed, from 1 (0 = none does).
 func rankOf(ctx context.Context, st *store.Store, bot string, s search) (int, error) {
 	best := 0
 	for _, q := range s.queries {
@@ -208,8 +190,6 @@ func ranksText(sizes []int, sums []rankSum) string {
 	return b.String()
 }
 
-// memoryCopy opens a copy of the saved database of one part. The error is
-// os.ErrNotExist when the part was not saved.
 func memoryCopy(ctx context.Context, part string) (_ *store.Store, bot string, done func(), err error) {
 	tmp, err := os.MkdirTemp("", "life-ranks")
 	if err != nil {
@@ -230,7 +210,7 @@ func memoryCopy(ctx context.Context, part string) (_ *store.Store, bot string, d
 	for _, name := range []string{"acorn.db", "acorn.db-wal"} {
 		b, err := os.ReadFile(filepath.Join(part, "data", name))
 		if name == "acorn.db-wal" && errors.Is(err, os.ErrNotExist) {
-			continue // the server ended in order
+			continue
 		}
 		if err != nil {
 			return nil, "", nil, err
@@ -252,7 +232,6 @@ func memoryCopy(ctx context.Context, part string) (_ *store.Store, bot string, d
 	return st, bots[0].ID, clean, nil
 }
 
-// lastNotes are the notes at the end of a saved life.
 func lastNotes(ctx context.Context, dir string) ([]string, error) {
 	parts, err := filepath.Glob(filepath.Join(dir, "d[0-9][0-9]"))
 	if err != nil {

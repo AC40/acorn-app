@@ -1,6 +1,5 @@
 import Foundation
 
-/// An `acorn` block of a Markdown page: a view of a table, or buttons.
 public enum PageBlock: Hashable, Sendable {
     case view(DataViewSpec)
     case buttons([ButtonSpec])
@@ -56,10 +55,8 @@ public enum PageBlock: Hashable, Sendable {
 public enum DataViewKind: String, CaseIterable, Hashable, Sendable { case table, board, list, calendar, chart }
 public enum DataChartKind: String, CaseIterable, Hashable, Sendable { case bar, line, pie }
 
-/// What a view block says, with column names as they are written.
 public struct DataViewSpec: Hashable, Sendable {
     public var kind: DataViewKind
-    /// The table's name; nil: the page's only one.
     public var data: String?
     public var title: String?
     public var columns: [String] = []
@@ -78,7 +75,6 @@ public struct DataViewSpec: Hashable, Sendable {
     }
 }
 
-/// A view block, resolved against the columns the table has now.
 public struct DataViewPlan: Hashable, Sendable {
     public var columns: [PageColumn]
     public var filters: [DataFilter] = []
@@ -86,11 +82,8 @@ public struct DataViewPlan: Hashable, Sendable {
     public var group: PageColumn?
     public var date: PageColumn?
     public var x: PageColumn?
-    /// nil: count the rows.
     public var y: PageColumn?
-    /// Parts of the block that do not work any more. The view shows without them.
     public var problems: [String] = []
-    /// Why the view cannot be drawn at all.
     public var blocked: String?
 
     public init(_ spec: DataViewSpec, _ table: PageCollection, today: Date = .now) {

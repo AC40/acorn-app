@@ -1,15 +1,12 @@
 import AcornKit
 import SwiftUI
 
-/// The notes of a version: docs/releases/<version>.md, which the build puts
-/// into the app (Apps/Shared/ReleaseNotes).
 struct ReleaseNotes: Equatable {
     struct Section: Equatable {
         var title: String
         var points: [Point]
     }
 
-    /// "- **Title:** text", or a line without a title.
     struct Point: Equatable {
         var title: String
         var text: String
@@ -23,8 +20,6 @@ struct ReleaseNotes: Equatable {
         return ReleaseNotes(version: DeviceFacts.appVersion, markdown: text)
     }()
 
-    /// Nil when nothing is left for somebody who has the app already: what
-    /// stands before the first heading and how to install it are not news.
     init?(version: String, markdown: String) {
         self.version = version
         sections = []
@@ -56,32 +51,26 @@ struct ReleaseNotes: Equatable {
         guard line.hasPrefix("**"), let end = line.dropFirst(2).range(of: "**") else { return Point(title: "", text: line) }
         let title = line[line.index(line.startIndex, offsetBy: 2)..<end.lowerBound]
         let text = line[end.upperBound...].drop { $0 == ":" || $0 == " " }
-        // "**All** bots can" is a sentence, not a title.
         guard title.hasSuffix(":") || line[end.upperBound...].hasPrefix(":") || text.isEmpty else { return Point(title: "", text: line) }
         return Point(title: title.hasSuffix(":") ? String(title.dropLast()) : String(title), text: text.prefix(1).uppercased() + text.dropFirst())
     }
 }
 
-/// Which version the reader has seen the notes of.
 enum WhatsNew {
     static let key = "whatsNew.seen"
 
-    /// The notes come once after an update, and never on a first install.
-    /// `updated`: this device used Acorn before, maybe a version without this.
     static func isDue(_ version: String, seen: String?, updated: Bool) -> Bool {
         seen.map { AcornRelease.isNewer(version, than: $0) } ?? updated
     }
 }
 
 extension AppModel {
-    /// After an update: shows the notes at the first quiet moment.
     func offerWhatsNew(_ notes: ReleaseNotes? = .current, version: String = DeviceFacts.appVersion, defaults: UserDefaults = .standard, pause: Duration = .seconds(2),
                        windowIsFree: () -> Bool = { AppModel.windowIsFree }) async {
         guard WhatsNew.isDue(version, seen: defaults.string(forKey: WhatsNew.key), updated: wasUsedBefore), notes != nil else {
             if defaults.string(forKey: WhatsNew.key).map({ AcornRelease.isNewer(version, than: $0) }) ?? true { defaults.set(version, forKey: WhatsNew.key) }
             return
         }
-        // After ten minutes the notes wait for the next start.
         for _ in 0..<300 {
             try? await Task.sleep(for: pause)
             guard !Task.isCancelled else { return }
@@ -92,12 +81,10 @@ extension AppModel {
         }
     }
 
-    /// Nobody is in the middle of something that this model knows of.
     private var isQuiet: Bool {
         store?.hasLoaded == true && !isOnboarding && !isLocked && !showsCommandPalette && !showsWhatsNew && !recordings.isRecording && composerHasDraft?() != true
     }
 
-    /// Acorn is in front, and nothing is open over its window.
     private static var windowIsFree: Bool {
         #if os(macOS)
         return NSApp?.isActive != false && NSApp?.modalWindow == nil && NSApp?.windows.contains { $0.attachedSheet != nil } != true

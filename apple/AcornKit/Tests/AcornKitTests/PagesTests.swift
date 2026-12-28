@@ -28,7 +28,6 @@ struct PagesTests {
         let it = try decode(Item.self, #"{"id":"i2","threadId":"t1","seq":5,"kind":"page","author":{"type":"bot","id":"b1"},"createdAt":"2026-12-18T10:00:00Z","status":"done","text":"Open deals","data":{"pageId":"p1","name":"deals","title":"Open deals","format":"html","version":3,"action":"updated","excerpt":"ACME · 10"}}"#)
         guard case .page(let d) = it.payload else { Issue.record("payload \(it.payload)"); return }
         #expect(d.pageId == "p1" && d.format == .html && d.version == 3 && d.action == "updated")
-        // A page card is not news: a routine may refresh a page every hour.
         #expect(!AcornStore.isNews(it))
     }
 
@@ -52,18 +51,14 @@ struct PagesTests {
         #expect(DeepLink.page("p1").url.absoluteString == "acorn://page/p1")
     }
 
-    // MARK: The HTML sandbox
-
     @Test func policyGoesFirstInTheHead() {
         let wrapped = PageSandbox.wrap("<!DOCTYPE html><html lang=\"en\"><head><title>T</title><script>x()</script></head><body>B</body></html>")
         let meta = wrapped.range(of: "Content-Security-Policy")!
         #expect(wrapped.hasPrefix("<!DOCTYPE html><html lang=\"en\"><head><meta"))
         #expect(meta.lowerBound < wrapped.range(of: "<script>")!.lowerBound)
-        // <header> is not <head>; a page with no head gets one after <html>.
         let noHead = PageSandbox.wrap("<html><body><header>H</header></body></html>")
         #expect(noHead.hasPrefix("<html><head><meta http-equiv=\"Content-Security-Policy\""))
         #expect(noHead.contains("<header>H</header>"))
-        // The phone's style comes after the policy and before the page's own.
         let phone = PageSandbox.wrap(PageSandbox.withHead("<head><style>table{max-width:none}</style></head>", PageSandbox.narrowStyle))
         #expect(phone.hasPrefix("<head>" + PageSandbox.meta + PageSandbox.narrowStyle + "<style>table{max-width:none}"))
         let bare = PageSandbox.wrap("<p>Hi</p>")

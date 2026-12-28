@@ -12,8 +12,6 @@ import (
 
 func (m *Manager) archiveRoot() string { return filepath.Join(m.dataDir, "archive") }
 
-// ArchiveName is the folder name in data/archive for a bot deleted at a
-// time. It is recorded before the folder moves.
 func (m *Manager) ArchiveName(handle string, at time.Time) (string, error) {
 	base := handle + "-" + at.UTC().Format("20060102-150405")
 	name := base
@@ -27,7 +25,6 @@ func (m *Manager) ArchiveName(handle string, at time.Time) (string, error) {
 	}
 }
 
-// archivePath checks a recorded name: it must be one plain folder name.
 func (m *Manager) archivePath(name string) (string, error) {
 	if name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\`) {
 		return "", fmt.Errorf("invalid archive name %q", name)
@@ -35,7 +32,6 @@ func (m *Manager) archivePath(name string) (string, error) {
 	return filepath.Join(m.archiveRoot(), name), nil
 }
 
-// Archive moves a bot's folder to data/archive/<name>.
 func (m *Manager) Archive(handle, name string) error {
 	dst, err := m.archivePath(name)
 	if err != nil {
@@ -51,8 +47,6 @@ func (m *Manager) Archive(handle, name string) error {
 	return os.Rename(src, dst)
 }
 
-// FindArchive looks for the folder of a bot that was deleted before names
-// were recorded: the one made for its handle within a minute of at.
 func (m *Manager) FindArchive(handle string, at time.Time) string {
 	des, _ := os.ReadDir(m.archiveRoot())
 	for _, de := range des {
@@ -67,8 +61,6 @@ func (m *Manager) FindArchive(handle string, at time.Time) string {
 	return ""
 }
 
-// Unarchive moves an archived folder back as the folder of handle. It
-// returns false when there is no such archive.
 func (m *Manager) Unarchive(name, handle string) (bool, error) {
 	if !ValidHandle(handle) {
 		return false, fmt.Errorf("invalid handle %q", handle)
@@ -92,8 +84,6 @@ func (m *Manager) Unarchive(name, handle string) (bool, error) {
 	return true, os.Rename(src, dst)
 }
 
-// DropArchive removes an archived folder for good. Links in it (such as
-// the one to the shared folder) are removed, never followed.
 func (m *Manager) DropArchive(name string) error {
 	dir, err := m.archivePath(name)
 	if err != nil {
@@ -102,7 +92,6 @@ func (m *Manager) DropArchive(name string) error {
 	return RemoveTree(dir)
 }
 
-// DropUpload removes the folder of an upload.
 func (m *Manager) DropUpload(id string) error {
 	if id == "" || id != filepath.Base(id) || strings.HasPrefix(id, ".") {
 		return fmt.Errorf("invalid upload id %q", id)
@@ -110,8 +99,6 @@ func (m *Manager) DropUpload(id string) error {
 	return os.RemoveAll(filepath.Join(m.UploadsDir(), id))
 }
 
-// RemoveTree is os.RemoveAll that also gets rid of read-only folders (package
-// caches make them).
 func RemoveTree(dir string) error {
 	in, err := os.OpenRoot(filepath.Dir(dir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -123,7 +110,6 @@ func RemoveTree(dir string) error {
 	return RemoveTreeIn(in, filepath.Base(dir))
 }
 
-// RemoveTreeIn is RemoveTree inside of an open folder.
 func RemoveTreeIn(in *os.Root, name string) error {
 	if in.RemoveAll(name) == nil {
 		return nil

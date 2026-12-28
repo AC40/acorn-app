@@ -1,13 +1,9 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// The seq of the user's last message in the thread that is shown. An
-    /// error above it is history: the user went on in another way.
     @Entry var threadLastUserSeq = 0
 }
 
-/// A turn that failed or was cut off: why, what had already run, and the
-/// buttons that help against this cause.
 struct TurnErrorCard: View {
     var item: Item
     var data: ErrorData
@@ -22,7 +18,6 @@ struct TurnErrorCard: View {
     @State private var addingKey: ProviderSlot?
 
     private var bot: Bot? { store.bot(recovery.botId ?? kind.side?.botId) }
-    /// The user has written something since: nothing here is urgent.
     private var isPast: Bool { recovery.state == .open && lastUserSeq > item.seq }
 
     private var plan: RecoveryPlan {
@@ -39,7 +34,6 @@ struct TurnErrorCard: View {
         .contextMenu { menu }
         .sheet(item: $signingIn) { AgentSignInSheet(agent: $0) }
         .sheet(item: $addingKey) { ProviderKeySheet(id: $0.id, kind: $0.kind, existing: $0.provider) }
-        // Agents and keys are only loaded where they are shown.
         .task {
             if recovery.state == .open, [.signedOut, .key, .notInstalled].contains(recovery.cause), store.agents.isEmpty || store.providers.isEmpty {
                 await store.refreshAgents()
@@ -50,9 +44,6 @@ struct TurnErrorCard: View {
         .accessibilityIdentifier("turn.error")
     }
 
-    // MARK: States
-
-    /// Taken up later: one quiet line.
     private var resumed: some View {
         let plan = plan, headline = plan.headline
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -129,8 +120,6 @@ struct TurnErrorCard: View {
         }
     }
 
-    // MARK: Buttons
-
     @ViewBuilder private func buttons(_ plan: RecoveryPlan) -> some View {
         ForEach(Array(plan.steps.enumerated()), id: \.element) { i, step in
             Button { act(step) } label: {
@@ -182,8 +171,6 @@ struct TurnErrorCard: View {
         }
     }
 
-    /// The picker at the message field, or the bot's settings where the
-    /// field has none (a group, a side question).
     private func changeBrain() {
         guard let bot else { return }
         switch kind {
@@ -228,7 +215,6 @@ struct TurnErrorCard: View {
     }
 }
 
-/// When the limit starts again, and when the work goes on by itself.
 private struct LimitLine: View {
     var recovery: Recovery
 
@@ -250,9 +236,7 @@ private struct LimitLine: View {
     }
 }
 
-/// The words for the time a limit starts again.
 enum LimitTime {
-    /// "at 14:36", "tomorrow at 09:00", "on Thu 24 Dec at 09:00".
     static func at(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         return switch day(of: date, now: now, calendar: calendar) {
@@ -262,7 +246,6 @@ enum LimitTime {
         }
     }
 
-    /// "until 14:36", "until tomorrow at 09:00", "until Thu 24 Dec at 09:00".
     static func until(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         return switch day(of: date, now: now, calendar: calendar) {
@@ -272,7 +255,6 @@ enum LimitTime {
         }
     }
 
-    /// `later` with its name: "Thu 24 Dec".
     private enum Day { case today, tomorrow, later(String) }
 
     private static func day(of date: Date, now: Date, calendar: Calendar) -> Day {
@@ -281,7 +263,6 @@ enum LimitTime {
         return .later(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
     }
 
-    /// "in 12 min", "in 2 h 5 min", "in 3 days".
     static func left(until date: Date, now: Date = Date()) -> String {
         let minutes = max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up)))
         if minutes < 60 { return String(localized: "in \(minutes) min") }
@@ -291,7 +272,6 @@ enum LimitTime {
     }
 }
 
-/// The actions that ran before the turn ended, and those nobody knows about.
 private struct WorkSoFar: View {
     var recovery: Recovery
     var name: String
@@ -312,7 +292,6 @@ private struct WorkSoFar: View {
         }
     }
 
-    /// The last few, newest last, with a word for those left out.
     private func lines(_ actions: [String], of count: Int) -> [String] {
         let last = Array(actions.suffix(3))
         return count > last.count && !last.isEmpty ? [String(localized: "… and \((count - last.count).formatted()) before")] + last : last

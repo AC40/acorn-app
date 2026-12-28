@@ -1,6 +1,3 @@
-// Package agents is the ACP agent catalog and lifecycle: the public ACP
-// registry, install, auth status, sign-in flows in a PTY, model discovery,
-// credential homes, and the runtime.Factory for Brain.Kind "acp".
 package agents
 
 import (
@@ -22,25 +19,21 @@ import (
 	"time"
 )
 
-// defaultRegistryURL is the public ACP registry.
 const defaultRegistryURL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
 
 //go:embed registry_snapshot.json
 var registrySnapshot []byte
 
-// featured is the order of featured agents in the catalog.
 var featured = []string{
 	"claude-acp", "codex-acp", "gemini", "github-copilot-cli", "cursor",
 	"opencode", "grok-build", "goose", "qwen-code", "kimi-code", "kimi",
 }
 
-// registry is the registry document.
 type registry struct {
 	Version string          `json:"version"`
 	Agents  []registryAgent `json:"agents"`
 }
 
-// registryAgent is one agent in the registry.
 type registryAgent struct {
 	ID           string       `json:"id"`
 	Name         string       `json:"name"`
@@ -50,14 +43,12 @@ type registryAgent struct {
 	Distribution distribution `json:"distribution"`
 }
 
-// distribution lists the ways to install an agent.
 type distribution struct {
 	Binary map[string]binaryTarget `json:"binary,omitempty"`
 	Npx    *packageDist            `json:"npx,omitempty"`
 	Uvx    *packageDist            `json:"uvx,omitempty"`
 }
 
-// binaryTarget is a downloadable archive for one platform.
 type binaryTarget struct {
 	Archive string            `json:"archive"`
 	Cmd     string            `json:"cmd"`
@@ -66,14 +57,12 @@ type binaryTarget struct {
 	Sha256  string            `json:"sha256,omitempty"`
 }
 
-// packageDist is an npm (npx) or PyPI (uvx) package.
 type packageDist struct {
 	Package string            `json:"package"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 }
 
-// platformKeys returns registry platform keys for this machine, best first.
 func platformKeys() []string {
 	osName := runtime.GOOS
 	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
@@ -95,7 +84,6 @@ func isMusl() bool {
 	return len(m) > 0
 }
 
-// binaryFor returns the binary target for this machine.
 func (a registryAgent) binaryFor() (binaryTarget, bool) {
 	for _, k := range platformKeys() {
 		if t, ok := a.Distribution.Binary[k]; ok {
@@ -105,7 +93,6 @@ func (a registryAgent) binaryFor() (binaryTarget, bool) {
 	return binaryTarget{}, false
 }
 
-// parseRegistry decodes a registry document.
 func parseRegistry(b []byte) (*registry, error) {
 	var r registry
 	if err := json.Unmarshal(b, &r); err != nil {
@@ -117,7 +104,6 @@ func parseRegistry(b []byte) (*registry, error) {
 	return &r, nil
 }
 
-// snapshotRegistry is the registry embedded at build time.
 func snapshotRegistry() *registry {
 	r, err := parseRegistry(registrySnapshot)
 	if err != nil {
@@ -126,25 +112,20 @@ func snapshotRegistry() *registry {
 	return r
 }
 
-// registryTTL is how old the list may get before it is loaded again.
 const registryTTL = 6 * time.Hour
 
-// registryCache keeps the registry in memory and on disk.
 type registryCache struct {
-	url    string // "" for a server that works without the registry
-	path   string
-	client *http.Client
-	// background runs what outlives the call that needs it.
+	url        string
+	path       string
+	client     *http.Client
 	background func(func(context.Context))
 
 	mu      sync.Mutex
-	list    *registry // nil until the first get
+	list    *registry
 	at      time.Time
 	loading bool
 }
 
-// get returns the list. When it is too old, it is returned all the same, and a
-// new one is loaded beside: the apps do not wait for a server on the internet.
 func (c *registryCache) get(ctx context.Context) *registry {
 	c.mu.Lock()
 	if c.list == nil {
@@ -152,7 +133,6 @@ func (c *registryCache) get(ctx context.Context) *registry {
 	}
 	if c.list == nil && c.url != "" {
 		c.mu.Unlock()
-		// The list is for everybody, also when this caller goes away.
 		_ = c.refresh(context.WithoutCancel(ctx))
 		c.mu.Lock()
 	}
@@ -167,7 +147,6 @@ func (c *registryCache) get(ctx context.Context) *registry {
 	return c.list
 }
 
-// readFile takes the list from the file, however old.
 func (c *registryCache) readFile() {
 	st, err := os.Stat(c.path)
 	if err != nil {
@@ -182,8 +161,6 @@ func (c *registryCache) readFile() {
 	}
 }
 
-// refresh loads the list from the registry. When that fails, the one that is
-// there stays, and the next try by itself comes after registryTTL.
 func (c *registryCache) refresh(ctx context.Context) error {
 	r, b, err := c.fetch(ctx)
 	if err != nil {
@@ -230,7 +207,6 @@ func (c *registryCache) fetch(ctx context.Context) (*registry, []byte, error) {
 	return r, b, nil
 }
 
-// sortAgents orders featured agents first (in featured order), then by name.
 func sortAgents(list []registryAgent) {
 	rank := map[string]int{}
 	for i, id := range featured {

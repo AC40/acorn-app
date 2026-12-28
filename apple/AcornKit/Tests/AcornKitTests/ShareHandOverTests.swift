@@ -3,7 +3,6 @@ import Foundation
 @testable import AcornKit
 import AcornFixtures
 
-/// What the share sheet could not send goes on in the app's outbox.
 @Suite("Shared items in the outbox")
 @MainActor
 struct ShareHandOverTests {
@@ -38,11 +37,10 @@ struct ShareHandOverTests {
         var (store, thread) = try await open()
         try thread.post(MessageDraft(text: "first"))
         let item = try shared(share, thread, text: "a note")
-        #expect(store.outbox.adopt(item, from: share, owner: thread.botId, thread: thread.threadId))
+        #expect(store.outbox.adopt(item.id, from: share, owner: thread.botId, thread: thread.threadId))
         #expect(share.items().isEmpty)
         #expect(thread.items.suffix(2).map(\.text) == ["first", "a note"])
-        // A second hand-over of the same item changes nothing.
-        #expect(!store.outbox.adopt(item, from: share, owner: thread.botId, thread: thread.threadId))
+        #expect(!store.outbox.adopt(item.id, from: share, owner: thread.botId, thread: thread.threadId))
         #expect(store.outbox.messages.count == 2)
         store.stop()
 
@@ -57,13 +55,26 @@ struct ShareHandOverTests {
         #expect(store.outbox.messages.isEmpty)
     }
 
-    /// The share sheet sends it at this moment: the app keeps its hands off.
+    @Test func staysWholeWhenTheChatCannotKeepIt() async throws {
+        let share = ShareOutbox(space: SharedSpace(root: root.appendingPathComponent("space")))
+        let (store, thread) = try await open()
+        let item = try shared(share, thread, text: "a note")
+        let inTheWay = root.appendingPathComponent(Outbox.folderName).appendingPathComponent(item.id + ".json")
+        try FileManager.default.createDirectory(at: inTheWay.appendingPathComponent("x"), withIntermediateDirectories: true)
+        #expect(!store.outbox.adopt(item.id, from: share, owner: thread.botId, thread: thread.threadId))
+        #expect(store.outbox.messages.isEmpty)
+        let kept = try #require(share.items().first)
+        let file = try #require(kept.files.first)
+        #expect(kept.id == item.id)
+        #expect(try Data(contentsOf: share.url(of: file, in: kept.id)) == Data("abc".utf8))
+    }
+
     @Test func leavesWhatIsBeingSent() async throws {
         let share = ShareOutbox(space: SharedSpace(root: root.appendingPathComponent("space")))
         let (store, thread) = try await open()
         let item = try shared(share, thread, text: "busy")
         let claim = try #require(share.claim(item.id))
-        #expect(!store.outbox.adopt(item, from: share, owner: thread.botId, thread: thread.threadId))
+        #expect(!store.outbox.adopt(item.id, from: share, owner: thread.botId, thread: thread.threadId))
         #expect(share.items().count == 1 && store.outbox.messages.isEmpty)
         claim.release()
     }

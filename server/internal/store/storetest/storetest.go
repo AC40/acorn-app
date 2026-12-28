@@ -1,5 +1,3 @@
-// Package storetest makes tests with a database fast: all migrations take most
-// of the time of a small test, and they give the same empty file each time.
 package storetest
 
 import (
@@ -14,7 +12,6 @@ import (
 	"acorn/internal/store"
 )
 
-// empty is the file of a new database, made once for a test program.
 var empty = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "acorn-storetest")
 	if err != nil {
@@ -33,9 +30,6 @@ var empty = sync.OnceValues(func() ([]byte, error) {
 	return os.ReadFile(path)
 })
 
-// File puts a new, empty database at path and returns path, for store.Open. A
-// file that is there stays as it is: a test opens it again as a restart does.
-// The migrations themselves are tested in store.
 func File(t testing.TB, path string) string {
 	t.Helper()
 	b, err := empty()
@@ -56,7 +50,6 @@ func File(t testing.TB, path string) string {
 	return path
 }
 
-// Dir is a folder for the data of a new server, with its empty database.
 func Dir(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()

@@ -21,30 +21,23 @@ import (
 	"acorn/internal/vault"
 )
 
-// A restore has two halves. Prepare, while the server runs: the backup is
-// unpacked beside the data and tried out; nothing in use is touched, and a
-// backup that does not work is refused here. Apply, at the next start,
-// before anything is opened: a safety copy of everything, then the folders
-// change places by renames. A plan file remembers how far it is, so a crash
-// in the middle is finished at the start after it.
-
 const (
 	planName    = ".restore.json"
 	stagePrefix = ".restore-new-"
 	oldPrefix   = ".restore-old-"
-	outcomeName = "last-restore.json" // in the backup folder
+	outcomeName = "last-restore.json"
 )
 
 type plan struct {
 	BackupID string   `json:"backupId"`
-	Stage    string   `json:"stage"` // folder name
+	Stage    string   `json:"stage"`
 	Old      string   `json:"old"`
-	DataDir  string   `json:"dataDir"` // of the backup
-	KeyID    string   `json:"keyId"`   // of the backup
+	DataDir  string   `json:"dataDir"`
+	KeyID    string   `json:"keyId"`
 	Swapping bool     `json:"swapping"`
 	SafetyID string   `json:"safetyId"`
-	Remove   []string `json:"remove"`  // folders the backup does not have
-	Entries  []string `json:"entries"` // what moves in
+	Remove   []string `json:"remove"`
+	Entries  []string `json:"entries"`
 }
 
 func writeJSON(name string, v any) error {
@@ -70,7 +63,6 @@ func writeJSON(name string, v any) error {
 	return os.Rename(tmp, name)
 }
 
-// LastRestore is how the last restore of a data folder ended (nil: none).
 func LastRestore(dataDir string) *Outcome {
 	b, err := os.ReadFile(filepath.Join(dataDir, Folder, outcomeName))
 	if err != nil {
@@ -83,8 +75,6 @@ func LastRestore(dataDir string) *Outcome {
 	return &o
 }
 
-// Restore prepares a backup in the background and then restarts the server
-// into it.
 func (s *Service) Restore(ctx context.Context, id string) error {
 	if s.Restart == nil {
 		return &Problem{"not_possible", "This server cannot restart itself.", "Run \"acorn restore\" on the server."}
@@ -121,7 +111,7 @@ func (s *Service) Restore(ctx context.Context, id string) error {
 			return
 		}
 		s.mu.Lock()
-		if jctx.Err() != nil { // cancelled at the last moment
+		if jctx.Err() != nil {
 			s.mu.Unlock()
 			Discard(s.DataDir)
 			s.finish(ctx, Outcome{Kind: JobRestore, At: s.Now(), BackupID: id, Message: "The restore was cancelled. Nothing was changed."})
@@ -137,14 +127,12 @@ func (s *Service) Restore(ctx context.Context, id string) error {
 	return nil
 }
 
-// PrepareOptions say which file to unpack where.
 type PrepareOptions struct {
 	DataDir, File, ID string
 	Disk              func(string) (Disk, error)
 	Step              func(string, float64)
 }
 
-// Discard forgets a prepared restore that has not begun.
 func Discard(dataDir string) {
 	p, err := readPlan(dataDir)
 	if err == nil && p != nil && p.Swapping {
@@ -178,9 +166,6 @@ func readPlan(dataDir string) (*plan, error) {
 	return &p, nil
 }
 
-// Prepare unpacks a backup beside the data and tries it out: the database
-// must be whole, open with this version of Acorn, and its secrets must open
-// with the key. Then it writes the plan that Apply follows.
 func Prepare(ctx context.Context, o PrepareOptions) (err error) {
 	if o.Disk == nil {
 		o.Disk = ReadDisk
@@ -222,7 +207,6 @@ func Prepare(ctx context.Context, o PrepareOptions) (err error) {
 			_ = files.RemoveTree(dir)
 		}
 	}()
-	// Files that grew while they were saved make it a little larger.
 	limit := m.Bytes + m.Bytes/4 + gb
 	if d, derr := o.Disk(o.DataDir); derr == nil {
 		limit = min(limit, max(d.Free-d.Reserve(), m.Bytes))
@@ -241,7 +225,7 @@ func Prepare(ctx context.Context, o PrepareOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(ctx, db, sealer) // also brings an old database up to date
+	st, err := store.Open(ctx, db, sealer)
 	if err != nil {
 		return err
 	}
@@ -267,9 +251,6 @@ func Prepare(ctx context.Context, o PrepareOptions) (err error) {
 	return writeJSON(filepath.Join(o.DataDir, planName), p)
 }
 
-// stagedSealer is the vault of a prepared backup: its own key, or the key
-// of this server when the backup came without one. madeWith is the id of the
-// key that the backup was made with.
 func stagedSealer(dataDir, dir, madeWith string) (*vault.AESGCM, error) {
 	cur, fromEnv, err := vault.CurrentKey(dataDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -281,7 +262,6 @@ func stagedSealer(dataDir, dir, madeWith string) (*vault.AESGCM, error) {
 			return nil, errors.New("the key in the backup is damaged")
 		}
 		if fromEnv && keyID(key) != keyID(cur) {
-			// The variable would win at the next start.
 			return nil, &Problem{"wrong_key", "The backup has another master key than this server, which reads its key from " + vault.EnvMasterKey + ".",
 				"Take that variable out of the server's settings, start the server again, and restore then."}
 		}
@@ -297,7 +277,6 @@ func stagedSealer(dataDir, dir, madeWith string) (*vault.AESGCM, error) {
 	return vault.New(cur)
 }
 
-// currentSealer is the vault of the server as it is (nil: it has no key).
 func currentSealer(dataDir string) store.Sealer {
 	key, _, err := vault.CurrentKey(dataDir)
 	if err != nil {
@@ -310,25 +289,19 @@ func currentSealer(dataDir string) store.Sealer {
 	return v
 }
 
-// ApplyOptions connect Apply.
 type ApplyOptions struct {
 	DataDir string
 	Version string
 	Now     time.Time
 	Log     *slog.Logger
-	// Settle gets the restored database before it moves in: routines and
-	// channels must not act on the time between the backup and now.
-	Settle func(ctx context.Context, st *store.Store) error
+	Settle  func(ctx context.Context, st *store.Store) error
 }
 
-// Apply finishes a prepared restore. Call it before the data folder is
-// opened. It returns nil when there is nothing to do and when the restore
-// was given up: then the data is as it was, and the outcome says why.
 func Apply(ctx context.Context, o ApplyOptions) error {
 	p, err := readPlan(o.DataDir)
 	if err != nil || p == nil {
 		if err == nil {
-			sweepStages(o.DataDir) // of a prepare that crashed
+			sweepStages(o.DataDir)
 		}
 		return err
 	}
@@ -355,7 +328,7 @@ func Apply(ctx context.Context, o ApplyOptions) error {
 	if rerr := os.Remove(filepath.Join(o.DataDir, planName)); err == nil {
 		err = rerr
 	}
-	sweepStages(o.DataDir) // what was replaced is in the safety copy
+	sweepStages(o.DataDir)
 	o.Log.Info("backup: restored", "id", p.BackupID, "safety", p.SafetyID)
 	return err
 }
@@ -367,7 +340,6 @@ func writeOutcome(dataDir string, o Outcome) error {
 	return writeJSON(filepath.Join(dataDir, Folder, outcomeName), o)
 }
 
-// ready makes the safety copy and settles the restored database.
 func (p *plan) ready(ctx context.Context, o ApplyOptions) error {
 	stage := filepath.Join(o.DataDir, p.Stage)
 	if _, err := os.Stat(filepath.Join(stage, dbName)); err != nil {
@@ -375,13 +347,12 @@ func (p *plan) ready(ctx context.Context, o ApplyOptions) error {
 	}
 	current := filepath.Join(o.DataDir, dbName)
 	if _, err := os.Stat(current); errors.Is(err, fs.ErrNotExist) {
-		current = "" // a new server
+		current = ""
 	} else if err != nil {
 		return err
 	}
 	offsite := ""
 	if current != "" {
-		// The tables of both must be the same: bring this one up to date.
 		st, err := store.Open(ctx, current, currentSealer(o.DataDir))
 		if err != nil {
 			return err
@@ -399,7 +370,6 @@ func (p *plan) ready(ctx context.Context, o ApplyOptions) error {
 			return fmt.Errorf("the safety copy could not be made: %w", err)
 		}
 		if len(skipped) > 0 {
-			// The restore takes away everything that the safety copy should hold.
 			_ = os.Remove(filepath.Join(o.DataDir, Folder, b.ID+FileExt))
 			return wouldLose(skipped)
 		}
@@ -416,7 +386,6 @@ func (p *plan) ready(ctx context.Context, o ApplyOptions) error {
 	}
 	err = st.SettleRestored(ctx, o.Now, p.DataDir, o.DataDir, current)
 	if err == nil && current != "" {
-		// It stays, as all that is about the copies does, but the key changes.
 		err = st.SealSetting(ctx, offsiteSecretKey, offsite)
 	}
 	if err == nil && o.Settle != nil {
@@ -452,7 +421,6 @@ func (p *plan) ready(ctx context.Context, o ApplyOptions) error {
 	return writeJSON(filepath.Join(o.DataDir, planName), p)
 }
 
-// wouldLose refuses a restore that would lose files.
 func wouldLose(skipped []string) error {
 	const most = 5
 	names := strings.Join(skipped[:min(most, len(skipped))], ", ")
@@ -476,7 +444,6 @@ func pruneSafety(dir string) {
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
-// addFolders moves the folders in src that dst does not have.
 func addFolders(src, dst string) error {
 	des, err := os.ReadDir(src)
 	if err != nil {
@@ -492,8 +459,6 @@ func addFolders(src, dst string) error {
 	return nil
 }
 
-// swap moves the old data out and the new data in. Every step can be done
-// again: what has moved already is recognised.
 func (p *plan) swap(dataDir string) error {
 	stage, old := filepath.Join(dataDir, p.Stage), filepath.Join(dataDir, p.Old)
 	if err := os.MkdirAll(old, 0o700); err != nil {
@@ -511,7 +476,7 @@ func (p *plan) swap(dataDir string) error {
 		src, dst := filepath.Join(stage, x), filepath.Join(dataDir, x)
 		if !exists(src) {
 			if exists(dst) {
-				continue // moved before a crash
+				continue
 			}
 			return fmt.Errorf("%s is missing", x)
 		}
@@ -540,12 +505,10 @@ func (p *plan) swap(dataDir string) error {
 	return nil
 }
 
-// swapBack undoes a swap that failed on the way.
 func (p *plan) swapBack(dataDir string) error {
 	stage, old := filepath.Join(dataDir, p.Stage), filepath.Join(dataDir, p.Old)
 	for _, x := range slices.Concat(p.Entries, p.Remove, []string{dbName + "-wal", dbName + "-shm"}) {
 		cur, was := filepath.Join(dataDir, x), filepath.Join(old, x)
-		// New data that moved in without old data leaves again.
 		if slices.Contains(p.Entries, x) && exists(cur) && !exists(filepath.Join(stage, x)) {
 			if err := os.Rename(cur, filepath.Join(stage, x)); err != nil {
 				return err

@@ -9,15 +9,10 @@ import (
 	"acorn/internal/domain"
 )
 
-// CollectionChangesKept is how many changes of a collection can be read and
-// undone. A deleted row goes for good when its deletion is older than that.
 const CollectionChangesKept = 300
 
-// actionRunsKept is how many presses of a page's buttons are kept.
 const actionRunsKept = 100
 
-// collectionsMigration adds the data of pages: collections with their rows
-// and history, and the runs of page buttons.
 const collectionsMigration = `
 CREATE TABLE collections (
 	id         TEXT PRIMARY KEY,
@@ -80,8 +75,6 @@ CREATE TABLE page_action_confirms (
 );
 `
 
-// deletePageData removes everything that belongs to a page's data (in the
-// transaction that deletes the page).
 func deletePageData(ctx context.Context, tx *sql.Tx, pageID string) error {
 	for _, q := range []string{
 		`DELETE FROM collection_rows WHERE collection_id IN (SELECT id FROM collections WHERE page_id = ?)`,
@@ -107,14 +100,10 @@ func scanCollection(row scanner) (c domain.Collection, err error) {
 	return c, rowErr("collection", c.ID, err)
 }
 
-// Collections lists the collections of a page in the order they were made,
-// deleted ones (which can come back) last.
 func (s *Store) Collections(ctx context.Context, pageID string) ([]domain.Collection, error) {
 	return list(ctx, s.db, scanCollection, collectionSelect+`WHERE c.page_id = ? ORDER BY c.deleted_at IS NOT NULL, c.created_at, c.id`, pageID)
 }
 
-// Collection returns a page's collection by id or name. A collection of
-// another page is not found.
 func (s *Store) Collection(ctx context.Context, pageID, idOrName string) (domain.Collection, error) {
 	return collectionOf(ctx, s.db, pageID, idOrName)
 }
@@ -135,21 +124,17 @@ func scanCollectionRow(row scanner) (r domain.CollectionRow, err error) {
 	return r, rowErr("collection row", r.ID, err)
 }
 
-// collectionRows reads the rows in order; limit 0 reads all.
 func collectionRows(ctx context.Context, q queryer, collectionID string, limit int) ([]domain.CollectionRow, error) {
 	if limit <= 0 {
-		limit = -1 // SQLite: no limit
+		limit = -1
 	}
 	return list(ctx, q, scanCollectionRow, collectionRowRead+`WHERE collection_id = ? AND deleted_rev IS NULL ORDER BY position, id LIMIT ?`, collectionID, limit)
 }
 
-// CollectionRows returns a collection and all its rows as they were at one
-// moment (the rev belongs to the rows).
 func (s *Store) CollectionRows(ctx context.Context, pageID, idOrName string) (domain.Collection, []domain.CollectionRow, error) {
 	return s.FirstCollectionRows(ctx, pageID, idOrName, 0)
 }
 
-// FirstCollectionRows is CollectionRows for the first rows only; limit 0 is all.
 func (s *Store) FirstCollectionRows(ctx context.Context, pageID, idOrName string, limit int) (domain.Collection, []domain.CollectionRow, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -164,24 +149,16 @@ func (s *Store) FirstCollectionRows(ctx context.Context, pageID, idOrName string
 	return c, rows, err
 }
 
-// CollectionRow returns one row, also when it is deleted.
 func (s *Store) CollectionRow(ctx context.Context, collectionID, id string) (domain.CollectionRow, error) {
 	return scanCollectionRow(s.db.QueryRowContext(ctx, collectionRowRead+`WHERE collection_id = ? AND id = ?`, collectionID, id))
 }
 
-// CollectionTx is one change of a collection in the making. Everything in
-// it is stored, or nothing.
 type CollectionTx struct {
 	tx  *sql.Tx
 	ctx context.Context
-	// C is the collection as it is now; changes to Columns, Title and
-	// Deleted are stored at the end.
-	C domain.Collection
+	C   domain.Collection
 }
 
-// ChangeCollection runs fn in a write transaction, one at a time. fn
-// returns the change to record, or nil when nothing changed. The change gets
-// its id, rev and time here.
 func (s *Store) ChangeCollection(ctx context.Context, pageID, idOrName string, fn func(t *CollectionTx) (*domain.CollectionChange, error)) (domain.Collection, *domain.CollectionChange, error) {
 	var out domain.Collection
 	var ch *domain.CollectionChange
@@ -204,11 +181,9 @@ func (s *Store) ChangeCollection(ctx context.Context, pageID, idOrName string, f
 	return out, ch, err
 }
 
-// CreateCollection stores a new collection with its first rows as one change.
 func (s *Store) CreateCollection(ctx context.Context, c domain.Collection, rows []domain.CollectionRow, ch *domain.CollectionChange) (domain.Collection, error) {
 	var out domain.Collection
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		// A deleted collection gives its name away; undo can still bring it back.
 		_, err := tx.ExecContext(ctx, `UPDATE collections SET name = name || '-old-' || lower(substr(id, -6)) WHERE page_id = ? AND name = ? AND deleted_at IS NOT NULL`, c.PageID, c.Name)
 		if err != nil {
 			return err
@@ -230,8 +205,6 @@ func (s *Store) CreateCollection(ctx context.Context, c domain.Collection, rows 
 	return out, err
 }
 
-// finishChange stores the collection c and the change ch that made it so, and
-// returns the collection as it is then.
 func finishChange(ctx context.Context, tx *sql.Tx, c domain.Collection, ch *domain.CollectionChange) (domain.Collection, error) {
 	now := domain.Now()
 	c.Rev++
@@ -256,8 +229,6 @@ func finishChange(ctx context.Context, tx *sql.Tx, c domain.Collection, ch *doma
 	if err := pruneChanges(ctx, tx, c); err != nil {
 		return c, err
 	}
-	// The page counts as changed ("Updated 5 min ago"), but its text has no
-	// new version.
 	if _, err := tx.ExecContext(ctx, `UPDATE pages SET updated_at = MAX(updated_at, ?), updated_by = 'data' WHERE id = ?`, ms(now), c.PageID); err != nil {
 		return c, err
 	}
@@ -268,7 +239,6 @@ func markUndone(ctx context.Context, tx *sql.Tx, change, by string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE collection_changes SET undone_by = ? WHERE id = ?`, by, change); err != nil {
 		return err
 	}
-	// Undoing an undo brings the first change back: it can be undone again.
 	_, err := tx.ExecContext(ctx, `UPDATE collection_changes SET undone_by = NULL WHERE undone_by = ? AND id != ?`, change, change)
 	return err
 }
@@ -282,31 +252,26 @@ func pruneChanges(ctx context.Context, tx *sql.Tx, c domain.Collection) error {
 	return err
 }
 
-// Rows returns the rows that are not deleted, in order.
 func (t *CollectionTx) Rows() ([]domain.CollectionRow, error) {
 	return collectionRows(t.ctx, t.tx, t.C.ID, 0)
 }
 
-// Row returns one row, also when it is deleted.
 func (t *CollectionTx) Row(id string) (domain.CollectionRow, error) {
 	return scanCollectionRow(t.tx.QueryRowContext(t.ctx, collectionRowRead+`WHERE collection_id = ? AND id = ?`, t.C.ID, id))
 }
 
-// Size is how many bytes the cells of the live rows take.
 func (t *CollectionTx) Size() (int, error) {
 	var n int
 	err := t.tx.QueryRowContext(t.ctx, `SELECT COALESCE(SUM(LENGTH(cells)), 0) FROM collection_rows WHERE collection_id = ? AND deleted_rev IS NULL`, t.C.ID).Scan(&n)
 	return n, err
 }
 
-// Insert adds a row; ErrConflict when its id is taken.
 func (t *CollectionTx) Insert(r domain.CollectionRow) error {
 	_, err := t.tx.ExecContext(t.ctx, `INSERT INTO collection_rows (collection_id, `+collectionRowCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 		t.C.ID, r.ID, r.Version, toJSON(r.Cells), toJSON(r.CellVersions), r.Position, ms(r.CreatedAt), ms(r.UpdatedAt), toJSON(r.UpdatedBy))
 	return conflict(err)
 }
 
-// Save stores a changed row (its Deleted flag too).
 func (t *CollectionTx) Save(r domain.CollectionRow) error {
 	var deleted any
 	if r.Deleted {
@@ -316,20 +281,15 @@ func (t *CollectionTx) Save(r domain.CollectionRow) error {
 		WHERE collection_id = ? AND id = ?`, r.Version, toJSON(r.Cells), toJSON(r.CellVersions), r.Position, ms(r.UpdatedAt), toJSON(r.UpdatedBy), deleted, t.C.ID, r.ID))
 }
 
-// Change returns one kept change with its ops.
 func (t *CollectionTx) Change(id string) (domain.CollectionChange, error) {
 	return scanChange(t.tx.QueryRowContext(t.ctx, `SELECT `+changeCols+` FROM collection_changes WHERE collection_id = ? AND id = ?`, t.C.ID, id))
 }
 
-// LastUserChange returns the newest change the user made that is neither
-// undone nor an undo itself.
 func (t *CollectionTx) LastUserChange() (domain.CollectionChange, error) {
 	return scanChange(t.tx.QueryRowContext(t.ctx, `SELECT `+changeCols+` FROM collection_changes WHERE collection_id = ? AND undone_by IS NULL
 		AND undo_of IS NULL AND kind != 'create' AND json_extract(author, '$.type') = 'user' ORDER BY rev DESC LIMIT 1`, t.C.ID))
 }
 
-// CellAuthor returns who changed a cell last; ErrNotFound when that change is
-// no longer kept.
 func (t *CollectionTx) CellAuthor(rowID, columnID string) (by domain.Author, err error) {
 	err = t.tx.QueryRowContext(t.ctx, `SELECT author FROM collection_changes h WHERE collection_id = ? AND EXISTS (
 		SELECT 1 FROM json_each(h.ops) op, json_each(op.value, '$.after') cell
@@ -345,14 +305,12 @@ func scanChange(row scanner) (c domain.CollectionChange, err error) {
 	return c, rowErr("change", c.ID, err)
 }
 
-// ChangeFilter narrows a history list.
 type ChangeFilter struct {
-	BeforeRev, AfterRev int64  // 0 = no bound
-	AuthorType          string // "" = everyone
+	BeforeRev, AfterRev int64
+	AuthorType          string
 	Limit               int
 }
 
-// CollectionChanges lists the kept changes of a collection, newest first.
 func (s *Store) CollectionChanges(ctx context.Context, collectionID string, f ChangeFilter) ([]domain.CollectionChange, error) {
 	conds, args := []string{"collection_id = ?"}, []any{collectionID}
 	if f.BeforeRev > 0 {
@@ -370,8 +328,6 @@ func (s *Store) CollectionChanges(ctx context.Context, collectionID string, f Ch
 	return list(ctx, s.db, scanChange, `SELECT `+changeCols+` FROM collection_changes WHERE `+strings.Join(conds, " AND ")+` ORDER BY rev DESC LIMIT ?`, append(args, f.Limit)...)
 }
 
-// --- page buttons ---
-
 const actionRunCols = `id, page_id, key, kind, ref, state, detail, started_at, finished_at`
 
 func scanActionRun(row scanner) (r domain.PageActionRun, err error) {
@@ -379,7 +335,6 @@ func scanActionRun(row scanner) (r domain.PageActionRun, err error) {
 	return r, rowErr("page action", r.ID, err)
 }
 
-// StartActionRun stores a run; ErrConflict when the same button still runs.
 func (s *Store) StartActionRun(ctx context.Context, r domain.PageActionRun) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var n int
@@ -399,13 +354,11 @@ func (s *Store) StartActionRun(ctx context.Context, r domain.PageActionRun) erro
 	})
 }
 
-// UpdateActionRun stores the state of a run.
 func (s *Store) UpdateActionRun(ctx context.Context, r domain.PageActionRun) error {
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE page_action_runs SET ref = ?, state = ?, detail = ?, finished_at = ? WHERE id = ?`,
 		r.Ref, r.State, r.Detail, msPtr(r.FinishedAt), r.ID))
 }
 
-// LatestActionRuns returns the newest run of each button of a page, by key.
 func (s *Store) LatestActionRuns(ctx context.Context, pageID string) (map[string]domain.PageActionRun, error) {
 	rs, err := list(ctx, s.db, scanActionRun, `SELECT `+actionRunCols+` FROM page_action_runs WHERE page_id = ? ORDER BY started_at, id`, pageID)
 	out := map[string]domain.PageActionRun{}
@@ -415,24 +368,19 @@ func (s *Store) LatestActionRuns(ctx context.Context, pageID string) (map[string
 	return out, err
 }
 
-// RunningActionRuns returns the runs that have not ended.
 func (s *Store) RunningActionRuns(ctx context.Context) ([]domain.PageActionRun, error) {
 	return list(ctx, s.db, scanActionRun, `SELECT `+actionRunCols+` FROM page_action_runs WHERE state = 'running' ORDER BY started_at, id`)
 }
 
-// ConfirmAction remembers that the user agreed to what a button does.
 func (s *Store) ConfirmAction(ctx context.Context, pageID, key string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO page_action_confirms (page_id, key, created_at) VALUES (?, ?, ?)`, pageID, key, ms(at))
 	return err
 }
 
-// ConfirmedActions returns the keys the user agreed to on a page.
 func (s *Store) ConfirmedActions(ctx context.Context, pageID string) (map[string]bool, error) {
 	return textSet(ctx, s.db, `SELECT key FROM page_action_confirms WHERE page_id = ?`, pageID)
 }
 
-// CollectionOfChange returns the id of the collection a change belongs to,
-// when that collection is on the page.
 func (s *Store) CollectionOfChange(ctx context.Context, pageID, changeID string) (string, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx, `SELECT c.id FROM collection_changes h JOIN collections c ON c.id = h.collection_id

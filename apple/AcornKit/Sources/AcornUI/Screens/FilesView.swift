@@ -14,15 +14,12 @@ enum FileIcon {
     }
 }
 
-/// Downloads a server file to a temp location for Quick Look.
 enum FilePreviewLoader {
     private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AcornPreview")
 
-    /// The copies of the last time the app was open: files and mail
-    /// attachments should not stay readable outside of Acorn.
-    static func removeOld() { try? FileManager.default.removeItem(at: folder) }
+    static func removeCopiesOfLastLaunch() { try? FileManager.default.removeItem(at: folder) }
 
-    static func tempURL(name: String) -> URL {
+    static func urlDeletedAtNextLaunch(name: String) -> URL {
         let dir = folder.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(name)
@@ -37,10 +34,8 @@ enum FilePreviewLoader {
     }
 }
 
-/// Files of a bot or the shared folder, with Quick Look preview.
 public struct FilesView: View {
     @Environment(AcornStore.self) private var store
-    /// Optional: Files also shows in sheets that have only the store.
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.undoHost) private var undoHost
     @State private var files: FilesModel
@@ -49,7 +44,6 @@ public struct FilesView: View {
     @FocusState private var listFocused: Bool
     #endif
     @State private var previewURL: URL?
-    /// The text file that is open with line numbers.
     @State private var reading: FileReading?
     @State private var downloading: String?
     @State private var showsImporter = false
@@ -60,11 +54,8 @@ public struct FilesView: View {
     var lockedToBot: Bool
     @Environment(\.pageVisit) private var visit
     #if os(iOS)
-    /// A folder that was opened from the list: a page of its own, so that a
-    /// swipe back goes one folder up.
     private var isPushed = false
     @State private var opened: FilesModel.Folder?
-    /// "Search All of …": the search looks in the whole place, not only here.
     @State private var searchesAll = false
 
     private init(folder: FilesModel.Folder, lockedToBot: Bool) {
@@ -72,7 +63,6 @@ public struct FilesView: View {
         isPushed = true
     }
     #endif
-    /// The file to open first (a search hit).
     @State private var opensFirst: FileEntry?
 
     public init(root: FileRoot = .shared, path: String = "/", lockedToBot: Bool = false, open: FileEntry? = nil) {
@@ -84,7 +74,6 @@ public struct FilesView: View {
     private var root: FileRoot { files.folder.root }
     private var path: String { files.folder.path }
 
-    /// Where the search looks, and for what.
     private var search: FilesModel.Search {
         #if os(iOS)
         let folder = FilesModel.Folder(root: root, path: searchesAll ? "/" : path)
@@ -118,13 +107,11 @@ public struct FilesView: View {
         .task(id: files.folder) { tidy.isSelecting = false; await load() }
         .asksForFiles(tidy, lockedToBot: lockedToBot)
         .task(id: search) {
-            // While someone types, only the last word is searched.
             if !search.words.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
             if !Task.isCancelled { await files.find(search, store.api) }
         }
         .onChange(of: app?.filesSearchToken) { if visit?.isOn ?? true { searchFocused = true } }
         #if os(macOS)
-        // "Show in Files" on a file a bot sent: open its folder.
         .onAppear { takeTarget() }
         .onChange(of: app?.filesTarget) { takeTarget() }
         #endif
@@ -142,14 +129,11 @@ public struct FilesView: View {
         .modifier(InlineTitle(isOn: isPushed || lockedToBot))
         .acornSearch($query, prompt: String(localized: "Search files"))
         .onChange(of: words.isEmpty) { _, isEmpty in if isEmpty { searchesAll = false } }
-        // At the bottom, as in Files and Mail: at the top it blurred the large title.
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if tidy.isSelecting { FileSelectionBar(tidy: tidy, place: place, shown: shown).transition(.opacity) }
         }
         .animation(Motion.standard, value: tidy.isSelecting)
         .navigationDestination(item: $opened) { FilesView(folder: $0, lockedToBot: lockedToBot) }
-        // Adding files is the page's action, in the floating bar as on the
-        // other pages; refreshing is a pull on the list.
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -177,8 +161,6 @@ public struct FilesView: View {
         #endif
     }
 
-    /// On the Mac, Files is a page like Routines and Secrets: a title, one
-    /// line of explanation, and the browser in a card of the same width.
     @ViewBuilder private func page(_ shown: [FileEntry]) -> some View {
         if PageMetrics.showsDisplayTitle && !lockedToBot {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
@@ -197,9 +179,6 @@ public struct FilesView: View {
     }
 
     #if os(iOS)
-    /// One list, straight under the bar: the title follows it, and what
-    /// scrolls fades out under the bar. No row for the folder above: the
-    /// back button is that.
     @ViewBuilder private func browser(_ shown: [FileEntry]) -> some View {
         if words.isEmpty {
             List {
@@ -264,12 +243,10 @@ public struct FilesView: View {
         .init(root: root, path: path, api: store.api, store: store, app: app, host: undoHost) { await load(); await files.find(search, store.api) }
     }
 
-    /// The files on the screen, in their order.
     private var shown: [FileEntry] {
         words.isEmpty ? files.shown(listing, kind) : hits.map(\.entry)
     }
 
-    /// What the search found, in its order.
     private var hits: [FileHit] {
         guard let page = try? files.found(for: search)?.answer.get() else { return [] }
         return files.shown(page.hits, listing, kind)
@@ -284,7 +261,6 @@ public struct FilesView: View {
         }
     }
 
-    /// Whose files these are.
     private var rootMenu: some View {
                 Menu {
                     Button { files.folder = .init(root: .shared, path: "/") } label: { Label("Shared", systemImage: "person.2") }
@@ -301,7 +277,6 @@ public struct FilesView: View {
                     .foregroundStyle(AcornColor.ink)
                     .fingerRoom(vertical: 13)
                     #if os(iOS)
-                    // The row says that all of it is this button.
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     #endif
                 }
@@ -317,7 +292,6 @@ public struct FilesView: View {
         HStack(spacing: 8) {
             if !lockedToBot { rootMenu }
             if path != "/" {
-                // Also the way out of an empty folder, which has no ".." row.
                 Button { files.folder.path = path.folderAbove } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(.acornIcon(size: 24))
                     .help("Back")
@@ -476,12 +450,9 @@ public struct FilesView: View {
         #endif
     }
 
-    // MARK: Search
-
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var folderName: String { search.folder.path == "/" ? root.title(store) : (search.folder.path as NSString).lastPathComponent }
 
-    /// What was found, in this folder and the folders in it.
     @ViewBuilder private func results(_ shown: [FileEntry]) -> some View {
         if let last = files.found(for: search) {
             switch last.answer {
@@ -497,7 +468,6 @@ public struct FilesView: View {
         }
     }
 
-    /// `isOld`: the answer to other words, while the new one is on its way.
     @ViewBuilder private func results(_ shown: [FileEntry], _ found: FileSearchPage, isOld: Bool, words: String) -> some View {
         let hits = hits
         if hits.isEmpty {
@@ -538,7 +508,6 @@ public struct FilesView: View {
 
     private func open(_ entry: FileEntry, line: Int? = nil) {
         if entry.isDir { go(to: entry.path); return }
-        // Text opens with line numbers, so that lines can be quoted.
         if TextFiles.isText(name: entry.name, mime: entry.mimeType ?? "", size: entry.size) {
             reading = FileReading(root: root, path: entry.path, name: entry.name, lines: line.flatMap { $0 > 0 ? $0...$0 : nil })
             return
@@ -546,8 +515,6 @@ public struct FilesView: View {
         quickLook(entry)
     }
 
-    /// The thread these files are open over (a bot's own Files, `/files`),
-    /// else nil: a quote then goes to the bot the file belongs to.
     private var quoteTarget: String? { app?.selectedBot?.id ?? app?.selectedGroup?.id }
 
     private func quickLook(_ entry: FileEntry) {
@@ -571,7 +538,6 @@ public struct FilesView: View {
     private func load() async { await files.load(store.api) }
 }
 
-/// Asks before an upload that would replace files.
 private struct AsksToReplace: ViewModifier {
     var files: FilesModel
     var store: AcornStore
@@ -588,7 +554,6 @@ private struct AsksToReplace: ViewModifier {
 struct FileRow: View {
     var entry: FileEntry
     var downloading: Bool
-    /// Found by a search: its folder and the line show too.
     var hit: FileHit?
     var query = ""
 
@@ -601,7 +566,6 @@ struct FileRow: View {
                 HStack(spacing: 6) {
                     if !entry.isDir { Text(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file)) }
                     if let m = entry.modifiedAt {
-                        // The time goes first when there is little room.
                         ViewThatFits(in: .horizontal) {
                             Text(m.formatted(date: .abbreviated, time: .shortened))
                             Text(m.formatted(date: .abbreviated, time: .omitted))

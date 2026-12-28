@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-// command prepares the test server as the harness starts it: with the clock
-// pipe and its answers. home stands for the home folder of the user.
 func command(t *testing.T, bin, home string, env []string, args ...string) (c *exec.Cmd, clock, acks *os.File) {
 	t.Helper()
 	cr, cw, err := os.Pipe()
@@ -39,8 +37,6 @@ func command(t *testing.T, bin, home string, env []string, args ...string) (c *e
 	return c, cw, ar
 }
 
-// TestClock builds the test server and proves two things: its clock moves
-// when, and only when, its parent says so; and it refuses to be the live one.
 func TestClock(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a server")
@@ -89,7 +85,6 @@ func TestClock(t *testing.T) {
 		if !x.pipe {
 			c.ExtraFiles = nil
 		}
-		// One that is not refused serves until it is killed.
 		var out bytes.Buffer
 		c.Stdout, c.Stderr = &out, &out
 		if err := c.Start(); err != nil {
@@ -113,7 +108,7 @@ func TestClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Process.Kill() })
-	for _, f := range c.ExtraFiles { // the server has its own
+	for _, f := range c.ExtraFiles {
 		f.Close()
 	}
 	date := func() time.Time {
@@ -144,7 +139,7 @@ func TestClock(t *testing.T) {
 			t.Errorf("moved to %s, but it is %s away", to, d)
 		}
 	}
-	cw.Close() // the harness is gone
+	cw.Close()
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
 	select {
@@ -155,7 +150,6 @@ func TestClock(t *testing.T) {
 	}
 }
 
-// A normal build must hold nothing of this.
 func TestNormalBuildHasNoClock(t *testing.T) {
 	if testing.Short() {
 		t.Skip("lists the packages")
@@ -176,6 +170,28 @@ func TestNormalBuildHasNoClock(t *testing.T) {
 		}
 		if strings.Contains(p.ImportPath, "eval/month") || strings.Contains(strings.Join(p.GoFiles, " "), "simclock") {
 			t.Errorf("the product depends on %s", p.ImportPath)
+		}
+	}
+}
+
+func TestBotsOfASimulatedMonthStayOffTheRealClaudeAccount(t *testing.T) {
+	b, err := os.ReadFile("../../../internal/agents/profiles.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), realAccountFence); n != 1 {
+		t.Errorf("profiles.go has the fence %d times, want 1", n)
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "internal", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{`"tools": claudeTools`, `"disallowedTools": claudeAccountTools`} {
+		if err := os.WriteFile(filepath.Join(dir, "internal", "agents", "profiles.go"), []byte(strings.Replace(string(b), part, "", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Build(dir, filepath.Join(dir, "acorn")); err == nil || !strings.Contains(err.Error(), "real Claude account") {
+			t.Errorf("a version without %s: %v", part, err)
 		}
 	}
 }

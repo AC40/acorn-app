@@ -31,6 +31,11 @@ version="${2:?version, for example 0.2.0}"
 nightly=""; [[ "$version" != *-nightly.* ]] || nightly=1
 out="$root/dist/$version"; mkdir -p "$out"
 repo="${ACORN_REPO:-AC40/acorn-app}"
+point_nightly_at_uploaded_version() {
+  gh release view nightly -R "$repo" >/dev/null 2>&1 ||
+    gh release create nightly -R "$repo" --prerelease --latest=false --title "The newest nightly version" --notes "Acorn reads here which nightly version is the newest. The files are in the release of that version."
+  gh release upload nightly -R "$repo" --clobber VERSION SHA256SUMS SHA256SUMS.sig SHA256SUMS.sshsig
+}
 case "$what" in
   server)
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -41,8 +46,6 @@ case "$what" in
       (cd "$tmp/server" && CGO_ENABLED=0 GOOS="${t%-*}" GOARCH="${t#*-}" go build -trimpath -ldflags "-s -w -X acorn/internal/api.Version=$version" -o "$out/acorn-$t" ./cmd/acorn) & pids+=($!)
     done
     for p in "${pids[@]}"; do wait "$p"; done
-    # Compressed they have a third of the size. The plain ones stay: servers
-    # up to 0.3.0 update themselves with them.
     for t in linux-amd64 linux-arm64 darwin-arm64 darwin-amd64; do gzip -9nkf "$out/acorn-$t"; done
     cp "$tmp"/{deploy/install.sh,deploy/install-mac-app.sh,LICENSE,THIRD-PARTY.txt} "$out/"
     ;;
@@ -58,7 +61,8 @@ case "$what" in
   publish)
     cd "$out"; sha256sum -c --quiet SHA256SUMS; sign check "$out"
     grep -q ' VERSION$' SHA256SUMS && [ "$(cat VERSION)" = "$version" ] || { echo "Run tools/release.sh sums $version again." >&2; exit 1; }
-    for f in install.sh install-mac-app.sh acorn-linux-amd64 acorn-linux-arm64 acorn-darwin-arm64 acorn-darwin-amd64 acorn-{linux,darwin}-{amd64,arm64}.gz Acorn-mac.dmg Acorn-mac.zip Acorn-iOS.ipa LICENSE THIRD-PARTY.txt; do
+    plain_for_servers_up_to_0_3_0=(acorn-{linux,darwin}-{amd64,arm64})
+    for f in install.sh install-mac-app.sh "${plain_for_servers_up_to_0_3_0[@]}" acorn-{linux,darwin}-{amd64,arm64}.gz Acorn-mac.dmg Acorn-mac.zip Acorn-iOS.ipa LICENSE THIRD-PARTY.txt; do
       [ -f "$f" ] || { echo "$f is missing in $out." >&2; exit 1; }
     done
     if [ -z "$nightly" ]; then
@@ -71,15 +75,10 @@ case "$what" in
       echo "A nightly version: new things before the next release. It is less tested than a release, so expect faults."
       echo
       echo "To get nightly versions, turn on **Settings › Server & Devices › Nightly versions**. The server and its apps then offer them."
-      # What is new since the last release, when somebody wrote it down.
       [ ! -f "$root/docs/releases/next.md" ] || { echo; cat "$root/docs/releases/next.md"; }
     } > "$notes"
     gh release create "v$version" -R "$repo" --prerelease --latest=false --title "Acorn $version" --notes-file "$notes" -- *
-    # The files are there now, so the name of the newest one can change. A look
-    # between two of these files finds a wrong checksum and tries again later.
-    gh release view nightly -R "$repo" >/dev/null 2>&1 ||
-      gh release create nightly -R "$repo" --prerelease --latest=false --title "The newest nightly version" --notes "Acorn reads here which nightly version is the newest. The files are in the release of that version."
-    gh release upload nightly -R "$repo" --clobber VERSION SHA256SUMS SHA256SUMS.sig SHA256SUMS.sshsig
+    point_nightly_at_uploaded_version
     ;;
   *) echo "unknown: $what" >&2; exit 2 ;;
 esac

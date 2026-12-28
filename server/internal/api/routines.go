@@ -99,8 +99,6 @@ func (s *Server) checkWatch(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// routineWebhook takes a webhook call (public: the key or a signature is
-// the auth) and answers 202 with the queued run.
 func (s *Server) routineWebhook(w http.ResponseWriter, r *http.Request) error {
 	body, err := readBody(r, routines.MaxWebhookBody)
 	if err != nil {
@@ -194,7 +192,6 @@ func (s *Server) routineRuns(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// routineReports lists what a routine told the user, newest first.
 func (s *Server) routineReports(w http.ResponseWriter, r *http.Request) error {
 	list, err := s.Routines.Reports(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -204,7 +201,6 @@ func (s *Server) routineReports(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// forgetReports clears what a routine remembers.
 func (s *Server) forgetReports(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Routines.ForgetReports(r.Context(), r.PathValue("id")); err != nil {
 		return toNotFound(err, "routine")
@@ -213,11 +209,9 @@ func (s *Server) forgetReports(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// answerSuggestion adds or declines a routine a bot suggested. With
-// "routine" the user changed it before adding it.
 func (s *Server) answerSuggestion(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Action  string               `json:"action"` // add | dismiss
+		Action  string               `json:"action"`
 		Routine *domain.RoutineInput `json:"routine"`
 	}
 	if err := decode(r, &in); err != nil {

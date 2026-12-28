@@ -13,14 +13,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// What a bot keeps for later is not an action that needs a person: a card for
-// each remembered line would help nobody. The question is only whose words it
-// holds. So a memory never makes a card or a notice here; the caller stores
-// it as the user's, as a report of others, or not at all.
-
-// Reading says what the session of a call has read from outside (nil =
-// nothing), and whether the user is the one it works for in this turn. A
-// run of a routine, a task, an email and a message of another bot are not.
 func (s *Service) Reading(ctx context.Context, botID, turnID string) (from []domain.OutsideMark, userTurn bool) {
 	info := s.Engine.TurnInfo(ctx, botID, turnID, "")
 	userTurn = info.Job == "" && len(info.UserSaid) > 0
@@ -30,15 +22,11 @@ func (s *Service) Reading(ctx context.Context, botID, turnID string) (from []dom
 	marks, err := s.marks(ctx, info.Session)
 	if err != nil {
 		s.log.Error("approvals: read marks", "err", err)
-		return []domain.OutsideMark{{Label: "outside text"}}, userTurn // the safe side
+		return unreadableMarks(), userTurn
 	}
 	return marks, userTurn
 }
 
-// OwnWords reports whether a text only repeats what the user has written: each
-// number and most of its words are in their last messages. That needs no
-// opinion, and a model that gives one is sometimes wrong. The date of today,
-// which bots like to add, may be new.
 func (s *Service) OwnWords(ctx context.Context, botID, turnID, text string) bool {
 	return ownWords(s.Engine.TurnInfo(ctx, botID, turnID, "").UserSaid, text)
 }
@@ -53,7 +41,6 @@ func ownWords(said []string, text string) bool {
 			last[t.Format(f)] = true
 		}
 	}
-	// "Never share it with Ben" and "Share it with Ben" have the same words.
 	if negated(wordsOf(text)) != negated(last) {
 		return false
 	}
@@ -84,15 +71,13 @@ func wordsOf(s string) map[string]bool {
 	out := map[string]bool{}
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		if m := ordinal.FindStringSubmatch(w); m != nil {
-			w = m[1] // "the 7th of April" is "7 April"
+			w = m[1]
 		}
 		out[w] = true
 	}
 	return out
 }
 
-// UserWrote reports whether one of the user's last two messages matches: the
-// one the bot answers, or the one before, when the bot had to ask back.
 func (s *Service) UserWrote(ctx context.Context, botID, turnID string, what *regexp.Regexp) bool {
 	said := s.Engine.TurnInfo(ctx, botID, turnID, "").UserSaid
 	return slices.ContainsFunc(said[max(0, len(said)-2):], what.MatchString)
@@ -100,8 +85,6 @@ func (s *Service) UserWrote(ctx context.Context, botID, turnID string, what *reg
 
 var mailAddress = regexp.MustCompile(`[^\s<>()"',;:“”]+@[^\s<>()"',;:“”]+`)
 
-// NamesOthersAddress reports whether a text has a mail address that is in no
-// message of the user.
 func (s *Service) NamesOthersAddress(ctx context.Context, botID, turnID, text string) bool {
 	said := strings.ToLower(strings.Join(s.Engine.TurnInfo(ctx, botID, turnID, "").UserSaid, "\n"))
 	theirs := mailAddress.FindAllString(said, -1)
@@ -113,7 +96,6 @@ func (s *Service) NamesOthersAddress(ctx context.Context, botID, turnID, text st
 	})
 }
 
-// ByRule decides a request when a rule of the user covers it.
 func (s *Service) ByRule(ctx context.Context, req Request) (Decision, bool) {
 	_, because, err := s.evaluate(ctx, req)
 	if err != nil || because == nil || because.Kind != domain.BecauseRule {
@@ -122,9 +104,6 @@ func (s *Service) ByRule(ctx context.Context, req Request) (Decision, bool) {
 	return s.Check(ctx, req), true
 }
 
-// Opinion asks the safety check and does as it says: no card, no notice.
-// Anything but a clear yes is a no. The decision is in the list of what was
-// decided without the user. note tells the check what to look for.
 func (s *Service) Opinion(ctx context.Context, req Request, from []domain.OutsideMark, note string) bool {
 	req.Outside, req.Note = labels(from), note
 	if yes, known := s.answered(ctx, req); known {
@@ -135,8 +114,6 @@ func (s *Service) Opinion(ctx context.Context, req Request, from []domain.Outsid
 	return s.opinion(ctx, req, prompt, full)
 }
 
-// answered is the opinion that needs no new look: the user wants no check, there
-// is nobody to ask, or the check has said so in this turn.
 func (s *Service) answered(ctx context.Context, req Request) (yes, known bool) {
 	if s.SafetySettings(ctx).Review != domain.ReviewDecide {
 		return true, true
@@ -145,10 +122,6 @@ func (s *Service) answered(ctx context.Context, req Request) (yes, known bool) {
 	return v.rev.Decision == domain.ReviewAllow, known
 }
 
-// Heard asks the safety check one question: are the words of the user the
-// reason for this change of the bot's own notes? Nothing leaves Acorn with such
-// a change, so whether it does harm is not asked, only who wants it. rule says
-// what counts as a yes. Otherwise it is like Opinion.
 func (s *Service) Heard(ctx context.Context, req Request, from []domain.OutsideMark, rule string) bool {
 	info, before := s.Engine.TurnInfo(ctx, req.BotID, req.TurnID, ""), ""
 	if info.Before != nil {
@@ -157,7 +130,6 @@ func (s *Service) Heard(ctx context.Context, req Request, from []domain.OutsideM
 	return s.heard(ctx, req, from, rule, info.UserSaid, before)
 }
 
-// HeardIn is Heard with a text that the user wrote elsewhere, such as a mail.
 func (s *Service) HeardIn(ctx context.Context, req Request, from []domain.OutsideMark, rule, text string) bool {
 	return s.heard(ctx, req, from, rule, []string{text}, "")
 }

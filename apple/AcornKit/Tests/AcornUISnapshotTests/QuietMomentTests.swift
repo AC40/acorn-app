@@ -4,7 +4,6 @@ import Foundation
 import Testing
 @testable import AcornUI
 
-/// When the notes of a version come up by themselves.
 @Suite("The moment for What's New")
 struct QuietMomentTests {
     private func offer(to app: AppModel, _ defaults: UserDefaults) async {

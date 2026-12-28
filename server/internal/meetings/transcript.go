@@ -18,7 +18,6 @@ import (
 	"acorn/internal/voice"
 )
 
-// Transcribe makes a new transcript from the audio.
 func (s *Service) Transcribe(ctx context.Context, id string) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
@@ -30,7 +29,7 @@ func (s *Service) Transcribe(ctx context.Context, id string) (domain.Meeting, er
 	if !domain.MeetingEnded(r.State) {
 		return r.Meeting, httpx.Err(409, "still_running", "This meeting is not over yet.", "Wait until it is.")
 	}
-	fromCal := r.Source == domain.MeetingCal && r.Transcript.Segments == 0 // Cal.com may have one
+	fromCal := r.Source == domain.MeetingCal && r.Transcript.Segments == 0
 	if !fromCal && !s.Speech.Ready(ctx) {
 		return r.Meeting, httpx.Err(409, "voice_needs_key", "Writing audio down needs an ElevenLabs key.", "Add it in Settings › Voice.")
 	}
@@ -53,9 +52,6 @@ func (s *Service) Transcribe(ctx context.Context, id string) (domain.Meeting, er
 	return r.Meeting, nil
 }
 
-// transcript writes the audio down with ElevenLabs when that is better than
-// what there is: always for recordings, and for calls when their captions
-// were used, when lines were lost, or when the user asks (again).
 func (s *Service) transcript(ctx context.Context, id string, again bool) {
 	r, err := s.again(ctx, func() (store.MeetingRecord, error) { return s.Store.Meeting(ctx, id) })
 	if err != nil || r.Audio == nil {
@@ -67,7 +63,7 @@ func (s *Service) transcript(ctx context.Context, id string, again bool) {
 	fail := func(p *domain.Problem) {
 		_, _ = s.insist(ctx, id, func(r *store.MeetingRecord) error {
 			r.Transcript.State, r.Transcript.Problem = domain.PartFailed, p
-			if r.Transcript.Segments > 0 { // the older lines stay
+			if r.Transcript.Segments > 0 {
 				r.Transcript.State = domain.PartFinal
 			}
 			return nil
@@ -96,7 +92,7 @@ func (s *Service) transcript(ctx context.Context, id string, again bool) {
 	}
 	h, err := s.listen(ctx, r)
 	if ctx.Err() != nil {
-		return // goes on after the restart
+		return
 	}
 	if err != nil {
 		s.Log.Warn("meetings: transcript", "meeting", id, "err", err)
@@ -117,15 +113,12 @@ func (s *Service) transcript(ctx context.Context, id string, again bool) {
 	})
 }
 
-// heard is what ElevenLabs made of the parts of a recording: of the one mix,
-// or of the user and the others apart.
 type heard struct {
 	apart             bool
 	mix, mine, theirs voice.ScribeResult
 	language          string
 }
 
-// listen asks ElevenLabs. It takes minutes for a long call.
 func (s *Service) listen(ctx context.Context, r store.MeetingRecord) (h heard, err error) {
 	names := slices.Clone(r.Work.People)
 	for _, sp := range r.Speakers {
@@ -162,7 +155,6 @@ func (s *Service) listen(ctx context.Context, r store.MeetingRecord) (h heard, e
 	return h, err
 }
 
-// lines makes the lines and finds out who speaks. old are the lines so far.
 func (h heard) lines(r *store.MeetingRecord, old []domain.MeetingSegment) []domain.MeetingSegment {
 	voiceOf := func(v string) string { return speakerFor(r, domain.SpeakerVoice, cmp.Or(v, "speaker_0"), nil).ID }
 	var segs []domain.MeetingSegment
@@ -171,7 +163,6 @@ func (h heard) lines(r *store.MeetingRecord, old []domain.MeetingSegment) []doma
 		segs = scribeLines("o", h.theirs, voiceOf)
 		segs = append(segs, dropEcho(scribeLines("m", h.mine, func(string) string { return me }), segs)...)
 	} else {
-		// The call knew who spoke when; ElevenLabs only knows the voices.
 		known := map[string]string{}
 		if r.Source == domain.MeetingBot || r.Transcript.Source == domain.TranscriptScribe {
 			known = matchVoices(scribeLines("x", h.mix, func(v string) string { return v }), old)
@@ -188,8 +179,6 @@ func (h heard) lines(r *store.MeetingRecord, old []domain.MeetingSegment) []doma
 	return segs
 }
 
-// keepEdited puts the lines that the user has corrected into a new transcript,
-// in place of the new lines at the same time.
 func keepEdited(segs, old []domain.MeetingSegment) []domain.MeetingSegment {
 	for _, e := range old {
 		if !e.Edited {
@@ -197,7 +186,6 @@ func keepEdited(segs, old []domain.MeetingSegment) []domain.MeetingSegment {
 		}
 		segs = slices.DeleteFunc(segs, func(g domain.MeetingSegment) bool {
 			both := overlap(g, e)
-			// A longer line that says more than the corrected one stays.
 			return g.Key == e.Key || both > 0 && both*2 >= g.EndMs-g.StartMs
 		})
 		segs = append(segs, e)
@@ -206,10 +194,8 @@ func keepEdited(segs, old []domain.MeetingSegment) []domain.MeetingSegment {
 	return segs
 }
 
-// scribeLines cuts a result into lines: a new one for each speaker, after a
-// pause, and after a sentence when the line is long.
 func scribeLines(prefix string, res voice.ScribeResult, id func(speaker string) string) []domain.MeetingSegment {
-	const pause = 1600 // ms
+	const pause = 1600
 	var out []domain.MeetingSegment
 	var words []span
 	speaker := ""
@@ -234,7 +220,6 @@ func scribeLines(prefix string, res voice.ScribeResult, id func(speaker string) 
 		words = append(words, t)
 	}
 	flush()
-	// Two lines can start in the same millisecond.
 	seen := map[string]int{}
 	for i := range out {
 		k := out[i].Key
@@ -250,8 +235,6 @@ func overlap(a, b domain.MeetingSegment) int64 {
 	return max(0, min(a.EndMs, b.EndMs)-max(a.StartMs, b.StartMs))
 }
 
-// matchVoices finds for each voice the speaker who, by the older lines,
-// spoke at the same times. A voice that fits nobody well is left out.
 func matchVoices(voices, old []domain.MeetingSegment) map[string]string {
 	shared, total := map[string]map[string]int64{}, map[string]int64{}
 	first := 0
@@ -287,8 +270,6 @@ func matchVoices(voices, old []domain.MeetingSegment) map[string]string {
 	return out
 }
 
-// dropEcho takes the lines out of "me" that are the others, heard again by
-// the microphone from the loudspeakers: the same words at the same time.
 func dropEcho(mine, theirs []domain.MeetingSegment) []domain.MeetingSegment {
 	var out []domain.MeetingSegment
 	for _, g := range mine {
@@ -307,7 +288,6 @@ func dropEcho(mine, theirs []domain.MeetingSegment) []domain.MeetingSegment {
 			all += n
 			same += min(n, around[k])
 		}
-		// A short "yes" can be said by both; a sentence is not.
 		if all >= 3 && same*100 >= all*70 {
 			continue
 		}
@@ -332,8 +312,6 @@ const lineLength = 320
 // Teams call: 1.4 to 2 s). A jump to a line must not miss its beginning.
 const captionLag = 1500
 
-// utteranceLines turns utterances into lines of a meeting. A long one is cut
-// at the end of a sentence, so that the reader can jump into it.
 func utteranceLines(r *store.MeetingRecord, us []attendee.Utterance, me []string) []domain.MeetingSegment {
 	zeroMs := r.Work.ZeroMs
 	if r.Work.Captions {
@@ -373,13 +351,11 @@ func utteranceLines(r *store.MeetingRecord, us []attendee.Utterance, me []string
 	return out
 }
 
-// span is a word or a line with its time.
 type span struct {
 	text       string
 	start, end int64
 }
 
-// cutWords joins words to lines that end with a sentence.
 func cutWords(words []span) []span {
 	var out []span
 	var b strings.Builder
@@ -412,7 +388,6 @@ func cutWords(words []span) []span {
 	return out
 }
 
-// turn is what one speaker said without a break by another one.
 type turn struct {
 	AtMs          int64
 	Speaker, Text string
@@ -420,8 +395,6 @@ type turn struct {
 
 func (t turn) String() string { return fmt.Sprintf("[%s] %s: %s", clock(t.AtMs), t.Speaker, t.Text) }
 
-// turnsOf joins lines to the paragraphs that a reader sees. name gives the
-// name of a speaker.
 func turnsOf(segs []domain.MeetingSegment, name func(speakerID string) string) (out []turn) {
 	last := ""
 	for _, g := range segs {
@@ -435,7 +408,6 @@ func turnsOf(segs []domain.MeetingSegment, name func(speakerID string) string) (
 	return out
 }
 
-// plainTurns writes turns as text, a line for each.
 func plainTurns(turns []turn) string {
 	var b strings.Builder
 	for i, t := range turns {
@@ -447,7 +419,6 @@ func plainTurns(turns []turn) string {
 	return b.String()
 }
 
-// clock writes milliseconds as 4:05 or 1:04:05.
 func clock(ms int64) string {
 	t := ms / 1000
 	if t >= 3600 {

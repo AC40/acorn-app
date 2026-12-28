@@ -10,18 +10,15 @@ import (
 	"acorn/internal/tools"
 )
 
-// modelError is text for the bot.
 type modelError struct{ text string }
 
 func (e modelError) Error() string { return e.text }
 
 func errorf(format string, a ...any) error { return modelError{fmt.Sprintf(format, a...)} }
 
-// closed is an account that the bot has, but that is not open in the present
-// conversation, because a bot without it reads along.
 type closed struct {
 	account domain.MailAccount
-	readers []string // names of the bots without access
+	readers []string
 }
 
 func (c closed) String() string {
@@ -36,8 +33,6 @@ func joinAnd(l []string) string {
 	return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
 }
 
-// circle lists the accounts that a call may use: those the user gave the bot
-// and every other bot that reads along.
 func (s *Service) circle(ctx context.Context, call tools.Call) (open []domain.MailAccount, shut []closed, err error) {
 	mine, err := s.ForBot(ctx, call.BotID)
 	if err != nil {
@@ -68,8 +63,6 @@ func (s *Service) circle(ctx context.Context, call tools.Call) (open []domain.Ma
 	return open, shut, nil
 }
 
-// stillOpen returns accounts as they are now. The answer of the user can take
-// hours, and the user can have taken an account away in that time.
 func (s *Service) stillOpen(ctx context.Context, call tools.Call, done string, accounts ...domain.MailAccount) ([]domain.MailAccount, error) {
 	open, _, err := s.circle(ctx, call)
 	if err != nil {
@@ -88,7 +81,6 @@ func (s *Service) stillOpen(ctx context.Context, call tools.Call, done string, a
 
 const noAccounts = "You have no mail account. The user can give you one in Settings › Connections."
 
-// accounts is circle for a tool: it is an error when nothing is open.
 func (s *Service) accounts(ctx context.Context, call tools.Call) ([]domain.MailAccount, []string, error) {
 	open, shut, err := s.circle(ctx, call)
 	if err != nil {
@@ -107,8 +99,6 @@ func (s *Service) accounts(ctx context.Context, call tools.Call) ([]domain.MailA
 	return open, notes, nil
 }
 
-// account picks the account a tool names. Without a name there must be only
-// one.
 func (s *Service) account(ctx context.Context, call tools.Call, name string) (domain.MailAccount, error) {
 	open, notes, err := s.accounts(ctx, call)
 	if err != nil {
@@ -139,7 +129,6 @@ func ids(l []domain.MailAccount) []string {
 	return out
 }
 
-// mail finds a mail by its id, only in accounts that are open.
 func (s *Service) mail(ctx context.Context, call tools.Call, id string) (storedMail, domain.MailAccount, error) {
 	open, notes, err := s.accounts(ctx, call)
 	if err != nil {
@@ -159,8 +148,6 @@ func (s *Service) mail(ctx context.Context, call tools.Call, id string) (storedM
 	return m, open[slices.IndexFunc(open, func(a domain.MailAccount) bool { return a.ID == m.Account })], nil
 }
 
-// SessionKey changes when the bot's accounts change, so that a new session
-// sees the right tools.
 func (s *Service) SessionKey(ctx context.Context, botID string) string {
 	l, err := s.ForBot(ctx, botID)
 	if err != nil || len(l) == 0 {
@@ -173,7 +160,6 @@ func (s *Service) SessionKey(ctx context.Context, botID string) string {
 	return strings.Join(parts, " ")
 }
 
-// Prompt tells a bot about its accounts.
 func (s *Service) Prompt(ctx context.Context, botID string) string {
 	l, err := s.ForBot(ctx, botID)
 	if err != nil {

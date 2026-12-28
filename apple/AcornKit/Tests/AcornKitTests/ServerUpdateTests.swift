@@ -11,7 +11,6 @@ struct ServerUpdateTests {
         #expect(s.offered(deviceFound: nil) == "0.4.0")
         #expect(s.offered(deviceFound: "0.5.0") == "0.5.0")
         #expect(s.offered(deviceFound: "0.3.5") == "0.4.0")
-        // Only a server that takes nightly versions hears of one.
         #expect(s.offered(deviceFound: "0.5.0-nightly.7") == "0.4.0")
         s.nightlies = true
         #expect(s.offered(deviceFound: "0.5.0-nightly.7") == "0.5.0-nightly.7")

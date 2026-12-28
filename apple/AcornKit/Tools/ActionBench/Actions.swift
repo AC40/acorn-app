@@ -3,19 +3,13 @@ import AcornUI
 import BenchKit
 import SwiftUI
 
-/// What one action took.
 struct Sample {
-    /// From the tap or key press to the first right frame, by the clock.
     var wait: Double
-    /// What the main thread computed for that frame.
     var frame: Double
-    /// What the main thread computed until all was at rest again.
     var all: Double
-    /// The longest time the main thread was not free.
     var block: Double
 }
 
-/// The 24 actions people do most, each on the real views.
 enum Actions {
     static let home = BenchHome()
     static let dog = Watchdog()
@@ -26,7 +20,6 @@ enum Actions {
     static let rounds = Int(BenchSettings.value("BENCH_ROUNDS") ?? "") ?? 7
     static let only = (BenchSettings.value("BENCH_ONLY") ?? "").split(separator: ",").map(String.init)
 
-    /// Lines that begin with FAIL. The run ends with an error when there are some.
     private(set) static var failures = 0
     static func fail(_ what: String) {
         failures += 1
@@ -37,7 +30,6 @@ enum Actions {
 
     static func wants(_ name: String) -> Bool { only.isEmpty || only.contains { name.localizedCaseInsensitiveContains($0) } }
 
-    /// Does an action and waits for the frame that shows it.
     static func time(_ name: String, limit: Double = 4000, _ act: () -> Void, until done: () -> Bool) async -> Sample? {
         Stage.frame()
         _ = dog.take()
@@ -54,10 +46,8 @@ enum Actions {
         return Sample(wait: wait, frame: frame, all: threadCPU() - cpu, block: dog.take().max() ?? 0)
     }
 
-    /// `done` looks at the window, or at what the app holds and has just drawn.
     static func action(_ name: String, rounds: Int = rounds, before: (Int) async -> Void = { _ in }, _ act: (Int) -> Void, until done: (Int) -> Bool) async {
         guard wants(name) else { return }
-        // For a profiler: it starts to look here (Tools/action-profile.sh).
         print("BEGIN \(name)"); fflush(stdout)
         if let ms = Double(BenchSettings.value("BENCH_PAUSE_MS") ?? "") { await rest(ms) }
         var samples: [Sample] = []
@@ -76,8 +66,6 @@ enum Actions {
         print(String(format: "%-26@ wait %7.1f  frame %7.1f  all %7.1f  block %6.1f  n=%d", name as NSString, mid(\.wait), mid(\.frame), mid(\.all), mid(\.block), s.count))
     }
 
-    // MARK: Going around
-
     static func newStore() -> AcornStore {
         let s = AcornStore(account: ServerAccount(serverURL: URL(string: "http://bench.invalid:1")!, token: "bench", deviceId: "bench", serverName: "bench"), transport: home)
         s.threadCacheDirectory = folder.appendingPathComponent("threads")
@@ -85,7 +73,6 @@ enum Actions {
         return s
     }
 
-    /// The key or the menu of an action.
     static func press(_ action: AppAction) {
         if !app.perform(action) { fail("\(action) cannot run") }
     }
@@ -94,7 +81,6 @@ enum Actions {
     static func isOpen(_ i: Int) -> Bool { Stage.showsEnd(of: BenchHome.threadId(i)) }
     static func thread(_ i: Int) -> ThreadStore { store.thread(for: store.bot(BenchHome.botId(i))!) }
 
-    /// The page the action starts from: the list on the iPhone, a page without a thread on the Mac.
     static func toList() {
         #if os(macOS)
         app.selection = .inbox
@@ -112,13 +98,10 @@ enum Actions {
 
     static func status(_ i: Int, _ status: BotStatus) { store.apply(.botStatus(Ev.status(BenchHome.botId(i), status))) }
 
-    // MARK: The run
-
     static func run() async {
         Stage.prepare()
         try? FileManager.default.removeItem(at: folder)
         BenchHome.onEvent = { store?.apply($0) }
-        // A first visit, so that the device knows the threads as it does in daily use.
         store = newStore()
         await store.refreshAll()
         for i in 0..<12 { await thread(i).loadInitial() }
@@ -140,7 +123,6 @@ enum Actions {
             Stage.show(app)
         }
         await store.refreshAll()
-        // As long as a person takes to look at the window: the app builds pages ahead.
         await rest(8000)
 
         await action("open a bot", rounds: 7, before: { _ in toList() }, { open($0 + 1) }, until: { isOpen($0 + 1) })
@@ -194,23 +176,19 @@ enum Actions {
         await settled(1); await settled(0)
 
         await action("copy an answer", { _ in app.notice = nil; press(.copyAnswer) }, until: { _ in app.notice != nil })
-        // The message that is answered stands over the field, and takes room from the thread.
         var bottom: CGFloat = 0
         await action("reply", rounds: 5, before: { await settled($0 + 1); bottom = Stage.threadBottom }, { _ in press(.reply) }, until: { _ in Stage.threadBottom > bottom })
         await settled(0)
         await action("stop a bot", before: { i in status(0, BotStatus(state: .working, detail: "Reading", currentTurnId: "turn_\(i)")) }, { _ in
             press(.stop)
         }, until: { _ in store.bot(bot).map { !$0.status.state.isBusy || $0.status.detail?.hasPrefix("Stopping") == true } ?? false })
-        // Another chat each time: in the same one the field is open already.
         var fields = 0
         await action("find in a chat", before: { await settled($0 + 1); fields = Stage.textFields }, { _ in press(.find) }, until: { _ in Stage.textFields > fields })
         await settled(0)
         #if os(macOS)
-        // They take their room from the chat, or give it back.
         var width: CGFloat = 0
         await action("show the details", before: { _ in width = Stage.messageWidth }, { _ in press(.details) }, until: { _ in Stage.messageWidth != width })
         #else
-        // A page over the chat; the second press closes it.
         var depth = 0
         await action("show the details", before: { i in
             if i % 2 == 0 { await settled(i % 3 + 1) }
@@ -257,7 +235,6 @@ enum Actions {
             store.apply(.approvalRequested(a))
             await rest(400)
         }
-        /// The card in the thread says what was decided.
         func answered() -> Bool {
             guard case .approval(let a)? = thread(2).item(asked.itemId!)?.payload else { return false }
             return a.state != .pending
@@ -309,7 +286,6 @@ enum Actions {
         Stage.closeSettings()
     }
 
-    /// All numbers once more in a form for a script.
     static func finish() {
         for r in results where !r.samples.isEmpty {
             func mid(_ key: KeyPath<Sample, Double>) -> Double { (pct(r.samples.map { $0[keyPath: key] }, 0.5) * 10).rounded() / 10 }

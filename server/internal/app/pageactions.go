@@ -14,7 +14,6 @@ import (
 	"acorn/internal/store"
 )
 
-// pageActions are the kinds of page buttons. A new kind is one more here.
 func (a *App) pageActions() map[string]pages.ActionRunner {
 	return map[string]pages.ActionRunner{
 		"routine": routineAction{a.Store, a.Routines},
@@ -23,7 +22,6 @@ func (a *App) pageActions() map[string]pages.ActionRunner {
 	}
 }
 
-// routineAction starts one of the routines of the page's bot.
 type routineAction struct {
 	st       *store.Store
 	routines *routines.Service
@@ -73,7 +71,6 @@ func (r routineAction) Status(ctx context.Context, id string) (string, string, e
 	return domain.ActionFailed, domain.Deref(run.Reason), nil
 }
 
-// messageAction sends the page's bot a message from the user.
 type messageAction struct {
 	st  *store.Store
 	eng *engine.Engine
@@ -96,7 +93,7 @@ func (m messageAction) Describe(ctx context.Context, p domain.Page, target strin
 }
 
 func (m messageAction) Start(ctx context.Context, p domain.Page, target string) (string, error) {
-	it, err := m.eng.SendUserMessage(ctx, p.BotID, engine.MessageInput{Text: target, Prepared: true}) // the bot wrote the words on its page
+	it, err := m.eng.SendUserMessage(ctx, p.BotID, m.eng.WordsOfPage(ctx, p, engine.MessageInput{Text: target}))
 	return it.ID, err
 }
 
@@ -126,8 +123,6 @@ func (m messageAction) Status(ctx context.Context, id string) (string, string, e
 	return domain.ActionFailed, "The bot had a problem. Its chat says what happened.", nil
 }
 
-// taskAction gives the page's bot a background task: the chat stays free,
-// and its end is the end of the button's run.
 type taskAction struct {
 	st  *store.Store
 	eng *engine.Engine
@@ -149,7 +144,7 @@ func (a taskAction) Describe(ctx context.Context, p domain.Page, target string) 
 
 func (a taskAction) Start(ctx context.Context, p domain.Page, target string) (string, error) {
 	prompt := fmt.Sprintf("%s\n\n(The user started this with a button on your page “%s”, name %s.)", target, p.Title, p.Name)
-	ts, err := a.eng.StartTasks(ctx, engine.TaskStart{OwnerID: p.BotID, ByUser: true,
+	ts, err := a.eng.StartTasks(ctx, engine.TaskStart{OwnerID: p.BotID, ByUser: true, Message: domain.Ptr(a.eng.WordsOfPage(ctx, p, engine.MessageInput{})),
 		Specs: []domain.TaskSpec{{Title: domain.Truncate(strings.Join(strings.Fields(target), " "), 60), Prompt: prompt}}})
 	if err != nil {
 		return "", err

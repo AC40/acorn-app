@@ -24,7 +24,6 @@ import AcornKit
     }
 }
 
-/// The server as our requests see it: there, away, or refusing messages.
 final class SwitchTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _mode = Mode.up
@@ -38,7 +37,6 @@ final class SwitchTransport: HTTPTransport, @unchecked Sendable {
         switch mode {
         case .offline: throw URLError(.cannotConnectToHost)
         case .hang where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
-            // Stays at "Sending…"; the message never leaves this device.
             try await Task.sleep(for: .seconds(600))
             throw URLError(.timedOut)
         case .slow where request.url?.path == "/api/uploads":
@@ -52,7 +50,6 @@ final class SwitchTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
-/// Files held over the window, without the real pointer.
 final class FakeDrag: NSObject, NSDraggingInfo {
     let board: NSPasteboard
     let window: NSWindow
@@ -100,21 +97,15 @@ final class ShotApp: NSApplication {
     // Not checked for the main actor: AppKit asks while a click of a command is
     // still under way, and the Swift runtime crashed in that check.
     nonisolated override var isActive: Bool { Self.pretends || super.isActive }
-    /// What the system says, for the check at the end.
     var isReallyActive: Bool { super.isActive }
-    /// Set when the system really made this process the active one.
     nonisolated(unsafe) static var tookFocus = false
-    // Nothing here may come forward: a person works on this Mac.
     override func activate(ignoringOtherApps flag: Bool) { print("NOTE blocked: the app wanted to come forward") }
     override func activate() { print("NOTE blocked: the app wanted to come forward") }
 }
 
-/// {"active":true} makes a window behave as the key window for its own views,
-/// so taps and keyboard focus work. The system's focus does not change.
 final class ShotWindow: NSWindow {
     var active = false
     override var isKeyWindow: Bool { active || super.isKeyWindow }
     override var isMainWindow: Bool { active || super.isMainWindow }
-    /// No beep on the user's Mac for a key that nothing takes.
     override func noResponder(for event: Selector) {}
 }

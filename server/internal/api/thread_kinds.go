@@ -11,22 +11,14 @@ import (
 	"acorn/internal/store"
 )
 
-// thread is what the user can do in a thread. A bot's own chat, a group, a
-// background task and a side question each do it their own way.
 type thread interface {
 	id() string
-	// title is the name the user knows the thread by.
 	title(ctx context.Context) (string, error)
-	// send gives the message to who answers here. deliver says what happens
-	// when a bot is busy; only a bot's own chat has that choice.
 	send(ctx context.Context, m engine.MessageInput, deliver string) (domain.Item, error)
 	cancel(ctx context.Context) (bool, error)
 	removeQueued(ctx context.Context, itemID string) error
-	// queueOwner is the bot whose waiting messages can be changed and moved.
 	queueOwner() (domain.Bot, error)
-	// answerer is the bot that answers here, or nil when nobody does.
 	answerer(ctx context.Context) (*domain.Bot, error)
-	// changed tells the apps about a new unread count.
 	changed(ctx context.Context)
 }
 
@@ -47,8 +39,6 @@ func (s *Server) threadByID(ctx context.Context, id string) (thread, error) {
 	return groupThread{s, g}, toNotFound(err, "thread")
 }
 
-// --- a bot's own chat ---
-
 type botThread struct {
 	s   *Server
 	bot domain.Bot
@@ -65,8 +55,11 @@ func (t botThread) send(ctx context.Context, m engine.MessageInput, deliver stri
 	if err != nil || e.CurrentTurn(domain.ChatSession(t.bot.ID)) == "" {
 		return it, err
 	}
-	// The message is in the queue by now. Whatever goes wrong from here
-	// leaves it there, so the send itself still worked.
+	return t.deliverStored(ctx, it, deliver), nil
+}
+
+func (t botThread) deliverStored(ctx context.Context, it domain.Item, deliver string) domain.Item {
+	e := t.s.Engine
 	switch deliver {
 	case "steer":
 		st, outcome, err := e.SteerQueued(ctx, domain.ChatSession(t.bot.ID), it.ID)
@@ -79,7 +72,7 @@ func (t botThread) send(ctx context.Context, m engine.MessageInput, deliver stri
 	case "now":
 		_, _ = e.SendQueuedNow(ctx, domain.ChatSession(t.bot.ID), it.ID)
 	}
-	return it, nil
+	return it
 }
 
 func (t botThread) cancel(ctx context.Context) (bool, error) {
@@ -99,8 +92,6 @@ func (t botThread) changed(ctx context.Context) {
 		t.s.Bus.Publish(events.TypeBotUpdated, b)
 	}
 }
-
-// --- a group ---
 
 type groupThread struct {
 	s     *Server
@@ -142,8 +133,6 @@ func (t groupThread) changed(ctx context.Context) {
 	}
 }
 
-// --- a background task ---
-
 type taskThread struct {
 	s    *Server
 	task domain.Task
@@ -173,9 +162,7 @@ func (t taskThread) queueOwner() (domain.Bot, error) {
 
 func (t taskThread) answerer(context.Context) (*domain.Bot, error) { return nil, nil }
 
-func (t taskThread) changed(context.Context) {} // a task has no unread count
-
-// --- a side question ---
+func (t taskThread) changed(context.Context) {}
 
 type sideThread struct {
 	s    *Server
@@ -207,4 +194,4 @@ func (t sideThread) queueOwner() (domain.Bot, error) {
 
 func (t sideThread) answerer(context.Context) (*domain.Bot, error) { return nil, nil }
 
-func (t sideThread) changed(context.Context) {} // a side question has no unread count
+func (t sideThread) changed(context.Context) {}

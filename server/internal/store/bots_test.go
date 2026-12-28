@@ -31,7 +31,6 @@ func TestBotKeepsVoiceAndFallback(t *testing.T) {
 	}
 }
 
-// A change that comes too late must not look as if it was stored.
 func TestUpdateOfADeletedBotIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
@@ -48,7 +47,6 @@ func TestUpdateOfADeletedBotIsNotFound(t *testing.T) {
 	}
 }
 
-// Rights that cannot be read must not become "no limits".
 func TestDamagedValueIsAnErrorThatNamesTheRow(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

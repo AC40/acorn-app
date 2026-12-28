@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -11,7 +13,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// The examples of the prompt are shapes of the app, so they must pass.
 func examples(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -26,6 +27,30 @@ func examples(t *testing.T) map[string]string {
 
 func answer(candidates ...string) string {
 	return "Here you are:\n```json\n{\"candidates\":[" + strings.Join(candidates, ",") + "]}\n```"
+}
+
+func TestTheAppsDrawTheGeometryThatIsCheckedHere(t *testing.T) {
+	const drawing = "../../../apple/AcornModules/Sources/AcornTangram/"
+	for file, parts := range map[string][]string{
+		"TangramShapes.swift": {
+			fmt.Sprintf("radius = max(%v, (high.x - low.x) / 2 + %v, (high.y - low.y) / 2 + %v)", frameLeast, frameSides, frameEnds),
+			"let r = 2.0.squareRoot()",
+			"[[0, 0], [leg, 0], [0, leg]]",
+			"[triangle(2), triangle(2), triangle(r), triangle(1), triangle(1),",
+			"[[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [r, 0], [r * 1.5, r / 2], [r / 2, r / 2]]]",
+		},
+		"TangramDrawing.swift": {fmt.Sprintf("size: side / 2 * %v * ", eyeRadius)},
+	} {
+		b, err := os.ReadFile(drawing + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range parts {
+			if !strings.Contains(string(b), part) {
+				t.Errorf("%s has no %q: change the figures of the server and the apps together", file, part)
+			}
+		}
+	}
 }
 
 func TestTheExamplesHaveNoFaults(t *testing.T) {
@@ -118,7 +143,6 @@ func TestSmallSlipsAreMended(t *testing.T) {
 	}
 }
 
-// A tile has a lower side, which covers what is right below the tile.
 func TestTheLowerSideOfATileCoversAnEye(t *testing.T) {
 	front := []point{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
 	if got := distance(front, point{0.5, -0.1}); got != -1 {

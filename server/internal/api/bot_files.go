@@ -10,8 +10,6 @@ import (
 
 const botFileType = "application/vnd.acorn.bot+zip"
 
-// A bot as a file, to give away; and the file of somebody else, which the
-// user looks at first and then takes what they want of it.
 func (s *Server) botFileRoutes() {
 	s.device("GET /api/bots/{id}/share", s.lookAtShare)
 	s.device("POST /api/bots/{id}/share", s.shareBot)
@@ -60,8 +58,6 @@ func (s *Server) openBotImport(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// openBotLink reads a bot from an address: a page of the Grok marketplace or
-// a Hermes agent on GitHub.
 func (s *Server) openBotLink(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		URL string `json:"url"`
@@ -77,7 +73,6 @@ func (s *Server) openBotLink(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// openBotText reads what a bot said about itself.
 func (s *Server) openBotText(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Text string `json:"text"`

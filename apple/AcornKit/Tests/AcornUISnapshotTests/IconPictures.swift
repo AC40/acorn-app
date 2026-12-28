@@ -2,7 +2,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// Pictures of the avatars, the mark and the app icons.
 @Suite("Icon pictures", .pictures)
 struct IconPictures {
     @Test func blobs() async {
@@ -70,8 +69,6 @@ struct IconPictures {
         }
     }
 
-    /// Writes the app icon PNGs (copied into Apps/Shared/Assets.xcassets/AppIcon.appiconset;
-    /// the `icon-ios-<name>.png` ones into Apps/iOS/AppIcons.xcassets).
     @Test func appIcons() throws {
         func write(_ name: String, _ icon: AcornAppIcon, px: Int) throws {
             try Snapshot.save(#require(Snapshot.renderPure(icon, size: CGSize(width: px, height: px)), "\(name)"), as: "icons/" + name)

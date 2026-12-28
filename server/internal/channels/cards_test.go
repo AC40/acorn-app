@@ -33,7 +33,6 @@ func TestTelegramCardsOfNewKinds(t *testing.T) {
 			}
 			return k == n
 		})
-		// The server keeps the card when Telegram has it: nobody replies faster.
 		waitFor(t, "card kept", func() bool {
 			all, _ := h.app.Store.SettingsWithPrefix(context.Background(), "chanappr:")
 			for _, v := range all {
@@ -75,7 +74,6 @@ func TestTelegramCardsOfNewKinds(t *testing.T) {
 		return out
 	}
 
-	// Several questions: one line each, numbers or words.
 	ch, card := ask(approvals.Request{Kind: approvals.KindQuestion, Title: "2 questions", Options: []domain.ApprovalOption{{ID: "reply", Kind: "text"}},
 		Questions: []domain.Question{{ID: "q1", Text: "Which days?", Multiple: true, Options: opts("Mon", "Tue", "Wed")}, {ID: "q2", Text: "Where <there>?", Options: []domain.ApprovalOption{}}}})
 	if labels(card) != "Dismiss" || !strings.Contains(card.Text, "2) Tue") || !strings.Contains(card.Text, "&lt;there&gt;") {
@@ -87,7 +85,6 @@ func TestTelegramCardsOfNewKinds(t *testing.T) {
 	}
 	edited(card, "Mon, Wed")
 
-	// A secret: never by reply, and the text must not reach the bot.
 	ch, card = ask(approvals.Request{Kind: approvals.KindSecretRequest, Tool: "secret_request", Title: "Give GH_TOKEN", Reason: "To read the repo",
 		SecretRequest: &domain.SecretAsk{Name: "GH_TOKEN", Label: "GitHub token"}})
 	if labels(card) != "Not now" || !strings.Contains(card.Text, "Open Acorn") || !strings.Contains(card.Text, "To read the repo") {
@@ -112,7 +109,7 @@ func TestTelegramCardsOfNewKinds(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 	edited(card, "Not now")
-	reply(card, "ghp_hunter2") // the card has ended: still not for the bot
+	reply(card, "ghp_hunter2")
 	refused(2)
 	for _, it := range h.items(bot.ThreadID) {
 		if strings.Contains(domain.Deref(it.Text)+string(it.Data), "hunter2") {
@@ -120,7 +117,6 @@ func TestTelegramCardsOfNewKinds(t *testing.T) {
 		}
 	}
 
-	// A command: what "always" covers, or no such button.
 	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "git push origin main", Reason: "Publish"})
 	if labels(card) != "Allow once,Always allow,Deny" || !strings.Contains(card.Text, "covers: Only this command") || !strings.Contains(card.Text, "Open until") {
 		t.Fatalf("%s\n%s", labels(card), card.Text)
@@ -145,8 +141,6 @@ func (h *harness) pendingID() string {
 	return ps[0].ID
 }
 
-// A card that cannot be sent is not silent: the user still learns that a bot
-// waits.
 func TestTelegramTellsOfACardItDoesNotTake(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)
@@ -160,8 +154,6 @@ func TestTelegramTellsOfACardItDoesNotTake(t *testing.T) {
 	waitFor(t, "the note", func() bool { return h.tg.got(chat, "Asker needs your approval. Open Acorn") == 1 })
 }
 
-// A finger can be faster than the note that Acorn makes of a sent card. The
-// request stays open, with its buttons.
 func TestTelegramPressBeforeTheCardIsKept(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)
@@ -170,8 +162,6 @@ func TestTelegramPressBeforeTheCardIsKept(t *testing.T) {
 	h.linkAnother(other)
 	var once sync.Once
 	h.tg.mu.Lock()
-	// The first chat has its card. While the second one waits for its own, a
-	// button comes in from there that Acorn does not know yet.
 	h.tg.onSend = func(s tgSent) {
 		if s.ChatID == other && len(s.Keyboard) > 0 {
 			once.Do(func() {
@@ -205,7 +195,6 @@ func TestTelegramPressBeforeTheCardIsKept(t *testing.T) {
 	}
 }
 
-// A long question still makes a card.
 func TestTelegramLongQuestions(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Asker", nil)

@@ -30,8 +30,6 @@ func (s *Server) deviceRoutes() {
 	s.device("PUT /api/device-settings", s.putDeviceSettings)
 }
 
-// tryPair counts a try before the code is looked up, so that tries sent
-// together count, too: at most 10 a minute. A right code is taken off again.
 func (s *Server) tryPair() (ok bool, right func()) {
 	s.pairMu.Lock()
 	defer s.pairMu.Unlock()
@@ -71,8 +69,6 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	right := func() {}
-	// The code of a link is too long to guess, so wrong tries of somebody
-	// else do not block it.
 	if len(code) < 20 {
 		ok, done := s.tryPair()
 		if !ok {
@@ -104,7 +100,6 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// listDevices: a limited device sees only itself.
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) error {
 	if err := s.signOutIdle(r.Context()); err != nil {
 		return err
@@ -136,11 +131,8 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// PairingCodeTTL is how long a pairing code works.
 const PairingCodeTTL = 10 * time.Minute
 
-// NewPairingCode stores and returns a fresh pairing code for a device with
-// these rights.
 func NewPairingCode(ctx context.Context, st *store.Store, rights domain.Rights) (string, time.Time, error) {
 	_ = st.PrunePairingCodes(ctx, domain.Now())
 	exp := domain.Now().Add(PairingCodeTTL)
@@ -157,7 +149,7 @@ func (s *Server) newPairingCode(w http.ResponseWriter, r *http.Request) error {
 	in := struct {
 		Rights domain.Rights `json:"rights"`
 	}{domain.RightsAll}
-	if err := decodeOptional(r, &in); err != nil { // apps from before device rights send nothing
+	if err := decodeOptional(r, &in); err != nil {
 		return err
 	}
 	if !in.Rights.Valid() {
@@ -175,15 +167,12 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Name     *string                      `json:"name"`
 		Computer *domain.ComputerCapabilities `json:"computer"`
-		// Timezone is the IANA zone of the device ("Europe/Berlin"). It
-		// becomes the user's time zone: bots read clock times in it.
-		Timezone *string `json:"timezone"`
+		Timezone *string                      `json:"timezone"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	if !mayAll(r) {
-		// The clock of the user and their computer are not for a guest.
 		in.Timezone, in.Computer = nil, nil
 	}
 	if in.Timezone != nil {
@@ -201,8 +190,6 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// NewPairingLink stores a long code for one device, for a link that is sent
-// to somebody. Nobody guesses it, so it may work longer than six digits.
 func NewPairingLink(ctx context.Context, st *store.Store, rights domain.Rights, ttl time.Duration) (string, error) {
 	b := make([]byte, 20)
 	if _, err := rand.Read(b); err != nil {
@@ -212,8 +199,6 @@ func NewPairingLink(ctx context.Context, st *store.Store, rights domain.Rights, 
 	return code, st.CreatePairingCode(ctx, code, rights, domain.Now().Add(ttl))
 }
 
-// ConnectLink is the page that opens the app with the code. The code is
-// behind "#", so browsers do not send it to any server.
 func ConnectLink(server, code string) string {
 	return strings.TrimRight(server, "/") + "/connect#" + code
 }
@@ -233,7 +218,6 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 
 func deviceID(r *http.Request) string { return auth.DeviceFrom(r.Context()) }
 
-// decidedBy names the device that answers.
 func decidedBy(r *http.Request) string {
 	name, _ := r.Context().Value(deviceNameKey).(string)
 	return name

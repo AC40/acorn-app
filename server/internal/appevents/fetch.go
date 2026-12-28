@@ -17,13 +17,11 @@ import (
 	"time"
 )
 
-// Errors the user can do something about.
 var (
 	ErrSignIn = errors.New("the sign-in is not accepted")
 	ErrGone   = errors.New("not found, or this sign-in may not see it")
 )
 
-// LimitError says that the app wants fewer requests.
 type LimitError struct{ Until time.Time }
 
 func (e *LimitError) Error() string {
@@ -32,16 +30,13 @@ func (e *LimitError) Error() string {
 
 const maxAnswer = 8 << 20
 
-// Client asks the APIs of GitHub and Linear. It is safe for several
-// goroutines.
 type Client struct {
-	HTTP *http.Client
-	// Addresses, for tests. Empty means the real ones.
+	HTTP                 *http.Client
 	GitHubURL, LinearURL string
 	Now                  func() time.Time
 
 	mu    sync.Mutex
-	pages map[string]page // GitHub answers, by address and token
+	pages map[string]page
 }
 
 type page struct {
@@ -51,7 +46,6 @@ type page struct {
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
-// ParseRepo takes "owner/name" or an address of a repository.
 func ParseRepo(s string) (string, error) {
 	s = strings.TrimSuffix(strings.TrimSpace(s), "/")
 	if i := strings.Index(s, "github.com"); i >= 0 {
@@ -67,8 +61,6 @@ func ParseRepo(s string) (string, error) {
 	return s, nil
 }
 
-// GitHub returns what happened lately in a repository, oldest first; names
-// says which events matter, so that only the needed lists are read.
 func (c *Client) GitHub(ctx context.Context, token, repo string, names []string) ([]Event, error) {
 	repo, err := ParseRepo(repo)
 	if err != nil {
@@ -101,7 +93,6 @@ func (c *Client) GitHub(ctx context.Context, token, repo string, names []string)
 	return a.Read()
 }
 
-// githubGet reads a page. An unchanged page costs nothing of the limit.
 func (c *Client) githubGet(ctx context.Context, token, path string) ([]byte, error) {
 	base := c.GitHubURL
 	if base == "" {
@@ -154,7 +145,6 @@ func (c *Client) githubGet(ctx context.Context, token, path string) ([]byte, err
 	return nil, fmt.Errorf("answer %d: %s", res.StatusCode, apiMessage(body))
 }
 
-// Linear returns what happened in a workspace since a time, oldest first.
 func (c *Client) Linear(ctx context.Context, key string, since time.Time) ([]Event, error) {
 	var out []Event
 	vars := map[string]any{"since": since.UTC().Format(time.RFC3339), "moreIssues": true, "moreComments": true}
@@ -187,7 +177,6 @@ func (c *Client) Linear(ctx context.Context, key string, since time.Time) ([]Eve
 	return out, nil
 }
 
-// maxLinearPages of 50 are read in one check.
 const maxLinearPages = 20
 
 func (c *Client) linearAsk(ctx context.Context, key, query string, vars any) ([]byte, error) {
@@ -210,8 +199,6 @@ func (c *Client) linearAsk(ctx context.Context, key, query string, vars any) ([]
 	if err != nil {
 		return nil, fmt.Errorf("Linear: %w", err)
 	}
-	// The codes count only in the list of errors: a text of an issue can hold
-	// the same words.
 	type liError struct {
 		Message    string `json:"message"`
 		Extensions struct {
@@ -221,7 +208,7 @@ func (c *Client) linearAsk(ctx context.Context, key, query string, vars any) ([]
 	var bad struct {
 		Errors []liError `json:"errors"`
 	}
-	_ = json.Unmarshal(body, &bad) // what is no JSON has no codes, and the status tells
+	_ = json.Unmarshal(body, &bad)
 	has := func(code string) bool {
 		return slices.ContainsFunc(bad.Errors, func(e liError) bool { return e.Extensions.Code == code })
 	}
@@ -258,7 +245,7 @@ func (c *Client) do(req *http.Request) (*http.Response, []byte, error) {
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
-			err = ue.Err // the address says nothing to the user
+			err = ue.Err
 		}
 		return nil, nil, err
 	}
@@ -270,7 +257,6 @@ func (c *Client) do(req *http.Request) (*http.Response, []byte, error) {
 	return res, body, err
 }
 
-// limit reads when requests are allowed again.
 func (c *Client) limit(res *http.Response) (time.Time, bool) {
 	if n, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil {
 		return c.now().Add(time.Duration(n) * time.Second), true
@@ -294,7 +280,6 @@ func apiMessage(body []byte) string {
 	return m.Message
 }
 
-// GitHubUser returns the login of a token.
 func (c *Client) GitHubUser(ctx context.Context, token string) (string, error) {
 	body, err := c.githubGet(ctx, token, "/user")
 	if err != nil {
@@ -307,7 +292,6 @@ func (c *Client) GitHubUser(ctx context.Context, token string) (string, error) {
 	return u.Login, nil
 }
 
-// GitHubRepos lists the repositories a token may see, the liveliest first.
 func (c *Client) GitHubRepos(ctx context.Context, token string) ([]string, error) {
 	body, err := c.githubGet(ctx, token, "/user/repos?sort=pushed&per_page=100")
 	if err != nil {
@@ -326,13 +310,11 @@ func (c *Client) GitHubRepos(ctx context.Context, token string) ([]string, error
 	return out, nil
 }
 
-// LinearInfo is what a Linear key belongs to.
 type LinearInfo struct {
 	User, Workspace string
 	Teams, States   []string
 }
 
-// LinearInfo checks a key and returns names for the editor.
 func (c *Client) LinearInfo(ctx context.Context, key string) (LinearInfo, error) {
 	var info LinearInfo
 	body, err := c.linearAsk(ctx, key, `{ viewer { name } organization { name } teams(first: 100) { nodes { key } } workflowStates(first: 250) { nodes { name } } }`, nil)

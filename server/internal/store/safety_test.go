@@ -14,8 +14,6 @@ import (
 	"acorn/internal/outside"
 )
 
-// Marks did not stay for ever on an older server. Each trace of a bot that
-// read text of others counts, and from the beginning.
 func TestMigrationMarksBotsThatReadOutside(t *testing.T) {
 	for name, q := range map[string]string{
 		"mark": `INSERT INTO outside_marks (session, bot_id, turn_id, kind, label, at) VALUES ('b1', 'b1', '', 'mail', 'Email', 1000)`,
@@ -35,7 +33,6 @@ func TestMigrationMarksBotsThatReadOutside(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer s.Close()
-			// The next mail does not make it later.
 			if err := s.NoteOutside(ctx, "b1", domain.Now()); err != nil {
 				t.Fatal(err)
 			}
@@ -49,8 +46,6 @@ func TestMigrationMarksBotsThatReadOutside(t *testing.T) {
 	}
 }
 
-// Before, the senders of mails stood in labels. Each old row is read once, and a
-// label that is not of a mail makes nobody a sender.
 func TestMigrationReadsTheSenders(t *testing.T) {
 	ctx, path := context.Background(), filepath.Join(t.TempDir(), "acorn.db")
 	s := openAt(t, path, sourcesMigration)
@@ -62,7 +57,7 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 		}
 	}
 	for i, m := range [][2]string{
-		{"mail", "Email from A@x.test"}, {"mail", "Email from a@x.test"}, // the same sender
+		{"mail", "Email from A@x.test"}, {"mail", "Email from a@x.test"},
 		{"mail", `Email from a@x.test, "b"\@y.test, c@z.te…`}, {"web", "Email from a@x.test"}, {"mail", "Open work, partly from mail"},
 	} {
 		run(`INSERT INTO outside_marks (session, bot_id, turn_id, kind, label, at) VALUES (?, ?, 't', ?, ?, ?)`, domain.ChatSession(b.ID).String(), b.ID, m[0], m[1], i)
@@ -71,7 +66,7 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 	sources := map[string]domain.WorkSource{
 		"chat": {By: domain.WorkByChat}, "user": {By: domain.WorkByUser}, facts: {By: domain.WorkByChatFacts},
 		"Email from a@x.test, b@y.test":           {By: domain.WorkByOthers, Senders: []string{"a@x.test", "b@y.test"}},
-		`the "user" had read Email from a@x.test`: {By: domain.WorkByOthers, Label: `the "user" had read Email from a@x.test`},
+		`the "user" had read Email from a@x.test`: {By: domain.WorkByOthers, UntrustedLabel: `the "user" had read Email from a@x.test`},
 	}
 	for label := range sources {
 		run(`INSERT INTO work_items (id, bot_id, what, who, owner, day_only, note, closed, source, claim_from, state, created_at, updated_at) VALUES (?1, ?2, 'x', '', 'user', 0, '', '', ?1, ?1, 'open', 1, 1)`, label, b.ID)
@@ -81,8 +76,8 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, text := range map[string]string{
-		"mail":   "This event started the run:\n" + outside.Wrap("Email from a@x.test, somebody unknown", "Hi"),
-		"nested": "This event started the run:\n" + outside.Wrap("Changes", "\n"+outside.Wrap("Email from a@x.test", "Hi")),
+		"mail":   "This event started the run:\n" + outside.FenceWithoutMark("Email from a@x.test, somebody unknown", "Hi"),
+		"nested": "This event started the run:\n" + outside.FenceWithoutMark("Changes", "\n"+outside.FenceWithoutMark("Email from a@x.test", "Hi")),
 	} {
 		it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindRoutineRun, Status: domain.ItemDone, Data: json.RawMessage(toJSON(domain.RoutineRunData{RunID: id, Context: &text}))}
 		if err := s.CreateItem(ctx, &it); err != nil {
@@ -90,7 +85,6 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 		}
 		run(`INSERT INTO routine_runs (id, routine_id, status, started_at, scheduled_for, trigger_type, item_id) VALUES (?, 'r', 'failed', 1, 1, 'event', ?)`, id, it.ID)
 	}
-	// An item that cannot be read does not stop the server.
 	run(`INSERT INTO items (id, thread_id, seq, kind, author, status, data, created_at, updated_at) VALUES ('broken', ?, 99, 'routine_run', '{}', 'done', '{', 1, 1)`, b.ThreadID)
 	s.Close()
 	s, err := Open(ctx, path, NewDevSealer())
@@ -102,7 +96,7 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 	marks, err := s.OutsideMarks(ctx, domain.ChatSession(b.ID), time.Time{})
 	var got []string
 	for _, m := range marks {
-		got = append(got, m.Kind+" "+m.Label+" "+strings.Join(m.Senders, "|"))
+		got = append(got, m.Kind+" "+m.UntrustedLabel+" "+strings.Join(m.Senders, "|"))
 	}
 	if want := []string{"mail  a@x.test", `mail  a@x.test|"b"\@y.test|c@z.te…`, "web Email from a@x.test ", "mail Open work, partly from mail "}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q %v", got, err)

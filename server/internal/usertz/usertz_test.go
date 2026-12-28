@@ -29,7 +29,6 @@ func TestSetAndRead(t *testing.T) {
 	if got := Label(Location(ctx, s)); got != "Europe/Berlin" {
 		t.Fatalf("zone %q", got)
 	}
-	// A stored value that is no zone (hand-edited) falls back.
 	s[SettingKey] = "nonsense"
 	if got := Location(ctx, s); got != time.UTC {
 		t.Fatalf("bad stored value used: %q", got)

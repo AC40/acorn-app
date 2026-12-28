@@ -5,8 +5,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// A message must be as high as its text after every change of the width: a
-/// window that is resized, a side panel that opens beside the thread.
 @MainActor
 @Suite("Message height", .serialized)
 struct ProseLayoutTests {
@@ -52,7 +50,6 @@ struct ProseLayoutTests {
             if i % 2 == 0 { model.panel = CGFloat(step.1) } else { withAnimation(.easeOut(duration: 0.15)) { model.panel = CGFloat(step.1) } }
             try? await Task.sleep(for: .milliseconds(450))
             var off = measure()
-            // A busy machine needs longer for the same layout.
             for _ in 0..<10 where !off.isEmpty { try? await Task.sleep(for: .milliseconds(300)); off = measure() }
             wrong += off.map { "step \(i) \(step): \($0)" }
         }

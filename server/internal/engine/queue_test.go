@@ -37,7 +37,6 @@ func TestEditQueuedMessage(t *testing.T) {
 	if domain.Deref(it.Text) != "second, fixed" || it.Status != domain.ItemQueued || decodeData[domain.UserMessageData](t, it).Edited == nil {
 		t.Fatalf("edited item: %+v", it)
 	}
-	// Clients hear of it.
 	select {
 	case ev := <-sub.C:
 		if ev.Type != events.TypeItemUpdated || !strings.Contains(string(ev.Data), "second, fixed") {
@@ -46,7 +45,6 @@ func TestEditQueuedMessage(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no item.updated")
 	}
-	// Empty edits and replies to itself are refused.
 	if _, err := e.eng.EditQueued(e.ctx, b.ID, second.ID, engine.MessageInput{Text: " "}); err == nil {
 		t.Fatal("empty edit accepted")
 	}
@@ -59,7 +57,6 @@ func TestEditQueuedMessage(t *testing.T) {
 	if got := e.promptTexts()[1]; !strings.Contains(got, "second, fixed") || strings.Contains(got, "secnod") {
 		t.Fatalf("the brain got %q", got)
 	}
-	// Its turn started: too late now.
 	if _, err := e.eng.EditQueued(e.ctx, b.ID, second.ID, engine.MessageInput{Text: "again"}); !errors.Is(err, engine.ErrNotQueued) {
 		t.Fatalf("edit after start: %v", err)
 	}
@@ -67,8 +64,6 @@ func TestEditQueuedMessage(t *testing.T) {
 	e.waitFor("idle", func() bool { return e.idle(b) })
 }
 
-// An edit that races with the start of the message's turn either reaches
-// the brain or is refused; it never lands after the start.
 func TestEditRacesWithTurnStart(t *testing.T) {
 	t.Parallel()
 	for round := 0; round < 20; round++ {
@@ -128,7 +123,6 @@ func TestSendNowStopsTurnAndGoesFirst(t *testing.T) {
 	}
 	release <- struct{}{}
 	e.waitFor("idle", func() bool { return e.idle(b) })
-	// The first turn was stopped, as with Stop.
 	if count(e.items(b), domain.KindSystem) == 0 {
 		t.Fatal("no Stopped note")
 	}
@@ -153,7 +147,6 @@ func TestReorderQueue(t *testing.T) {
 	if err != nil || !slices.Equal(q, []string{z.ID, x.ID, y.ID}) {
 		t.Fatalf("reorder: %v %v", q, err)
 	}
-	// bot.status carries the new order.
 	deadline := time.After(time.Second)
 	for found := false; !found; {
 		select {
@@ -197,7 +190,6 @@ func TestWaitingMessageMovesToItsTurn(t *testing.T) {
 	if it.Seq <= second.Seq {
 		t.Fatalf("seq %d, was %d", it.Seq, second.Seq)
 	}
-	// Everything of the first turn comes before it.
 	for _, other := range e.items(b) {
 		if other.TurnID != nil && *other.TurnID != domain.Deref(it.TurnID) && other.Seq > it.Seq {
 			t.Fatalf("%s of the first turn after the message", other.Kind)
@@ -207,8 +199,6 @@ func TestWaitingMessageMovesToItsTurn(t *testing.T) {
 	e.waitFor("idle", func() bool { return e.idle(b) })
 }
 
-// The turn ends before the agent answers that it has the message: what waits
-// behind the message runs all the same.
 func TestSteerAnsweredAfterTheTurn(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, fakeruntime.WaitForSteer)
@@ -235,8 +225,6 @@ func TestSteerIntoRunningTurn(t *testing.T) {
 	b := e.bot("ste", domain.BotPermissions{})
 	e.say(b, "task")
 	e.waitFor("running with a brain", func() bool { return e.eng.StatusOf(b).CanSteer })
-	// The brain has the prompt: before that, a steer comes too early and
-	// the message runs next instead.
 	e.waitFor("prompt started", func() bool { return len(e.promptTexts()) == 1 })
 	e.waitFor("first words", func() bool { return count(e.items(b), domain.KindAssistantMessage) == 1 })
 	turn := e.eng.CurrentTurn(domain.ChatSession(b.ID))
@@ -249,7 +237,6 @@ func TestSteerIntoRunningTurn(t *testing.T) {
 		t.Fatalf("steered item %+v", it)
 	}
 	e.waitFor("idle", func() bool { return e.idle(b) })
-	// One turn only; the brain got the message with the steering note.
 	if n := len(e.promptTexts()); n != 1 {
 		t.Fatalf("%d prompts", n)
 	}
@@ -261,7 +248,6 @@ func TestSteerIntoRunningTurn(t *testing.T) {
 	if !strings.Contains(text, "while you were working") || !strings.HasSuffix(text, "use blue") {
 		t.Fatalf("steer text %q", text)
 	}
-	// It shows after what the bot had written, and the answer after it.
 	items := e.items(b)
 	var working, answer, user int64
 	for _, x := range items {
@@ -282,6 +268,27 @@ func TestSteerIntoRunningTurn(t *testing.T) {
 	}
 }
 
+func TestSessionIsMarkedBeforeItsBrainGetsASteeredMessage(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, fakeruntime.WaitForSteer)
+	b := e.bot("hal", domain.BotPermissions{})
+	var atSteer []string
+	e.fake.Steerable = true
+	e.fake.OnSteer = func() { atSteer = e.marks(domain.ChatSession(b.ID)) }
+	e.say(b, "first")
+	e.waitFor("running with a brain", func() bool { return e.eng.StatusOf(b).CanSteer && len(e.promptTexts()) == 1 })
+	msg, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "and this", WordsOfOthersIn: "What was said in a call"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, outcome, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), msg.ID); err != nil || outcome != engine.SteerSteered {
+		t.Fatalf("steer: %v %v", outcome, err)
+	}
+	if !slices.Contains(atSteer, "What was said in a call") {
+		t.Fatalf("marks when the brain got the message: %v", atSteer)
+	}
+}
+
 func TestSteerRefusedWhenBrainCannot(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, fakeruntime.WaitForCancel)
@@ -295,19 +302,15 @@ func TestSteerRefusedWhenBrainCannot(t *testing.T) {
 	if _, _, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), msg.ID); !errors.Is(err, engine.ErrCannotSteer) {
 		t.Fatalf("steer: %v", err)
 	}
-	// Still waiting, still editable.
 	if _, err := e.eng.EditQueued(e.ctx, b.ID, msg.ID, engine.MessageInput{Text: "hello!"}); err != nil {
 		t.Fatal(err)
 	}
 	e.eng.Cancel(e.ctx, b.ID)
 }
 
-// A steer that comes when the turn has just ended runs as the next turn.
 func TestSteerAfterTurnEndedRunsNext(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{}, 4)
-	// Like Gate, but a stopped turn also waits for release: the test steers
-	// while the turn is still stopping.
 	slowStop := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		select {
 		case <-release:
@@ -330,7 +333,6 @@ func TestSteerAfterTurnEndedRunsNext(t *testing.T) {
 	if q := e.eng.StatusOf(b).Queue; !slices.Equal(q, []string{z.ID, y.ID}) {
 		t.Fatalf("queue %v", q)
 	}
-	// While stopping, a steer also makes it the next turn.
 	e.eng.Cancel(e.ctx, b.ID)
 	if _, outcome, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), y.ID); err != nil || outcome != engine.SteerNext {
 		t.Fatalf("steer while stopping: %v %v", outcome, err)

@@ -17,7 +17,6 @@ public enum ConnectionAuth: String, OpenEnum {
     public static var unknownValue: Self { .none }
 }
 
-/// A header or env entry: a literal value or a reference to a secret.
 public struct NameValue: Codable, Hashable, Sendable {
     public var name: String
     public var value: String?
@@ -28,8 +27,6 @@ public struct NameValue: Codable, Hashable, Sendable {
         self.secretRef = secretRef
     }
 
-    /// The server writes an entry over the one that stood in its place and
-    /// keeps what is left out, so the part that is not used is null.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name)
@@ -67,12 +64,10 @@ public struct ConnectionInput: Codable, Hashable, Sendable {
         self.botIds = botIds
     }
 
-    /// Where it is: its web address, or its command line.
     public var address: String {
         transport == .http ? url ?? "" : ([command ?? ""] + (args ?? [])).joined(separator: " ")
     }
 
-    /// A server keeps what is left out. "All bots" is null, so it is said.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name)
@@ -107,9 +102,7 @@ public struct Connection: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Something a template needs from the user.
 public struct TemplateNeed: Codable, Hashable, Sendable {
-    /// "signin", "secret" or "input".
     @Lenient public var kind: String
     public var id: String?
     @Lenient public var label: String
@@ -117,10 +110,6 @@ public struct TemplateNeed: Codable, Hashable, Sendable {
     public var url: String?
 }
 
-/// `GET /api/connection-catalog` entry: a well-known MCP server.
-/// `input` prefills the connection; `secrets` names the vault secrets it needs
-/// (referenced from `input` with `secretRef`). Values can hold `{{input:ID}}`
-/// for a need of kind "input".
 public struct ConnectionTemplate: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -134,10 +123,8 @@ public struct ConnectionTemplate: Decodable, Hashable, Identifiable, Sendable {
 
     public var transport: ConnectionTransport { input.transport }
 
-    /// Plain-text values the user types, e.g. a folder.
     public var inputNeeds: [TemplateNeed] { needs.filter { $0.kind == "input" } }
 
-    /// `input` with `{{input:ID}}` placeholders replaced by the user's values.
     public func filledInput(_ values: [String: String]) -> ConnectionInput {
         var i = input
         func fill(_ s: String) -> String {
@@ -149,7 +136,6 @@ public struct ConnectionTemplate: Decodable, Hashable, Identifiable, Sendable {
         return i
     }
 
-    /// Whether an existing connection was made from this template.
     public func matches(_ c: Connection) -> Bool {
         if let u = input.url, let cu = c.url { return u == cu }
         if let cmd = input.command, c.command == cmd {
@@ -160,7 +146,6 @@ public struct ConnectionTemplate: Decodable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// `POST /api/connections/{id}/oauth/start` response.
 public struct OAuthStart: Codable, Hashable, Sendable {
     public var url: String
 }

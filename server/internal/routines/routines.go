@@ -1,6 +1,3 @@
-// Package routines runs prompts for bots when a trigger fires: a schedule,
-// a webhook call or a watched source that changed. A firing is recorded as
-// a run and handed to the engine as a routine input.
 package routines
 
 import (
@@ -24,49 +21,30 @@ import (
 	"acorn/internal/store"
 )
 
-// NothingToReport is the answer a routine run gives when it found nothing;
-// with notify "on_findings" no notification is sent then.
 const NothingToReport = "NOTHING_TO_REPORT"
 
-// Enqueuer hands runs to the bots (implemented by the engine).
 type Enqueuer interface {
-	// EnqueueRoutine queues a run. run.Context, when set, follows the
-	// routine's prompt.
 	EnqueueRoutine(ctx context.Context, r domain.Routine, run domain.RoutineRun) error
-	// StopRoutineRun cancels the turn of a run, or takes it out of the
-	// queue. It returns false when the bot has no such run.
 	StopRoutineRun(ctx context.Context, botID, runID string) bool
-	// RunRestored is true for a run that waited for the bot when the server
-	// stopped and waits again since it started.
 	RunRestored(runID string) bool
-	// PostRoutineNote writes a short info line in the bot's thread.
 	PostRoutineNote(ctx context.Context, botID, code, text string) error
-	// RunLost says in the bot's thread that a stop of the server ended a run.
 	RunLost(ctx context.Context, botID, runID, text string) error
-	// PostRoutineNotice writes a card about a routine (missed runs, paused,
-	// ended) in the bot's thread and returns its item id.
 	PostRoutineNotice(ctx context.Context, botID, text string, d domain.RoutineNoticeData) (string, error)
-	// CanRun is false for a brain that no installed agent has.
 	CanRun(b domain.Brain) bool
 }
 
-// Deps are what the service works with. Log has a default.
 type Deps struct {
-	Store  *store.Store
-	Bus    events.Publisher
-	Notify *notify.Service
-	Engine Enqueuer
-	Env    WatchEnv
-	Apps   EventSource
-	// Sender looks at the sender of a new mail. account is the name of the
-	// mailbox, c says which folder of it was read.
-	Sender func(ctx context.Context, account string, c domain.EventConfig, e appevents.Event) string
-	// PublicURL is the server address that webhook URLs start with.
+	Store     *store.Store
+	Bus       events.Publisher
+	Notify    *notify.Service
+	Engine    Enqueuer
+	Env       WatchEnv
+	Apps      EventSource
+	Sender    func(ctx context.Context, account string, c domain.EventConfig, e appevents.Event) string
 	PublicURL string
 	Log       *slog.Logger
 }
 
-// Service manages routines and runs the scheduler and the watches.
 type Service struct {
 	store     *store.Store
 	bus       events.Publisher
@@ -80,23 +58,20 @@ type Service struct {
 	now       func() time.Time
 	client    *http.Client
 
-	// trigMu serialises changes of routines and trigger state (user edits,
-	// the scheduler, watches, webhooks) and guards limits and seenHook.
 	trigMu   sync.Mutex
-	limits   map[string][]time.Time // routine id → recent webhook calls
+	limits   map[string][]time.Time
 	seenHook map[string]seenDelivery
 
 	inMu     sync.Mutex
-	inflight map[string]bool // ids of the triggers being checked
-	checks   sync.WaitGroup  // the checks the scheduler started
+	inflight map[string]bool
+	checks   sync.WaitGroup
 
-	cardMu sync.Mutex // answers to suggested routines
+	cardMu sync.Mutex
 
 	wake chan struct{}
 	soon chan checkAsk
 }
 
-// New returns a service.
 func New(d Deps) *Service {
 	deps.Check("routines", d, "Log")
 	if d.Log == nil {
@@ -119,19 +94,14 @@ func validNotify(n string) bool {
 	return n == domain.NotifyAlways || n == domain.NotifyOnFindings || n == domain.NotifyNever
 }
 
-// ErrInvalid wraps validation errors.
 var ErrInvalid = errors.New("invalid routine")
 
-// ErrNotRunning is returned when a run to stop has already ended.
 var ErrNotRunning = errors.New("the run is not running")
 
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
-// --- reading ---
-
-// decorate fills the fields a client reads but the store does not keep.
 func (s *Service) decorate(ctx context.Context, r *domain.Routine, ts []domain.Trigger, running bool) {
 	if ts == nil {
 		ts = []domain.Trigger{}
@@ -158,18 +128,14 @@ func (s *Service) decorate(ctx context.Context, r *domain.Routine, ts []domain.T
 	r.Running = running
 }
 
-// webhookURL is where a webhook trigger is called.
 func (s *Service) webhookURL(id string) string {
 	return s.publicURL + WebhookPath + id
 }
 
-// WebhookPath is the path prefix of webhook URLs.
 const WebhookPath = "/hooks/routines/"
 
-// EventWebhookPath is the same for the webhooks of apps.
 const EventWebhookPath = "/hooks/events/"
 
-// Get returns a routine.
 func (s *Service) Get(ctx context.Context, id string) (domain.Routine, error) {
 	r, err := s.store.Routine(ctx, id)
 	if err != nil {
@@ -187,7 +153,6 @@ func (s *Service) Get(ctx context.Context, id string) (domain.Routine, error) {
 	return r, nil
 }
 
-// List lists routines (of one bot when botID is set).
 func (s *Service) List(ctx context.Context, botID string) ([]domain.Routine, error) {
 	rs, err := s.store.Routines(ctx, botID)
 	if err != nil {
@@ -212,9 +177,6 @@ func (s *Service) publish(ctx context.Context, id string) {
 	}
 }
 
-// --- writing ---
-
-// saveState writes the state of a trigger.
 func (s *Service) saveState(ctx context.Context, t domain.Trigger) error {
 	err := s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, s.now())
 	if err != nil {
@@ -232,14 +194,12 @@ func (s *Service) saveRoutine(ctx context.Context, r domain.Routine) error {
 	return err
 }
 
-// tell sends the user a notification.
 func (s *Service) tell(ctx context.Context, r domain.Routine, title, text string, itemID *string) {
 	if _, err := s.notify.Notify(ctx, r.BotID, title, text, itemID); err != nil {
 		s.log.Error("routines: notify", "routine", r.ID, "err", err)
 	}
 }
 
-// maxName is the most characters of a routine's name.
 const maxName = 120
 
 func checkName(name string) error {
@@ -249,8 +209,6 @@ func checkName(name string) error {
 	return nil
 }
 
-// validate checks a routine to be made, fills its defaults and prepares its
-// triggers.
 func (s *Service) validate(ctx context.Context, in *domain.RoutineInput, now time.Time) ([]domain.Trigger, triggerChanges, error) {
 	fail := func(err error) ([]domain.Trigger, triggerChanges, error) { return nil, triggerChanges{}, err }
 	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.Prompt) == "" {
@@ -271,8 +229,6 @@ func (s *Service) validate(ctx context.Context, in *domain.RoutineInput, now tim
 	return s.prepareTriggers(ctx, nil, in.Triggers, false, now)
 }
 
-// Check validates a routine without making it and says in words when it
-// would run (for the suggestions of bots).
 func (s *Service) Check(ctx context.Context, in domain.RoutineInput) (string, error) {
 	ts, _, err := s.validate(ctx, &in, s.now())
 	if err != nil {
@@ -285,8 +241,6 @@ func (s *Service) Check(ctx context.Context, in domain.RoutineInput) (string, er
 	return strings.Join(words, " · "), nil
 }
 
-// Create stores a new routine. It does not run (D15): schedules wait for
-// their time, a watch first stores what it sees.
 func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy domain.RoutineMaker) (domain.Routine, error) {
 	if _, err := s.store.Bot(ctx, in.BotID); err != nil {
 		return domain.Routine{}, invalid("unknown bot %q", in.BotID)
@@ -317,7 +271,6 @@ func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy 
 	return out, nil
 }
 
-// Update applies a patch.
 func (s *Service) Update(ctx context.Context, id string, p domain.RoutinePatch) (domain.Routine, error) {
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
@@ -331,7 +284,6 @@ func (s *Service) Update(ctx context.Context, id string, p domain.RoutinePatch) 
 	}
 	wasOn := r.Enabled
 	if p.Name != nil {
-		// A longer name from before may stay.
 		if *p.Name != r.Name {
 			if err := checkName(*p.Name); err != nil {
 				return r, err
@@ -390,8 +342,6 @@ func primarySchedule(ts []domain.Trigger) domain.Schedule {
 	return domain.Schedule{}
 }
 
-// nextOf is the routine's next scheduled run (nil when off, or when none
-// comes before its end date).
 func nextOf(r domain.Routine, ts []domain.Trigger) *time.Time {
 	if !r.Enabled {
 		return nil
@@ -408,7 +358,6 @@ func nextOf(r domain.Routine, ts []domain.Trigger) *time.Time {
 	return next
 }
 
-// earlier is the first of two times; nil is never.
 func earlier(a, b *time.Time) *time.Time {
 	if a == nil || b != nil && b.Before(*a) {
 		return b
@@ -416,8 +365,6 @@ func earlier(a, b *time.Time) *time.Time {
 	return a
 }
 
-// Delete removes a routine and stops a run that is still going. It can come
-// back with Restore.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	s.stopRuns(ctx, id)
 	s.trigMu.Lock()
@@ -430,9 +377,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// --- runs ---
-
-// Runs returns the run history, newest first.
 func (s *Service) Runs(ctx context.Context, id string) ([]domain.RoutineRun, error) {
 	if _, err := s.store.Routine(ctx, id); err != nil {
 		return nil, err
@@ -440,7 +384,6 @@ func (s *Service) Runs(ctx context.Context, id string) ([]domain.RoutineRun, err
 	return s.store.RoutineRuns(ctx, id, store.KeepRuns)
 }
 
-// RunNow fires a routine immediately (enabled or not).
 func (s *Service) RunNow(ctx context.Context, id string) (domain.RoutineRun, error) {
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
@@ -448,21 +391,15 @@ func (s *Service) RunNow(ctx context.Context, id string) (domain.RoutineRun, err
 	if err != nil {
 		return domain.RoutineRun{}, err
 	}
-	return s.fire(ctx, r, domain.RoutineRun{Trigger: domain.TriggerManual}, nil, effects{})
+	return s.fireLocked(ctx, r, domain.RoutineRun{Trigger: domain.TriggerManual}, nil, effects{})
 }
 
-// effects is what a run changes besides its own trigger and its routine.
 type effects struct {
-	// seen is what the trigger remembers from this run on.
-	seen *string
-	// passed are other schedules whose missed runs this run stands for.
+	seen   *string
 	passed []domain.Trigger
 }
 
-// fire writes a run down, with all it changes, and enqueues it. With a trigger
-// it also records the firing in t. When it cannot be written, nothing
-// has happened and the trigger is still due. Callers hold trigMu.
-func (s *Service) fire(ctx context.Context, r domain.Routine, run domain.RoutineRun, t *domain.Trigger, e effects) (domain.RoutineRun, error) {
+func (s *Service) fireLocked(ctx context.Context, r domain.Routine, run domain.RoutineRun, t *domain.Trigger, e effects) (domain.RoutineRun, error) {
 	if s.featureOff(ctx, r) {
 		return run, &features.OffError{Feature: features.Routines}
 	}
@@ -471,7 +408,7 @@ func (s *Service) fire(ctx context.Context, r domain.Routine, run domain.Routine
 		return run, err
 	}
 	now := s.now()
-	if run.ID == "" { // RetryRun knows it before
+	if run.ID == "" {
 		run.ID = domain.NewID()
 	}
 	run.RoutineID = r.ID
@@ -501,18 +438,15 @@ func (s *Service) fire(ctx context.Context, r domain.Routine, run domain.Routine
 	}
 	s.bus.Publish(events.TypeRoutineRun, run)
 	if err := s.enq.EnqueueRoutine(ctx, r, run); err != nil {
-		s.finish(ctx, run.ID, RunResult{Reason: err.Error()})
+		s.finishLocked(ctx, run.ID, RunResult{Reason: err.Error()})
 		return run, err
 	}
 	s.publish(ctx, r.ID)
 	return run, nil
 }
 
-// passOver sets a schedule to its next time after now.
 func passOver(t *domain.Trigger, now time.Time) { t.State.NextRunAt = Next(*t.Schedule, now, &now) }
 
-// planNext puts the changed triggers into the list of a routine and works out
-// its next run. A routine that had only one-time runs is off after the last one.
 func planNext(r *domain.Routine, ts, changed []domain.Trigger) {
 	for i := range ts {
 		for _, c := range changed {
@@ -527,8 +461,6 @@ func planNext(r *domain.Routine, ts, changed []domain.Trigger) {
 	r.NextRunAt = nextOf(*r, ts)
 }
 
-// over is true when all that starts a routine are one-time runs that have had
-// their time.
 func over(ts []domain.Trigger) bool {
 	for _, t := range ts {
 		if t.Schedule == nil || t.Schedule.Type != domain.ScheduleOnce || t.State.NextRunAt != nil {
@@ -538,7 +470,6 @@ func over(ts []domain.Trigger) bool {
 	return len(ts) > 0
 }
 
-// skipped is the record of a run that did not happen, and why.
 func skipped(r domain.Routine, run domain.RoutineRun, triggerID, reason string, now time.Time) domain.RoutineRun {
 	run.ID = domain.NewID()
 	run.RoutineID, run.TriggerID = r.ID, &triggerID
@@ -550,9 +481,7 @@ func skipped(r domain.Routine, run domain.RoutineRun, triggerID, reason string, 
 	return run
 }
 
-// skip writes down a run that did not happen, and the next times of the
-// schedules it was due for. The routine comes back as it is stored.
-func (s *Service) skip(ctx context.Context, r domain.Routine, run domain.RoutineRun, passed []domain.Trigger) (domain.Routine, error) {
+func (s *Service) skipLocked(ctx context.Context, r domain.Routine, run domain.RoutineRun, passed []domain.Trigger) (domain.Routine, error) {
 	ts, err := s.store.RoutineTriggers(ctx, r.ID)
 	if err != nil {
 		return r, err
@@ -567,40 +496,30 @@ func (s *Service) skip(ctx context.Context, r domain.Routine, run domain.Routine
 	return r, nil
 }
 
-// RunResult is how a run's turn ended.
 type RunResult struct {
-	OK bool
-	// Cancelled: somebody stopped it; no failure notification goes out.
+	OK        bool
 	Cancelled bool
-	// Held: a spending limit stopped it. It is no fault of the routine, so it
-	// does not count towards a pause.
 	Held      bool
 	FinalText string
 	ItemID    *string
-	// Notified says that the bot already sent the user a notification
-	// itself in this run (notify_user), so no second one goes out.
-	Notified bool
-	// Reason says why it failed.
-	Reason string
-	// Told is what the bot told the user with notify_user in this run.
-	Told string
+	Notified  bool
+	Reason    string
+	Told      string
 }
 
-// FinishRun is called by the engine when the run's turn ended.
 func (s *Service) FinishRun(ctx context.Context, runID string, res RunResult) {
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
-	s.finish(ctx, runID, res)
+	s.finishLocked(ctx, runID, res)
 }
 
-// finish ends a run. Callers hold trigMu.
-func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
+func (s *Service) finishLocked(ctx context.Context, runID string, res RunResult) {
 	run, err := s.store.RoutineRun(ctx, runID)
 	if err != nil {
 		return
 	}
 	if run.Status != domain.RunRunning {
-		return // already ended (stopped)
+		return
 	}
 	now := s.now()
 	run.FinishedAt = &now
@@ -622,7 +541,7 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 	}
 	if err := s.store.UpdateRoutineRun(ctx, run); err != nil {
 		s.log.Error("routines: end run", "run", run.ID, "err", err)
-		return // it still counts as running: nobody is told that it ended
+		return
 	}
 	s.bus.Publish(events.TypeRoutineRun, run)
 	r, err := s.store.Routine(ctx, run.RoutineID)
@@ -638,7 +557,7 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 	s.publish(ctx, r.ID)
 	s.noteEnd(ctx, r, run)
 	if paused {
-		return // the notice about the pause says that the run failed
+		return
 	}
 
 	if res.Cancelled {
@@ -656,7 +575,7 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 		send = !ok || (text != "" && !strings.Contains(text, NothingToReport))
 	}
 	if res.Notified && ok {
-		send = false // the bot told the user itself (notify_user); once is enough
+		send = false
 	}
 	if send {
 		title := r.Name
@@ -671,9 +590,7 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 	}
 }
 
-// SetRunItem links a run to its routine_run item. The engine calls it from
-// EnqueueRoutine, so trigMu is held.
-func (s *Service) SetRunItem(ctx context.Context, runID, itemID string) {
+func (s *Service) SetRunItemLocked(ctx context.Context, runID, itemID string) {
 	run, err := s.store.RoutineRun(ctx, runID)
 	if err == nil {
 		run.ItemID = &itemID
@@ -686,8 +603,6 @@ func (s *Service) SetRunItem(ctx context.Context, runID, itemID string) {
 	s.bus.Publish(events.TypeRoutineRun, run)
 }
 
-// StopRun stops a running run: it cancels the bot's turn for it, or takes
-// it out of the bot's queue.
 func (s *Service) StopRun(ctx context.Context, routineID, runID string) (domain.RoutineRun, error) {
 	run, err := s.store.RoutineRun(ctx, runID)
 	if err != nil || run.RoutineID != routineID {
@@ -701,16 +616,11 @@ func (s *Service) StopRun(ctx context.Context, routineID, runID string) (domain.
 		return run, err
 	}
 	if !s.enq.StopRoutineRun(ctx, r.BotID, runID) {
-		// The bot does not know the run (it was lost); end it here.
 		s.FinishRun(ctx, runID, RunResult{Cancelled: true})
 	}
 	return s.store.RoutineRun(ctx, runID)
 }
 
-// --- scheduler ---
-
-// Run is the scheduler loop. It returns when ctx has ended and the checks it
-// started are over. Runs from before started, the start of the server, end first.
 func (s *Service) Run(ctx context.Context, started time.Time) {
 	defer s.checks.Wait()
 	s.endLostRuns(ctx, started)
@@ -735,11 +645,8 @@ func (s *Service) Run(ctx context.Context, started time.Time) {
 	}
 }
 
-// maxSleep is how long the scheduler sleeps at most. It is also when a
-// step that could not be written is tried again.
 const maxSleep = time.Minute
 
-// tick fires due schedules, starts due checks and returns how long to sleep.
 func (s *Service) tick(ctx context.Context) time.Duration {
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
@@ -759,7 +666,7 @@ func (s *Service) tick(ctx context.Context) time.Duration {
 		if !r.Enabled || s.featureOff(ctx, r) {
 			continue
 		}
-		at, err := s.tickRoutine(ctx, r, all[r.ID], now)
+		at, err := s.tickRoutineLocked(ctx, r, all[r.ID], now)
 		if err != nil {
 			s.log.Error("routines: scheduler", "routine", r.ID, "err", err)
 		}
@@ -771,10 +678,8 @@ func (s *Service) tick(ctx context.Context) time.Duration {
 	return min(max(next.Sub(now), 10*time.Millisecond), maxSleep)
 }
 
-// tickRoutine does what is due for one routine and returns when the next
-// thing is. After an error that is not known; the next tick tries again.
-func (s *Service) tickRoutine(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) (next *time.Time, err error) {
-	caughtUp, err := s.catchUp(ctx, r, ts, now)
+func (s *Service) tickRoutineLocked(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) (next *time.Time, err error) {
+	caughtUp, err := s.catchUpLocked(ctx, r, ts, now)
 	if err != nil {
 		return nil, err
 	}
@@ -784,7 +689,6 @@ func (s *Service) tickRoutine(ctx context.Context, r domain.Routine, ts []domain
 		}
 	}
 	for _, t := range ts {
-		// What came before may have changed the routine or been its last run.
 		if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled {
 			return nil, err
 		}
@@ -795,47 +699,41 @@ func (s *Service) tickRoutine(ctx context.Context, r domain.Routine, ts []domain
 		switch {
 		case t.Schedule != nil:
 			if at == nil && t.Schedule.Type != domain.ScheduleOnce {
-				// The time zones of the system could not be read when it was planned.
 				passOver(&t, now)
 				if at = t.State.NextRunAt; at != nil {
 					err = s.saveState(ctx, t)
 				}
 			} else if at != nil && !at.After(now) {
-				at, err = s.fireScheduled(ctx, r, t, now)
+				at, err = s.fireScheduledLocked(ctx, r, t, now)
 			}
 			if err != nil {
 				return nil, err
 			}
 		case t.Watch != nil:
 			if at == nil || !at.After(now) {
-				at = s.startCheck(ctx, r, t)
+				at = s.startCheckLocked(ctx, r, t)
 			}
 		case t.Event != nil:
-			at = s.tickEvents(ctx, r, t, now)
+			at = s.tickEventsLocked(ctx, r, t, now)
 		}
 		next = earlier(next, at)
 	}
 	return earlier(next, r.EndsAt), nil
 }
 
-// fireScheduled runs a due schedule, or records a skipped run when the
-// last run of the routine is still waiting for the bot. It returns when the
-// schedule is due next.
-func (s *Service) fireScheduled(ctx context.Context, r domain.Routine, t domain.Trigger, now time.Time) (*time.Time, error) {
+func (s *Service) fireScheduledLocked(ctx context.Context, r domain.Routine, t domain.Trigger, now time.Time) (*time.Time, error) {
 	run := domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: *t.State.NextRunAt}
 	var err error
 	if s.waitingRun(ctx, r.ID) {
 		passOver(&t, now)
 		run = skipped(r, run, t.ID, "The last run had not started yet: the bot was still busy.", now)
-		_, err = s.skip(ctx, r, run, []domain.Trigger{t})
+		_, err = s.skipLocked(ctx, r, run, []domain.Trigger{t})
 	} else {
-		_, err = s.fire(ctx, r, run, &t, effects{})
+		_, err = s.fireLocked(ctx, r, run, &t, effects{})
 	}
 	return t.State.NextRunAt, err
 }
 
-// waitingRun reports whether a run of the routine is queued and has not
-// started yet.
 func (s *Service) waitingRun(ctx context.Context, routineID string) bool {
 	runs, err := s.store.RoutineRuns(ctx, routineID, 5)
 	if err != nil {

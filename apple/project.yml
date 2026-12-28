@@ -28,8 +28,6 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_PREVIEWS: YES
     DEAD_CODE_STRIPPING: YES
-    # The TelemetryDeck app for the anonymous numbers (docs/PRIVACY.md).
-    # Empty: this build has none and does not ask. The releases set them.
     ACORN_TELEMETRY_APP: ""
     ACORN_TELEMETRY_NAMESPACE: ""
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -37,17 +35,9 @@ settings:
 packages:
   AcornKit:
     path: AcornKit
-  # Voice mode (AcornVoice), "Let bots use this Mac" (AcornComputer), the avatars (AcornTangram).
   AcornModules:
     path: AcornModules
 
-# Apps/Texts has the translations (docs/TRANSLATING.md). The app and each
-# extension need them in their own bundle. A new language also goes into the
-# three lists CFBundleLocalizations.
-
-# The app's extensions: the share sheet and the widgets. What they share with
-# the app is in the app group (files, never a token) and the keychain
-# (System/SharedSpace.swift, System/SharedCredentials.swift).
 targetTemplates:
   Extension:
     type: app-extension
@@ -60,7 +50,6 @@ targetTemplates:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AcornAppGroup: $(ACORN_APP_GROUP)
         AcornKeychainGroup: $(ACORN_KEYCHAIN_GROUP)
-        # As in the app: servers often use plain http on a private network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Acorn connects to your Acorn server on your network.
@@ -205,7 +194,6 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.acorn.link
             CFBundleURLSchemes: [acorn]
-        # A bot as a file, to give away and to open.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: app.acorn.bot
             UTTypeDescription: Acorn Bot
@@ -286,8 +274,6 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        # An answer that is read aloud, and a meeting that is recorded, go on
-        # when the screen locks. voip: a call with a bot is a call of the phone.
         UIBackgroundModes: [audio, fetch, voip]
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -298,7 +284,6 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.acorn.link
             CFBundleURLSchemes: [acorn]
-        # A bot as a file, to give away and to open.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: app.acorn.bot
             UTTypeDescription: Acorn Bot
@@ -332,12 +317,9 @@ targets:
         AcornTelemetryNamespace: $(ACORN_TELEMETRY_NAMESPACE)
         AcornKeychainGroup: $(ACORN_KEYCHAIN_GROUP)
         NSFaceIDUsageDescription: Acorn unlocks with Face ID when you turn on the app lock.
-        # While a bot works, its status is on the Lock Screen and in the Dynamic Island.
         NSSupportsLiveActivities: true
-        # Now and then iOS wakes Acorn to send what waits from the share sheet.
         BGTaskSchedulerPermittedIdentifiers: [app.acorn.ios.refresh]
         NSHealthShareUsageDescription: Bots you choose can see steps, sleep, workouts, heart rate and weight. They cannot change anything.
-        # Voice memos and files you put in Acorn's folder (Files › On My iPhone › Acorn).
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     settings:
@@ -353,7 +335,6 @@ targets:
         PRODUCT_NAME: Acorn
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # The other icons to choose from (Apps/iOS/AppIcons.xcassets).
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     scheme:
       testTargets:
@@ -361,8 +342,6 @@ targets:
         - AcornIOSUITests
       gatherCoverageData: false
 
-  # The AcornUI snapshot tests, hosted by the iOS app so views render in a real
-  # window scene (the package's own iOS test run has no scene and renders blank).
   AcornIOSSnapshotTests:
     type: bundle.unit-test
     platform: iOS
@@ -391,7 +370,6 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSUITests
-      # The same rules as on the Mac.
       - path: AcornKit/Tests/AcornUISnapshotTests/AccessibilityRules.swift
     dependencies:
       - target: Acorn-iOS

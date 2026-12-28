@@ -19,24 +19,19 @@ const (
 	gb = 1 << 30
 )
 
-// Disk is the room on the disk that holds the data folder.
 type Disk struct {
-	Total int64 `json:"total"`
-	Free  int64 `json:"free"`
-	// Level is ok, low or critical.
-	Level string `json:"level"`
-	// WarnBelow is the free space below which Level is low.
-	WarnBelow int64 `json:"warnBelow"`
+	Total     int64  `json:"total"`
+	Free      int64  `json:"free"`
+	Level     string `json:"level"`
+	WarnBelow int64  `json:"warnBelow"`
 }
 
-// Disk levels.
 const (
 	DiskOK       = "ok"
 	DiskLow      = "low"
 	DiskCritical = "critical"
 )
 
-// ReadDisk asks the system for the room on the disk of dir.
 func ReadDisk(dir string) (Disk, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {
@@ -46,8 +41,6 @@ func ReadDisk(dir string) (Disk, error) {
 	return grade(int64(st.Blocks)*bs, int64(st.Bavail)*bs), nil
 }
 
-// grade warns below 5% of the disk, but not above 10 GB (a large disk is
-// fine then) and not below 1 GB.
 func grade(total, free int64) Disk {
 	warn := min(max(total/20, gb), 10*gb)
 	d := Disk{Total: total, Free: free, WarnBelow: warn, Level: DiskOK}
@@ -62,17 +55,13 @@ func grade(total, free int64) Disk {
 
 func critical(warn int64) int64 { return max(warn/5, 500*mb) }
 
-// Reserve is the room a backup or a restore always leaves free: Acorn itself
-// has to go on writing.
 func (d Disk) Reserve() int64 { return critical(d.WarnBelow) }
 
-// Part is what one kind of data takes on the disk.
 type Part struct {
 	Kind  string `json:"kind"`
 	Bytes int64  `json:"bytes"`
 }
 
-// partOf names the kind of a file or folder of the data folder.
 func partOf(name string) string {
 	switch name {
 	case "acorn.db", "acorn.db-wal", "acorn.db-shm":
@@ -85,7 +74,6 @@ func partOf(name string) string {
 	return "other"
 }
 
-// Usage measures the data folder by kind, largest first.
 func Usage(dataDir string) []Part {
 	sizes := map[string]int64{}
 	_ = filepath.WalkDir(dataDir, func(p string, d fs.DirEntry, err error) error {
@@ -123,7 +111,6 @@ func onDisk(fi fs.FileInfo) int64 {
 	return fi.Size()
 }
 
-// size is an amount for people. Decimal, as the apps and macOS count.
 func size(n int64) string {
 	const kb, mb, gb = 1000, 1000 * 1000, 1000 * 1000 * 1000
 	switch {
@@ -137,12 +124,11 @@ func size(n int64) string {
 	return fmt.Sprintf("%d KB", max(1, n/kb))
 }
 
-// guard writes a file and stops before the disk or the limit is full.
 type guard struct {
 	f       *os.File
-	limit   int64 // for all backups together; 0: no limit
-	left    int64 // of the limit, for this file
-	check   int64 // bytes until the disk is asked again
+	limit   int64
+	left    int64
+	check   int64
 	disk    func() (Disk, error)
 	written int64
 }
@@ -171,13 +157,11 @@ func diskFull(d Disk) error {
 		"Free some space on the server and try again. Acorn always leaves a little room for itself."}
 }
 
-// Storage is the room on the server and what uses it.
 type Storage struct {
 	Disk  Disk   `json:"disk"`
 	Parts []Part `json:"parts"`
 }
 
-// ReadStorage measures the data folder (at most every 5 minutes).
 func (s *Service) ReadStorage() (Storage, error) {
 	d, err := s.Disk(s.DataDir)
 	if err != nil {
@@ -191,9 +175,6 @@ func (s *Service) ReadStorage() (Storage, error) {
 	return Storage{Disk: d, Parts: s.usage}, nil
 }
 
-// watchDisk tells the user once when the disk gets low, and once more when
-// it gets critical. It is ready to tell again when there is clearly more
-// room. was is the level that the apps know; the new one comes back.
 func (s *Service) watchDisk(ctx context.Context, was string) string {
 	d, err := s.Disk(s.DataDir)
 	if err != nil {

@@ -8,17 +8,13 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"acorn/internal/store"
 )
 
-// savedDB is the database as it was before an update. A new version may change
-// the database when it starts, and the version from before cannot read it then.
 const savedDB = "acorn.db.before-update"
 
-// cmdDatabase is for the scripts that update Acorn, while the server stands:
-// "save" keeps the database, "back" puts it back if the new version changed
-// its form, "forget" removes the copy after a good update.
 func cmdDatabase(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: acorn database save|back|forget [--data <folder>]")
@@ -30,26 +26,44 @@ func cmdDatabase(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	if err := becomeOwner(c.data, false); err != nil {
+	owner, err := dropToOwnerOf(c.data, false)
+	if err != nil {
 		return err
 	}
 	ctx := context.Background()
 	switch args[0] {
 	case "save":
-		return saveDB(ctx, c.data)
+		return withServerStopped(c.data, func() error { return saveDB(ctx, owner) })
 	case "back":
-		done, err := putDBBack(ctx, c.data)
-		if done {
-			fmt.Println("The database from before the update is back.")
-		}
-		return err
+		return withServerStopped(c.data, func() error {
+			done, err := putDBBack(ctx, owner)
+			if done {
+				fmt.Println("The database from before the update is back.")
+			}
+			return err
+		})
 	case "forget":
 		return removeDB(filepath.Join(c.data, savedDB))
 	}
 	return fmt.Errorf("unknown: %s", args[0])
 }
 
-func saveDB(ctx context.Context, data string) error {
+var serverMayTakeToStop = 30 * time.Second
+
+func withServerStopped(data string, change func() error) error {
+	lock, err := lockData(data)
+	for end := time.Now().Add(serverMayTakeToStop); errors.Is(err, errServerRuns) && time.Now().Before(end); lock, err = lockData(data) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	return change()
+}
+
+func saveDB(ctx context.Context, owner ownerProcess) error {
+	data := owner.data
 	from, to := filepath.Join(data, "acorn.db"), filepath.Join(data, savedDB)
 	if _, err := os.Stat(from); errors.Is(err, iofs.ErrNotExist) {
 		return nil
@@ -64,9 +78,8 @@ func saveDB(ctx context.Context, data string) error {
 	return nil
 }
 
-// putDBBack reports whether it changed something. When the new version left
-// the form as it was, the database stays: it may hold newer messages.
-func putDBBack(ctx context.Context, data string) (bool, error) {
+func putDBBack(ctx context.Context, owner ownerProcess) (bool, error) {
+	data := owner.data
 	now, saved := filepath.Join(data, "acorn.db"), filepath.Join(data, savedDB)
 	if _, err := os.Stat(saved); errors.Is(err, iofs.ErrNotExist) {
 		return false, nil
@@ -78,7 +91,6 @@ func putDBBack(ctx context.Context, data string) (bool, error) {
 	if _, v, err := store.CountFile(ctx, now); err == nil && v == old {
 		return false, removeDB(saved)
 	}
-	// What the new version made stays beside it, for whoever looks for the reason.
 	aside := now + ".failed-update"
 	if err := removeDB(aside); err != nil {
 		return false, err

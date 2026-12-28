@@ -1,6 +1,3 @@
-// Package features holds the parts of Acorn the user can turn off as a whole:
-// on every device and for every bot. What a feature has stays where it is; it
-// is there again when the feature comes back.
 package features
 
 import (
@@ -16,7 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// The features with a switch.
 const (
 	Routines = "routines"
 	Meetings = "meetings"
@@ -27,7 +23,6 @@ const (
 	Channels = "channels"
 )
 
-// All lists them in the order the app shows them.
 var All = []string{Routines, Meetings, Tasks, Pages, Skills, Voice, Channels}
 
 const settingKey = "features_off"
@@ -35,15 +30,12 @@ const settingKey = "features_off"
 var names = map[string]string{Routines: "Routines are", Meetings: "Meetings are", Tasks: "Background tasks are",
 	Pages: "Pages are", Skills: "Skills are", Voice: "Voice is", Channels: "Channels are"}
 
-// OffError says that a feature is turned off.
 type OffError struct{ Feature string }
 
 func (e *OffError) Error() string { return names[e.Feature] + " turned off." }
 
-// Hint says where to turn it on.
 func (e *OffError) Hint() string { return "Turn it on in Settings › Features." }
 
-// ErrUnknown: there is no switch for this.
 var ErrUnknown = errors.New("there is no such feature")
 
 func read(ctx context.Context, st *store.Store) ([]string, error) {
@@ -58,8 +50,6 @@ func read(ctx context.Context, st *store.Store) ([]string, error) {
 	return off, nil
 }
 
-// Off lists what is turned off. When that cannot be read, everything counts
-// as on.
 func Off(ctx context.Context, st *store.Store) []string {
 	off, err := read(ctx, st)
 	if err != nil && ctx.Err() == nil {
@@ -68,12 +58,10 @@ func Off(ctx context.Context, st *store.Store) []string {
 	return off
 }
 
-// On reports whether a feature is there.
 func On(ctx context.Context, st *store.Store, feature string) bool {
 	return !slices.Contains(Off(ctx, st), feature)
 }
 
-// Check returns an *OffError when a feature is turned off.
 func Check(ctx context.Context, st *store.Store, feature string) error {
 	if On(ctx, st, feature) {
 		return nil
@@ -81,17 +69,12 @@ func Check(ctx context.Context, st *store.Store, feature string) error {
 	return &OffError{feature}
 }
 
-// State is what clients see.
 type State struct {
 	Off []string `json:"off"`
 }
 
-// setting is held from the read to the write of the list: a change of one
-// feature must not take back a change of another.
 var setting sync.Mutex
 
-// Set turns features on or off (feature → on), and tells what really changed
-// to the clients and to changed.
 func Set(ctx context.Context, st *store.Store, bus events.Publisher, want map[string]bool, changed func(feature string, on bool)) (State, error) {
 	for f := range want {
 		if !slices.Contains(All, f) {
@@ -102,7 +85,7 @@ func Set(ctx context.Context, st *store.Store, bus events.Publisher, want map[st
 	defer setting.Unlock()
 	before, err := read(ctx, st)
 	if err != nil {
-		return State{}, err // else all other features would be turned on
+		return State{}, err
 	}
 	off := []string{}
 	for _, f := range All {

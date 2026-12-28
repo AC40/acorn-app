@@ -25,8 +25,6 @@ func onlySites(s ...string) domain.BotPermissions {
 	return domain.BotPermissions{Shell: true, Network: true, Internet: domain.InternetSites, Sites: s}
 }
 
-// newSiteEnv: the real check, and a bot whose agent calls a tool for each
-// line of a message ("<tool input>") and says what came of it.
 func newSiteEnv(t *testing.T) *env {
 	t.Helper()
 	return siteEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, call string) (runtime.TurnResult, error) {
@@ -36,13 +34,11 @@ func newSiteEnv(t *testing.T) *env {
 	})
 }
 
-// fetch asks as an agent does before it opens a page.
 func fetch(ctx context.Context, r *fakeruntime.Runtime, input string) runtime.PermissionDecision {
 	return r.Host().RequestPermission(ctx, runtime.PermissionRequest{ToolCall: runtime.ToolCall{ID: domain.NewID(), Kind: "fetch", Title: "Fetch", Tool: "WebFetch", Input: json.RawMessage(input)},
 		Options: []runtime.PermissionOption{{ID: "allow", Kind: "allow_once"}, {ID: "reject", Kind: "reject_once"}}})
 }
 
-// siteEnv is newSiteEnv with another agent: work gets the tool input.
 func siteEnv(t *testing.T, work func(ctx context.Context, r *fakeruntime.Runtime, call string) (runtime.TurnResult, error)) *env {
 	t.Helper()
 	return newEnvWith(t, func(ctx context.Context, r *fakeruntime.Runtime, p runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -63,7 +59,6 @@ func siteEnv(t *testing.T, work func(ctx context.Context, r *fakeruntime.Runtime
 	})
 }
 
-// storeGate writes the list into the store.
 type storeGate struct {
 	*sites.Service
 	st *store.Store
@@ -71,7 +66,7 @@ type storeGate struct {
 
 func (g storeGate) Allow(ctx context.Context, id, host string) error {
 	return g.st.UpdateBot(ctx, id, func(b *domain.Bot) (err error) {
-		b.Permissions, err = b.Permissions.WithSite(host)
+		b.Permissions, err = b.Permissions.WithCleanedHost(host)
 		return err
 	})
 }
@@ -109,11 +104,10 @@ func (e *env) prompted(what string) bool {
 	return e.fake.Last() != nil && slices.ContainsFunc(e.fake.Last().Prompts(), func(p runtime.PromptRequest) bool { return strings.Contains(fakeruntime.PromptText(p), what) })
 }
 
-// A command cannot wait for a person: the card comes, the bot hears of the yes.
 func TestBlockedSiteOfACommand(t *testing.T) {
 	e := newSiteEnv(t)
 	b := e.bot("ann", onlySites("a.example"))
-	for range 3 { // a program tries more than once
+	for range 3 {
 		e.eng.SiteBlocked(b.ID, "files.b.example", true)
 	}
 	r := e.card()
@@ -161,7 +155,6 @@ func (e *env) said(b domain.Bot, text string) bool {
 	return slices.ContainsFunc(e.items(b), func(it domain.Item) bool { return strings.Contains(domain.Deref(it.Text), text) })
 }
 
-// At most five wait: a bot that is led astray cannot bury the user.
 func TestSiteCardsHaveAnEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSiteEnv(t)
@@ -180,8 +173,6 @@ func TestSiteCardsHaveAnEnd(t *testing.T) {
 	})
 }
 
-// The agent gave its call up while the card waits. The yes counts all the same,
-// once, and the bot hears of it.
 func TestLateYesPutsTheSiteOnTheList(t *testing.T) {
 	for _, tc := range []struct {
 		decision string
@@ -197,11 +188,11 @@ func TestLateYesPutsTheSiteOnTheList(t *testing.T) {
 				short, cancel := context.WithCancel(ctx)
 				done := make(chan struct{})
 				go func() { defer close(done); fetch(short, r, call) }()
-				<-goOn // the card is there
+				<-goOn
 				cancel()
 				<-done
 				close(gaveUp)
-				<-decided // the turn goes on without the page
+				<-decided
 				return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
 			})
 			b := e.bot("ann", onlySites("a.example"))
@@ -220,7 +211,6 @@ func TestLateYesPutsTheSiteOnTheList(t *testing.T) {
 			if got := e.sites(b); !slices.Equal(got, tc.sites) {
 				t.Errorf("the list is %v, want %v", got, tc.sites)
 			}
-			// The next try gets the same answer, and no second card.
 			why := e.eng.AllowSites(e.ctx, b.ID, "", domain.WebAddresses{Hosts: []string{"b.example"}}, "")
 			if refused := strings.Contains(why, "did not allow"); refused != (tc.decision == domain.DecisionDeny) {
 				t.Errorf("the next try reads %q", why)
@@ -229,8 +219,6 @@ func TestLateYesPutsTheSiteOnTheList(t *testing.T) {
 	}
 }
 
-// Nobody can say yes to a website that does not fit on the list, so nobody is
-// asked, and the user hears once why.
 func TestFullListOfSites(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSiteEnv(t)
@@ -241,7 +229,7 @@ func TestFullListOfSites(t *testing.T) {
 		b := e.bot("ann", onlySites(full...))
 		e.eng.SiteBlocked(b.ID, "one.example", true)
 		e.eng.SiteBlocked(b.ID, "two.example", true)
-		synctest.Wait() // a card is made beside the call
+		synctest.Wait()
 		if why := e.eng.AllowSites(e.ctx, b.ID, "", domain.WebAddresses{Hosts: []string{"three.example"}}, ""); !strings.Contains(why, "the list is full") {
 			t.Errorf("the bot reads %q", why)
 		}
@@ -254,8 +242,6 @@ func TestFullListOfSites(t *testing.T) {
 	})
 }
 
-// The user said yes, and it could not be stored: neither side may believe that
-// the website is open.
 func TestYesThatCannotBeStored(t *testing.T) {
 	e := newSiteEnv(t)
 	b := e.bot("ann", onlySites("a.example"))
@@ -274,7 +260,6 @@ func TestYesThatCannotBeStored(t *testing.T) {
 	e.waitFor("a line for the user", func() bool { return e.said(b, "You allowed b.example for Ann, but Acorn could not") })
 }
 
-// What the user turns off during a turn is off for the rest of it.
 func TestInternetTurnedOffDuringATurn(t *testing.T) {
 	started, goOn := make(chan struct{}), make(chan struct{})
 	e := siteEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, call string) (runtime.TurnResult, error) {
@@ -295,8 +280,6 @@ func TestInternetTurnedOffDuringATurn(t *testing.T) {
 	}
 }
 
-// A yes to one website is no yes to the internet that the user turned off while
-// the card was open.
 func TestYesAfterTheInternetWasTurnedOff(t *testing.T) {
 	e := newSiteEnv(t)
 	b := e.bot("ann", onlySites("a.example"))
@@ -314,8 +297,6 @@ func TestYesAfterTheInternetWasTurnedOff(t *testing.T) {
 	}
 }
 
-// A rule that forbids the page decides first: a yes to the website would open
-// it for good, and still not for this call.
 func TestForbiddenPageMakesNoSiteCard(t *testing.T) {
 	e := newSiteEnv(t)
 	b := e.bot("ann", onlySites("a.example"))
@@ -329,8 +310,6 @@ func TestForbiddenPageMakesNoSiteCard(t *testing.T) {
 	}
 }
 
-// Stop ends the wait for an answer, and the bot is not told of a card that the
-// user never answered.
 func TestStopEndsTheWaitForASite(t *testing.T) {
 	s := newSrv(t, fakeruntime.Echo, nil)
 	b := s.bot("ann", onlySites("a.example"))
@@ -357,7 +336,6 @@ func TestInternetOffAsksNobody(t *testing.T) {
 	if n := len(e.items(b)); n != 0 {
 		t.Errorf("%d items", n)
 	}
-	// An agent Acorn does not know may need it: one line, not one for each try.
 	e.eng.SiteBlocked(b.ID, "api.agent.example", false)
 	e.eng.SiteBlocked(b.ID, "api.agent.example", false)
 	items := e.items(b)
@@ -371,7 +349,6 @@ func TestInternetOffAsksNobody(t *testing.T) {
 	}
 }
 
-// The agent's own web tool waits for the answer.
 func TestFetchAsksForTheSite(t *testing.T) {
 	e := newSiteEnv(t)
 	b := e.bot("ann", onlySites("a.example"))
@@ -415,7 +392,6 @@ func TestFetchAndSearch(t *testing.T) {
 	}
 }
 
-// A longer list does not cost the bot its session, another choice does.
 func TestSiteListKeepsTheSession(t *testing.T) {
 	e := newSiteEnv(t)
 	b := e.bot("ann", onlySites("a.example"))

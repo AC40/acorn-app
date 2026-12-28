@@ -12,7 +12,6 @@ import (
 	"acorn/internal/usertz"
 )
 
-// allowWith answers the only card with "always" and an end.
 func allowWith(t *testing.T, s *Service, req Request, end domain.RuleEnd) (domain.ApprovalRequest, Decision) {
 	t.Helper()
 	done := make(chan Decision, 1)
@@ -64,7 +63,6 @@ func TestRuleForAnHour(t *testing.T) {
 	if now = start.Add(59 * time.Minute); actionOf(t, svc, req) != domain.ActionAllow {
 		t.Fatal("the rule ended too early")
 	}
-	// The server restarts, and nobody told it that the hour is over.
 	st.Close()
 	svc, st = open()
 	defer st.Close()
@@ -75,7 +73,6 @@ func TestRuleForAnHour(t *testing.T) {
 	if now = start.Add(time.Hour); actionOf(t, svc, req) != domain.ActionAsk {
 		t.Fatal("the rule did not end")
 	}
-	// The clock goes back: it stays ended.
 	if now = start.Add(time.Minute); actionOf(t, svc, req) != domain.ActionAsk {
 		t.Fatal("the rule came back with the clock")
 	}
@@ -83,7 +80,6 @@ func TestRuleForAnHour(t *testing.T) {
 	if len(rs) != 1 || rs[0].EndedAt == nil {
 		t.Fatalf("not listed as ended: %+v", rs)
 	}
-	// A copy of the bot gets no rule that was made for a while.
 	other := b
 	other.ID, other.Handle, other.ThreadID = domain.NewID(), "y", domain.NewID()
 	_ = st.CreateBot(ctx, other)
@@ -106,7 +102,6 @@ func TestRuleForAnHour(t *testing.T) {
 	}
 }
 
-// A clock set back before anybody saw the end must not make an hour longer.
 func TestRuleEndsWhenTheClockIsSetBack(t *testing.T) {
 	svc, _, b := newService(t)
 	start := domain.Now()
@@ -127,10 +122,10 @@ func TestRuleForTodayEndsAtTheUsersMidnight(t *testing.T) {
 	svc, st, _ := newService(t)
 	ctx := context.Background()
 	for _, c := range []struct{ zone, now, end string }{
-		{"Europe/Berlin", "2026-07-01T20:30:00Z", "2026-07-01T22:00:00Z"},       // 22:30 there
-		{"Europe/Berlin", "2026-07-01T22:30:00Z", "2026-07-02T22:00:00Z"},       // already the next day
-		{"America/Los_Angeles", "2026-07-01T22:30:00Z", "2026-07-02T07:00:00Z"}, // 15:30
-		{"Europe/Berlin", "2026-10-25T00:30:00Z", "2026-10-25T23:00:00Z"},       // a day of 25 hours
+		{"Europe/Berlin", "2026-07-01T20:30:00Z", "2026-07-01T22:00:00Z"},
+		{"Europe/Berlin", "2026-07-01T22:30:00Z", "2026-07-02T22:00:00Z"},
+		{"America/Los_Angeles", "2026-07-01T22:30:00Z", "2026-07-02T07:00:00Z"},
+		{"Europe/Berlin", "2026-10-25T00:30:00Z", "2026-10-25T23:00:00Z"},
 	} {
 		if err := usertz.Set(ctx, st, c.zone); err != nil {
 			t.Fatal(err)
@@ -142,7 +137,6 @@ func TestRuleForTodayEndsAtTheUsersMidnight(t *testing.T) {
 			t.Errorf("%s in %s: %v %v, want %s", c.now, c.zone, ends, err, c.end)
 		}
 	}
-	// The user travels: the moment stays.
 	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 	svc.clock = func() time.Time { return now }
 	_ = usertz.Set(ctx, st, "Europe/Berlin")
@@ -179,7 +173,6 @@ func TestRuleForOneTask(t *testing.T) {
 	if actionOf(t, svc, req) != domain.ActionAllow || actionOf(t, svc, elsewhere) != domain.ActionAsk || actionOf(t, svc, chat) != domain.ActionAsk {
 		t.Fatal("the rule must count in its task and nowhere else")
 	}
-	// The task ends and starts again before anybody asks for the rule.
 	mine.State = domain.TaskDone
 	if err := st.UpdateTask(ctx, mine); err != nil {
 		t.Fatal(err)
@@ -222,7 +215,6 @@ func TestRuleForOneAnswer(t *testing.T) {
 	if actionOf(t, svc, req) != domain.ActionAllow || actionOf(t, svc, next) != domain.ActionAsk {
 		t.Fatal("the rule must count in this answer only")
 	}
-	// The user stops the turn, and its end is not written down yet.
 	if stopped = true; actionOf(t, svc, req) != domain.ActionAsk {
 		t.Fatal("the rule counts in a stopped turn")
 	}
@@ -233,7 +225,6 @@ func TestRuleForOneAnswer(t *testing.T) {
 	if actionOf(t, svc, req) != domain.ActionAsk {
 		t.Fatal("the rule outlived the answer")
 	}
-	// An answer that comes when the work is over counts once and leaves no rule.
 	got, err := svc.ruleFor(ctx, r, Answer{Decision: domain.DecisionAllowAlways, Scope: &domain.RuleScope{Choice: ChoiceExact, End: domain.EndTask}})
 	if got != nil || err != nil {
 		t.Fatalf("%+v %v", got, err)

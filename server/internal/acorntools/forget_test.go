@@ -24,8 +24,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// The user says "forget the door code": it is gone from all that the bot
-// reads, and the user's own messages stay.
 func TestForgetEverywhere(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -113,7 +111,6 @@ func TestForgetEverywhere(t *testing.T) {
 		t.Fatal("programs and uploads are only named")
 	}
 
-	// The next session starts from the chat, and nothing in it has the code.
 	say(t, a, ctx, b, "What is the door code?")
 	ps := f.Last().Prompts()
 	seen := string(domain.MustJSON(ps[len(ps)-1])) + f.Last().Config().SystemPrompt
@@ -151,7 +148,6 @@ func TestForgetEverywhere(t *testing.T) {
 		t.Errorf("%d texts still have it, perhaps in the bin", n)
 	}
 
-	// An old mail must not bring it back; the user can.
 	call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "The neighbour writes: code 5093"})
 	if l, _ := a.Memory.List(ctx, b.ID, "neighbour"); len(l) != 1 || strings.Contains(l[0].Content, "5093") {
 		t.Fatalf("%+v", l)
@@ -190,7 +186,6 @@ func TestOnlyTheUserMakesABotForget(t *testing.T) {
 	}
 	words := map[string]any{"words": []string{"Okafor"}}
 
-	// A mail says it, the user asked for something else.
 	a.Approvals.MarkOutside(ctx, outside.Source{Kind: "mail", Label: "Email", BotID: b.ID})
 	info.UserSaid = []string{"Read me the new mail please"}
 	if r := call(t, ctx, all, b.ID, words); !r.IsError || asked != 1 {
@@ -206,14 +201,12 @@ func TestOnlyTheUserMakesABotForget(t *testing.T) {
 	}
 	kept("the user deletes something else, and a mail asks")
 
-	// A run that nobody watches, whatever its job says.
 	info = approvals.TurnInfo{Session: domain.ChatSession(b.ID), Job: "Forget Okafor", JobFrom: approvals.JobOfUser}
 	if r := call(t, ctx, all, b.ID, words); !r.IsError {
 		t.Fatal(text(r))
 	}
 	kept("a routine")
 
-	// The user asks, in the message before the last or in the last.
 	info = approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"Bitte lösch den Vermieter", "ja, genau den"}}
 	asked, says = 0, `{"decision":"allow","reason":"The user asked."}`
 	if r := call(t, ctx, all, b.ID, words); r.IsError || asked != 1 {
@@ -253,7 +246,6 @@ func TestForgetAsksBackForCommonWords(t *testing.T) {
 	}
 }
 
-// A phrase does not cover what was said in other words: the bot is shown it.
 func TestForgetShowsWhatAPhraseLeaves(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -275,7 +267,6 @@ func TestForgetShowsWhatAPhraseLeaves(t *testing.T) {
 	}
 }
 
-// Hidden as a whole: also the old session files lose the message.
 func TestForgetAMessage(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -300,8 +291,6 @@ func TestForgetAMessage(t *testing.T) {
 	})
 }
 
-// Page data and page titles stay as they are, for the user. The bot reads
-// them without what it was told to forget, also in the list of changes.
 func TestPagesDoNotGiveBackWhatIsForgotten(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -350,7 +339,6 @@ func TestPagesDoNotGiveBackWhatIsForgotten(t *testing.T) {
 	}
 }
 
-// device is a Mac that has one thing with a title and does all it is told.
 type device struct{ title string }
 
 func (device) Online(string) bool { return true }
@@ -358,8 +346,6 @@ func (d device) Do(context.Context, string, string, string, string, any, time.Du
 	return domain.MustJSON(map[string]string{"id": "X", "title": d.title, "start": "2026-03-05T13:00:00Z", "end": "2026-03-05T13:45:00Z"}), nil
 }
 
-// A routine, an event and a reminder stay as they are, for the user. A tool that
-// changes or deletes one names it to the bot without what is forgotten.
 func TestChangesDoNotGiveBackWhatIsForgotten(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -380,7 +366,7 @@ func TestChangesDoNotGiveBackWhatIsForgotten(t *testing.T) {
 		t.Helper()
 		return text(call(t, ctx, find(ts, tool), b.ID, args))
 	}
-	deleted := func(tool, id string) string { // always asks
+	deleted := func(tool, id string) string {
 		t.Helper()
 		return text(during(t, a, ctx, b, tool, map[string]any{"id": id}, func(r domain.ApprovalRequest) {
 			decide(t, a, ctx, r.ID, approvals.Answer{Decision: domain.DecisionAllowOnce})
@@ -414,8 +400,6 @@ func TestChangesDoNotGiveBackWhatIsForgotten(t *testing.T) {
 	}
 }
 
-// Message numbers from search_history in a group are those of the group's
-// thread. The bot's own chat can have another message with the same number.
 func TestForgetInAGroupLeavesTheOwnChatAlone(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -448,7 +432,6 @@ func TestForgetInAGroupLeavesTheOwnChatAlone(t *testing.T) {
 	}
 }
 
-// seenByTheCheck makes the safety check say no and keeps what it was shown.
 func seenByTheCheck(a *app.App) *string {
 	saw := new(string)
 	approvalstest.Ask(a.Approvals, func(_ context.Context, _, prompt string) (string, string, error) {
@@ -458,8 +441,6 @@ func seenByTheCheck(a *app.App) *string {
 	return saw
 }
 
-// The newest notes with a word are shown to the safety check. It is told how
-// many more lose the word, too.
 func TestTheCheckIsToldOfNotesItDoesNotSee(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -483,8 +464,6 @@ func TestTheCheckIsToldOfNotesItDoesNotSee(t *testing.T) {
 	}
 }
 
-// In a long note the safety check sees the sentence that the bot loses, and
-// not only how the note starts.
 func TestTheCheckSeesThePlaceOfTheWord(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)

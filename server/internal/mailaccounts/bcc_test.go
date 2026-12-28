@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// A Bcc that the user wrote in their mail program stays, and stays hidden.
 func TestDraftWithBcc(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)

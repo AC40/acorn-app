@@ -25,7 +25,6 @@ extension RepeatRule {
         case .year: .yearly
         }
         let end = until.map { d in
-            // The last day counts whole. It can have 23 or 25 hours.
             EKRecurrenceEnd(end: Day(year: d.year, month: d.month, day: d.day + 1).start(in: zone).addingTimeInterval(-1))
         } ?? count.map { EKRecurrenceEnd(occurrenceCount: $0) }
         let days = weekdays.compactMap { EKWeekday(rawValue: $0).map { EKRecurrenceDayOfWeek($0) } }
@@ -34,7 +33,23 @@ extension RepeatRule {
     }
 }
 
-/// The system's calendars (EventKit).
+struct OccurrenceID: Equatable {
+    var base: String
+    var date: Date?
+
+    var text: String { date.map { "\(base)@\(Int($0.timeIntervalSince1970))" } ?? base }
+}
+
+extension OccurrenceID {
+    init(_ text: String) {
+        guard let cut = text.lastIndex(of: "@"), let seconds = TimeInterval(text[text.index(after: cut)...]) else {
+            self.init(base: text, date: nil)
+            return
+        }
+        self.init(base: String(text[..<cut]), date: Date(timeIntervalSince1970: seconds))
+    }
+}
+
 public actor EventKitCalendar: CalendarSource {
     /// Made at the first request, which comes after the user allowed access:
     /// a store from before that stays empty until the app starts again.
@@ -54,19 +69,14 @@ public actor EventKitCalendar: CalendarSource {
 
     public func event(_ id: String) -> EventRecord? { find(id).map(record) }
 
-    // MARK: Ids
-
-    /// All dates of a repeating event share one identifier, so the id also
-    /// names the date: "<identifier>@<seconds>".
     private func id(_ e: EKEvent) -> String {
         let base = e.eventIdentifier ?? e.calendarItemIdentifier
-        guard e.hasRecurrenceRules || e.isDetached, let date = e.occurrenceDate else { return base }
-        return "\(base)@\(Int(date.timeIntervalSince1970))"
+        return OccurrenceID(base: base, date: e.hasRecurrenceRules || e.isDetached ? e.occurrenceDate : nil).text
     }
 
     private func find(_ id: String) -> EKEvent? {
-        guard let cut = id.lastIndex(of: "@"), let seconds = TimeInterval(id[id.index(after: cut)...]) else { return store.event(withIdentifier: id) }
-        let base = String(id[..<cut]), date = Date(timeIntervalSince1970: seconds)
+        let wanted = OccurrenceID(id), base = wanted.base
+        guard let date = wanted.date else { return store.event(withIdentifier: base) }
         guard let first = store.event(withIdentifier: base) else { return nil }
         func isIt(_ e: EKEvent) -> Bool { e.occurrenceDate.map { abs($0.timeIntervalSince(date)) < 1 } ?? false }
         if isIt(first) { return first }
@@ -74,13 +84,10 @@ public actor EventKitCalendar: CalendarSource {
         return store.events(matching: near).first { $0.eventIdentifier == base && isIt($0) }
     }
 
-    // MARK: Reading
-
     private func record(_ e: EKEvent) -> EventRecord {
         var r = EventRecord(id: id(e), title: e.title ?? "", start: e.startDate, end: e.endDate)
         r.allDay = e.isAllDay
         if e.isAllDay {
-            // EventKit gives an all-day event in this device's zone.
             let first = Day(e.startDate, in: .current)
             r.firstDay = first.description
             r.lastDay = max(first, Day(e.endDate.addingTimeInterval(-1), in: .current)).description
@@ -116,8 +123,6 @@ public actor EventKitCalendar: CalendarSource {
         default: ""
         }
     }
-
-    // MARK: Changing
 
     private func calendar(_ name: String?) throws -> EKCalendar {
         let open = store.calendars(for: .event).filter(\.allowsContentModifications)
@@ -183,9 +188,7 @@ public actor EventKitCalendar: CalendarSource {
     }
 }
 
-/// The system's reminders (EventKit).
 public actor EventKitReminders: ReminderSource {
-    /// Made at the first request (see EventKitCalendar).
     private lazy var store = EKEventStore()
     public init() {}
 
@@ -246,7 +249,6 @@ public actor EventKitReminders: ReminderSource {
             c.calendar = Day.calendar(z)
             c.timeZone = z
             r.dueDateComponents = c
-            // Without an alarm the Reminders app shows the time but stays silent.
             r.alarms = [EKAlarm(absoluteDate: at)]
         }
         if let v = d.repeats { r.recurrenceRules = [v.rule(in: r.dueDateComponents?.timeZone ?? .current)] }

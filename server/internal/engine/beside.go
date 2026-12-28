@@ -19,28 +19,15 @@ import (
 	"acorn/internal/usertz"
 )
 
-// Routine runs beside the chat. Such a run has an actor of its own (key
-// botID@routine:<id>, the pattern of group sessions) with a session that starts fresh for each run and closes
-// after it, so the chat stays free. It writes into the bot's thread and
-// shares the bot's home folder, memory, connections and approvals. The
-// chat's own session learns of the results with the user's next message.
-
 const (
-	// maxBeside is how many runs work beside chats at the same time on this
-	// server; each one is an agent process. More of them wait their turn.
-	maxBeside = 4
-	// besideNewsPrefix + bot id holds what the chat's session has not been
-	// told yet.
-	besideNewsPrefix = "beside_news:"
-	maxBesideNews    = 8
-	besideNewsRunes  = 1500
-	// reportsInPrompt is how many earlier reports a run is given.
+	maxBeside         = 4
+	besideNewsPrefix  = "beside_news:"
+	maxBesideNews     = 8
+	besideNewsRunes   = 1500
 	reportsInPrompt   = 10
 	reportPromptRunes = 600
 )
 
-// callerSession is the session that works for the bot in ctx: a group that is
-// known, else the one whose tool call this is (tools.WithCall), else its chat.
 func callerSession(ctx context.Context, botID, groupID string) domain.Session {
 	if c := tools.CallOf(ctx); c.BotID == botID && groupID == "" {
 		return c.Session
@@ -48,27 +35,21 @@ func callerSession(ctx context.Context, botID, groupID string) domain.Session {
 	return domain.GroupSession(botID, groupID)
 }
 
-// runsBeside says whether a routine runs in a session of its own: the user
-// chose it, or its model belongs to another agent than the chat's.
 func runsBeside(r domain.Routine, bot domain.Bot) bool {
 	return r.Beside || (r.Brain != nil && !r.Brain.SameHarness(bot.Brain))
 }
 
-// brainFor is the brain of a turn: the routine's own model, else the bot's.
 func (a *actor) brainFor(bot domain.Bot, in *input) domain.Brain {
 	if in.runID == "" || in.routine == nil || in.routine.Brain == nil {
 		return bot.Brain
 	}
 	b := *in.routine.Brain
 	if a.RoutineID() == "" && !b.SameHarness(bot.Brain) {
-		return bot.Brain // the bot moved to another agent while the run waited
+		return bot.Brain
 	}
 	return b
 }
 
-// keepsSettings says whether SetModel is enough to go from one brain to
-// another. It cannot take back an option or a model the new brain leaves
-// to the agent's default; then the session is opened again.
 func keepsSettings(from, to runtime.Brain) bool {
 	if to.Model == "" && from.Model != "" {
 		return false
@@ -81,17 +62,12 @@ func keepsSettings(from, to runtime.Brain) bool {
 	return true
 }
 
-// besidePrompt says what the session of a run beside the chat is for.
 const besidePrompt = `
 ## This session
 
 This session runs one of your routines beside your chat with the user. You do not see the chat here; if the task needs it, read it with thread_history. Your home folder and your memory are the same as in the chat, and the chat may work with them at the same time. Only your final message goes to the user.
 `
 
-// --- slots ---
-
-// takeSlot lets a run beside the chat start when fewer than maxBeside work.
-// Other sessions always start.
 func (a *actor) takeSlot() bool {
 	if a.RoutineID() == "" {
 		return true
@@ -105,7 +81,6 @@ func (a *actor) takeSlot() bool {
 	return true
 }
 
-// afterBeside closes the session of a finished run and lets the next one start.
 func (a *actor) afterBeside() {
 	if a.RoutineID() == "" {
 		return
@@ -120,9 +95,6 @@ func (a *actor) afterBeside() {
 	}
 }
 
-// --- lookup ---
-
-// besideActors lists the sessions beside the chat of a bot ("" = all bots).
 func (e *Engine) besideActors(botID string) []*actor {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -135,7 +107,6 @@ func (e *Engine) besideActors(botID string) []*actor {
 	return out
 }
 
-// besideRuns lists the runs that work beside a bot's chat now.
 func (e *Engine) besideRuns(botID string) []domain.BesideRun {
 	var out []domain.BesideRun
 	for _, a := range e.besideActors(botID) {
@@ -150,7 +121,6 @@ func (e *Engine) besideRuns(botID string) []domain.BesideRun {
 	return out
 }
 
-// besideOfTurn finds the session beside the chat that runs a turn.
 func (e *Engine) besideOfTurn(botID, turnID string) *actor {
 	if turnID == "" {
 		return nil
@@ -163,7 +133,6 @@ func (e *Engine) besideOfTurn(botID, turnID string) *actor {
 	return nil
 }
 
-// actorOfRun finds the session that runs a routine run or has it queued.
 func (e *Engine) actorOfRun(botID, runID string) *actor {
 	if runID == "" {
 		return nil
@@ -189,7 +158,6 @@ func (a *actor) hasRun(runID string) bool {
 	return slices.ContainsFunc(a.queue, func(in *input) bool { return in.runID == runID })
 }
 
-// publishBeside sends the bot's status after a change beside its chat.
 func (a *actor) publishBeside() {
 	if m := a.e.existingActor(domain.ChatSession(a.BotID)); m != nil {
 		m.publishStatus()
@@ -200,15 +168,11 @@ func (a *actor) publishBeside() {
 	}
 }
 
-// --- what the chat learns ---
-
 type besideNote struct {
 	At   time.Time `json:"at"`
 	Text string    `json:"text"`
 }
 
-// TellLater keeps a line for the bot's chat session; it comes with the
-// user's next message.
 func (e *Engine) TellLater(ctx context.Context, botID, text string) {
 	e.newsMu.Lock()
 	defer e.newsMu.Unlock()
@@ -230,15 +194,12 @@ func (e *Engine) takeBesideNotes(ctx context.Context, botID string) []besideNote
 	return ns
 }
 
-// noteBeside keeps the answer of a run beside the chat for the chat's session.
-// It returns the answer as the user gets it.
 func (e *Engine) noteBeside(ctx context.Context, bot domain.Bot, in *input, host *turnHost, final string) string {
 	if in.routine == nil || e.isKept(in.routine) && in.routine.Notify == domain.NotifyNever || final == "" || strings.Contains(final, routines.NothingToReport) {
 		return final
 	}
 	e.Approvals.PassMarks(ctx, domain.RoutineSession(bot.ID, in.routine.ID), domain.ChatSession(bot.ID), bot.ID)
 	if e.isKept(in.routine) {
-		// Only the last message: that is the one it can still change.
 		final = cmp.Or(strings.TrimSpace(host.lastAssistantText()), final)
 		if text := e.cfg.Kept.Reported(ctx, bot.ID, *in.routine, final); text != final {
 			host.rewriteLast(ctx, text)
@@ -249,8 +210,6 @@ func (e *Engine) noteBeside(ctx context.Context, bot domain.Bot, in *input, host
 	return final
 }
 
-// addBesideNews puts what happened beside the chat in front of a message
-// of the user or of another bot.
 func (a *actor) addBesideNews(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {
 	if !a.isChat() || (in.kind != domain.TurnByUser && in.kind != domain.TurnByBot) || isSlashCommand(bot, in) || len(blocks) == 0 {
 		return blocks
@@ -260,7 +219,7 @@ func (a *actor) addBesideNews(ctx context.Context, bot domain.Bot, in *input, bl
 		a.e.Approvals.MarkKept(ctx, a.Session, outside.Source{Kind: "history", Label: "What its routines reported", BotID: bot.ID, TurnID: in.runTurn})
 	}
 	if len(notes) == 0 || !a.rtHolds {
-		return blocks // a new session gets the thread itself, with these answers
+		return blocks
 	}
 	loc := usertz.Location(ctx, a.e.Store)
 	var b strings.Builder
@@ -274,10 +233,6 @@ func (a *actor) addBesideNews(ctx context.Context, bot domain.Bot, in *input, bl
 	return out
 }
 
-// --- what a run remembers ---
-
-// routineMemory tells a run what earlier runs reported and which runs were
-// missed before it.
 func (e *Engine) routineMemory(ctx context.Context, in *input, loc *time.Location) string {
 	r := in.routine
 	if r == nil {
@@ -309,9 +264,6 @@ func (e *Engine) routineMemory(ctx context.Context, in *input, loc *time.Locatio
 	return b.String()
 }
 
-// besideTask is what the results of background tasks need in front of them
-// in a run beside the chat: its session is new and knows nothing of the
-// turn that started the tasks.
 func (e *Engine) besideTask(ctx context.Context, in *input) string {
 	if !in.origin.Beside || in.routine == nil {
 		return ""
@@ -333,7 +285,6 @@ func (e *Engine) besideTask(ctx context.Context, in *input) string {
 	return b.String() + "\n"
 }
 
-// saidIn is the last message a bot wrote in a turn.
 func (e *Engine) saidIn(ctx context.Context, threadID, turnID string) string {
 	items, err := e.Store.ItemsByKind(ctx, threadID, []domain.ItemKind{domain.KindAssistantMessage}, 0, 200)
 	if err != nil {
@@ -347,16 +298,10 @@ func (e *Engine) saidIn(ctx context.Context, threadID, turnID string) string {
 	return ""
 }
 
-// --- turn host ---
-
-// answerData is the data of an answer item: quiet for a routine run that
-// may have nothing to tell, and the routine's name for a run beside the
-// chat, so that its answer is not taken for one of the chat.
 func (h *turnHost) answerData(quiet bool) json.RawMessage {
 	return domain.MustJSON(domain.AnswerData{Quiet: quiet, Routine: h.routine})
 }
 
-// toldUser is what the bot told the user with notify_user in this turn.
 func (h *turnHost) toldUser() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -378,9 +323,6 @@ func (h *turnHost) toldUser() string {
 	return strings.Join(out, "\n")
 }
 
-// --- cards ---
-
-// PostRoutineNotice implements routines.Enqueuer.
 func (e *Engine) PostRoutineNotice(ctx context.Context, botID, text string, d domain.RoutineNoticeData) (string, error) {
 	bot, err := e.Store.Bot(ctx, botID)
 	if err != nil {
@@ -394,7 +336,6 @@ func (e *Engine) PostRoutineNotice(ctx context.Context, botID, text string, d do
 	return it.ID, nil
 }
 
-// suggestionTurn is a suggested routine in the transcript for a new session.
 func suggestionTurn(bot domain.Bot, it domain.Item) runtime.HandoffTurn {
 	var d domain.RoutineSuggestionData
 	_ = json.Unmarshal(it.Data, &d)

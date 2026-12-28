@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// The live data of one open page: its tables and buttons. It follows the
-/// `page.data` and `page.action` events, so a change on any device or by the
-/// bot shows at once.
 @MainActor @Observable
 public final class PageDataStore {
     public enum Phase: Equatable {
@@ -13,24 +10,17 @@ public final class PageDataStore {
 
     public let pageId: String
     public private(set) var phase = Phase.loading
-    /// Deleted tables come last.
     public private(set) var tables: [PageTableStore] = []
     public private(set) var actions: [PageAction] = []
-    /// Why the page's list of buttons cannot be read.
     public private(set) var problem: String?
-    /// When the data changed last while the page was open.
     public private(set) var changedAt: Date?
-    /// Something to tell the user now.
     public var notice: PageDataNotice?
 
     @ObservationIgnored let api: APIClient
     @ObservationIgnored private weak var store: AcornStore?
     @ObservationIgnored private var listener: UUID?
-    /// Those who wait in `ended`: each looks again when a run may be over.
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
-    /// Called after a change made here (not an undo), so ⌘Z can take it back.
     @ObservationIgnored public var onOwnChange: ((PageTableStore, PageDataChange) -> Void)?
-    /// Called after every change of a table, wherever it came from.
     @ObservationIgnored public var onTableChange: ((PageTableStore) -> Void)?
 
     public init(pageId: String, store: AcornStore) {
@@ -39,7 +29,6 @@ public final class PageDataStore {
         api = store.api
     }
 
-    /// Loads the page's data and follows it until `stop()`.
     public func start() async {
         if listener == nil { listener = store?.addEventListener { [weak self] e in self?.apply(e) } }
         await refresh()
@@ -53,7 +42,6 @@ public final class PageDataStore {
 
     public var liveTables: [PageTableStore] { tables.filter { !$0.info.deleted } }
 
-    /// The table a block names; without a name, the page's only one.
     public func table(_ name: String?) -> PageTableStore? {
         guard let name else { return liveTables.count == 1 ? liveTables[0] : nil }
         return tables.first { $0.info.name == name && !$0.info.deleted } ?? tables.first { $0.id == name } ?? tables.first { $0.info.name == name }
@@ -63,10 +51,6 @@ public final class PageDataStore {
         actions.first { $0.label == label && $0.kind == kind && $0.target == target } ?? actions.first { $0.label == label }
     }
 
-    // MARK: Loading and events
-
-    /// Reads the list of tables and the buttons again; tables that fell
-    /// behind read their rows again.
     public func refresh() async {
         do {
             let o = try await api.pageData(pageId)
@@ -96,9 +80,9 @@ public final class PageDataStore {
         case .pageAction(let run) where run.pageId == pageId:
             settle(run)
         case .pageUpdated(let p) where p.id == pageId && p.updatedBy != "data":
-            Task { await refresh() } // the buttons may be others now
+            Task { await refresh() }
         case .routineUpdated, .routineDeleted:
-            if !actions.isEmpty { Task { await refresh() } } // a button may work now, or no more
+            if !actions.isEmpty { Task { await refresh() } }
         case .hello, .resync:
             Task { await refresh() }
         default:
@@ -108,29 +92,22 @@ public final class PageDataStore {
 
     private func settle(_ run: PageActionRun) {
         guard let i = actions.firstIndex(where: { $0.key == run.key }) else { return }
-        // The answer to a press can come after the event that says it is done.
         if let old = actions[i].run, old.id == run.id, old.state != .running, run.state == .running { return }
         actions[i].run = run
         actions[i].confirmed = true
         wake()
     }
 
-    /// The history of a table, newest first, a part at a time.
     public func changes(_ table: PageTableStore, before: Int? = nil) async throws -> (items: [PageDataChange], hasMore: Bool) {
         let most = 50
         let items = try await api.pageDataChanges(pageId, table.id, before: before, limit: most)
         return (items, items.count == most)
     }
 
-    // MARK: Buttons
-
-    /// Presses a button. `confirm`: the user has just agreed to what it does.
     public func press(_ action: PageAction, confirm: Bool) async throws {
         settle(try await api.runPageAction(pageId, action.key, confirm: confirm))
     }
 
-    /// The run of a button when it is over; as it is then, when the page
-    /// closes or `limit` is up first.
     func ended(_ key: String, within limit: Duration) async -> PageActionRun? {
         let end = ContinuousClock.now + limit
         let clock = Task { try? await Task.sleep(until: end); wake() }
@@ -149,7 +126,6 @@ public final class PageDataStore {
     }
 }
 
-/// A short message about the data, with what the user can do about it.
 public struct PageDataNotice: Identifiable, Equatable {
     public enum Kind: Equatable { case info, undoable, conflict, failed }
     public let id = UUID()
@@ -168,30 +144,21 @@ public struct PageDataNotice: Identifiable, Equatable {
     public static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 
-/// One table of a page. `rows` shows the user's own changes at once; they go
-/// to the server one after the other.
 @MainActor @Observable
 public final class PageTableStore: Identifiable {
     public nonisolated let id: String
     public private(set) var info: PageCollection
-    /// In the table's own order.
     public private(set) var rows: [PageDataRow] = []
     public private(set) var isLoaded = false
-    /// The first rows of a long table are here, the others on their way.
     public private(set) var isPartial = false
     public private(set) var error: AcornError?
-    /// How many rows the table has, also before all are here.
     public var count: Int { isLoaded ? rows.count : max(rows.count, info.rowCount) }
-    /// A table longer than this shows its first rows before the others are read.
     static let long = 500, firstRows = 200
-    /// Goes up when the rows or columns change (for caches).
     public private(set) var stamp = 0
 
     @ObservationIgnored private weak var page: PageDataStore?
-    // Of its own, so that a change is still saved when the page is closed right after it.
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let pageId: String
-    /// As the server has it.
     @ObservationIgnored private var base: [PageDataRow] = []
     @ObservationIgnored private var pending: [(id: Int, op: Op)] = []
     @ObservationIgnored private var nextOp = 0
@@ -207,7 +174,6 @@ public final class PageTableStore: Identifiable {
     }
 
     enum Op {
-        /// `seen`: what the user saw in these cells when they changed them.
         case edit(row: String, cells: PageCells, seen: PageCells, move: Move?)
         case add(PageDataRow, after: String?)
         case delete(Set<String>)
@@ -223,9 +189,6 @@ public final class PageTableStore: Identifiable {
 
     public func row(_ id: String?) -> PageDataRow? { id.flatMap { id in rows.first { $0.id == id } } }
 
-    // MARK: Loading
-
-    /// Reads the rows, once.
     public func load() async {
         if !isLoaded && !info.deleted { await reload() }
     }
@@ -233,8 +196,6 @@ public final class PageTableStore: Identifiable {
     public func reload() async {
         if let loading { return await loading.value }
         let t = Task {
-            // Again after a gap in what came meanwhile. A read that failed is
-            // not repeated: the next event reads, or "Try Again".
             while await read(), waiting.contains(where: { $0.collection.rev > info.rev }) {}
             waiting = []
             loading = nil
@@ -243,7 +204,6 @@ public final class PageTableStore: Identifiable {
         await t.value
     }
 
-    /// False when the server could not be asked.
     private func read() async -> Bool {
         do {
             if !isLoaded, !isPartial, info.rowCount > Self.long, let c = try? await api.pageTable(pageId, id, limit: Self.firstRows) {
@@ -269,13 +229,11 @@ public final class PageTableStore: Identifiable {
         }
     }
 
-    /// The table as a fresh list has it.
     func sync(_ fresh: PageCollection) {
         guard fresh.rev > info.rev else { return }
         if isLoaded { Task { await reload() } } else { info = fresh }
     }
 
-    /// Applies an event once, in order; after a gap it reads the table again.
     func apply(_ e: PageDataEvent) {
         if loading != nil { waiting.append(e); return }
         guard e.collection.rev > info.rev else { return }
@@ -312,7 +270,6 @@ public final class PageTableStore: Identifiable {
         if moved { base.sort { ($0.position, $0.id) < ($1.position, $1.id) } }
     }
 
-    /// The server's rows with the user's changes that are still on their way.
     private func rebuild() {
         var out = base
         for (_, op) in pending {
@@ -337,11 +294,6 @@ public final class PageTableStore: Identifiable {
         page?.onTableChange?(self)
     }
 
-    // MARK: Changes
-
-    /// Changes cells of a row, and moves it. `seen` holds what the user saw in
-    /// the cells when they began (default: what is shown now); if somebody
-    /// else changed one of them since then, nothing is saved and the user is asked.
     public func edit(_ rowId: String, _ cells: PageCells, seen: PageCells? = nil, move: Move? = nil) {
         let now = row(rowId)?.cells ?? [:]
         let seen = seen ?? cells.reduce(into: [:]) { $0[$1.key] = now[$1.key] ?? .null }
@@ -362,7 +314,6 @@ public final class PageTableStore: Identifiable {
         enqueue(.delete(ids))
     }
 
-    /// Takes a change back; nil: the user's last one.
     public func undo(_ changeId: String?) async throws -> PageDataEvent {
         await tail?.value
         let e = try await api.undoPageData(pageId, id, change: changeId)
@@ -370,13 +321,11 @@ public final class PageTableStore: Identifiable {
         return e
     }
 
-    /// A row id made here, so that a repeated request adds the row once.
     static func newRowID() -> String {
         let letters = Array("0123456789abcdefghjkmnpqrstvwxyz")
         return "r" + String((0..<12).map { _ in letters.randomElement()! })
     }
 
-    /// Waits until every change made here is saved or refused.
     public func flush() async { await tail?.value }
 
     private func enqueue(_ op: Op) {
@@ -398,7 +347,6 @@ public final class PageTableStore: Identifiable {
 
     private func drop(_ id: Int?) { if let id { pending.removeAll { $0.id == id } } }
 
-    /// Applies the answer to a change of ours, before or after its event.
     private func settle(_ e: PageDataEvent, dropping id: Int? = nil) async {
         if let loading { await loading.value }
         if e.collection.rev > info.rev + 1 || e.collection.rev == info.rev + 1 && e.reload {
@@ -412,7 +360,6 @@ public final class PageTableStore: Identifiable {
 
     struct Changed: Error { var column: PageColumn?; var by: Author?; var now: JSONValue?; var mine: JSONValue }
 
-    /// Sends one change. Used with `via` by the scripts of HTML pages.
     func send(_ op: Op, via: String?) async throws -> PageDataEvent {
         switch op {
         case .edit(let rowId, let cells, let seen, let move):
@@ -434,7 +381,6 @@ public final class PageTableStore: Identifiable {
         }
     }
 
-    /// For a script of an HTML page: throws instead of telling the user.
     func scripted(_ op: Op) async throws -> PageDataEvent {
         await tail?.value
         let e = try await send(op, via: "page")
@@ -467,7 +413,6 @@ public final class PageTableStore: Identifiable {
     private func refused(_ op: Op, _ opId: Int, _ error: any Error) async {
         var error = error
         if (error as? AcornError)?.code == "edit_conflict" {
-            // Our copy was behind: read it again to say what is there now.
             await reload()
             if case .edit(let rowId, let cells, let seen, _) = op, let row = base.first(where: { $0.id == rowId }),
                let (k, mine) = cells.first(where: { row.cells[$0.key] != seen[$0.key]?.orNil }) {
@@ -492,7 +437,6 @@ public final class PageTableStore: Identifiable {
             await reload()
             return
         }
-        // Nothing typed is lost: the change can be sent again.
         page?.notice = PageDataNotice(.failed, String(localized: "Not saved. \(e.message)"), actionTitle: String(localized: "Try Again")) { [weak self] in self?.enqueue(op) }
     }
 }

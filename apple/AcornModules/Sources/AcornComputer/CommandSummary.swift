@@ -1,9 +1,6 @@
 #if os(macOS)
 import Foundation
 
-// What a person reads about an action, in the log and on the panel. The words
-// for bots, in English, are in ComputerCommand.swift.
-
 extension ComputerCommand {
     var symbol: String {
         switch self {
@@ -28,7 +25,6 @@ extension ComputerCommand {
         }
     }
 
-    /// A short human sentence. Text that was typed or filled in is never in it.
     var summary: String {
         func short(_ s: String, _ max: Int = 60) -> String {
             let one = s.replacingOccurrences(of: "\n", with: " ⏎ ")

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Bot Settings › Access: all that this bot may use, on one page.
 struct BotAccessSection: View {
     var bot: Bot
     @Environment(AppModel.self) private var app
@@ -54,12 +53,10 @@ struct BotAccessSection: View {
         #endif
         .sheet(item: $request) { r in AppleTurnOnSheet(kind: r.kind, botId: r.botId) }
         .task { store.appleHost?.refresh(); await store.refreshAccess() }
-        // Another brain needs other websites.
         .task(id: bot.brain) { internet = try? await store.api.botInternet(bot.id) }
     }
 
     private func items(_ group: AccessGroup) -> [AccessItem] {
-        // Here also what this device could offer: the switch starts it.
         group == .apple ? AppleKind.allCases.filter { k in store.appleHost?.kinds.contains(k) == true || group.items(store).contains(.apple(k)) }.map(AccessItem.apple) : group.items(store)
     }
 
@@ -89,7 +86,6 @@ struct BotAccessSection: View {
             }
             Spacer(minLength: Space.s)
             if case .apple(let kind) = item, needsDevice(kind) {
-                // The first bot of a kind: the device needs its own yes, with the explanation.
                 Button("Turn On…") { request = AppleKindRequest(kind: kind, botId: bot.id) }.buttonStyle(.acornSecondary(small: true)).fixedSize()
                     .accessibilityLabel("Turn on \(store.title(of: item))")
             } else if item == .ability(.network) {
@@ -109,8 +105,7 @@ struct BotAccessSection: View {
     private var allSecrets: some View {
         SettingsRow(icon: "key.horizontal", iconTint: AcornColor.amber, title: String(localized: "Include future secrets"), subtitle: String(localized: "Unless restricted to specific bots.")) {
             Toggle("Include future secrets", isOn: Binding(get: { bot.secretIds == nil }, set: { all in
-                // Off keeps what it has today.
-                let now = store.secrets.filter { store.allows(.secret($0.id), bot) }.map(\.id)
+                let now = store.secretIdsAllowedNow(for: bot)
                 Task { do { _ = try await store.updateBot(bot.id, BotPatch(secretIds: .some(all ? nil : now))) } catch { store.report(error) } }
             }))
             .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)

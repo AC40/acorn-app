@@ -13,9 +13,7 @@ from livekit.agents import APIConnectOptions, llm
 from acorn import Acorn, Status, keep
 from listen import Conversation, Listener
 
-# A bot turn can run for minutes (tools, approvals). Never retry: a retry
-# would send the user's words to the bot a second time.
-TURN_OPTIONS = APIConnectOptions(max_retry=0, timeout=30.0)
+NEVER_SEND_TWICE = APIConnectOptions(max_retry=0, timeout=30.0)
 
 
 class Part:
@@ -26,7 +24,7 @@ class Part:
     def __init__(self, events: AsyncIterator[dict[str, Any]], status: Status) -> None:
         self._events = events
         self._status = status
-        self.ended_by = ""  # "approval", "done", "cancelled" or "error"; "" while it runs
+        self.ended_by = ""
 
     async def words(self) -> AsyncIterator[str]:
         spoke, problem = False, ""
@@ -62,8 +60,8 @@ class AcornBrain(llm.LLM):
         self.acorn = acorn
         self.status = status
         self._say = say
-        self.sent: set[str] = set()  # messages the bot has got (chat item ids)
-        self.instead: dict[str, str] = {}  # what it gets for a message that is not for it
+        self.sent: set[str] = set()
+        self.instead: dict[str, str] = {}
 
     async def follow(self, events: AsyncIterator[dict[str, Any]]) -> None:
         """Speaks the rest of an answer that stopped for the user's OK. Each
@@ -91,7 +89,7 @@ class AcornBrain(llm.LLM):
         return "Acorn"
 
     def chat(self, *, chat_ctx: llm.ChatContext, tools: list[llm.Tool] | None = None, **_: Any) -> llm.LLMStream:
-        return BotTurn(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=TURN_OPTIONS)
+        return BotTurn(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=NEVER_SEND_TWICE)
 
 
 async def _joined(first: str, rest: AsyncIterator[str]) -> AsyncIterator[str]:
@@ -113,7 +111,6 @@ class BotTurn(llm.LLMStream):
             async for said in part.words():
                 self._event_ch.send_nowait(llm.ChatChunk(id=chunk_id, delta=llm.ChoiceDelta(role="assistant", content=said)))
         except asyncio.CancelledError:
-            # The user spoke over the bot (or ended the call): stop its turn.
             if not part.ended_by:
                 keep(brain.acorn.cancel())
             brain.status.set(activity="")
@@ -146,7 +143,6 @@ class VoiceAgent(Listener):
 
     def log(self, role: str, text: str) -> None:
         self.talk.line(role, text)
-        # The thread gets the other lines with the turn.
         keep(self.acorn.post("/log", {"role": role, "text": text.strip(), "interrupted": False}))
 
     async def interrupt(self) -> None:

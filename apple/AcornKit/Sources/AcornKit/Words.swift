@@ -1,17 +1,13 @@
 import Foundation
 
 extension String {
-    /// The first letter belongs to a script that runs from right to left.
     public var startsRightToLeft: Bool {
         guard let first = unicodeScalars.first(where: { $0.properties.isAlphabetic }) else { return false }
         return first.isRightToLeft
     }
 
-    /// For a name inside a line of English words. Without this an Arabic name
-    /// turns the order of the words and signs around it.
     public var isolated: String { unicodeScalars.contains(where: \.isRightToLeft) ? "\u{2068}\(self)\u{2069}" : self }
 
-    /// A file name that keeps its ending at the end: "عقد.pdf" showed as "pdf.عقد".
     public var isolatedFileName: String {
         guard unicodeScalars.contains(where: \.isRightToLeft) else { return self }
         let ns = self as NSString, ending = ns.pathExtension
@@ -20,7 +16,6 @@ extension String {
 
     public var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 
-    /// What a program answered, not a sentence for people: an address, JSON, a path of a stack.
     public var isRawError: Bool { contains("://") || contains("{\"") || hasPrefix("{") || hasPrefix("[") || hasPrefix("<") }
 }
 
@@ -33,8 +28,6 @@ extension Unicode.Scalar {
     }
 }
 
-
-/// How long something took: "3.2s", "42s", "3m", "3m 5s", "2h 5m", "53d 12h".
 public enum DurationWords {
     public static func short(_ seconds: Double) -> String {
         let s = Int(seconds)

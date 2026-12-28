@@ -2,12 +2,10 @@ import AcornFixtures
 import AcornKit
 import Foundation
 
-/// The fixtures, but the addresses in `answers` ("GET /api/bots/x") answer what the test says.
 nonisolated struct ScriptedTransport: HTTPTransport {
     enum Answer: Sendable {
         case json(Int, String)
         case unreachable
-        /// Says nothing until the request is cancelled.
         case silence
     }
 

@@ -21,12 +21,10 @@ func TestMailInTheBinIsNotFound(t *testing.T) {
 	contains(t, d.ok("mailbox_search", map[string]any{"query": "boat"}), `"found": 0`)
 	contains(t, d.ok("mailbox_search", map[string]any{"query": "boat", "folder": "trash"}), "Offer")
 
-	// Back from the bin it is mail like any other.
 	d.ok("mailbox_move", map[string]any{"ids": []string{offer}, "to": "inbox"})
 	contains(t, d.ok("mailbox_search", map[string]any{"query": "boat"}), "Offer")
 	d.ok("mailbox_move", map[string]any{"ids": []string{offer}, "to": "trash"})
 
-	// After a week the copy forgets what is only in the bin.
 	now := d.s.Now()
 	if err := d.s.copy.clean(d.ctx, a.ID, now); err != nil {
 		t.Fatal(err)
@@ -59,7 +57,6 @@ func TestSearchForPeople(t *testing.T) {
 	}
 }
 
-// The newest hits on the server must not hide the ones with an attachment.
 func TestOlderMailWithAttachmentOrCc(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)
@@ -71,7 +68,6 @@ func TestOlderMailWithAttachmentOrCc(t *testing.T) {
 		u.PutAt("INBOX", mailtest.Mail(fmt.Sprint("n", i), "kim@work.test", "me@home.test", fmt.Sprint("Plain ", i), "x"), old.AddDate(0, 0, 1))
 	}
 	d.ready(a)
-	// The search for attachments comes last: it reads all these mails.
 	contains(t, d.ok("mailbox_search", map[string]any{"to": "lee@work.test", "older": true}), "For Lee too")
 	contains(t, d.ok("mailbox_search", map[string]any{"attachments": true, "older": true}), "Contract")
 }

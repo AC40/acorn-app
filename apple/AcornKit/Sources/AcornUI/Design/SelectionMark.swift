@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The circle of a row that can be chosen: filled while it is. The row says it
-/// to VoiceOver, with `isSelected`.
 struct SelectionMark: View {
     var on: Bool
 

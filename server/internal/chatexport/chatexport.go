@@ -1,6 +1,3 @@
-// Package chatexport writes the thread of a bot or a group as a Markdown
-// file: who wrote what and when, one line for each step of a bot. It reads
-// the thread page by page, so that a long one needs no memory.
 package chatexport
 
 import (
@@ -26,30 +23,22 @@ import (
 	"acorn/internal/vault"
 )
 
-// Limits of the attachments of one export.
 const (
 	MaxBytes = 2 << 30
 	MaxFiles = 5000
 )
 
-// ErrNothing: no message is in the chosen time.
 var ErrNothing = errors.New("nothing to export")
 
-// ErrTooLarge: the attachments are more than one zip takes.
 var ErrTooLarge = errors.New("too many attachments for one zip")
 
-// Options say what goes into the file.
 type Options struct {
-	// From and To are the time range; To itself is not in it. Zero: no limit.
 	From, To time.Time
 	Thinking bool
-	// Files: the attachments go along, in a zip.
-	Files bool
+	Files    bool
 }
 
-// Export is a thread that is ready to be written.
 type Export struct {
-	// Name is a file name without extension.
 	Name string
 
 	st     *store.Store
@@ -59,20 +48,18 @@ type Export struct {
 	loc    *time.Location
 	now    time.Time
 	scrub  *vault.Scrubber
-	bots   map[string]string // id → name
+	bots   map[string]string
 	first  time.Time
 	last   time.Time
-	files  map[string]file // by upload id
+	files  map[string]file
 	order  []string
 }
 
 type file struct {
-	name string // in the zip, below "files/"
+	name string
 	path string
 }
 
-// New reads the thread once to see what is in it. title is the name of the
-// bot or the group.
 func New(ctx context.Context, st *store.Store, thread, title string, opt Options) (*Export, error) {
 	return within(ctx, st, thread, title, opt, MaxBytes, MaxFiles)
 }
@@ -81,8 +68,6 @@ func within(ctx context.Context, st *store.Store, thread, title string, opt Opti
 	x := &Export{st: st, thread: thread, title: title, opt: opt, loc: usertz.Location(ctx, st), now: domain.Now(),
 		bots: map[string]string{}, files: map[string]file{}}
 	var err error
-	// The thread was cleaned when it was written; a secret that was added later
-	// is taken out here.
 	if x.scrub, err = secrets.Scrubber(ctx, st); err != nil {
 		return nil, err
 	}
@@ -115,7 +100,7 @@ func within(ctx context.Context, st *store.Store, thread, title string, opt Opti
 			}
 			up, err := st.Upload(ctx, a.ID)
 			if errors.Is(err, store.ErrNotFound) {
-				continue // its file is gone: the chat still names it
+				continue
 			}
 			if err != nil {
 				return err
@@ -146,7 +131,6 @@ func within(ctx context.Context, st *store.Store, thread, title string, opt Opti
 	return x, nil
 }
 
-// each calls f with every item of the time range, the oldest first.
 func (x *Export) each(ctx context.Context, f func(domain.Item) error) error {
 	for after := int64(0); ; {
 		items, err := x.st.ItemsAfter(ctx, x.thread, after, 300)
@@ -168,7 +152,6 @@ func (x *Export) each(ctx context.Context, f func(domain.Item) error) error {
 	}
 }
 
-// Markdown writes the chat.
 func (x *Export) Markdown(ctx context.Context, out io.Writer) error {
 	w := bufio.NewWriterSize(out, 32<<10)
 	const day = "Monday, 2 January 2006"
@@ -197,8 +180,6 @@ func (x *Export) Markdown(ctx context.Context, out io.Writer) error {
 	return w.Flush()
 }
 
-// Zip writes the chat and its attachments. With pdf, that is the chat;
-// without, it goes in as Markdown.
 func (x *Export) Zip(ctx context.Context, out io.Writer, pdf io.Reader) error {
 	zw := zip.NewWriter(out)
 	ext := ".md"
@@ -231,7 +212,7 @@ func (x *Export) Zip(ctx context.Context, out io.Writer, pdf io.Reader) error {
 func addFile(zw *zip.Writer, f file) error {
 	src, err := os.Open(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil // removed since: the rest still counts
+		return nil
 	}
 	if err != nil {
 		return err
@@ -266,8 +247,6 @@ func data[T any](it domain.Item) (v T) {
 	return v
 }
 
-// clean takes the values of secrets out of an item, before a mark of
-// Markdown gets into one of them and hides it.
 func (x *Export) clean(it domain.Item) domain.Item {
 	if x.scrub.Empty() {
 		return it
@@ -278,16 +257,15 @@ func (x *Export) clean(it domain.Item) domain.Item {
 	}
 	raw, err := x.scrub.JSON(it.Data)
 	if err != nil {
-		raw = nil // not JSON: then nothing of it can be shown
+		raw = nil
 	}
 	it.Data = raw
 	return it
 }
 
-// block is one item as Markdown; "" for what the file leaves out.
 func (x *Export) block(it domain.Item) string {
 	if it.Status == domain.ItemQueued || it.Status == domain.ItemStreaming {
-		return "" // not said yet
+		return ""
 	}
 	it = x.clean(it)
 	text := ""
@@ -386,7 +364,7 @@ func (x *Export) block(it domain.Item) string {
 		}
 		return line(text)
 	}
-	return "" // bookkeeping: plans, summaries, sign-in cards
+	return ""
 }
 
 func (x *Export) name(a domain.Author) string {
@@ -411,7 +389,6 @@ func (x *Export) bot(id string) string {
 	return "A deleted bot"
 }
 
-// fileLines names the attachments, with a link when they go along.
 func (x *Export) fileLines(list []domain.AttachmentRef) string {
 	var out []string
 	for _, a := range list {
@@ -424,7 +401,6 @@ func (x *Export) fileLines(list []domain.AttachmentRef) string {
 	return strings.Join(out, "\n")
 }
 
-// inline is text on one line, without the marks of Markdown.
 func inline(s string) string {
 	s = domain.Truncate(strings.Join(strings.Fields(s), " "), 300)
 	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "`", "\\`", "[", `\[`, "]", `\]`, "<", `\<`).Replace(s)
@@ -437,8 +413,6 @@ func quote(s string) string {
 	return "> " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n> ")
 }
 
-// closeFences ends a code block that a message left open: it would swallow
-// the rest of the file.
 func closeFences(s string) string {
 	open := ""
 	for l := range strings.Lines(s) {

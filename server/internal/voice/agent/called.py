@@ -26,19 +26,17 @@ from typing import Any, Awaitable, Callable
 
 logger = logging.getLogger("acorn-voice")
 
-LATE = 0.9  # seconds the decision model has
-PATIENT = 2.0  # the same where there is no other way to know: late beats never
-MEANT = 0.5  # odds from here on: the bot is spoken to
-STILL = 0.55  # the same in an open conversation (voicelab/open_bench.py)
-AWAY = 0.4  # odds below, there: clearly for somebody else
-
+LATE = 0.9
+PATIENT = 2.0
+MEANT = 0.5
+STILL = 0.55
+AWAY = 0.4
 
 def _key(word: str) -> str:
     """How a word sounds, roughly: "Pac", "Pack" and "Park" are one."""
     w = "".join(c for c in unicodedata.normalize("NFKD", word.lower()) if c.isalnum())
     for a, b in (("ph", "f"), ("ck", "k"), ("qu", "kw"), ("ce", "se"), ("ci", "si"), ("ch", "x"), ("c", "k"), ("x", "ch"), ("y", "i")):
         w = w.replace(a, b)
-    # Hardly spoken in German and British: "Pac" is written "Park".
     w = re.sub(r"(?<=[aeiou])r(?=[^aeiou])", "", w)
     return re.sub(r"(.)\1+", r"\1", w)
 
@@ -57,11 +55,10 @@ def _near(a: str, b: str) -> bool:
 
 @dataclass
 class Hit:
-    start: int  # in the text
+    start: int
     end: int
     name: str
-    split: bool  # written as more or fewer words than the name
-
+    split: bool
 
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)?")
 _GREET = {"hey", "hi", "hello", "ok", "okay", "yo", "so", "and", "but", "well", "right", "alright", "yeah", "yes", "no", "oh", "um", "uh", "ah", "please", "thanks",
@@ -77,9 +74,8 @@ class Names:
         """Where one of the names is said."""
         words, out, i = list(_WORD.finditer(text)), [], 0
         while i < len(words):
-            hit = None  # (words, name, split)
+            hit = None
             for key, (name, size) in self.keys.items():
-                # One word more: "a corn" for "Acorn".
                 for n in (size, size + 1, size - 1):
                     if 0 < n <= len(words) - i and _near("".join(_key(re.sub(r"['’]s$", "", w[0])) for w in words[i:i + n]), key):
                         if not hit or hit[2] and n == size:
@@ -150,7 +146,6 @@ STATEMENT = (
 
 Ask = Callable[..., Awaitable[list[float]]]
 
-# Two views of the same thing: their mean is right more often than either.
 FOR_IT = (
     'The last line is said to {name}, a voice assistant that knows a lot and can look up, write, remind and set timers, but has no hands or body and knows nobody in the room. '
     'Said to {name}: a question about what it just said, a new question for information, a correction, a job, a thank-you, telling it to stop or be quiet, '
@@ -166,7 +161,6 @@ FOR_OTHERS = (
     'the rest of a sentence that broke off, or the answer to its question.'
 )
 
-# Who a line of the transcript was said to.
 TO_IT, TO_OTHERS = "user to {name}", "user to another person"
 
 
@@ -182,7 +176,7 @@ class Called:
         if not self.names.find(text):
             return False
         if self.names.only(text) and not (self.ask and before):
-            return True  # "Pac?"; after a question it can be the answer to it
+            return True
         placed = self.names.only(text) or self.names.placed(text)
         odds = await self._odds(self.names.right(text), before, STATEMENT.format(name=self.name, also=self.also))
         return placed if odds is None else odds[0] >= MEANT

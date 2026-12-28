@@ -17,7 +17,7 @@ import (
 )
 
 type kept struct {
-	lost     error // it cannot read what a run needs
+	lost     error
 	turn     string
 	reported []string
 	mu       sync.Mutex
@@ -45,8 +45,6 @@ func (k *kept) RunContext(_ context.Context, _ domain.Bot, r domain.Routine, tur
 	return "What Acorn knows for " + r.Name + ".\n\n", k.lost
 }
 
-// A routine that Acorn keeps runs with a short prompt and without the
-// agent's own tools; its words are for nobody, and it asks nobody.
 func TestKeptRun(t *testing.T) {
 	t.Parallel()
 	sk, k := &sink{}, &kept{}
@@ -94,7 +92,6 @@ func TestKeptRun(t *testing.T) {
 	if len(k.reported) != 0 {
 		t.Errorf("nobody got the answer of this run: %q", k.reported)
 	}
-	// The bot shows as idle a moment before this is told.
 	e.waitFor("the answer in the chat", func() bool { k.mu.Lock(); defer k.mu.Unlock(); return len(k.answered) == 1 })
 	r.ID, r.Name, r.Notify = domain.NewID(), "Morning brief", domain.NotifyAlways
 	if err := e.store.CreateRoutine(e.ctx, r); err != nil {
@@ -107,7 +104,6 @@ func TestKeptRun(t *testing.T) {
 	if len(k.reported) != 1 || k.reported[0] != "I have noted it." {
 		t.Errorf("reported %q", k.reported)
 	}
-	// What Acorn changed is in the message, and in what the push gets.
 	if text, _ := sk.last(); text != "I have noted it. Is it over?" {
 		t.Errorf("the push says %q", text)
 	}
@@ -117,8 +113,6 @@ func TestKeptRun(t *testing.T) {
 	}
 }
 
-// When Acorn cannot read whose routine it is, the run gets no session: one with
-// all tools of the bot would read mail that nobody watches.
 func TestKeptRunWithoutItsRoutineDoesNotOpen(t *testing.T) {
 	t.Parallel()
 	sk := &sink{}
@@ -136,8 +130,6 @@ func TestKeptRunWithoutItsRoutineDoesNotOpen(t *testing.T) {
 	}
 }
 
-// A brief from half of what Acorn knows would say that nothing is due: the run
-// fails instead, and the brain is not asked.
 func TestAKeptRunFailsWithoutWhatItNeeds(t *testing.T) {
 	t.Parallel()
 	sk, k := &sink{}, &kept{lost: errors.New("the database is locked")}

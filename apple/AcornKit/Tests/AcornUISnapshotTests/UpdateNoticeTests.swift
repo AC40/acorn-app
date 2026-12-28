@@ -31,9 +31,7 @@ struct UpdateNoticeTests {
         #expect(offer(try Self.status(), app: "0.4.2")?.mac == nil)
         #expect(offer(try Self.status(#""version":"0.4.2""#), app: "0.4.2") == nil)
         #expect(offer(try Self.status(), latest: nil) == nil)
-        // The server looked, and this device did not.
         #expect(offer(try Self.status(#""latest":"0.4.2","newer":true"#), latest: nil)?.server != nil)
-        // A device that may not set up the server knows only itself.
         #expect(offer(nil)?.mac?.from == "0.4.1")
     }
 
@@ -58,7 +56,6 @@ struct UpdateNoticeTests {
         #expect(offer(new, app: "0.4.2", linked: "0.4.2") == nil)
     }
 
-    /// The server takes releases, this Mac nightly versions, or the other way round.
     @Test func eachPartHasItsOwnVersion() throws {
         let night = "0.4.3-nightly.12"
         #expect(offer(try Self.status(#""version":"0.4.2""#), latest: night)?.server == nil)
@@ -66,8 +63,6 @@ struct UpdateNoticeTests {
         #expect(mixed.server?.to == "0.4.2" && mixed.mac?.to == night && mixed.version == night)
         #expect(offer(try Self.status(#""nightlies":true"#), latest: night)?.server?.to == night)
     }
-
-    // MARK: The whole way
 
     @Test func oneRowUpdatesOnlyItsPart() async throws {
         let server = ScriptedServer(), installs = Installed(), phones = Installed()
@@ -94,7 +89,6 @@ struct UpdateNoticeTests {
         #expect(phones.count == 1 && notice.stage == .failed("away"))
     }
 
-    /// This device does not find what a server with another choice would install.
     @Test func aServerWithAnotherChoiceLooksItself() async throws {
         let server = ScriptedServer()
         server.on("GET /api/update", 200, Self.json(#""version":"0.4.2","nightlies":true"#))
@@ -115,7 +109,6 @@ struct UpdateNoticeTests {
     }
 
     private func wait(_ what: String, _ until: () -> Bool) async throws {
-        // Long, because all tests run at the same time: a busy computer is slow, not wrong.
         let end = ContinuousClock.now + .seconds(60)
         while !until(), .now < end { try await Task.sleep(for: .milliseconds(2)) }
         try #require(until(), "\(what)")
@@ -152,7 +145,6 @@ struct UpdateNoticeTests {
         #expect(installs.count == 0)
     }
 
-    /// The notice of the Mac app shows before the server answered.
     @Test func aPressBeforeTheServerAnsweredUpdatesTheServerFirst() async throws {
         let server = ScriptedServer(), installs = Installed()
         server.on("GET /api/update", 200, Self.json())
@@ -165,7 +157,6 @@ struct UpdateNoticeTests {
         #expect(installs.count == 0 && server.calls.contains("POST /api/update"))
     }
 
-    /// Its first question is answered only when the test says so.
     private final class SlowFirstAnswer: HTTPTransport, @unchecked Sendable {
         let server: ScriptedServer
         private let lock = NSLock()
@@ -183,8 +174,8 @@ struct UpdateNoticeTests {
 
     @Test func anAnswerFromBeforeThePressChangesNothing() async throws {
         let server = ScriptedServer(), slow = SlowFirstAnswer(server)
-        server.on("GET /api/update", 200, Self.json()) // the watch, held back
-        server.on("GET /api/update", 200, Self.json()) // the press asks itself
+        server.on("GET /api/update", 200, Self.json())
+        server.on("GET /api/update", 200, Self.json())
         server.on("GET /api/update", 200, Self.json(#""state":"running","to":"0.4.2""#))
         server.on("POST /api/update", 202, Self.json(#""state":"running","to":"0.4.2""#))
         let (notice, _, _) = try rig(server, installs: Installed())

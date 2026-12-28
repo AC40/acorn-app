@@ -15,7 +15,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// web stands in for every host: it answers from a list and keeps the requests.
 type web struct {
 	replies []func(http.ResponseWriter)
 	reqs    []*http.Request
@@ -43,7 +42,6 @@ func says(body string) func(http.ResponseWriter) {
 	return func(w http.ResponseWriter) { io.WriteString(w, body) }
 }
 
-// searching opens a session that can use the search of the provider.
 func searching(t *testing.T, w *web, kind, base, brave string) (*Runtime, *tool) {
 	t.Helper()
 	c := &http.Client{Transport: w}
@@ -65,7 +63,7 @@ const oaFound = `{"output":[
 func TestWebSearchOfEachProvider(t *testing.T) {
 	for _, c := range []struct {
 		kind, url, reply string
-		body             []string // what the request says
+		body             []string
 		want             []string
 		usage            ChatUsage
 	}{
@@ -139,7 +137,7 @@ func TestWebSearchIsOfferedWhereSomebodyCanSearch(t *testing.T) {
 	} {
 		if _, tool := searching(t, &web{}, c.kind, c.base, c.brave); (tool != nil) != c.want {
 			t.Errorf("%+v: offered %v", c, tool != nil)
-		} else if tool != nil && (tool.kind != "fetch" || !tool.ask || tool.reads) {
+		} else if tool != nil && (tool.kind != "fetch" || !tool.askInLoop || tool.reads) {
 			t.Errorf("%+v: the call is not checked like web_fetch", c)
 		}
 	}
@@ -147,7 +145,6 @@ func TestWebSearchIsOfferedWhereSomebodyCanSearch(t *testing.T) {
 
 const braveFound = `{"web":{"results":[{"title":"News","url":"https://a.example/1","description":"Version 9 is out.","age":"2 days ago","extra_snippets":["More on it."]}]}}`
 
-// The provider opens what it likes, so a bot with a list of websites has no search.
 func TestALimitedBotDoesNotSearch(t *testing.T) {
 	c := &http.Client{Transport: &web{}}
 	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{HTTPClient: c,
@@ -175,7 +172,6 @@ func TestBraveSearch(t *testing.T) {
 		t.Errorf("use %+v", u)
 	}
 
-	// The provider cannot: the key does it. Without a key the call fails.
 	no := `{"stop_reason":"end_turn","content":[{"type":"web_search_tool_result","content":{"type":"web_search_tool_result_error","error_code":"unavailable"}},{"type":"text","text":"I cannot search."}],"usage":{"input_tokens":7}}`
 	w = &web{replies: []func(http.ResponseWriter){says(no), says(braveFound)}}
 	r, tool = searching(t, w, domain.ProviderAnthropic, "", "BSA")
@@ -191,8 +187,6 @@ func TestBraveSearch(t *testing.T) {
 	}
 }
 
-// An address in a query could be opened by the provider, past the check of
-// addresses.
 func TestWebSearchTakesNoAddress(t *testing.T) {
 	w := &web{}
 	_, tool := searching(t, w, domain.ProviderOpenAI, "", "")
@@ -209,7 +203,6 @@ func TestWebSearchTakesNoAddress(t *testing.T) {
 	}
 }
 
-// A paused answer goes back as it came.
 func TestAnthropicSearchGoesOnAfterAPause(t *testing.T) {
 	w := &web{replies: []func(http.ResponseWriter){
 		says(`{"stop_reason":"pause_turn","content":[{"type":"server_tool_use","id":"s1","x":1}],"usage":{"input_tokens":5,"server_tool_use":{"web_search_requests":1}}}`),
@@ -226,7 +219,6 @@ func TestAnthropicSearchGoesOnAfterAPause(t *testing.T) {
 	}
 }
 
-// What a search cost is part of the turn.
 func TestSearchCostsCountInTheTurn(t *testing.T) {
 	w := &web{replies: []func(http.ResponseWriter){
 		sse(itemDone(`{"type":"function_call","call_id":"c1","name":"web_search","arguments":"{\"query\":\"q\"}"}`), aUsage),
@@ -248,7 +240,7 @@ func TestSearchCostsCountInTheTurn(t *testing.T) {
 			u = x
 		}
 	}
-	if u.InputTokens != 1240 || math.Abs(u.CostUSD-3.01) > 1e-9 || u.ContextTokens != 129 {
+	if u.InputTokensWithCache != 1240 || math.Abs(u.CostUSD-3.01) > 1e-9 || u.ContextTokens != 129 {
 		t.Errorf("use %+v", u)
 	}
 }

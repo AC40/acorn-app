@@ -1,9 +1,7 @@
 import Foundation
 
-/// Something VoiceOver says at once, without the reader looking for it.
 public struct Announcement: Hashable, Sendable {
     public var text: String
-    /// Interrupts what is being read: the bot waits, or something failed.
     public var isUrgent: Bool
 
     public init(_ text: String, isUrgent: Bool = false) {
@@ -12,13 +10,6 @@ public struct Announcement: Hashable, Sendable {
     }
 }
 
-/// Decides what VoiceOver announces. The same news as the notifications
-/// (`NotificationPolicy`), for the case they leave out: the chat on screen.
-/// The rest is a system notification, which VoiceOver reads by itself; if
-/// those are off, requests and errors of other chats are announced here
-/// while the app is in front.
-///
-/// An answer is announced once, when it is complete: never the streamed words.
 public struct AnnouncementPolicy: Sendable {
     private var news = NotificationPolicy()
 

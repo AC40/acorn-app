@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 import AppKit
 #endif
 
-/// "New Folder", "Select" and the zip of the folder that is open.
 struct FileFolderItems: View {
     var tidy: FileTidy
     var place: FileTidy.Place
@@ -20,7 +19,6 @@ struct FileFolderItems: View {
     }
 }
 
-/// Turns while a zip is made; a press stops it.
 struct FileZipCancel: View {
     var tidy: FileTidy
 
@@ -48,7 +46,6 @@ struct FileFolderMenu: View {
 }
 #endif
 
-/// Stands in the place of the search while files are being selected.
 struct FileSelectionBar: View {
     var tidy: FileTidy
     var place: FileTidy.Place
@@ -80,7 +77,6 @@ struct FileSelectionBar: View {
     }
 }
 
-/// The items of a file's menu that put it in order.
 struct FileTidyItems: View {
     var tidy: FileTidy
     var place: FileTidy.Place
@@ -101,8 +97,6 @@ struct FileTidyItems: View {
 }
 
 extension View {
-    /// The questions of a `FileTidy`: a name, where to, replace or keep, and
-    /// delete, when no row asks that.
     func asksForFiles(_ tidy: FileTidy, lockedToBot: Bool) -> some View {
         modifier(FileQuestions(tidy: tidy, lockedToBot: lockedToBot))
     }
@@ -142,7 +136,6 @@ private struct FileQuestions: ViewModifier {
     }
 }
 
-/// Chooses the folder that files move to.
 struct MoveFilesSheet: View {
     var list: [FileEntry]
     var from: FileRoot
@@ -242,7 +235,6 @@ struct MoveFilesSheet: View {
         do {
             let all = try await store.api.files(root: root, path: path)
             guard here == (root, path) else { return }
-            // A folder cannot go into itself.
             let moved = root == from ? Set(list.map(\.path)) : []
             folders = all.filter { $0.isDir && !$0.name.hasPrefix(".") && !moved.contains($0.path) }
             error = nil
@@ -259,12 +251,7 @@ struct MoveFilesSheet: View {
     }
 }
 
-// MARK: - Mac: dragging and keys
-
 #if os(macOS)
-/// Rows on their way to another folder, with the place they are from: every
-/// bot has files with the same names. As text, for a message field, they are
-/// their paths.
 struct DraggedFiles: Codable, Transferable {
     var root: String
     var paths: [String]
@@ -276,7 +263,6 @@ struct DraggedFiles: Codable, Transferable {
 
     var text: String { paths.joined(separator: "\n") }
 
-    /// Those that this list shows, when they are from the same place.
     func rows(in shown: [FileEntry], of place: FileRoot) -> [FileEntry] {
         guard root == place.queryValue else { return [] }
         let paths = Set(paths)
@@ -284,7 +270,6 @@ struct DraggedFiles: Codable, Transferable {
     }
 }
 
-/// What can be dropped on a folder: files from the Mac, or files of this list.
 enum FileDrop: Transferable {
     case file(URL), rows(DraggedFiles)
 
@@ -294,7 +279,6 @@ enum FileDrop: Transferable {
     }
 }
 
-/// Lets a row be dragged, and a folder take what is dropped on it.
 struct FileDrag: ViewModifier {
     var entry: FileEntry
     var shown: [FileEntry]
@@ -314,7 +298,6 @@ struct FileDrag: ViewModifier {
     }
 }
 
-/// A folder that takes files; nil: it takes nothing.
 struct FolderTarget: ViewModifier {
     var path: String?
     var shown: [FileEntry]
@@ -341,7 +324,6 @@ struct FolderTarget: ViewModifier {
     }
 }
 
-/// Finder's keys while the list has the keyboard: ⌘A, ↩ to rename, ⌘⌫, esc.
 struct FileKeys: ViewModifier {
     var tidy: FileTidy
     var place: FileTidy.Place

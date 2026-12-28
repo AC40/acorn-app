@@ -13,8 +13,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 LABELS = {"demo": "Demo", "worst": "Worst case", "empty": "Empty", "one": "One", "huge": "1,000 rows", "fresh": "No bots", "office": "80 secrets"}
-# What breakui.sh says is there: demo:7841 worst:7842 … The port that shows only
-# one dataset is 10 above that of its server.
 PORTS = {name: int(port) for name, port in (a.split(":") for a in sys.argv[1:])}
 FIXED = {name: port + 10 for name, port in PORTS.items()}
 ROOT = os.path.expanduser("~/.acorn-test")
@@ -130,7 +128,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def tunnel(self, port, token, path, query):
         up = socket.create_connection(("127.0.0.1", port))
-        # The place in the events of one server says nothing about another one.
         q = urlencode([(k, v) for k, v in query if k not in ("token", "since")])
         head = f"GET {path}{'?' + q if q else ''} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
         head += "".join(f"{k}: {v}\r\n" for k, v in self.headers.items() if k.lower().startswith("sec-websocket") and "extensions" not in k.lower())
@@ -167,9 +164,8 @@ def dress(v, over):
 
 
 live = [n for n, port in PORTS.items() if os.path.exists(f"{ROOT}/srv-{port}/token")]
-# Only this machine and the tailnet reach it.
-ip = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True).stdout.split()
-for host in ["127.0.0.1", *ip]:
+loopback_and_tailnet = ["127.0.0.1", *subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True).stdout.split()]
+for host in loopback_and_tailnet:
     for n, port in [(None, 7850), *((n, FIXED[n]) for n in live)]:
         srv = ThreadingHTTPServer((host, port), type("H", (Handler,), {"fixed": n}))
         srv.daemon_threads = True

@@ -17,7 +17,6 @@ import (
 	"acorn/internal/store"
 )
 
-// The bot of the watch calls the tool, although no session of it runs.
 func TestWatchedTool(t *testing.T) {
 	t.Parallel()
 	up := mcp.NewServer(&mcp.Implementation{Name: "tracker", Version: "1"}, nil)
@@ -107,7 +106,6 @@ func TestWatchedCommand(t *testing.T) {
 	}
 	stat := []byte{}
 	for range 200 {
-		// A killed process can stay as a zombie until its new parent looks.
 		if stat, err = os.ReadFile("/proc/" + strings.TrimSpace(string(pid)) + "/stat"); err != nil || strings.Contains(string(stat), ") Z ") {
 			return
 		}

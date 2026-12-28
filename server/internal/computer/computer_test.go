@@ -16,11 +16,10 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// devices stands in for the connections of the devices.
 type devices struct {
 	offline  map[string]bool
 	answer   func(device string, r Request)
-	canceled []string // ids of requests
+	canceled []string
 	asked    []string
 }
 
@@ -67,7 +66,7 @@ func TestAnAnswerCountsOnlyFromTheDeviceThatWasAsked(t *testing.T) {
 			t.Errorf("asked for %+v", r)
 		}
 		respond(b, id, Response{RequestID: r.RequestID, OK: true, Result: json.RawMessage(`"real"`)})
-		respond(b, id, Response{RequestID: r.RequestID, OK: true, Result: json.RawMessage(`"twice"`)}) // must not block
+		respond(b, id, Response{RequestID: r.RequestID, OK: true, Result: json.RawMessage(`"twice"`)})
 	}
 	if out, err := b.Do(t.Context(), "mac", "b1", "Ada", "screenshot", nil, time.Minute); err != nil || string(out) != `"real"` {
 		t.Errorf("%s %v", out, err)
@@ -88,7 +87,7 @@ func TestADeviceStopsWorkThatNobodyWaitsFor(t *testing.T) {
 	if len(d.asked) != 2 || strings.Join(d.canceled, " ") != strings.Join(d.asked, " ") {
 		t.Errorf("asked %v, canceled %v", d.asked, d.canceled)
 	}
-	respond(b, "mac", Response{RequestID: d.asked[0], OK: true}) // too late, and harmless
+	respond(b, "mac", Response{RequestID: d.asked[0], OK: true})
 	if len(b.pending) != 0 {
 		t.Errorf("still waits for %v", b.pending)
 	}
@@ -152,9 +151,8 @@ func TestPickADevice(t *testing.T) {
 	if log.Len() != 0 {
 		t.Error(log)
 	}
-	// The user turns the switch off on one, and closes the app on the other.
 	b.HandleStatus(t.Context(), "d1", json.RawMessage(`{"enabled":false}`))
-	b.HandleStatus(t.Context(), "d2", json.RawMessage(`not json`)) // changes nothing
+	b.HandleStatus(t.Context(), "d2", json.RawMessage(`not json`))
 	if got, err := b.Pick(t.Context(), ""); err != nil || got.ID != "d2" {
 		t.Errorf("after the switch: %q %v", got.ID, err)
 	}
@@ -164,7 +162,6 @@ func TestPickADevice(t *testing.T) {
 	}
 }
 
-// Without a trace, Acorn would only say that the computer is off.
 func TestALostMessageOfADeviceIsInTheLog(t *testing.T) {
 	t.Parallel()
 	for name, send := range map[string]func(b *Broker){

@@ -9,8 +9,6 @@ public final class OnboardingModel {
     }
 
     public var step: Step = .welcome { didSet { forward = step >= oldValue } }
-    /// The last step change went on, not back. The next page comes in
-    /// from the right, or from the left after Back.
     public private(set) var forward = true
     public var serverText = ""
     public var code = ""
@@ -18,23 +16,19 @@ public final class OnboardingModel {
     public var connecting = false
     public var error: AcornError?
     public var server: ServerInfo?
-    /// Brain chosen for the first bot.
     public var brain: Brain?
     public var createdBot: Bot?
-    /// The code came with a link and has too many letters for the six boxes.
     var hasLinkCode: Bool { code.count > 6 && DeepLink.pairingCode(code) != nil }
     var canPair: Bool { !connecting && ServerAddress.normalize(serverText) != nil && DeepLink.pairingCode(code) != nil }
 
     public init() {}
 
-    /// A link from `acorn pair --link` in the address field fills in both.
     func takeLink() {
         guard let url = URL(string: serverText.trimmingCharacters(in: .whitespacesAndNewlines)), case .pair(let server, let code?) = DeepLink(url: url) else { return }
         serverText = ServerAddress.display(server)
         self.code = code
     }
 
-    /// A code counts once, so a second Return while the first one is on its way does nothing.
     func pair(using app: AppModel) async {
         guard canPair, let code = DeepLink.pairingCode(code), let url = ServerAddress.normalize(serverText) else { return }
         connecting = true
@@ -46,14 +40,11 @@ public final class OnboardingModel {
             return
         }
         Haptics.success()
-        // Only a server that says it has no bots gets a first one. A read that
-        // failed says nothing, and the app reads them again by itself.
         let bots = try? await app.store?.api.bots()
         step = bots?.isEmpty == true && app.store?.maySetUp != false ? .brain : .done
     }
 }
 
-/// Welcome → connect → choose a brain → first bot → done.
 public struct OnboardingView: View {
     @Environment(AppModel.self) private var app
 
@@ -76,9 +67,6 @@ public struct OnboardingView: View {
                 }
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // The new page comes in 24 points from the side it lies on
-                // and the old one only fades, faster. Moving both pages by the
-                // width of the window, with a bounce, was heavy and slow.
                 .transition(.asymmetric(
                     insertion: Motion.reduced ? .opacity : .opacity.combined(with: .offset(x: model.forward ? 24 : -24)),
                     removal: .opacity.animation(Motion.exit)))
@@ -88,9 +76,6 @@ public struct OnboardingView: View {
         .animation(Motion.page, value: model.step)
     }
 
-    /// The dots and the way to say that something is wrong, in a row of their
-    /// own: above the page, never on it. A phone has no room for the dots in
-    /// the middle when the text is large.
     private func header(_ step: OnboardingModel.Step) -> some View {
         let dots = step > .welcome && step < .done
         return HStack(spacing: 12) {
@@ -134,15 +119,12 @@ struct StepDots: View {
     }
 }
 
-// MARK: - Welcome
-
 struct WelcomeStep: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
     var body: some View {
-        // Large text does not fit a small phone: then the page scrolls.
         ViewThatFits(in: .vertical) {
             page
             ScrollView { page }.scrollBounceBehavior(.basedOnSize)
@@ -158,8 +140,6 @@ struct WelcomeStep: View {
                     BlobView(avatar: Avatar(colors: AcornColor.blobPalettes[[0, 2, 1][i]], seed: [11, 29, 47][i], shape: ["fox", "owl", "whale"][i]), mood: .idle, breathes: true)
                         .frame(width: 70, height: 70)
                         .offset(x: [-96, 96, 0][i], y: [34, 30, -84][i])
-                        // Seen once: the one place with a bounce. Under
-                        // Reduce Motion they only fade in.
                         .scaleEffect(appeared || reduceMotion ? 1 : 0.5)
                         .opacity(appeared ? 1 : 0)
                         .animation(reduceMotion ? Motion.fade : .spring(duration: 0.6, bounce: 0.35).delay(0.15 + Double(i) * 0.07), value: appeared)
@@ -207,21 +187,14 @@ struct WelcomeStep: View {
     }
 }
 
-// MARK: - Connect
-
 struct ConnectStep: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focus: ConnectFields.Field?
-    /// A phone with little height; never set on the Mac.
     @State private var short = false
 
-    /// A small phone: the heading is small there from the start, so that both
-    /// fields are seen above the buttons when the keyboard is up.
     private var tight: Bool { short && !typeSize.isAccessibilitySize }
 
-    /// At the largest text sizes the buttons need more room than the keyboard
-    /// leaves: they lie in the page then, under the fields. On the Mac they always do.
     private var buttonsInPage: Bool {
         #if os(macOS)
         true
@@ -246,11 +219,7 @@ struct ConnectStep: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             #if os(iOS)
-            // On a small phone, or with large text, the keyboard and the buttons
-            // leave little room: the code (and what went wrong) must be in it.
-            // The code field is not a plain text field, so iOS does not do it.
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if focus == .code { showCode(page) } }
-            // The keyboard can be up already, from the address.
             .onChange(of: focus) { _, now in if now == .code { showCode(page) } }
             .onChange(of: model.error != nil) { _, failed in
                 guard failed else { return }
@@ -259,13 +228,9 @@ struct ConnectStep: View {
             #endif
         }
         #if os(iOS)
-        // The buttons stay above the keyboard: in the page they were under it.
         .safeAreaBar(edge: .bottom) {
             if !buttonsInPage { ConnectButtons(hidesConnect: tight && focus == .server && !model.canPair).padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 10) }
         }
-        // The page's height without the keyboard: 703 points on a 375-point
-        // iPhone, 753 on a 402-point one, 835 on the largest. Only the last
-        // has room for the large heading, both fields and an error.
         .background {
             Color.clear
                 .onGeometryChange(for: Bool.self) { $0.size.height < 770 } action: { short = $0 }
@@ -273,7 +238,6 @@ struct ConnectStep: View {
         }
         #endif
         .onAppear { focus = model.serverText.isEmpty ? .server : .code }
-        // A link can also come while this page is on screen.
         .onChange(of: model.autoConnect, initial: true) { _, on in
             guard on else { return }
             model.autoConnect = false
@@ -297,8 +261,6 @@ private struct ConnectHeading: View {
         VStack(alignment: .leading, spacing: 8) {
             if !tight { Image(systemName: "server.rack").font(.system(size: 26)).foregroundStyle(AcornColor.accent).accessibilityHidden(true) }
             if let error {
-                // On a small phone what went wrong takes the place of the title
-                // and the hint: under the code it was behind the buttons.
                 ErrorMessageView(error).transition(.opacity)
             } else {
                 Text("Connect to your server").font(.acornDisplay(tight ? 22 : 30))
@@ -310,7 +272,6 @@ private struct ConnectHeading: View {
     }
 }
 
-/// The address and the code, one under the other in the stack of the page.
 private struct ConnectFields: View {
     enum Field { case server, code }
     var focus: FocusState<Field?>.Binding
@@ -356,8 +317,6 @@ private struct ConnectFields: View {
 }
 
 private struct ConnectButtons: View {
-    /// While the address is typed on a small phone, the code boxes need this
-    /// room; without a code there is nothing to connect with yet.
     var hidesConnect = false
     @Environment(AppModel.self) private var app
     #if os(iOS)
@@ -370,7 +329,6 @@ private struct ConnectButtons: View {
         #else
         VStack(spacing: 12) {
             if !hidesConnect { connect.frame(maxWidth: .infinity) }
-            // Side by side where both fit in one line, else one under the other.
             ViewThatFits(in: .horizontal) {
                 HStack { scan.lineLimit(1).fixedSize(); Spacer(); back.lineLimit(1).fixedSize() }
                 VStack(alignment: .leading, spacing: 12) { scan; back }.frame(maxWidth: .infinity, alignment: .leading)
@@ -414,7 +372,6 @@ private struct ConnectButtons: View {
     #endif
 }
 
-/// Six boxes for the pairing code.
 struct PairingCodeField: View {
     @Binding var code: String
     @FocusState private var focused: Bool
@@ -447,7 +404,6 @@ struct PairingCodeField: View {
                     Text(i < chars.count ? String(chars[i]) : "")
                         .font(.system(size: 24, weight: .semibold, design: .monospaced))
                         #if os(iOS)
-                        // Narrower boxes on a 375-point phone, where six of 46 overflowed.
                         .frame(maxWidth: 46).frame(height: 56)
                         #else
                         .frame(width: 46, height: 56)
@@ -462,8 +418,6 @@ struct PairingCodeField: View {
         .onTapGesture { focused = true }
     }
 }
-
-// MARK: - Brain
 
 struct BrainStep: View {
     @Environment(AppModel.self) private var app
@@ -537,8 +491,6 @@ struct BrainStep: View {
     }
 }
 
-// MARK: - First bot
-
 struct FirstBotStep: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
@@ -572,7 +524,6 @@ struct FirstBotStep: View {
                         }
                     }
                 }
-                // iPhone: the editor above the fields (side by side squeezed the name to "Rese…").
                 let editorLayout = isCompact
                     ? AnyLayout(VStackLayout(alignment: .center, spacing: 18))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
@@ -654,15 +605,12 @@ struct TemplateCard: View {
     }
 }
 
-// MARK: - Done
-
 struct DoneStep: View {
     @Environment(AppModel.self) private var app
     @State private var bounce = false
     @State private var showsCalls = false
     @State private var imports = false
 
-    /// Calls can be set up here, but nobody has to.
     private var offersCalls: Bool {
         guard let store = app.store, store.has(.voice) else { return false }
         return [.needsKey, .settingUp].contains(SpeechCenter.shared.status(store))
@@ -704,7 +652,6 @@ struct DoneStep: View {
                 if let rights = app.store?.deviceRights, rights != .all { LimitedLine(String(localized: "This device may: \(rights.title.afterOtherWords).")) }
             }
             Spacer()
-            // Only who sets up the server is asked about it, not each device after that.
             if bot != nil, let store = app.store, store.maySetUp { AutoUpdateQuestion().environment(store) } else { NumbersQuestion() }
             Button {
                 if let bot { app.open(bot: bot.id) }

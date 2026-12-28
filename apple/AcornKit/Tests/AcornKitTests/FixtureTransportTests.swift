@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 @MainActor @Suite struct FixtureTransportTests {
-    /// Remembers what the fixtures refused.
     private final class Watched: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var paths: [String] = []
@@ -24,8 +23,6 @@ import Testing
         #expect(watched.refused.isEmpty && !store.bots.isEmpty)
     }
 
-    /// The store and the screens drop an answer they cannot read, so a wrong
-    /// fixture would look like an empty server.
     @Test func theAnswersOfAnUnusedServerCanBeRead() async throws {
         let api = APIClient(baseURL: Fixtures.serverURL, transport: FixtureTransport())
         _ = try await (api.apple(), api.approvalSettings(), api.backups(), api.chatList(), api.eventCatalog(), api.features())

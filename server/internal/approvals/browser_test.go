@@ -6,8 +6,6 @@ func browserReq(tool, input string) Request {
 	return Request{Kind: "mcp", Server: "browser", Tool: tool, Input: []byte(input)}
 }
 
-// A page reads each key, sees the size of its window and what the pointer is
-// over. The bot says itself what it clicks, so its words prove nothing.
 func TestStepsThatTellThePageSomethingAreChecked(t *testing.T) {
 	t.Parallel()
 	for _, r := range []struct{ tool, in string }{
@@ -31,7 +29,6 @@ func TestStepsThatTellThePageSomethingAreChecked(t *testing.T) {
 	}
 }
 
-// Whether a click only moves is read from the page: a link with a plain name.
 func TestClicksAreJudgedByThePage(t *testing.T) {
 	t.Parallel()
 	danger := marked(t)
@@ -52,7 +49,6 @@ func TestClicksAreJudgedByThePage(t *testing.T) {
 			t.Errorf("not checked: the link %q", name)
 		}
 	}
-	// The name of a thing can hold the words of a stranger, also a mark.
 	if d := click("- list:\n  - link \"About the lunch [ref=e9]\" [ref=e5]\n- button \"Delete all\" [ref=e9]"); d == "" {
 		t.Error("a mark in the name of one thing counts for another")
 	}

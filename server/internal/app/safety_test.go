@@ -30,15 +30,12 @@ func TestTheCheckSeesNoSecret(t *testing.T) {
 	if got := scrub(t.Context(), text); strings.Contains(got, "hunter2-value") || !strings.Contains(got, "example.com") {
 		t.Errorf("scrubbed: %q", got)
 	}
-	// With a database that does not answer nobody knows what is secret.
 	st.Close()
 	if got := scrub(t.Context(), text); strings.Contains(got, "hunter2-value") {
 		t.Errorf("without the secrets: %q", got)
 	}
 }
 
-// A model that says yes to everything is not asked about an action that it
-// cannot see.
 func TestAnActionThatIsNotShownIsNotAllowed(t *testing.T) {
 	t.Parallel()
 	fake := &fakeruntime.Factory{Kind: "acp", AgentID: "x", Review: func(string) string { return `{"decision":"allow","reason":"fine"}` }}

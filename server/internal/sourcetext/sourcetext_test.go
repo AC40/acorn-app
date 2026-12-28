@@ -74,7 +74,6 @@ func TestPathStaysInTheHome(t *testing.T) {
 	}
 }
 
-// The bot swaps a folder for a link while the server reads.
 func TestPathCannotBeRaced(t *testing.T) {
 	home, outside := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(outside, "key"), "SECRET")
@@ -82,7 +81,6 @@ func TestPathCannotBeRaced(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(home, "link")); err != nil {
 		t.Fatal(err)
 	}
-	// The test waits for the renames to end: the folders are removed after it.
 	stop, ended := make(chan struct{}), make(chan struct{})
 	defer func() { close(stop); <-ended }()
 	go func() {
@@ -120,7 +118,7 @@ func TestPathDoesNotWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer big.Close()
-	if err := big.Truncate(1 << 40); err != nil { // no disk is used, and reading it takes an hour
+	if err := big.Truncate(1 << 40); err != nil {
 		t.Skip(err)
 	}
 	for _, rel := range []string{"pipe", "big"} {
@@ -187,7 +185,7 @@ func TestTidy(t *testing.T) {
 	if got := Tidy("an Error\nfine\nerror two", "ERROR"); got != "an Error\nerror two" {
 		t.Errorf("%q", got)
 	}
-	long := strings.Repeat("ä", maxText) // two bytes each
+	long := strings.Repeat("ä", maxText)
 	one, two := Tidy(long+"1", ""), Tidy(long+"2", "")
 	if one == two || Same(one, two) || !strings.HasPrefix(one, "ää") || len(one) > maxText+100 {
 		t.Error("a change behind the cut is lost")
@@ -224,7 +222,6 @@ func TestDiff(t *testing.T) {
 	if added != 500 || !strings.Contains(got, "+ l0\n") || strings.Contains(got, "l400") || !strings.Contains(got, "more changed lines not shown") {
 		t.Errorf("cut: +%d %q", added, got)
 	}
-	// Too much for the table of the comparison: all of it counts as replaced.
 	if _, added, removed := Diff(lines("a", 2100), lines("b", 2100), 100); added != 2100 || removed != 2100 {
 		t.Errorf("large: +%d -%d", added, removed)
 	}

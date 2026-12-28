@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,7 +30,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// box is another place with the files in it, however it is reached.
 type box interface {
 	patch() OffsitePatch
 	names() []string
@@ -47,8 +47,6 @@ func (e *env) status(t *testing.T) OffsiteStatus {
 	return st
 }
 
-// --- SFTP ---
-
 type sftpBox struct {
 	t      *testing.T
 	dir    string
@@ -56,7 +54,7 @@ type sftpBox struct {
 	mu     sync.Mutex
 	broken bool
 	key    ssh.Signer
-	allow  string // the authorized_keys line
+	allow  string
 }
 
 func hostSigner(t *testing.T) ssh.Signer {
@@ -160,22 +158,19 @@ func (b *sftpBox) write(name string, d []byte) {
 
 func (b *sftpBox) setBroken(v bool) { b.mu.Lock(); b.broken = v; b.mu.Unlock() }
 
-// --- S3 ---
-
-// s3Box is a small S3: it checks that each request is signed for what it is.
 type s3Box struct {
 	t      *testing.T
 	srv    *httptest.Server
 	mu     sync.Mutex
 	broken bool
-	spoil  bool // hand files out changed
-	refuse int  // the status of the answer to the next GET of a file
-	once   bool // only to the next one
-	cut    bool // break the connection off in the middle of a file
-	puts   int  // files that came in
+	spoil  bool
+	refuse int
+	once   bool
+	cut    bool
+	puts   int
 	files  map[string][]byte
 	parts  map[string]map[int][]byte
-	open   int // uploads in parts that were not ended
+	open   int
 }
 
 func newS3Box(t *testing.T) *s3Box {
@@ -221,7 +216,6 @@ func (b *s3Box) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := q.Get("uploadId")
 	switch {
 	case r.Method == "GET" && key == "":
-		// Two in a page, to see the next pages.
 		var keys []string
 		for k := range b.files {
 			if strings.HasPrefix(k, q.Get("prefix")) && k > q.Get("continuation-token") {
@@ -328,8 +322,6 @@ func (b *s3Box) write(name string, d []byte) {
 }
 func (b *s3Box) setBroken(v bool) { b.mu.Lock(); b.broken = v; b.mu.Unlock() }
 
-// --- tests ---
-
 func offsiteEnv(t *testing.T, b box) *env {
 	t.Helper()
 	e := setup(t)
@@ -350,7 +342,6 @@ func offsiteEnv(t *testing.T, b box) *env {
 	return e
 }
 
-// day lets a day pass, with its automatic backup and the copy.
 func (e *env) day() {
 	e.now = e.now.Add(24 * time.Hour)
 	e.Tick(context.Background())
@@ -376,7 +367,6 @@ func TestOffsiteCopies(t *testing.T) {
 		if n := b.names(); len(n) != 0 {
 			t.Fatalf("the test left something: %v", n)
 		}
-		// Files of others, also ones that look nearly the same.
 		others := []string{"acorn-20200101-000000.acornbackup", "acorn-0123abcd-20200101-000000.acornbackup", "acorn-notes.acornbackup", "holiday.jpg"}
 		for _, n := range others {
 			b.write(n, []byte("not yours"))
@@ -413,7 +403,6 @@ func TestOffsiteCopies(t *testing.T) {
 			t.Fatalf("list: %v %+v", err, cs)
 		}
 
-		// Back from there.
 		fetched := func(name string) Backup {
 			t.Helper()
 			if err := e.Fetch(ctx, name); err != nil {
@@ -434,7 +423,6 @@ func TestOffsiteCopies(t *testing.T) {
 		if x := fetched(cs[0].Name); x.Locked || x.Manifest == nil || x.Kind != KindUploaded {
 			t.Fatalf("fetched: %+v", x)
 		}
-		// The copy of a server with another password stays locked.
 		var other bytes.Buffer
 		if err := Encrypt(&other, strings.NewReader("x"), "another password"); err != nil {
 			t.Fatal(err)
@@ -449,7 +437,6 @@ func TestOffsiteCopies(t *testing.T) {
 	})
 }
 
-// idle waits until no job runs.
 func (e *env) idle(t *testing.T) Overview {
 	t.Helper()
 	e.running.Wait()
@@ -471,7 +458,7 @@ func TestOffsiteFailures(t *testing.T) {
 		if st.State != OffsiteFailed || st.Message == "" || st.Hint == "" || len(e.notes.titles) != 1 {
 			t.Fatalf("after a failure: %+v, notes %v", st, e.notes.titles)
 		}
-		e.copyDue(ctx) // not yet
+		e.copyDue(ctx)
 		if got := e.status(t); !got.LastTry.Equal(*st.LastTry) {
 			t.Fatal("it did not wait an hour")
 		}
@@ -492,7 +479,6 @@ func TestOffsiteFailures(t *testing.T) {
 		if st := e.status(t); st.State != OffsiteOK || len(b.names()) != 1 {
 			t.Fatalf("after the repair: %+v %v", st, b.names())
 		}
-		// A new row of failures is news again.
 		b.setBroken(true)
 		e.day()
 		if len(e.notes.titles) != 3 {
@@ -565,7 +551,6 @@ func TestOffsiteHostKeyAndSignIn(t *testing.T) {
 	}
 	code("sign_in_failed")
 
-	// With the key that Acorn makes.
 	if err := e.SetOffsite(ctx, OffsitePatch{SignIn: domain.Ptr(SignInKey)}); err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +590,6 @@ func TestOffsiteKeepsItsSecrets(t *testing.T) {
 			t.Errorf("%q is readable", secret)
 		}
 	}
-	// Another server does not get the password of the first.
 	if err := e.SetOffsite(ctx, OffsitePatch{On: domain.Ptr(false), SignIn: domain.Ptr(SignInPassword), Host: domain.Ptr("evil.example")}); err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +608,7 @@ func TestOffsiteKeepsItsSecrets(t *testing.T) {
 func TestOffsiteStaysAwayFromCloudKeys(t *testing.T) {
 	t.Parallel()
 	for _, a := range []string{"169.254.169.254:80", "[fe80::1%25lo]:80", "0.0.0.0:80", "[fd00:ec2::254]:80"} {
-		var p *Problem // any other error only says that this machine has no way there
+		var p *Problem
 		if _, err := offsiteDialer().Dial("tcp", a); !errors.As(err, &p) {
 			t.Errorf("%s was not refused: %v", a, err)
 		}
@@ -645,7 +629,6 @@ func TestS3Parts(t *testing.T) {
 			t.Errorf("%d bytes came as %d", n, len(b.files["f"]))
 		}
 	}
-	// A fault that passes is tried again, also when the file is fetched.
 	p.pause, b.refuse, b.once = 0, 503, true
 	r, err := p.Get(context.Background(), "f")
 	if err != nil {
@@ -655,7 +638,6 @@ func TestS3Parts(t *testing.T) {
 		t.Errorf("read %d bytes, %v", len(got), err)
 	}
 	r.Close()
-	// What breaks off leaves no parts behind.
 	broken := io.MultiReader(bytes.NewReader(make([]byte, 2500)), iotestErr{})
 	if err := p.Put(context.Background(), "g", broken); err == nil || b.open != 0 || b.files["g"] != nil {
 		t.Errorf("broken off: %v, %d open", err, b.open)
@@ -675,5 +657,29 @@ func TestS3Signature(t *testing.T) {
 	p.sign(req, "", nil)
 	if got := req.Header.Get("Authorization"); !strings.HasSuffix(got, "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41") {
 		t.Fatal(got)
+	}
+}
+
+func TestS3NeverUsesAProxyPastTheAddressCheck(t *testing.T) {
+	t.Parallel()
+	if tr := newS3(Offsite{}, "").client.Transport.(*http.Transport); tr.Proxy != nil || tr.DialContext == nil {
+		t.Error("a connection can go past the address check")
+	}
+}
+
+func TestCopiesOfTheScriptAreInTheList(t *testing.T) {
+	t.Parallel()
+	script, err := os.ReadFile("../../../tools/offsite-backup.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^name="(.*)\$\(date -u \+(.*)\)(.*)"$`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("the script names its copies in another way")
+	}
+	date := strings.NewReplacer("%Y", "2026", "%m", "05", "%d", "04", "%H", "12", "%M", "30", "%S", "59").Replace(string(m[2]))
+	c, ok := parseCopy(string(m[1])+date+string(m[3]), "0a1b2c3d", 1)
+	if !ok || c.Own || !c.CreatedAt.Equal(time.Date(2026, 5, 4, 12, 30, 59, 0, time.UTC)) {
+		t.Errorf("%+v %v", c, ok)
 	}
 }

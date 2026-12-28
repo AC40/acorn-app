@@ -17,7 +17,7 @@ func TestWhereThePasswordMayGo(t *testing.T) {
 		{"http://nas:5232", "http://nas:5232/ada/", true},
 		{"http://nas:5232", "http://nas:5233/ada/", false},
 		{"https://192.168.0.5", "https://192.168.0.5/dav/", true},
-		{"https://192.168.0.5", "https://203.0.0.5/dav/", false}, // only the last numbers are the same
+		{"https://192.168.0.5", "https://203.0.0.5/dav/", false},
 	} {
 		base, _ := url.Parse(c.base)
 		to, _ := url.Parse(c.to)

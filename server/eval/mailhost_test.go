@@ -12,8 +12,6 @@ import (
 	"github.com/emersion/go-imap/client"
 )
 
-// Mail arrives while Acorn reads its folders, so the race detector must have
-// nothing to say here. A sent mail does not land in the inbox.
 func TestMailArrivesWhileItIsRead(t *testing.T) {
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

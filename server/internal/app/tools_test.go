@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,8 +13,12 @@ import (
 	"acorn/internal/tools"
 )
 
-// everyTool are the tools of a bot that may do all and has all there is.
-func everyTool(t *testing.T) map[string]tools.Tool {
+type sessionTools struct {
+	session domain.Session
+	tools   []tools.Tool
+}
+
+func toolsOfEachSession(t *testing.T) (out []sessionTools) {
 	t.Helper()
 	ctx := t.Context()
 	a, err := New(ctx, Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(), Full: true, RegistryURL: "-", AgentHome: t.TempDir(), SandboxMode: "off"})
@@ -49,13 +54,21 @@ func everyTool(t *testing.T) map[string]tools.Tool {
 	for _, r := range rs {
 		calls = append(calls, tools.Call{Session: domain.RoutineSession(b.ID, r.ID)})
 	}
-	all := map[string]tools.Tool{}
 	for _, c := range calls {
 		ts, err := a.BotTools.ToolsFor(tools.WithCall(ctx, c), b.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, tool := range ts {
+		out = append(out, sessionTools{c.Session, ts})
+	}
+	return out
+}
+
+func everyTool(t *testing.T) map[string]tools.Tool {
+	t.Helper()
+	all := map[string]tools.Tool{}
+	for _, s := range toolsOfEachSession(t) {
+		for _, tool := range s.tools {
 			all[tool.Name] = tool
 		}
 	}
@@ -67,9 +80,6 @@ func everyTool(t *testing.T) map[string]tools.Tool {
 	return all
 }
 
-// Each tool says where it is defined what it can do, and whose words it gives
-// back. One that says nothing is safe, but it asks each time and is fenced, so
-// that nobody wants to use it.
 func TestEachToolSaysWhatItIs(t *testing.T) {
 	t.Parallel()
 	acting := 0
@@ -94,8 +104,19 @@ func TestEachToolSaysWhatItIs(t *testing.T) {
 	}
 }
 
-// What goes out in the name of the user, or is gone for good, is never decided
-// without a person. What can do harm behind the back of the user is checked.
+func TestASpokenYesIsEnoughOnlyForToolsWhoseCardSaysAll(t *testing.T) {
+	t.Parallel()
+	var enough []string
+	for name, tool := range everyTool(t) {
+		if tool.Class.SpokenYesIsEnough {
+			enough = append(enough, name)
+		}
+	}
+	if !slices.Equal(enough, []string{"computer_open"}) {
+		t.Errorf("a spoken yes is enough for %v", enough)
+	}
+}
+
 func TestToolsThatNeedTheUser(t *testing.T) {
 	t.Parallel()
 	all := everyTool(t)
@@ -113,5 +134,27 @@ func TestToolsThatNeedTheUser(t *testing.T) {
 		if approvals.Danger(approvals.RequestFor(tools.Call{Tool: all[name]}, ""), nil) == "" {
 			t.Errorf("%s passes without a check after text of others", name)
 		}
+	}
+}
+
+func TestRunsThatReadMailHaveNoToolThatActs(t *testing.T) {
+	t.Parallel()
+	runs, seen := 0, map[string]bool{}
+	for _, s := range toolsOfEachSession(t) {
+		if s.session.Kind != domain.SessionRoutine {
+			continue
+		}
+		runs++
+		for _, tool := range s.tools {
+			seen[tool.Name] = true
+			switch tool.Class.Effect {
+			case domain.Reads, domain.Works, domain.Remembers:
+			default:
+				t.Errorf("%s: %s", tool.Name, tool.Class.Effect)
+			}
+		}
+	}
+	if runs == 0 || !seen["mailbox_read"] || !seen["tell_user"] {
+		t.Errorf("%d runs with %v", runs, seen)
 	}
 }

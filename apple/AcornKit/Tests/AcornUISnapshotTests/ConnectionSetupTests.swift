@@ -7,7 +7,6 @@ import Testing
 
 @Suite("Adding and changing a connection")
 struct ConnectionSetupTests {
-    /// Answers like the server, with the states its checks find one after the other.
     nonisolated final class Server: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var asked: [String] = []

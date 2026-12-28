@@ -44,7 +44,6 @@ func TestAudioOfCallsIsLeftOutUnlessAsked(t *testing.T) {
 	}
 }
 
-// A restore adds the calls of the backup and never takes a recording away.
 func TestRestoreOnlyAddsAudio(t *testing.T) {
 	t.Parallel()
 	read := func(parts ...string) string {
@@ -58,7 +57,7 @@ func TestRestoreOnlyAddsAudio(t *testing.T) {
 	putFile(t, "new", data, p.Stage, dbName)
 	putFile(t, "from the backup", data, p.Stage, AudioFolder, "m1", "mix.mp3")
 	putFile(t, "from the backup", data, p.Stage, AudioFolder, "m2", "mix.mp3")
-	for range 2 { // the second time is a start after a crash
+	for range 2 {
 		if err := p.swap(data); err != nil {
 			t.Fatal(err)
 		}

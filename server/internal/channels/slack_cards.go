@@ -8,23 +8,18 @@ import (
 	"acorn/internal/domain"
 )
 
-// Approval cards in Slack. The text goes into rich text blocks, where nothing a
-// bot or a stranger wrote can act as formatting.
-
-// handleSlackPress answers a button press on a card.
 func (s *Service) handleSlackPress(ctx context.Context, id string, c *slackClient, p slackPress) {
 	r, ok := s.get(id)
 	if !ok || !r.Slack.linked(p.User.ID, p.Channel.ID) {
-		return // nobody else sees the card
+		return
 	}
-	s.awaitCard(id) // it may be on its way
+	s.awaitCard(id)
 	msg := s.pressed(ctx, id, place{Chat: p.Channel.ID, Message: p.Message.TS}, p.Actions[0].Value, r.Slack.words())
-	if msg != "" && msg != pressDone { // the card itself shows a good end
+	if msg != "" && msg != pressDone {
 		_ = c.say(ctx, place{Chat: p.Channel.ID}, msg)
 	}
 }
 
-// slackRow is how many buttons Slack takes in one block.
 const slackRow = 25
 
 func slackButtons(bs []button) (out []any) {
@@ -43,14 +38,11 @@ func slackButtons(bs []button) (out []any) {
 	return out
 }
 
-// slackKinds are the parts of rich text that stand on lines of their own;
-// slackStyles are the looks inside of a line.
 var (
 	slackKinds  = map[look]string{block: "rich_text_preformatted", quote: "rich_text_quote", longQuote: "rich_text_quote"}
 	slackStyles = map[look]string{bold: "bold", italic: "italic", code: "code"}
 )
 
-// richBlocks writes a card as a rich text block.
 func richBlocks(c *card) []any {
 	var out, line []any
 	add := func(kind string, els []any) {
@@ -67,7 +59,7 @@ func richBlocks(c *card) []any {
 			continue
 		}
 		if len(line) == 0 {
-			if el["text"] = strings.TrimPrefix(s.text, "\n"); el["text"] == "" { // a new section starts a line
+			if el["text"] = strings.TrimPrefix(s.text, "\n"); el["text"] == "" {
 				continue
 			}
 		}

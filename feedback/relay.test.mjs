@@ -6,10 +6,8 @@ import relay, { FIELDS, plain, read } from "./relay.js";
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
 
-/** A rate limiter that says `success` and writes the keys it was asked for into `keys`. */
 const limiter = (success, keys = []) => ({ limit: async ({ key }) => { keys.push(key); return { success }; } });
 
-/** Sends a report; `calls` are the requests that went to GitHub. */
 async function send(input, { status = 201, env = {}, method = "POST" } = {}) {
   const calls = [];
   globalThis.fetch = async (url, o) => { calls.push({ url, method: o.method, auth: o.headers.authorization, data: JSON.parse(o.body) }); return new Response("{}", { status }); };
@@ -100,4 +98,12 @@ test("a problem at GitHub is told without details", async () => {
 test("odd app facts do no harm", () => {
   assert.deepEqual(read({ ...report, app: "x" }).app, []);
   assert.deepEqual(read({ ...report, app: { version: 3, system: "a\nb" } }).app, [["System", "a b"]]);
+});
+
+test("the largest picture of the app fits", async () => {
+  const swift = readFileSync(new URL("../apple/AcornKit/Sources/AcornKit/Feedback.swift", import.meta.url), "utf8");
+  const bytes = Number(swift.match(/maxPicture = ([\d_]+)/)[1].replaceAll("_", ""));
+  const picture = Buffer.alloc(bytes);
+  picture.set([0xff, 0xd8, 0xff]);
+  assert.equal(typeof read({ ...report, picture: picture.toString("base64") }), "object");
 });

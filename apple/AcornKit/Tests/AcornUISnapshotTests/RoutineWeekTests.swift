@@ -5,11 +5,9 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The week view of the routines.
 @MainActor
 @Suite("Week of routines")
 struct RoutineWeekTests {
-    /// Thursday to Wednesday in Berlin, with runs of the fixture routines.
     nonisolated static func json(_ ids: [String]) -> String {
         func run(_ i: Int, _ at: String, _ status: String? = nil) -> String {
             let run = status.map { #","run":{"id":"run_\#(at)\#(i)","routineId":"\#(ids[i % ids.count])","startedAt":"\#(at)","status":"\#($0)"}"# } ?? ""

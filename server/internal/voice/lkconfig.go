@@ -10,15 +10,12 @@ import (
 	"acorn/internal/tailscale"
 )
 
-// livekitConfig is livekit-server's config for one machine: no Redis, RTC
-// over one UDP port (and TCP as a fallback), and the address that apps
-// reach this machine at as the ICE candidate.
 func (s *Supervisor) livekitConfig() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Written by Acorn at every start; changes are lost.\n")
 	fmt.Fprintf(&b, "port: %d\n", s.lkPorts.http)
 	if s.domain != "" {
-		fmt.Fprintf(&b, "bind_addresses: [127.0.0.1]\n") // apps come in through the server's https
+		fmt.Fprintf(&b, "bind_addresses: [127.0.0.1]\n")
 	}
 	fmt.Fprintf(&b, "log_level: info\n")
 	fmt.Fprintf(&b, "rtc:\n")
@@ -35,15 +32,11 @@ func (s *Supervisor) livekitConfig() string {
 	return b.String()
 }
 
-// nodeIP is the address apps use to reach this machine for audio:
-// ACORN_VOICE_NODE_IP, else the address of the domain, else the Tailscale
-// address, else the address of the network interface with the default route.
 func nodeIP(domain string) string {
 	if ip := strings.TrimSpace(os.Getenv("ACORN_VOICE_NODE_IP")); ip != "" {
 		return ip
 	}
 	if domain != "" {
-		// A cloud machine often does not know its public address itself.
 		ips, _ := net.LookupIP(domain)
 		for _, ip := range ips {
 			if ip.To4() != nil {

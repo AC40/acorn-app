@@ -5,10 +5,8 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// What stays of a server, or of its tasks, that the app no longer has.
 @Suite("Forgotten servers and tasks", .timeLimit(.minutes(1)))
 struct ForgottenServerTests {
-    /// The made-up server. It answers for the bots when it is told to, and it pairs and proves itself.
     nonisolated final class Server: HTTPTransport, @unchecked Sendable {
         private let holds: Bool
         private let asked = AsyncStream<Void>.makeStream(), open = AsyncStream<Void>.makeStream()
@@ -24,7 +22,6 @@ struct ForgottenServerTests {
             case "/api/bots" where holds:
                 let bots = try await FixtureTransport().send(r)
                 asked.continuation.yield()
-                // On its way already: ending the request does not call it back.
                 await Task.detached { [open] in for await _ in open.stream {} }.value
                 return bots
             case "/api/pair":
@@ -79,7 +76,6 @@ struct ForgottenServerTests {
         let data = try AcornJSON.decoder.decode(TaskResultsData.self, from: Data(#"{"batchId":"b","taskIds":["t"],"done":1}"#.utf8))
         #expect(await MissingTasks.look(for: data, in: AcornStore(account: Fixtures.account, transport: Tasks(isAway: false))) == .deleted)
         #expect(await MissingTasks.look(for: data, in: AcornStore(account: Fixtures.account, transport: Tasks(isAway: true))) == .failed(.network(URLError(.notConnectedToInternet))))
-        // Deleted before the eyes of the user: nobody has to be asked.
         let store = AcornStore(account: Fixtures.account, transport: Tasks(isAway: true))
         store.apply(.taskDeleted(id: "t"))
         #expect(await MissingTasks.look(for: data, in: store) == .deleted)

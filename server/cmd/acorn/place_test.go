@@ -22,8 +22,6 @@ func parsed(t *testing.T, args ...string) common {
 	return c
 }
 
-// "acorn pair" in a new shell must show the address the service uses, not
-// the default one.
 func TestCommandsRememberTheAddress(t *testing.T) {
 	for _, k := range []string{"ACORN_DATA", "ACORN_ADDR", "ACORN_PUBLIC_URL", "ACORN_DOMAIN"} {
 		t.Setenv(k, "")
@@ -47,8 +45,6 @@ func TestCommandsRememberTheAddress(t *testing.T) {
 	}
 }
 
-// Without its domain a server is reached at its port again, and not only from
-// its own machine.
 func TestDomainTakenAway(t *testing.T) {
 	for _, k := range []string{"ACORN_DATA", "ACORN_ADDR", "ACORN_PUBLIC_URL", "ACORN_DOMAIN"} {
 		t.Setenv(k, "")
@@ -69,8 +65,6 @@ func TestDomainTakenAway(t *testing.T) {
 	}
 }
 
-// With the usual address in its place a server would go on without its domain,
-// and then save that.
 func TestDamagedPlaceIsNotReplaced(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, placeFile)

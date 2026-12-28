@@ -20,9 +20,6 @@ import (
 	"acorn/internal/store"
 )
 
-// startAgain replaces this process with a new one of the same program. It
-// keeps its process id, so a service manager sees no stop, and nothing of
-// the old server can write into the restored data.
 func startAgain(log *slog.Logger) error {
 	log.Info("acorn: starting again")
 	exe := "/proc/self/exe" // also right when the program was replaced by an update
@@ -53,7 +50,7 @@ func cmdBackup(args []string) error {
 		return err
 	}
 	if *list {
-		if err := becomeOwner(c.data, false); err != nil {
+		if _, err := dropToOwnerOf(c.data, false); err != nil {
 			return err
 		}
 		return listBackups(c.data)
@@ -64,16 +61,16 @@ func cmdBackup(args []string) error {
 	}
 	var out *os.File
 	if *lockTo != "" && os.Geteuid() == 0 {
-		// The owner of the data may not write where root can.
 		if out, err = os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600); err != nil {
 			return err
 		}
 		defer out.Close()
 	}
-	if err := becomeOwner(c.data, false); err != nil {
+	owner, err := dropToOwnerOf(c.data, false)
+	if err != nil {
 		return err
 	}
-	p, err := makeBackup(context.Background(), c.data)
+	p, err := makeBackup(context.Background(), owner)
 	if err != nil {
 		return explain(err)
 	}
@@ -88,7 +85,6 @@ func cmdBackup(args []string) error {
 	} else {
 		err = backup.LockTo(p, dst, password)
 	}
-	// Only the locked copy stays.
 	if err := errors.Join(err, os.Remove(p)); err != nil {
 		return explain(err)
 	}
@@ -96,9 +92,8 @@ func cmdBackup(args []string) error {
 	return nil
 }
 
-// makeBackup returns the path of a new backup. It works with a database of
-// any version: the installer makes one of the server that it replaces.
-func makeBackup(ctx context.Context, data string) (string, error) {
+func makeBackup(ctx context.Context, owner ownerProcess) (string, error) {
+	data := owner.data
 	if _, err := loadKey(data); err != nil {
 		return "", err
 	}
@@ -152,20 +147,18 @@ func cmdRestore(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	service := findService(c.data)
-	// The file is opened as the caller, who may read more than the server does.
+	service := findServiceAsCaller(c.data)
 	file, err := filepath.Abs(expandHome(fs.Arg(0)))
 	if err != nil {
 		return err
 	}
 	f, ferr := os.Open(file)
-	if err := becomeOwner(c.data, false); err != nil {
+	owner, err := dropToOwnerOf(c.data, false)
+	if err != nil {
 		return err
 	}
 	if ferr != nil {
-		// The name of a backup of this server. Its user can put a link there,
-		// so root must not be the one who follows it.
-		if f, err = os.Open(filepath.Join(c.data, backup.Folder, fs.Arg(0)+backup.FileExt)); err != nil {
+		if f, err = openOwnBackup(owner, fs.Arg(0)); err != nil {
 			if !os.IsNotExist(ferr) {
 				return ferr
 			}
@@ -177,7 +170,7 @@ func cmdRestore(args []string) error {
 		return err
 	}
 	ctx := context.Background()
-	file, clean, err := unlocked(c.data, f, password)
+	file, clean, err := unlocked(owner, f, password)
 	if err != nil {
 		return err
 	}
@@ -214,8 +207,10 @@ func cmdRestore(args []string) error {
 	return nil
 }
 
-// applyRestore puts the prepared backup in place, or leaves that to the
-// server when one runs: it does so when it starts.
+func openOwnBackup(owner ownerProcess, id string) (*os.File, error) {
+	return os.Open(filepath.Join(owner.data, backup.Folder, id+backup.FileExt))
+}
+
 func applyRestore(ctx context.Context, data string) (waits bool, err error) {
 	lock, err := lockData(data)
 	if errors.Is(err, errServerRuns) {
@@ -225,7 +220,7 @@ func applyRestore(ctx context.Context, data string) (waits bool, err error) {
 		return false, err
 	}
 	defer lock.Close()
-	if err := app.ApplyRestore(ctx, data, quietLog()); err != nil {
+	if err := app.ApplyRestoreBeforeOpenLocked(ctx, data, quietLog()); err != nil {
 		return false, err
 	}
 	switch o := backup.LastRestore(data); {
@@ -237,10 +232,7 @@ func applyRestore(ctx context.Context, data string) (waits bool, err error) {
 	return false, nil
 }
 
-// unlocked returns the path of a backup that this process can open as often
-// as it needs. A locked one, or one that only the caller could open, becomes
-// a private copy, which clean removes.
-func unlocked(dataDir string, f *os.File, password string) (file string, clean func(), err error) {
+func unlocked(owner ownerProcess, f *os.File, password string) (file string, clean func(), err error) {
 	locked := backup.IsLocked(f)
 	if !locked {
 		if again, err := os.Open(f.Name()); err == nil {
@@ -252,7 +244,7 @@ func unlocked(dataDir string, f *os.File, password string) (file string, clean f
 			return "", nil, err
 		}
 	}
-	dir, err := os.MkdirTemp(dataDir, ".unlock-") // 0700
+	dir, err := os.MkdirTemp(owner.data, ".unlock-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -289,8 +281,6 @@ func copyTo(file string, from io.Reader) error {
 	return errors.Join(err, w.Close())
 }
 
-// passwordFrom reads a password from a file that only its owner can read
-// ("" for no file).
 func passwordFrom(file string) (string, error) {
 	if file == "" {
 		return "", nil

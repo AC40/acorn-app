@@ -33,8 +33,6 @@ extension ToolKind {
     }
 }
 
-/// A run of tool calls as one card with compact, expandable rows. With the
-/// "One line" setting it is a single quiet line until the user opens it.
 struct WorkGroupView: View {
     var items: [Item]
     var bot: Bot
@@ -51,7 +49,6 @@ struct WorkGroupView: View {
     var body: some View {
         let isCollapsed = hasHeader && (collapsed ?? defaultCollapsed)
         if asLine && isCollapsed {
-            // No card: the line weighs as little as the summary under an answer.
             Button { Motion.toggle(opening: true) { collapsed = false } } label: {
                 HStack(spacing: 6) {
                     if isRunning { ProgressView().controlSize(.mini) } else {
@@ -70,7 +67,6 @@ struct WorkGroupView: View {
             .transition(.opacity.animation(Motion.fade))
         } else {
             card(isCollapsed: isCollapsed)
-                // From the one-line summary, the card is uncovered in place.
                 .transition(asLine ? .reveal : .identity)
         }
     }
@@ -94,7 +90,6 @@ struct WorkGroupView: View {
                 .buttonStyle(.plain)
             }
             if !isCollapsed {
-                // One block, uncovered in place as the card grows.
                 VStack(alignment: .leading, spacing: 0) {
                     if hasHeader { RowDivider(inset: 0) }
                     ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
@@ -245,7 +240,6 @@ struct ToolCallDetail: View {
     }
 }
 
-/// A unified diff of one file.
 struct DiffView: View {
     var diff: FileDiff
     private static let shown = 400
@@ -295,8 +289,6 @@ struct DiffView: View {
         .background(ground)
     }
 }
-
-// MARK: - Plan
 
 struct PlanCard: View {
     var plan: PlanData

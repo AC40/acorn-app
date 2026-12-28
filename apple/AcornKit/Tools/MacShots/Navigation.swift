@@ -2,7 +2,6 @@ import AcornKit
 import AcornUI
 import AppKit
 
-/// Where the app is: chats, pages, sheets.
 @MainActor extension Command {
     private enum Page: String, CaseIterable {
         case inbox, routines, tasks, files, pages, skills, usage, meetings
@@ -30,7 +29,6 @@ import AppKit
         return group
     }
 
-    /// `{"<name>":"<title>"}`; "" closes it.
     private static func opens(_ name: String, options: [String] = [], _ help: String, close: @escaping Step, open: @escaping @MainActor (String, Fields) throws -> Step) -> Command {
         Command(name, options: options, help + "; \"\" closes it") { f in
             let title = try f.text()

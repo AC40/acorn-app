@@ -7,8 +7,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Anybody can write a mail, and Acorn writes the text behind a button: neither
-// is what the user said.
 func TestOnlyTheWordsOfTheUserAreTheirs(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

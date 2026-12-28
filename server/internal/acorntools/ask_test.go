@@ -22,7 +22,6 @@ func TestCardShowsBeforeAndAfter(t *testing.T) {
 	}
 	yes := approvals.Answer{Decision: domain.DecisionAllowOnce}
 
-	// A bot. The reason is shown, and is not part of the input.
 	during(t, a, ctx, me, "bot_update", map[string]any{"bot": "@" + other.Handle, "role": "Baker", "name": "Helper", "reason": "You asked for bread"}, func(r domain.ApprovalRequest) {
 		if c := change(r, "Role"); c.Before != "Cook" || c.After != "Baker" || len(r.Changes) != 1 {
 			t.Errorf("changes %+v", r.Changes)
@@ -36,7 +35,6 @@ func TestCardShowsBeforeAndAfter(t *testing.T) {
 		t.Fatalf("role %q", b.Role)
 	}
 
-	// A new bot: the card shows the rights it really gets, not the ones asked for.
 	during(t, a, ctx, me, "bot_create", map[string]any{"name": "Kid", "role": "Helps", "instructions": "Help.", "approvalPreset": "autonomous",
 		"permissions": map[string]any{"useComputer": true, "shell": true}}, func(r domain.ApprovalRequest) {
 		if may := change(r, "It may").After; may != "run commands" || !strings.HasPrefix(change(r, "It asks you").After, "Before everything") {
@@ -45,7 +43,6 @@ func TestCardShowsBeforeAndAfter(t *testing.T) {
 		decide(t, a, ctx, r.ID, approvals.Answer{Decision: domain.DecisionDeny})
 	})
 
-	// A routine.
 	during(t, a, ctx, me, "routine_create", map[string]any{"name": "News", "prompt": "Read the news", "schedule": map[string]any{"type": "cron", "cron": "0 8 * * *"}}, func(r domain.ApprovalRequest) {
 		if c := change(r, "Starts"); c.Before != "" || !strings.Contains(c.After, "8") || change(r, "Prompt").After != "Read the news" {
 			t.Errorf("new routine %+v", r.Changes)
@@ -79,7 +76,6 @@ func TestCardShowsBeforeAndAfter(t *testing.T) {
 		t.Fatal("a denied change was made")
 	}
 
-	// A page: new, then changed.
 	during(t, a, ctx, me, "page_write", map[string]any{"name": "plan", "title": "Plan", "content": "# Plan\n\nOne"}, func(r domain.ApprovalRequest) {
 		if c := change(r, "Content"); c.Before != "" || c.After != "# Plan\n\nOne" {
 			t.Errorf("page %+v", c)
@@ -144,7 +140,6 @@ func TestAskUserManyQuestionsAndFiles(t *testing.T) {
 	if !pic {
 		t.Fatal("the picture did not reach the model")
 	}
-	// One plain question keeps the old form, so old apps can answer it.
 	res = during(t, a, ctx, b, "ask_user", map[string]any{"question": "Color?", "options": []string{"Red", "Blue"}}, func(r domain.ApprovalRequest) {
 		if len(r.Questions) != 0 || len(r.Options) != 2 || r.Title != "Color?" {
 			t.Errorf("%+v", r)
@@ -180,7 +175,6 @@ func TestSecretRequestTool(t *testing.T) {
 	if !strings.Contains(text(res), "GH_TOKEN") || strings.Contains(text(res), "hunter2") {
 		t.Fatalf("%q", text(res))
 	}
-	// It is there now: no second card. Another bot's secret is not asked for.
 	if r := call(t, ctx, find(ts, "secret_request"), b.ID, map[string]any{"name": "GH_TOKEN", "reason": "x"}); !strings.Contains(text(r), "already there") {
 		t.Fatalf("%q", text(r))
 	}

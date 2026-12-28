@@ -10,8 +10,6 @@ import (
 	"acorn/internal/store"
 )
 
-// search answers GET /api/search: message search across bots, or in one
-// bot's thread.
 func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f := store.SearchFilter{Newest: q.Get("order") == "newest"}

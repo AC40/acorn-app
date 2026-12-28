@@ -14,8 +14,6 @@ import (
 	"acorn/internal/vault"
 )
 
-// prepared is a data folder with a backup of itself that waits to go in. The
-// server is stopped, as it is when a restore goes in.
 func prepared(t *testing.T, e *env) {
 	t.Helper()
 	ctx := context.Background()
@@ -81,14 +79,12 @@ func TestRestoreKeepsWhatTheSafetyCopyCannotHold(t *testing.T) {
 	}
 }
 
-// The key of a server can come from its settings. A backup made there has no
-// key in it, and goes in only where the same key is.
 func TestRestoreChecksTheKeyWhenItGoesIn(t *testing.T) {
 	own, err := vault.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := setup(t) // has a key file
+	e := setup(t)
 	t.Setenv(vault.EnvMasterKey, base64.StdEncoding.EncodeToString(own))
 	prepared(t, e)
 	if err := os.Unsetenv(vault.EnvMasterKey); err != nil {
@@ -108,8 +104,6 @@ func TestRestoreChecksTheKeyWhenItGoesIn(t *testing.T) {
 	st.Close()
 }
 
-// The sign-in for the copies in another place belongs to the server and stays,
-// also when the backup brings another key.
 func TestRestoreKeepsTheOffsiteSignIn(t *testing.T) {
 	ctx := context.Background()
 	other := setup(t)

@@ -12,8 +12,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Tools returns the tool provider for the Acorn MCP server: bots that an
-// enabled email channel delivers to get email_reply and email_send.
 func (s *Service) Tools() tools.Provider { return emailTools{s} }
 
 type emailTools struct{ s *Service }
@@ -51,7 +49,6 @@ func (t emailTools) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, e
 	}, nil
 }
 
-// emailChannelOf returns the first enabled email channel of a bot.
 func (s *Service) emailChannelOf(botID string) (record, bool) {
 	if !s.featureOn() {
 		return record{}, false
@@ -64,8 +61,6 @@ func (s *Service) emailChannelOf(botID string) (record, bool) {
 	return record{}, false
 }
 
-// addressList is a list of addresses in the arguments of a tool. Bots often
-// write a single address as a string.
 type addressList []string
 
 func (l *addressList) UnmarshalJSON(b []byte) error {
@@ -77,16 +72,12 @@ func (l *addressList) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, (*[]string)(l))
 }
 
-// allowedMail is a mail that may go out, as the user left it on the card.
 type allowedMail struct {
 	mail    approvals.Email
-	changed string // tells the bot what the user changed
-	asked   bool   // a person said yes, not a rule
+	changed string
+	asked   bool
 }
 
-// approve asks the user (an approval card) unless a rule for exactly these
-// recipients allows it. Email never goes out on a preset alone. notes are what
-// the card warns of. why says why nothing goes out.
 func (s *Service) approve(ctx context.Context, call tools.Call, title, reason string, m approvals.Email, notes []domain.ApprovalWarning) (a allowedMail, why string) {
 	turn := call.TurnID
 	if turn == "" {
@@ -209,8 +200,6 @@ func (t emailTools) send(ctx context.Context, call tools.Call, a struct {
 
 const changedMeanwhile = "The email channel was changed or removed meanwhile, so the email was not sent."
 
-// sendMail asks the user, sends through Zoho the mail that they allowed and
-// tells the bot how it went.
 func (s *Service) sendMail(ctx context.Context, call tools.Call, channelID, title, reason string, m approvals.Email,
 	send func(c *zohoClient, account string, out zohoOutgoing) error) (tools.Result, error) {
 	cannot := func(err error) (tools.Result, error) {
@@ -219,7 +208,7 @@ func (s *Service) sendMail(ctx context.Context, call tools.Call, channelID, titl
 		}
 		return tools.Error("The email channel cannot send: " + err.Error()), nil
 	}
-	r, _, err := s.openMailbox(ctx, channelID) // the card names the sender
+	r, _, err := s.openMailbox(ctx, channelID)
 	if err != nil {
 		return cannot(err)
 	}
@@ -228,7 +217,6 @@ func (s *Service) sendMail(ctx context.Context, call tools.Call, channelID, titl
 	if why != "" {
 		return tools.Text(why), nil
 	}
-	// The user may have taken an hour, and changed the channel meanwhile.
 	r, c, err := s.openMailbox(ctx, channelID)
 	if err != nil {
 		return cannot(err)

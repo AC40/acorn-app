@@ -33,7 +33,6 @@ func waitWorker(ctx context.Context, url string, limit time.Duration) bool {
 	}
 }
 
-// WaitWorker waits until calls can be taken.
 func (s *Supervisor) WaitWorker(ctx context.Context) bool {
 	return waitWorker(ctx, "http://127.0.0.1:"+strconv.Itoa(s.lkPorts.http+3)+"/", 15*time.Second)
 }

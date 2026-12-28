@@ -15,40 +15,25 @@ import (
 	"acorn/internal/store"
 )
 
-// Spending limits: what the bots may cost in a month, each and together. Off
-// until the user sets one. They count what Acorn knows (Totals.CostUSD): what
-// a provider says, else an estimate. Use on a subscription costs nothing here.
-
 const (
-	spendingKey = "spending_limits"
-	// warnedPrefix + bot id ("" = the limit for all): the month and the limit
-	// that the user was told about.
+	spendingKey  = "spending_limits"
 	warnedPrefix = "spending_warned:"
-	// warnAt is the part of a limit from which Acorn tells the user.
-	warnAt = 0.8
+	warnAt       = 0.8
 )
 
-// spendingSettings are kept in the store.
 type spendingSettings struct {
-	All  *float64           `json:"all,omitempty"`
-	Bots map[string]float64 `json:"bots,omitempty"`
-	// Fallback names the month in which a bot at its limit goes on with its
-	// fallback brain, when that is a subscription.
-	Fallback map[string]string `json:"fallback,omitempty"`
+	All      *float64           `json:"all,omitempty"`
+	Bots     map[string]float64 `json:"bots,omitempty"`
+	Fallback map[string]string  `json:"fallback,omitempty"`
 }
 
-// BotSpending is what one bot spent this month.
 type BotSpending struct {
-	BotID    string   `json:"botId"`
-	LimitUSD *float64 `json:"limitUsd"`
-	SpentUSD float64  `json:"spentUsd"`
-	// UsesFallback: at the limit the bot goes on with its fallback brain,
-	// until the month ends.
-	UsesFallback bool `json:"usesFallback"`
+	BotID        string   `json:"botId"`
+	LimitUSD     *float64 `json:"limitUsd"`
+	SpentUSD     float64  `json:"spentUsd"`
+	UsesFallback bool     `json:"usesFallback"`
 }
 
-// Spending is the answer of GET /api/usage/spending. Bots has those with a
-// limit or a cost.
 type Spending struct {
 	LimitUSD *float64      `json:"limitUsd"`
 	SpentUSD float64       `json:"spentUsd"`
@@ -56,21 +41,18 @@ type Spending struct {
 	Bots     []BotSpending `json:"bots"`
 }
 
-// SpendingPatch changes the limit for all bots, or of one (BotID).
 type SpendingPatch struct {
 	BotID       string                    `json:"botId"`
 	LimitUSD    domain.Optional[*float64] `json:"limitUsd"`
-	UseFallback *bool                     `json:"useFallback"` // for the rest of this month
+	UseFallback *bool                     `json:"useFallback"`
 }
 
-// OverLimit is the error of a turn that a spending limit stops.
 type OverLimit struct {
 	LimitUSD, SpentUSD float64
-	// ForAll: it is the limit for all bots together.
-	ForAll   bool
-	ResetsAt time.Time
+	ForAll             bool
+	ResetsAt           time.Time
 
-	day string // ResetsAt in words
+	day string
 }
 
 var (
@@ -80,10 +62,8 @@ var (
 
 func (e *OverLimit) Error() string { return e.UserMessage() }
 
-// Cause implements runtime.CauseError.
 func (e *OverLimit) Cause() (string, time.Time) { return domain.CauseSpending, e.ResetsAt }
 
-// UserCode, UserMessage and UserHint implement runtime.UserError.
 func (e *OverLimit) UserCode() string { return "spending_limit" }
 func (e *OverLimit) UserMessage() string {
 	if e.ForAll {
@@ -107,8 +87,6 @@ func dollars(v float64) string {
 	return "$" + s
 }
 
-// These stop paid turns while there are limits that cannot be checked: the user
-// counts on them.
 var (
 	errNoLimits = &runtime.Problem{Code: "internal", Status: 500,
 		Message: "Acorn cannot read your spending limits, so nothing that costs money goes on.", Hint: "Set the limits again on the Usage page."}
@@ -128,15 +106,11 @@ func (s *Service) spendingSettings(ctx context.Context) (spendingSettings, error
 	return x, nil
 }
 
-// month returns the current month in the user's time zone.
 func (s *Service) month(ctx context.Context) (from, to time.Time, name string) {
 	from, _, _ = bounds(RangeMonth, s.now(), s.tz(ctx))
 	return from, from.AddDate(0, 1, 0), from.Format("2006-01")
 }
 
-// Spending tells the limits and what was spent this month. Limits that nobody
-// can read are left out: an error would close the page where the user sets them
-// again, as errNoLimits says.
 func (s *Service) Spending(ctx context.Context) (Spending, error) {
 	set, err := s.spendingSettings(ctx)
 	if errors.Is(err, errNoLimits) {
@@ -159,7 +133,6 @@ func (s *Service) Spending(ctx context.Context) (Spending, error) {
 		}
 	}
 	for id, limit := range set.Bots {
-		// The limit of a deleted bot waits for its return.
 		if _, err := s.st.Bot(ctx, id); errors.Is(err, store.ErrNotFound) {
 			if usd, ok := spent[id]; ok {
 				out.Bots = append(out.Bots, BotSpending{BotID: id, SpentUSD: usd})
@@ -180,10 +153,9 @@ func (s *Service) Spending(ctx context.Context) (Spending, error) {
 	return out, nil
 }
 
-// SetSpending changes a limit.
 func (s *Service) SetSpending(ctx context.Context, p SpendingPatch) error {
-	s.spending.Lock()
-	defer s.spending.Unlock()
+	s.spendingEditMu.Lock()
+	defer s.spendingEditMu.Unlock()
 	set, err := s.spendingSettings(ctx)
 	if errors.Is(err, errNoLimits) && p.LimitUSD.Set {
 		s.log.Warn("usage: new spending limits take the place of those that cannot be read", "err", err)
@@ -222,17 +194,12 @@ func (s *Service) SetSpending(ctx context.Context, p SpendingPatch) error {
 	return s.st.SetSetting(ctx, spendingKey, string(domain.MustJSON(set)))
 }
 
-// MaySpend returns an *OverLimit when a paid turn of a bot has to stop, and
-// another error when there are limits that it cannot check. pending is what
-// the running turn cost so far, which is not recorded yet.
 func (s *Service) MaySpend(ctx context.Context, botID string, pending float64) error {
 	set, err := s.spendingSettings(ctx)
 	if errors.Is(err, errNoLimits) {
 		return err
 	}
 	if err != nil {
-		// Whether there is a limit is not known. Most users have none, and a
-		// moment without the store must not stop their bots.
 		s.log.Warn("usage: cannot read the spending limits", "err", err)
 		return nil
 	}
@@ -261,8 +228,6 @@ func (s *Service) MaySpend(ctx context.Context, botID string, pending float64) e
 	return nil
 }
 
-// UsesFallback says whether the user lets a bot at its limit go on with its
-// fallback brain this month.
 func (s *Service) UsesFallback(ctx context.Context, botID string) bool {
 	set, err := s.spendingSettings(ctx)
 	if err != nil {
@@ -273,8 +238,6 @@ func (s *Service) UsesFallback(ctx context.Context, botID string) bool {
 	return set.Fallback[botID] == month
 }
 
-// Counted says whether the limits know what a brain costs. A model on a
-// server of the user has no price, and a limit does not stop it.
 func (s *Service) Counted(b runtime.Brain) bool {
 	if b.Kind != runtime.BrainAPI {
 		return false
@@ -287,10 +250,9 @@ func (s *Service) Counted(b runtime.Brain) bool {
 	return ok
 }
 
-// warnSpending tells the user once a month that a limit is near.
 func (s *Service) warnSpending(ctx context.Context, botID, botName string) {
-	s.spending.Lock()
-	defer s.spending.Unlock()
+	s.spendingEditMu.Lock()
+	defer s.spendingEditMu.Unlock()
 	set, err := s.spendingSettings(ctx)
 	if err == nil && set.All == nil && len(set.Bots) == 0 {
 		return
@@ -322,7 +284,7 @@ func (s *Service) warnSpending(ctx context.Context, botID, botName string) {
 			then = "Turns on an API key stop until " + to.Format("January 2") + ", or until you raise the limit."
 		}
 		err := s.notify(ctx, id, title, fmt.Sprintf("%s of %s this month. %s", dollars(spent), dollars(limit), then))
-		if err == nil { // else the next turn tries again
+		if err == nil {
 			err = s.st.SetSetting(ctx, warnedPrefix+id, mark)
 		}
 		if err != nil {

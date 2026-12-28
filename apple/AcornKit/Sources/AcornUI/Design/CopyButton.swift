@@ -1,19 +1,15 @@
 import SwiftUI
 
-/// Copies a text and shows a tick for a moment.
 struct CopyButton: View {
-    /// Nil: there is nothing to copy, and the caller shows why.
     private var text: () async -> String?
     private var title: String?
     @State private var copied = false
 
-    /// `title`: words next to the picture; the caller gives the button its look then.
     init(text: String, title: String? = nil) {
         self.text = { text }
         self.title = title
     }
 
-    /// Asks for the text only when somebody wants it.
     init(text: @escaping () async -> String?) { self.text = text }
 
     var body: some View {

@@ -4,7 +4,6 @@ import "context"
 
 type joined []Provider
 
-// Join returns a provider with the tools of all given providers.
 func Join(ps ...Provider) Provider { return joined(ps) }
 
 func (j joined) ToolsFor(ctx context.Context, botID string) ([]Tool, error) {

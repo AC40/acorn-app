@@ -11,21 +11,17 @@ import (
 	"acorn/internal/httpx"
 )
 
-// SlackInfo is the Slack part of a channel's public view.
 type SlackInfo struct {
 	Team           string          `json:"team"`
 	BotName        string          `json:"botName"`
 	BotTokenSecret string          `json:"botTokenSecret"`
 	AppTokenSecret string          `json:"appTokenSecret"`
 	User           *LinkedChatInfo `json:"user"`
-	// OpenURL opens the direct message with the app.
-	OpenURL *string `json:"openUrl"`
+	OpenURL        *string         `json:"openUrl"`
 	LinkInfo
 	ChatSwitches
 }
 
-// SlackInput sets up a Slack channel. Each token is pasted, or the name of a
-// vault secret that holds it.
 type SlackInput struct {
 	BotToken       *string `json:"botToken,omitempty"`
 	BotTokenSecret *string `json:"botTokenSecret,omitempty"`
@@ -48,7 +44,6 @@ func (t *slackConfig) show(c *Channel) {
 
 func (t *slackConfig) title() string { return cmp.Or(t.Team, "Slack") }
 
-// check tries new tokens with Slack.
 func (t *slackConfig) check(ctx context.Context, s *Service, id string, all Input) (setup, error) {
 	in := all.Slack
 	if in == nil {
@@ -62,7 +57,6 @@ func (t *slackConfig) check(ctx context.Context, s *Service, id string, all Inpu
 	if err := s.pick(ctx, app, in.AppToken, in.AppTokenSecret); err != nil {
 		return setup{}, err
 	}
-	// The two are easy to mix up.
 	if bot.value != "" && !strings.HasPrefix(bot.value, "xoxb-") {
 		return setup{}, httpx.Invalid("The Bot User OAuth Token starts with xoxb-.", "Your app at api.slack.com/apps › OAuth & Permissions.")
 	}
@@ -103,15 +97,11 @@ func (t *slackConfig) check(ctx context.Context, s *Service, id string, all Inpu
 	}}, nil
 }
 
-// SlackManifest is what makes the Slack app: the text to paste, and a link
-// that opens Slack with it filled in.
 type SlackManifest struct {
 	Manifest  string `json:"manifest"`
 	CreateURL string `json:"createUrl"`
 }
 
-// slackManifest describes an app for a bot (docs.slack.dev/reference/app-manifest).
-// It can read and answer its own direct messages and nothing else.
 func slackManifest(bot string) SlackManifest {
 	m := map[string]any{
 		"display_information": map[string]any{"name": domain.Truncate(bot, 34), "description": "Talk to " + domain.Truncate(bot, 80) + " in Acorn."},

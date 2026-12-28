@@ -1,14 +1,11 @@
 import AcornBlob
 import SwiftUI
 
-/// A few choices side by side. It is the system's segmented control; that one
-/// has one text size on the Mac, so with larger text Acorn draws its own.
 struct SegmentedChoice<Value: Hashable>: View {
     var title: String
     @Binding var selection: Value
     var options: [Value]
     var name: (Value) -> String
-    /// In a form: the title stands before it.
     var showsTitle: Bool
     @Environment(\.isEnabled) private var isEnabled
 
@@ -70,8 +67,6 @@ struct SegmentedChoice<Value: Hashable>: View {
     }
 }
 
-/// A setting with a few choices side by side. On the phone the choices stand
-/// under the words: beside them there is no room.
 struct ChoiceRow<Value: Hashable>: View {
     var title: String
     var subtitle: String?

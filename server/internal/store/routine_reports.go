@@ -6,9 +6,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// routineOptionsMigration adds the optional settings of routines (one JSON
-// value), what the server counts for them, how many runs a run stands for,
-// and the reports a routine remembers.
 const routineOptionsMigration = `
 ALTER TABLE routines ADD COLUMN options TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE routines ADD COLUMN progress TEXT NOT NULL DEFAULT '{}';
@@ -23,10 +20,8 @@ CREATE TABLE routine_reports (
 CREATE INDEX routine_reports_routine ON routine_reports(routine_id, created_at);
 `
 
-// KeepReports is how many reports of a routine are kept.
 const KeepReports = 30
 
-// AddRoutineReport stores a report and drops the oldest beyond KeepReports.
 func (s *Store) AddRoutineReport(ctx context.Context, r domain.RoutineReport) error {
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO routine_reports (id, routine_id, run_id, text, created_at) VALUES (?, ?, ?, ?, ?)`,
 		r.ID, r.RoutineID, r.RunID, r.Text, ms(r.CreatedAt)); err != nil {
@@ -37,7 +32,6 @@ func (s *Store) AddRoutineReport(ctx context.Context, r domain.RoutineReport) er
 	return err
 }
 
-// RoutineReports lists the newest reports of a routine, newest first.
 func (s *Store) RoutineReports(ctx context.Context, routineID string, limit int) ([]domain.RoutineReport, error) {
 	if limit <= 0 {
 		limit = KeepReports
@@ -49,7 +43,6 @@ func (s *Store) RoutineReports(ctx context.Context, routineID string, limit int)
 		WHERE routine_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`, routineID, limit)
 }
 
-// RoutineReportCounts says how many reports each routine has.
 func (s *Store) RoutineReportCounts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
 	return out, each(ctx, s.db, func(row scanner) error {
@@ -61,7 +54,6 @@ func (s *Store) RoutineReportCounts(ctx context.Context) (map[string]int, error)
 	}, `SELECT routine_id, COUNT(*) FROM routine_reports GROUP BY routine_id`)
 }
 
-// ClearRoutineReports makes a routine forget what it reported.
 func (s *Store) ClearRoutineReports(ctx context.Context, routineID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM routine_reports WHERE routine_id = ?`, routineID)
 	return err

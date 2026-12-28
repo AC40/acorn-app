@@ -1,11 +1,9 @@
 import Foundation
 
-/// The readable text of a mail and the names of its attachments.
 struct MIMEMessage {
     private(set) var text = ""
     private(set) var attachments: [String] = []
 
-    /// Apple's file: a line with the length, the mail, then a property list.
     init(emlx: Data) {
         guard let line = emlx.firstIndex(of: 10), let count = Int(String(decoding: emlx[emlx.startIndex..<line], as: UTF8.self).trimmingCharacters(in: .whitespaces)) else {
             self.init(emlx)
@@ -27,10 +25,7 @@ struct MIMEMessage {
         if type.value.hasPrefix("multipart/"), let boundary = type["boundary"], depth < 12 {
             let parts = Self.parts(body, boundary: boundary)
             if type.value == "multipart/alternative" {
-                // The same text in several forms, best last. Plain text is the
-                // easiest to read, unless the sender left it empty.
                 let read = parts.map { (Header(split($0).headers["content-type"] ?? "text/plain").value, Self.read($0, depth: depth + 1, strip: parts.count == 1)) }
-                // Some senders put HTML tags into it: then the HTML form is better.
                 let best = read.first { $0.0 == "text/plain" && $0.1.text.contains { !$0.isWhitespace } && !HTMLText.hasTags($0.1.text) } ?? read.last { $0.1.text.contains { !$0.isWhitespace } }
                 return (best?.1.text ?? "", read.flatMap(\.1.attachments))
             }
@@ -46,8 +41,6 @@ struct MIMEMessage {
         if type.value == "text/html" { return (HTMLText.plain(string), []) }
         return (strip && HTMLText.hasTags(string) ? HTMLText.plain(string.replacingOccurrences(of: "\n", with: "<br>")) : string, [])
     }
-
-    // MARK: Parts
 
     private static func split(_ data: Data) -> (headers: [String: String], body: Data) {
         let crlf = data.range(of: Data("\r\n\r\n".utf8)), lf = data.range(of: Data("\n\n".utf8))
@@ -68,7 +61,6 @@ struct MIMEMessage {
         var out: [Data] = [], start: Data.Index?, at = body.startIndex
         while let r = body.range(of: mark, in: at..<body.endIndex) {
             at = r.upperBound
-            // A boundary stands at the start of a line.
             guard r.lowerBound == body.startIndex || body[r.lowerBound - 1] == 10 else { continue }
             if let s = start, s <= r.lowerBound { out.append(body[s..<r.lowerBound]) }
             let line = body[r.upperBound...].firstIndex(of: 10) ?? body.endIndex
@@ -76,7 +68,7 @@ struct MIMEMessage {
             start = min(line + 1, body.endIndex)
             at = start ?? body.endIndex
         }
-        if let s = start, s < body.endIndex { out.append(body[s...]) } // cut off
+        if let s = start, s < body.endIndex { out.append(body[s...]) }
         return out
     }
 
@@ -100,7 +92,7 @@ struct MIMEMessage {
             }
         }
         while i < b.count {
-            if b[i] == 61 { // =
+            if b[i] == 61 {
                 if i + 2 < b.count, let h = hex(b[i + 1]), let l = hex(b[i + 2]) { out.append(h << 4 | l); i += 3; continue }
                 if i + 1 < b.count, b[i + 1] == 10 { i += 2; continue }
                 if i + 2 < b.count, b[i + 1] == 13, b[i + 2] == 10 { i += 3; continue }
@@ -123,7 +115,6 @@ struct MIMEMessage {
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) ?? String(decoding: data, as: UTF8.self)
     }
 
-    /// "=?utf-8?B?…?=" in a header.
     static func decodeWords(_ s: String) -> String {
         s.replacing(#/\?=\s+=\?/#, with: "?==?").replacing(#/=\?([^?\s]+)\?([bBqQ])\?([^?]*)\?=/#) { m in
             let raw = Data(m.3.utf8)
@@ -132,7 +123,6 @@ struct MIMEMessage {
         }
     }
 
-    /// `text/plain; charset="utf-8"; name*=utf-8''a%20b.txt`
     private struct Header {
         var value: String
         private var values: [String: String] = [:]
@@ -153,7 +143,6 @@ struct MIMEMessage {
                     if let r = v.range(of: "''") { v = String(v[r.upperBound...]) }
                     v = v.removingPercentEncoding ?? v
                 }
-                // A long name in pieces: filename*0=…; filename*1=…
                 if let star = key.lastIndex(of: "*"), let n = Int(key[key.index(after: star)...]) { pieces[String(key[..<star]), default: []].append((n, v)) } else { values[key] = v }
             }
             for (k, list) in pieces { values[k] = list.sorted { $0.0 < $1.0 }.map(\.1).joined() }
@@ -163,8 +152,6 @@ struct MIMEMessage {
     }
 }
 
-/// HTML to plain text: paragraphs, lists and links, nothing else. It loads
-/// nothing and runs nothing.
 enum HTMLText {
     private static let breaks: Set<String> = ["p", "div", "br", "tr", "table", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "blockquote", "hr", "section", "article", "header", "footer", "pre"]
     private static let hidden: Set<String> = ["style", "script", "head", "title", "noscript"]
@@ -185,7 +172,6 @@ enum HTMLText {
             guard s.count >= t.count, from <= s.count - t.count else { return nil }
             return (from...(s.count - t.count)).first { p in t.indices.allSatisfy { s[p + $0].properties.lowercaseMapping == t[$0].properties.lowercaseMapping } }
         }
-        /// Any other "<" is text that the sender did not escape.
         func startsTag(_ next: Unicode.Scalar) -> Bool { next.isASCII && next.properties.isAlphabetic || "/!?".unicodeScalars.contains(next) }
         while i < s.count {
             let c = s[i]
@@ -202,7 +188,6 @@ enum HTMLText {
                 if name == "td" || name == "th", closing { space = true }
                 if name == "a" {
                     if closing, let l = link {
-                        // Show where a link goes, unless its text says so already.
                         let shown = String(out.unicodeScalars.suffix(max(length - l.from, 0))).trimmingCharacters(in: .whitespacesAndNewlines)
                         if !shown.isEmpty, l.url.count < 200, !l.url.contains(shown), !shown.contains(l.url) { add(" (\(l.url))") }
                         link = nil
@@ -224,7 +209,6 @@ enum HTMLText {
             }
             i += 1
             if text.unicodeScalars.allSatisfy({ $0.properties.isWhitespace }), !text.isEmpty { space = true; continue }
-            // Newsletters fill their preview with characters nobody sees.
             if text.unicodeScalars.allSatisfy({ $0.properties.isDefaultIgnorableCodePoint || $0 == "\u{034F}" }) { continue }
             if space, let last = out.unicodeScalars.last, last != "\n" { add(" ") }
             space = false

@@ -3,7 +3,6 @@ line, and whether the bot (Pac, also called Acorn) must answer."""
 
 YES, NO = True, False
 C = [
-    # spoken to it
     ([], "Pac, what do you think?", YES),
     (["user: We could go to Lisbon in March or wait until May.", "user: March is cheaper but it might rain."], "So Pac, what would you do?", YES),
     (["user: No I think the blue one looks better."], "What do you say, Pac?", YES),
@@ -32,7 +31,6 @@ C = [
     ([], "Pac, what did I tell you yesterday about the budget?", YES),
     ([], "No no no, Pac, that's wrong, I said Thursday.", YES),
     ([], "Um, Pac... could you, um, look at the third one again?", YES),
-    # the name is said, but not to it
     ([], "I told Pac yesterday to check that.", NO),
     ([], "Pac said the build is broken.", NO),
     ([], "You should just ask Pac, honestly.", NO),
@@ -63,14 +61,12 @@ C = [
     ([], "Then I went Pac, stop, and it actually stopped.", NO),
     ([], "Do you think Pac can hear us right now?", NO),
     ([], "Mom, this is Pac. Pac, this is, well, it's not really listening.", NO),
-    # no name at all
     ([], "What do you think?", NO),
     ([], "Can you check the weather for tomorrow?", NO),
     ([], "Yeah, I'll be there at eight.", NO),
     ([], "Kannst du mir mal das Salz geben?", NO),
 ]
 
-# Held out: written after the statement was tuned. (name of the bot, before, line, answer)
 H = [
     ("Pac", [], "Pack, mach mal das Licht aus.", YES),
     ("Pac", [], "Pack it up, guys, we're done here.", NO),
@@ -87,7 +83,6 @@ H = [
     ("Pac", [], "Sorry, I was talking to Pac.", NO),
     ("Pac", [], "Pac, sorry, go on.", YES),
     ("Pac", [], "Pac kannst du mich hören", YES),
-    # Written "Park" by live recognition (names_bench.py).
     ("Pac", ["user: Ich wollte vielleicht wandern gehen, wenn es nicht zu kalt ist."], "Park. Was ziehe ich da am besten an?", YES),
     ("Pac", [], "Park, was ziehe ich da am besten an?", YES),
     ("Pac", [], "Park, how long does that take?", YES),
@@ -112,8 +107,6 @@ H = [
     ("Mara", ["user: Mara, kommst du heute Abend?"], "Mara, wann muss ich morgen los?", YES),
 ]
 
-# The first words after a question of the bot, without its name: are they the
-# answer? These and G are asked in open_bench.py.
 F = [
     (["user: Pac, book a table for tonight.", "Pac: For how many?"], "Two.", YES),
     (["user: Pac, book a table for tonight.", "Pac: For how many?"], "Uh, let's say four, maybe five.", YES),
@@ -131,7 +124,6 @@ F = [
     (["user: Pac, remind me about the bins.", "Pac: Tonight or tomorrow morning?"], "And then she just left, can you believe it?", NO),
 ]
 
-# After a pause: does the last line go on with what was being said to the bot?
 G = [
     (["user: Pac, can you check"], "the train on Friday?", YES),
     (["user: Otis, ask me which colour"], "I like, and then tell me if it's a good one for a kitchen.", YES),

@@ -19,14 +19,12 @@ type writeOptions struct {
 	dataDir, version, serverName string
 	kind                         Kind
 	now                          time.Time
-	limit, left                  int64 // see guard
+	limit, left                  int64
 	noAudio                      bool
 	disk                         func(string) (Disk, error)
 	step                         func(string, float64)
 }
 
-// write makes a backup of a data folder. The server may be running or not.
-// It returns the files and folders that it could not read.
 func write(ctx context.Context, o writeOptions) (Backup, []string, error) {
 	dir := filepath.Join(o.dataDir, Folder)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -70,8 +68,6 @@ func write(ctx context.Context, o writeOptions) (Backup, []string, error) {
 
 func (o writeOptions) room() (Disk, error) { return o.disk(o.dataDir) }
 
-// gather collects what one archive is made of: the database is copied to snap,
-// the files are listed. unread are the folders that could not be read.
 func (o writeOptions) gather(ctx context.Context, snap string) (in writeInput, unread []string, err error) {
 	db := filepath.Join(o.dataDir, dbName)
 	fi, err := os.Stat(db)
@@ -81,7 +77,6 @@ func (o writeOptions) gather(ctx context.Context, snap string) (in writeInput, u
 	if d, err := o.room(); err == nil && d.Free < d.Reserve()+fi.Size()+guardEvery {
 		return in, nil, diskFull(d)
 	}
-	// The database first: every file it names exists already then.
 	o.step("Copying the database", 0)
 	if err := store.Snapshot(ctx, db, snap); err != nil {
 		return in, nil, err
@@ -126,8 +121,6 @@ func (o writeOptions) gather(ctx context.Context, snap string) (in writeInput, u
 	return in, unread, nil
 }
 
-// writeFile makes a new private file through a guard and gets it safely onto
-// the disk.
 func writeFile(name string, g *guard, fill func(io.Writer) error) error {
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -144,7 +137,6 @@ func writeFile(name string, g *guard, fill func(io.Writer) error) error {
 	return err
 }
 
-// place moves a finished file to its name; a taken name gets a number.
 func place(dir, part, id string) (string, error) {
 	for i := 1; ; i++ {
 		name := id
@@ -158,9 +150,6 @@ func place(dir, part, id string) (string, error) {
 	}
 }
 
-// sweepTemp removes what an interrupted backup left behind. What was
-// written to in the last hour may belong to "acorn backup", which runs
-// beside the server.
 func sweepTemp(dir string) {
 	des, _ := os.ReadDir(dir)
 	for _, de := range des {

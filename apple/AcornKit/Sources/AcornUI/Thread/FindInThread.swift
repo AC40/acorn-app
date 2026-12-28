@@ -1,24 +1,18 @@
 import SwiftUI
 
-/// The search in one open thread: the words, the matches and the one shown.
 @MainActor
 @Observable
 final class FindInThread {
     private(set) var isOpen = false
     var query = ""
-    /// Matches oldest first; `current` points into it.
     private(set) var hits: [SearchHit] = []
     private(set) var current: Int?
     private(set) var more = false
     private(set) var searching = false
     private(set) var error: String?
-    /// Counts up to put the keyboard in the find field.
     private(set) var keyboard = 0
-    /// Words to mark in the loaded messages.
     private(set) var marks: SearchQuery?
-    /// Where in its row the match is that the bar points at.
     @ObservationIgnored let hitPlace = HitPlace()
-    /// Goes to a match in the thread.
     @ObservationIgnored var show: (SearchHit) -> Void = { _ in }
 
     func open() {
@@ -38,7 +32,6 @@ final class FindInThread {
         return String(localized: "\(current + 1) of \(hits.count)\(more ? "+" : "")")
     }
 
-    /// Runs the search for `query` in a bot's or a group's thread (debounced by the caller).
     func search(api: APIClient, botId: String, groupId: String? = nil) async {
         let text = query
         let words = SearchQuery(text)
@@ -54,7 +47,7 @@ final class FindInThread {
         defer { searching = false }
         do {
             let page = try await api.search(text, botId: groupId == nil ? botId : nil, groupId: groupId, limit: 200, newest: true)
-            guard text == query else { return } // a newer search runs
+            guard text == query else { return }
             hits = page.hits.reversed()
             more = page.hasMore
             error = nil
@@ -68,9 +61,7 @@ final class FindInThread {
         }
     }
 
-    /// The next match further down (newer); after the last it goes round.
     func next() { step(1) }
-    /// The match further up (older).
     func previous() { step(-1) }
 
     private func step(_ delta: Int) {
@@ -80,25 +71,18 @@ final class FindInThread {
         show(hits[i])
     }
 
-    /// The match the bar points at (for ⌥⌘R while finding).
     var currentHit: SearchHit? { current.map { hits[$0] } }
 }
 
-// MARK: - Highlights
-
 extension EnvironmentValues {
-    /// Words of a search to mark in message text.
     @Entry var searchMarks: SearchQuery? = nil
-    /// The message holds the match the find bar points at.
     @Entry var searchMarkCurrent = false
 }
 
 enum SearchMarks {
     static let fill = AcornColor.amber.opacity(0.32)
-    /// The match the find bar points at stands out from the others.
     static let currentFill = AcornColor.amber.opacity(0.62)
 
-    /// Marks the ranges of `a` that match the query.
     static func apply(_ query: SearchQuery, to source: AttributedString, current: Bool = false) -> AttributedString {
         var a = source
         let plain = String(a.characters)
@@ -108,7 +92,6 @@ enum SearchMarks {
         return a
     }
 
-    /// A snippet from the server with its matched ranges marked.
     static func snippet(_ hit: SearchHit) -> AttributedString {
         let plain = hit.snippet
         var a = AttributedString(plain)
@@ -122,15 +105,12 @@ enum SearchMarks {
 }
 
 extension AttributedString {
-    /// The place of a range of `plain`, which is the text of this string.
     func range(_ r: Range<String.Index>, of plain: String) -> Range<Index> {
         let start = characters.index(startIndex, offsetBy: plain.distance(from: plain.startIndex, to: r.lowerBound))
         return start..<characters.index(start, offsetBy: plain.distance(from: r.lowerBound, to: r.upperBound))
     }
 }
 
-/// Where in its row the current match is. Each text of the message that has
-/// words of the search reports its best place; the best of them counts.
 @MainActor
 final class HitPlace {
     static let space = "threadRow"
@@ -150,8 +130,6 @@ final class HitPlace {
     }
 }
 
-/// Reports the place of the match in a text. `offset`: how far down in the
-/// text it is, for the text's size.
 struct MarksHit: ViewModifier {
     var score: Int?
     var offset: (CGSize) -> CGFloat
@@ -171,10 +149,6 @@ struct MarksHit: ViewModifier {
     }
 }
 
-// MARK: - Find bar
-
-/// "Find in thread": a field, the match count, up and down. It floats
-/// over the top of the thread and changes nothing in its layout.
 struct FindBar: View {
     var focus: ThreadFocus
     var botId: String
@@ -183,7 +157,6 @@ struct FindBar: View {
     @FocusState private var fieldFocused: Bool
     @State private var selection: TextSelection?
     #if os(iOS)
-    /// A finger needs more room than the symbol.
     private static let target: CGFloat = 36, gap: CGFloat = 0, inset: CGFloat = 2
     #else
     private static let target: CGFloat = 20, gap: CGFloat = 4, inset: CGFloat = 6
@@ -245,7 +218,6 @@ struct FindBar: View {
         .acornFloating(in: Capsule())
         .frame(maxWidth: 460)
         .task(id: find.query) {
-            // Debounced: a search per pause in typing, not per key.
             try? await Task.sleep(for: .milliseconds(find.query.isEmpty ? 0 : 220))
             guard !Task.isCancelled else { return }
             await find.search(api: store.api, botId: botId, groupId: kind.group?.id)

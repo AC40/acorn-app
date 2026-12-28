@@ -68,7 +68,6 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// saveRequestedSecret answers a secret_request.
 func (s *Server) saveRequestedSecret(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Value   string `json:"value"`

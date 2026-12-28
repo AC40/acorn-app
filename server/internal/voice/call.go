@@ -10,14 +10,12 @@ import (
 	"acorn/internal/httpx"
 )
 
-// Line is something said in a call.
 type Line struct {
-	Role        string `json:"role"` // user | assistant
+	Role        string `json:"role"`
 	Text        string `json:"text"`
 	Interrupted bool   `json:"interrupted"`
 }
 
-// Log writes a spoken line into the bot's thread.
 func (s *Service) Log(ctx context.Context, id string, l Line) error {
 	sess, err := s.session(id)
 	if err != nil {
@@ -38,9 +36,6 @@ func (s *Service) Log(ctx context.Context, id string, l Line) error {
 	return nil
 }
 
-// Task hands work to the bot's brain and calls emit for what it does until
-// the turn ends. The work goes on when ctx ends (the user hung up); the
-// answer is then in the thread.
 func (s *Service) Task(ctx context.Context, id, task string, emit func(TurnEvent) error) error {
 	sess, err := s.session(id)
 	if err != nil {
@@ -66,11 +61,6 @@ func (s *Service) Task(ctx context.Context, id, task string, emit func(TurnEvent
 	return t.follow(ctx, sub, emit)
 }
 
-// News tells a call what the bot's background tasks brought: a task that was
-// started in the call, or before it, can end while the user is on the line.
-// It emits "started" once, then a "result" with the bot's words for each
-// turn that read results, or an "error" when that turn failed. It runs until
-// ctx ends.
 func (s *Service) News(ctx context.Context, id string, emit func(TurnEvent) error) error {
 	sess, err := s.session(id)
 	if err != nil {
@@ -88,13 +78,10 @@ func (s *Service) News(ctx context.Context, id string, emit func(TurnEvent) erro
 	return followBus(ctx, sub, emit, func(ev events.Event) ([]TurnEvent, bool) { return n.handle(ev), false })
 }
 
-// news follows the turns of a thread that read task results.
 type news struct {
 	threadID string
-	// forUser says whether the results of a task go to the user, and not to
-	// a routine run, another bot or a Telegram chat.
-	forUser func(taskID string) bool
-	turns   map[string]*newsTurn // by turn id
+	forUser  func(taskID string) bool
+	turns    map[string]*newsTurn
 }
 
 type newsTurn struct {
@@ -129,7 +116,7 @@ func (n *news) handle(ev events.Event) []TurnEvent {
 			case EventDelta:
 				nt.reply.WriteString(out.Text)
 			case EventActivity:
-				nt.reply.Reset() // words before a tool are a note to itself
+				nt.reply.Reset()
 			case EventDone:
 				delete(n.turns, id)
 				if text := strings.TrimSpace(nt.reply.String()); text != "" {
@@ -146,7 +133,6 @@ func (n *news) handle(ev events.Event) []TurnEvent {
 	return nil
 }
 
-// StopTask stops a task of a call.
 func (s *Service) StopTask(id, turnID string) bool {
 	sess, err := s.session(id)
 	if err != nil {
@@ -155,7 +141,6 @@ func (s *Service) StopTask(id, turnID string) bool {
 	return s.d.Engine.CancelCallTask(sess.BotID, turnID)
 }
 
-// Recall looks something up in the bot's memories and thread.
 func (s *Service) Recall(ctx context.Context, id, query string) (string, error) {
 	sess, err := s.session(id)
 	if err != nil {
@@ -168,7 +153,6 @@ func (s *Service) Recall(ctx context.Context, id, query string) (string, error) 
 	return s.d.Engine.CallRecall(ctx, bot, query), nil
 }
 
-// Remember saves a lasting fact the user told in a call.
 func (s *Service) Remember(ctx context.Context, id, fact string) error {
 	sess, err := s.session(id)
 	if err != nil {

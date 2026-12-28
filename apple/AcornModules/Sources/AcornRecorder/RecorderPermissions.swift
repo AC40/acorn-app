@@ -3,15 +3,11 @@ import Foundation
 
 public enum RecorderPermission: String, Codable, Sendable {
     case granted, denied
-    /// Nobody has asked the user yet.
     case undetermined
-    /// The system does not say.
     case unknown
 }
 
-/// The permissions that recording needs.
 public enum RecorderPermissions {
-    /// Without asking.
     public static var microphoneNow: RecorderPermission {
         switch AVAudioApplication.shared.recordPermission {
         case .granted: .granted
@@ -20,7 +16,6 @@ public enum RecorderPermissions {
         }
     }
 
-    /// Without asking. Always `denied` on the iPhone.
     public static var systemSoundNow: RecorderPermission {
         #if os(macOS)
         SoundPermission.check()
@@ -29,15 +24,12 @@ public enum RecorderPermissions {
         #endif
     }
 
-    /// `ask`: shows the question of the system when nobody asked before.
     public static func microphone(ask: Bool = false) async -> RecorderPermission {
         let now = microphoneNow
         guard ask, now == .undetermined else { return now }
         return await AVAudioApplication.requestRecordPermission() ? .granted : .denied
     }
 
-    /// The sound of other apps ("System Audio Recording Only"). Always
-    /// `denied` on the iPhone.
     public static func systemSound(ask: Bool = false) async -> RecorderPermission {
         #if os(macOS)
         let now = systemSoundNow
@@ -48,7 +40,6 @@ public enum RecorderPermissions {
         #endif
     }
 
-    /// The page in System Settings (Mac) or the app's page in Settings.
     public static var microphoneSettings: URL? { RecorderProblem.microphoneDenied.settingsURL }
     public static var systemSoundSettings: URL? { RecorderProblem.soundDenied.settingsURL }
 }

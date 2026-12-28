@@ -19,70 +19,54 @@ import (
 	"strings"
 )
 
-// Limits of what a skill is taken from. A repository can hold much more than
-// skills, so its limit is larger than what may be installed.
 const (
-	MaxArchive     = 60 << 20  // an uploaded or downloaded zip
-	maxRepository  = 200 << 20 // a repository as GitHub sends it (packed)
-	maxUnpacked    = 1 << 30   // what is read while looking through one
+	MaxArchive     = 60 << 20
+	maxRepository  = 200 << 20
+	maxUnpacked    = 1 << 30
 	maxEntries     = 60_000
-	maxFound       = 100 // skills in one source
+	maxFound       = 100
 	maxFoundTotal  = 60 << 20
 	maxBranchSteps = 4
 )
 
-// Found is what a source holds.
 type Found struct {
-	Skills []FoundSkill
-	// Problems are folders with a SKILL.md that cannot be installed.
+	Skills   []FoundSkill
 	Problems []Problem
-	Origin   *Origin // nil for a file: it cannot be looked up again
+	Origin   *Origin
 }
 
-// FoundSkill is one skill of a source.
 type FoundSkill struct {
 	Bundle
-	Folder string // in the source, "" = its top
-	// LeftOut are links that lead out of the folder and special files.
+	Folder  string
 	LeftOut []string
 }
 
-// Problem says why a folder cannot be installed.
 type Problem struct {
 	Folder string `json:"folder"`
 	Reason string `json:"reason"`
 }
 
-// entry is one thing in an archive.
 type entry struct {
 	path string
 	mode fs.FileMode
-	link string // the target, for a link
+	link string
 }
 
-// reader returns the first bytes of an entry, at most limit.
 type reader func(limit int64) ([]byte, error)
 
-// archive goes through its entries in order. A reader is only valid during
-// the call.
 type archive interface {
 	each(context.Context, func(entry, reader) error) error
 }
 
-// maxLink is the longest target of a link that is read.
 const maxLink = 4096
-
-// --- zip ---
 
 type zipArchive struct {
 	r    *zip.Reader
-	most int64 // bytes that are unpacked in one pass
+	most int64
 }
 
-// FromZip reads the skills in a zip.
 func FromZip(ctx context.Context, data []byte) (Found, error) { return FromZipFolder(ctx, data, "") }
 
-// FromZipFolder reads the skills at or below one folder of a zip.
 func FromZipFolder(ctx context.Context, data []byte, folder string) (Found, error) {
 	if len(data) > MaxArchive {
 		return Found{}, invalid("the file is larger than %d MB", MaxArchive>>20)
@@ -98,8 +82,6 @@ func (z zipArchive) each(ctx context.Context, fn func(entry, reader) error) erro
 	if len(z.r.File) > maxEntries {
 		return errTooBig
 	}
-	// The sizes in the list of a zip can be a lie, and many entries can point
-	// to the same packed bytes: what counts is what is unpacked.
 	left := z.most
 	for _, f := range z.r.File {
 		if err := ctx.Err(); err != nil {
@@ -134,8 +116,6 @@ func (z zipArchive) each(ctx context.Context, fn func(entry, reader) error) erro
 	}
 	return nil
 }
-
-// --- the tar that GitHub makes of a repository ---
 
 type tarArchive struct {
 	f      *os.File
@@ -172,7 +152,6 @@ func (t *tarArchive) each(ctx context.Context, fn func(entry, reader) error) err
 			t.commit = h.PAXRecords["comment"] // git archive writes the commit there
 			continue
 		}
-		// Everything lies in one folder "<repository>-<ref>".
 		_, rest, ok := strings.Cut(h.Name, "/")
 		if !ok || rest == "" {
 			continue
@@ -196,19 +175,15 @@ func (t *tarArchive) each(ctx context.Context, fn func(entry, reader) error) err
 	}
 }
 
-// --- finding skills ---
-
-// folder is a folder with a SKILL.md.
 type folder struct {
-	path    string // in the source, "" = its top
+	path    string
 	files   []File
 	leftOut []string
-	size    int   // of all files, with copies
-	kept    int   // bytes in memory: copies share them
-	err     error // why it cannot be installed
+	size    int
+	kept    int
+	err     error
 }
 
-// rel is the place in the folder of a path of the source.
 func (f *folder) rel(p string) string {
 	if f.path == "" {
 		return p
@@ -216,8 +191,6 @@ func (f *folder) rel(p string) string {
 	return strings.TrimPrefix(p, f.path+"/")
 }
 
-// add takes a file in under all its names. Over a limit the folder keeps
-// nothing.
 func (f *folder) add(names []string, data []byte, executable bool) {
 	for _, name := range names {
 		f.files = append(f.files, newFile(f.rel(name), data, executable))
@@ -237,13 +210,11 @@ func (f *folder) add(names []string, data []byte, executable bool) {
 	}
 }
 
-// folders are the skills of a source: those nearest to the top come first.
 type folders struct {
 	list []*folder
-	at   map[string]*folder // by path
+	at   map[string]*folder
 }
 
-// of is the folder that a path belongs to, or nil.
 func (in folders) of(p string) *folder {
 	for p != "" {
 		if p = path.Dir(p); p == "." {
@@ -256,7 +227,6 @@ func (in folders) of(p string) *folder {
 	return nil
 }
 
-// find looks for folders with a SKILL.md at or below a folder.
 func find(ctx context.Context, a archive, below string) (Found, error) {
 	files, err := collect(ctx, a, below)
 	if err != nil {
@@ -273,7 +243,6 @@ func find(ctx context.Context, a archive, below string) (Found, error) {
 	return in.found()
 }
 
-// collect returns what lies at or below a folder, by its path; links too.
 func collect(ctx context.Context, a archive, below string) (map[string]entry, error) {
 	files := map[string]entry{}
 	err := a.each(ctx, func(e entry, _ reader) error {
@@ -282,7 +251,6 @@ func collect(ctx context.Context, a archive, below string) (map[string]entry, er
 		}
 		p, ok := CleanPath(e.path)
 		if !ok {
-			// A file that wants out of the archive: nothing in it is to be trusted.
 			if strings.Contains(e.path, "..") || strings.HasPrefix(e.path, "/") {
 				return invalid("the archive holds a file that would be written outside of its folder (%q)", e.path)
 			}
@@ -296,8 +264,6 @@ func collect(ctx context.Context, a archive, below string) (map[string]entry, er
 	return files, err
 }
 
-// skillFolders are the folders with a SKILL.md. One inside a skill belongs to
-// that skill (a template, an example).
 func skillFolders(files map[string]entry) (folders, error) {
 	in := folders{at: map[string]*folder{}}
 	var mds []string
@@ -326,9 +292,6 @@ func skillFolders(files map[string]entry) (folders, error) {
 	return in, nil
 }
 
-// links sorts out what is no plain file. A link to a file of the same skill
-// becomes a copy of that file: it returns the names of the copies by the file.
-// All others are left out.
 func (in folders) links(files map[string]entry) map[string][]string {
 	copies := map[string][]string{}
 	for p, e := range files {
@@ -348,7 +311,6 @@ func (in folders) links(files map[string]entry) map[string][]string {
 	return copies
 }
 
-// read fills the folders with their files.
 func (in folders) read(ctx context.Context, a archive, files map[string]entry, copies map[string][]string) error {
 	total := 0
 	return a.each(ctx, func(e entry, read reader) error {
@@ -376,8 +338,6 @@ func (in folders) read(ctx context.Context, a archive, files map[string]entry, c
 	})
 }
 
-// found checks the folders and says what is wrong with those that are no
-// skills.
 func (in folders) found() (Found, error) {
 	var out Found
 	at := map[string]FoundSkill{}
@@ -389,7 +349,7 @@ func (in folders) found() (Found, error) {
 		if err == nil {
 			if first, taken := at[b.Name]; taken {
 				if first.Hash() == b.Hash() {
-					continue // the same skill once more, for another program
+					continue
 				}
 				err = invalid("%q has the same name (%s)", cmp.Or(first.Folder, "the top folder"), b.Name)
 			}
@@ -410,12 +370,8 @@ func (in folders) found() (Found, error) {
 	return out, nil
 }
 
-// Reason is an error of this package without its prefix, for people.
 func Reason(err error) string { return strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ") }
 
-// --- addresses ---
-
-// webAddress reads an address that a person typed. It must be https.
 func webAddress(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || u.User != nil {
@@ -427,13 +383,10 @@ func webAddress(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// github is an address on GitHub.
 type github struct {
 	owner, repo string
-	view        string // tree (a folder), blob or raw (a file), "" = the repository
-	// rest is "<ref>/<path>": only GitHub knows how many parts belong to the
-	// name of the branch.
-	rest []string
+	view        string
+	rest        []string
 }
 
 func parseGitHub(u *url.URL) (github, bool) {
@@ -455,11 +408,9 @@ func parseGitHub(u *url.URL) (github, bool) {
 	case "blob", "raw":
 		return g, len(g.rest) >= 2
 	}
-	return github{}, false // another page
+	return github{}, false
 }
 
-// folder is the folder to look for skills in; false for a file. A link to a
-// SKILL.md means the folder around it.
 func (g github) folder() (github, bool) {
 	if g.view == "blob" && g.rest[len(g.rest)-1] == FileName {
 		g.view, g.rest = "tree", g.rest[:len(g.rest)-1]
@@ -467,7 +418,6 @@ func (g github) folder() (github, bool) {
 	return g, g.view == "" || g.view == "tree"
 }
 
-// raw is the address of the file itself; for a folder, of its SKILL.md.
 func (g github) raw() string {
 	file := g.rest
 	if g.view == "tree" {
@@ -476,8 +426,6 @@ func (g github) raw() string {
 	return (&url.URL{Scheme: "https", Host: "raw.githubusercontent.com", Path: "/" + g.owner + "/" + g.repo + "/" + strings.Join(file, "/")}).String()
 }
 
-// FromAddress reads the skills at an address: a repository or a folder on
-// GitHub, a SKILL.md, or a zip.
 func (l *Library) FromAddress(ctx context.Context, raw string) (Found, error) {
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "://") {
@@ -514,8 +462,6 @@ func (l *Library) FromAddress(ctx context.Context, raw string) (Found, error) {
 	return f, nil
 }
 
-// Fetch downloads the text of one SKILL.md. A page of GitHub that shows a
-// file or a folder stands for that file, or for the SKILL.md of that folder.
 func (l *Library) Fetch(ctx context.Context, raw string) (string, error) {
 	u, err := webAddress(raw)
 	if err != nil {
@@ -569,7 +515,6 @@ func (l *Library) fromGitHub(ctx context.Context, g github) (Found, error) {
 
 var errMissing = fmt.Errorf("%w: there is nothing at this address", ErrInvalid)
 
-// download writes what is at a link to w (an empty file or buffer).
 func (l *Library) download(ctx context.Context, link string, w io.Writer, limit int64) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {

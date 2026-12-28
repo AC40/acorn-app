@@ -6,7 +6,6 @@ import Testing
 @Suite("Diagnostics")
 struct DiagnosticsTests {
     private let app = FeedbackReport.About(version: "0.4.0 (530)", system: "macOS 26.1", device: "Mac", server: "0.4.0")
-    /// The whole text, when the server is made to answer the one question as told.
     private func text(_ answer: (ScriptedServer, String) -> Void) async -> String {
         let server = ScriptedServer()
         answer(server, "GET /api/diagnostics")
@@ -17,7 +16,6 @@ struct DiagnosticsTests {
         #expect(await text { $0.on($1, 200, #"{"text":"Server\n  Acorn 0.4.0\n"}"#) } == "App\n  Acorn 0.4.0 (530), macOS 26.1, Mac, server 0.4.0\n  the server answers\n\nServer\n  Acorn 0.4.0\n")
     }
 
-    /// A server that is broken is the reason for the report: the app still writes its part.
     @Test func aServerWithoutAnAnswerIsTold() async {
         #expect(await text { $0.on($1, 404, "") }.hasSuffix("sent no diagnostics (not_found)\n"))
         #expect(await text { $0.on($1, 503, "") }.hasSuffix("sent no diagnostics (unavailable)\n"))

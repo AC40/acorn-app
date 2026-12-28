@@ -1,7 +1,5 @@
 import Foundation
 
-/// A table as text to paste elsewhere. Cells come in as plain text for CSV
-/// and spreadsheets, and as they were written for Markdown.
 public enum TableText {
     public enum Alignment: Sendable { case leading, center, trailing }
 
@@ -20,14 +18,10 @@ public enum TableText {
         return ([line(header), "| " + marks.joined(separator: " | ") + " |"] + rows.map(line)).joined(separator: "\n")
     }
 
-    /// RFC 4180: commas, quotes where they are needed.
     public static func csv(header: [String], rows: [[String]]) -> String {
         ([header] + rows).map { $0.map { quoted($0, separator: ",") }.joined(separator: ",") }.joined(separator: "\r\n")
     }
 
-    /// Cells between tabs, as Numbers, Excel and Google Sheets paste them.
-    /// Text a bot wrote never becomes a formula there: a formula can send
-    /// what stands in the sheet to a web address.
     public static func spreadsheet(header: [String], rows: [[String]]) -> String {
         ([header] + rows).map { $0.map { quoted(inert($0), separator: "\t") }.joined(separator: "\t") }.joined(separator: "\n")
     }

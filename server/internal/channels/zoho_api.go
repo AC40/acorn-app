@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-// Zoho data centers: the accounts server (OAuth) and the Mail API host.
-// https://www.zoho.com/accounts/protocol/oauth/multi-dc.html
 var zohoDCs = map[string][2]string{
 	"com":    {"https://accounts.zoho.com", "https://mail.zoho.com"},
 	"eu":     {"https://accounts.zoho.eu", "https://mail.zoho.eu"},
@@ -28,14 +26,10 @@ var zohoDCs = map[string][2]string{
 	"sa":     {"https://accounts.zoho.sa", "https://mail.zoho.sa"},
 }
 
-// ZohoScopes are the OAuth scopes a Self Client code must have.
 const ZohoScopes = "ZohoMail.accounts.READ,ZohoMail.folders.ALL,ZohoMail.messages.ALL"
 
-// errZohoSignIn means the refresh token (or client) is no longer accepted:
-// the user must make a new code.
 var errZohoSignIn = errors.New("Zoho no longer accepts the stored sign-in")
 
-// zohoError is an error answer of the Zoho Mail API.
 type zohoError struct {
 	HTTP        int
 	Description string
@@ -53,7 +47,6 @@ func (e *zohoError) Error() string {
 	return msg
 }
 
-// zohoClient calls the Zoho Mail REST API with OAuth (Self Client).
 type zohoClient struct {
 	http                   *http.Client
 	accountsURL, apiURL    string
@@ -62,8 +55,6 @@ type zohoClient struct {
 	token                  *zohoToken
 }
 
-// zohoToken is the access token of a sign-in. All clients of a channel share
-// one, because Zoho limits how often tokens may be made.
 type zohoToken struct {
 	mu      sync.Mutex
 	access  string
@@ -83,7 +74,6 @@ type tokenResponse struct {
 	Error        string `json:"error"`
 }
 
-// postToken calls the accounts server's token endpoint.
 func postToken(ctx context.Context, hc *http.Client, accountsURL string, form url.Values) (tokenResponse, error) {
 	var tr tokenResponse
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(accountsURL, "/")+"/oauth/v2/token", strings.NewReader(form.Encode()))
@@ -103,7 +93,6 @@ func postToken(ctx context.Context, hc *http.Client, accountsURL string, form ur
 	return tr, nil
 }
 
-// stripQuery drops query strings from URL errors (they may hold codes).
 func stripQuery(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
@@ -115,7 +104,6 @@ func stripQuery(err error) error {
 	return err
 }
 
-// exchangeGrantCode trades a Self Client code for a refresh token.
 func exchangeGrantCode(ctx context.Context, hc *http.Client, accountsURL, clientID, clientSecret, code string) (string, error) {
 	tr, err := postToken(ctx, hc, accountsURL, url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID},
 		"client_secret": {clientSecret}, "code": {strings.TrimSpace(code)}})
@@ -135,8 +123,6 @@ func exchangeGrantCode(ctx context.Context, hc *http.Client, accountsURL, client
 	return tr.RefreshToken, nil
 }
 
-// accessToken returns a valid access token. refused is one that Zoho no
-// longer takes, or "".
 func (c *zohoClient) accessToken(ctx context.Context, refused string) (string, error) {
 	t := c.token
 	t.mu.Lock()
@@ -169,8 +155,6 @@ func (c *zohoClient) accessToken(ctx context.Context, refused string) (string, e
 	return t.access, nil
 }
 
-// do calls the Mail API. body is JSON-encoded when not nil; out receives
-// the "data" field. A 401 refreshes the access token once.
 func (c *zohoClient) do(ctx context.Context, method, path string, q url.Values, body any, out any) error {
 	raw, err := c.raw(ctx, method, path, q, body, "application/json")
 	if err != nil {
@@ -193,7 +177,6 @@ func (c *zohoClient) do(ctx context.Context, method, path string, q url.Values, 
 	return dec.Decode(out)
 }
 
-// raw calls the Mail API and returns the body of a successful answer.
 func (c *zohoClient) raw(ctx context.Context, method, path string, q url.Values, body any, accept string) ([]byte, error) {
 	tok := ""
 	for attempt := 0; ; attempt++ {
@@ -302,7 +285,6 @@ type zohoAccount struct {
 	} `json:"sendMailDetails"`
 }
 
-// addresses returns every address the account may send from.
 func (a zohoAccount) addresses() []string {
 	var out []string
 	add := func(s string) {
@@ -350,7 +332,6 @@ func (c *zohoClient) createFolder(ctx context.Context, acc, name string) (zohoFo
 	return f, err
 }
 
-// zohoMessage is one entry of the List Emails API.
 type zohoMessage struct {
 	MessageID     zid    `json:"messageId"`
 	Subject       string `json:"subject"`
@@ -363,7 +344,6 @@ type zohoMessage struct {
 	HasAttachment zid    `json:"hasAttachment"`
 }
 
-// list returns messages of a folder, newest first.
 func (c *zohoClient) list(ctx context.Context, acc, folderID string, start, limit int) ([]zohoMessage, error) {
 	q := url.Values{"folderId": {folderID}, "start": {fmt.Sprint(start)}, "limit": {fmt.Sprint(limit)},
 		"sortBy": {"date"}, "sortorder": {"false"}, "includeto": {"true"}}
@@ -372,7 +352,6 @@ func (c *zohoClient) list(ctx context.Context, acc, folderID string, start, limi
 	return out, err
 }
 
-// header returns the raw internet headers of a message.
 func (c *zohoClient) header(ctx context.Context, acc, folderID, msgID string) (string, error) {
 	var d struct {
 		HeaderContent string `json:"headerContent"`
@@ -381,7 +360,6 @@ func (c *zohoClient) header(ctx context.Context, acc, folderID, msgID string) (s
 	return d.HeaderContent, err
 }
 
-// content returns the body of a message (HTML).
 func (c *zohoClient) content(ctx context.Context, acc, folderID, msgID string) (string, error) {
 	var d struct {
 		Content string `json:"content"`
@@ -408,13 +386,11 @@ func (c *zohoClient) attachment(ctx context.Context, acc, folderID, msgID, attID
 	return c.raw(ctx, "GET", "/api/accounts/"+acc+"/folders/"+folderID+"/messages/"+msgID+"/attachments/"+attID, nil, nil, "application/octet-stream")
 }
 
-// move moves a message to another folder.
 func (c *zohoClient) move(ctx context.Context, acc, destFolderID, msgID string) error {
 	return c.do(ctx, "PUT", "/api/accounts/"+acc+"/updatemessage", nil,
 		map[string]any{"mode": "moveMessage", "destfolderId": json.Number(destFolderID), "messageId": []json.Number{json.Number(msgID)}}, nil)
 }
 
-// zohoOutgoing is the body of the send and reply APIs.
 type zohoOutgoing struct {
 	FromAddress string `json:"fromAddress"`
 	ToAddress   string `json:"toAddress"`
@@ -425,13 +401,10 @@ type zohoOutgoing struct {
 	Action      string `json:"action,omitempty"`
 }
 
-// send sends a new email.
 func (c *zohoClient) send(ctx context.Context, acc string, m zohoOutgoing) error {
 	return c.do(ctx, "POST", "/api/accounts/"+acc+"/messages", nil, m, nil)
 }
 
-// reply answers a received email; Zoho threads it (In-Reply-To and
-// References come from the original).
 func (c *zohoClient) reply(ctx context.Context, acc, msgID string, m zohoOutgoing) error {
 	m.Action = "reply"
 	return c.do(ctx, "POST", "/api/accounts/"+acc+"/messages/"+msgID, nil, m, nil)

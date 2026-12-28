@@ -6,14 +6,8 @@ import (
 	"time"
 )
 
-// usedUp is the share of a window from which on it counts as used up; the
-// services round their numbers.
 const usedUp = 99.5
 
-// ResetOf is when a used-up plan of one agent works again: the latest reset
-// of its full windows. Nil when it is not known, or nothing is used up.
-// model names the model that hit the limit: a window for other models only
-// (opus, sonnet) does not count.
 func (s *LimitsService) ResetOf(ctx context.Context, id, model string) *time.Time {
 	for _, src := range s.Sources(ctx) {
 		if src.ID != id || src.Read == nil {
@@ -40,8 +34,6 @@ func resetOf(l Limits, model string) *time.Time {
 	return at
 }
 
-// windowCounts leaves out the windows of other models. When it is not known
-// which model ran, a window of one model does not count.
 func windowCounts(id, model string) bool {
 	name := ""
 	switch {
@@ -52,6 +44,6 @@ func windowCounts(id, model string) bool {
 	default:
 		return true
 	}
-	name, _, _ = strings.Cut(name, "_") // "opus_4" -> "opus"
+	name, _, _ = strings.Cut(name, "_")
 	return strings.Contains(strings.ToLower(model), name)
 }

@@ -23,8 +23,6 @@ CREATE TABLE event_accounts (
 );
 `
 
-// allEventAccounts is every sign-in a trigger can use: those of
-// event_accounts and the mailboxes (mail_accounts.go).
 const allEventAccounts = `(SELECT id, source, name, address, user, host, port, secret_id, hint, created_at FROM event_accounts
 	UNION ALL SELECT id, 'email', address, address, user, imap_host, imap_port, '', hint, created_at FROM mail_accounts)`
 
@@ -35,20 +33,14 @@ func scanEventAccount(row scanner) (a domain.EventAccount, err error) {
 	return a, rowErr("event account", a.ID, err)
 }
 
-// EventAccounts lists the sign-ins to event sources, the oldest first. The
-// mailboxes are among them.
 func (s *Store) EventAccounts(ctx context.Context) ([]domain.EventAccount, error) {
 	return list(ctx, s.db, scanEventAccount, `SELECT `+eventAccountCols+` FROM `+allEventAccounts+` ORDER BY created_at, id`)
 }
 
-// EventAccount returns one sign-in.
 func (s *Store) EventAccount(ctx context.Context, id string) (domain.EventAccount, error) {
 	return scanEventAccount(s.db.QueryRowContext(ctx, `SELECT `+eventAccountCols+` FROM `+allEventAccounts+` WHERE id = ?`, id))
 }
 
-// SaveEventAccount creates or replaces a sign-in. secret is its password or
-// token; it is empty when SecretID names a stored secret. Mailboxes are saved
-// with SaveMailAccount.
 func (s *Store) SaveEventAccount(ctx context.Context, a domain.EventAccount, secret string) error {
 	var sealed []byte
 	if secret != "" {
@@ -62,7 +54,6 @@ func (s *Store) SaveEventAccount(ctx context.Context, a domain.EventAccount, sec
 	return err
 }
 
-// EventAccountSecret returns the password or token of a sign-in.
 func (s *Store) EventAccountSecret(ctx context.Context, a domain.EventAccount) (string, error) {
 	if a.SecretID != "" {
 		return s.SecretValue(ctx, a.SecretID, time.Time{})
@@ -75,7 +66,6 @@ func (s *Store) EventAccountSecret(ctx context.Context, a domain.EventAccount) (
 	return string(b), err
 }
 
-// DeleteEventAccount forgets a sign-in.
 func (s *Store) DeleteEventAccount(ctx context.Context, id string) error {
 	return checkAffected(s.db.ExecContext(ctx, `DELETE FROM event_accounts WHERE id = ?`, id))
 }

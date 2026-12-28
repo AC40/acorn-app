@@ -7,8 +7,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// Copies of the backups in another place (SFTP or S3).
-
 func (s *Server) patchOffsite(w http.ResponseWriter, r *http.Request) error {
 	var in backup.OffsitePatch
 	if err := decode(r, &in); err != nil {

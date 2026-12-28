@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The waiting cards of a list, with the requests of one bot in one stack.
 struct ApprovalList: View {
     var approvals: [ApprovalRequest]
     var showsBot = false
@@ -14,9 +13,6 @@ struct ApprovalList: View {
                 case .stack(let list): ApprovalStackCard(requests: list, showsBot: showsBot)
                 }
             }
-            // A decided card fades out quickly and the cards below close
-            // the gap. Sliding it the width of the page to the right
-            // looked like a swipe nobody made.
             .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
             .contextMenu {
                 if let openThread { Button("Open in Chat", systemImage: "bubble.left") { openThread(group.requests[0]) } }
@@ -25,8 +21,6 @@ struct ApprovalList: View {
     }
 }
 
-/// Several waiting requests of one bot: each on a line, one by one or all at
-/// once. It says so when they do not carry the same risk.
 struct ApprovalStackCard: View {
     var requests: [ApprovalRequest]
     var showsBot = false
@@ -35,7 +29,6 @@ struct ApprovalStackCard: View {
     @Environment(\.approvalKeys) private var keys
     @State var model = ApprovalStackModel()
 
-    /// Yes and no lie side by side: a thumb needs more room than a pointer.
     #if os(iOS)
     private static let target: CGFloat = 42
     #else
@@ -84,7 +77,6 @@ struct ApprovalStackCard: View {
                 }
                     .font(.acornBody).foregroundStyle(AcornColor.ink).contentTransition(.numericText())
                     .accessibilityAddTraits(.isHeader)
-                // The card that ends first.
                 if let next = left.filter({ $0.expiresAt != nil }).min(by: { $0.expiresAt! < $1.expiresAt! }) {
                     ApprovalExpiryLabel(request: next).font(.acornMicro)
                 }
@@ -192,7 +184,6 @@ struct ApprovalStackCard: View {
     }
 }
 
-/// The first lines of a command or a text, and how many lines do not show.
 private struct ClampedPreview: View {
     var text: String
     var onHidden: (Int) -> Void

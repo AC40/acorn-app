@@ -2,9 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// The Mac Settings window (⌘,), built as System Settings is: the pages on the
-/// left with a search field over them, the page on the right, its title and
-/// the way back in the toolbar. It opens on the page that was shown last.
 public struct MacSettingsView: View {
     @Environment(AppModel.self) private var app
     @AppStorage("settings.section") private var stored: SettingsSection = .general
@@ -13,9 +10,6 @@ public struct MacSettingsView: View {
     public init() {}
 
     static let minSize = CGSize(width: 760, height: 420)
-    /// The groups fill the window, so that they always start under the arrows
-    /// of the toolbar. A wider window would only pull the switches away from
-    /// their names.
     static var maxWidth: CGFloat { min(textScaled(960), 1300) }
 
     public var body: some View {
@@ -32,19 +26,15 @@ public struct MacSettingsView: View {
         .overlay(alignment: .bottom) { NoticeToast() }
         .undoToasts()
         .acornThemed(window: true)
-        // The app's light or dark choice holds here too, not only in the main window.
         .preferredColorScheme(appearance.colorScheme)
     }
 }
 
-/// What went wrong with a switch in this window.
 private struct SettingsErrorToast: View {
     var store: AcornStore
     var body: some View { ErrorToast(store.lastError, clear: store.clearError).padding(.top, 44).animation(Motion.enter, value: store.lastError) }
 }
 
-/// The Settings scene makes a window of one size; this one can be
-/// resized, up to a width.
 private struct ResizableWindow: NSViewRepresentable {
     var minSize: CGSize
     var maxWidth: CGFloat
@@ -56,7 +46,6 @@ private struct ResizableWindow: NSViewRepresentable {
         func limit() {
             guard let window else { return }
             window.contentMaxSize = CGSize(width: maxWidth, height: .greatestFiniteMagnitude)
-            // A window that was wider before, or on a day with larger text.
             let size = window.contentLayoutRect.size
             if window.frame.width > maxWidth { window.setContentSize(CGSize(width: maxWidth, height: size.height)) }
         }
@@ -65,7 +54,6 @@ private struct ResizableWindow: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard let window else { return }
             window.styleMask.insert([.resizable, .fullSizeContentView])
-            // The Settings scene would put the title over the toolbar.
             window.toolbarStyle = .unified
             window.contentMinSize = minSize
             window.collectionBehavior.insert(.fullScreenNone)
@@ -82,12 +70,10 @@ private struct ResizableWindow: NSViewRepresentable {
     func updateNSView(_ v: Reader, context: Context) { v.maxWidth = maxWidth }
 }
 
-/// The pages that were open, for the arrows in the toolbar.
 struct SettingsHistory: Equatable {
     private(set) var back: [SettingsSection] = []
     private(set) var forward: [SettingsSection] = []
 
-    /// Leaves `page` for another one.
     mutating func leave(_ page: SettingsSection) {
         back.append(page)
         forward = []
@@ -112,7 +98,6 @@ private struct SettingsWindowContent: View {
     @State private var target: SettingsTarget?
     @State private var token = 0
     @State private var history = SettingsHistory()
-    /// The large title of the page has left the window: the toolbar names it.
     @State private var isPastHero = false
     @FocusState private var focus: Field?
 
@@ -134,12 +119,10 @@ private struct SettingsWindowContent: View {
         }
         .onChange(of: app.settingsToken) { take() }
         .onChange(of: app.store?.deviceRights, initial: true) { if app.store?.shows(section) == false { section = .general } }
-        // ⌘F: the search field, as in System Settings.
         .background { Button("Search Settings") { focus = .search }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
         .task { await app.store?.loadTroubles() }
     }
 
-    /// A page or a row that something else asked for.
     private func take() {
         guard let t = app.settingsTarget else { return }
         app.settingsTarget = nil
@@ -163,9 +146,6 @@ private struct SettingsWindowContent: View {
         token += 1
     }
 
-    // MARK: Sidebar
-
-    /// The row that is marked: a page under another one marks that.
     private var current: SettingsSection { section.parent ?? section }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -198,7 +178,6 @@ private struct SettingsWindowContent: View {
                 .onSubmit { if let hit = hits.first(where: { $0.id == chosen }) ?? hits.first { open(hit) } }
                 .padding(.horizontal, 10).padding(.bottom, 8)
         }
-        // No hit is marked while typing: ↩ opens the first one, ↓ goes into them.
         .onChange(of: query) { chosen = nil }
     }
 
@@ -206,7 +185,6 @@ private struct SettingsWindowContent: View {
         ForEach(app.settingsCategories) { category in
             VStack(alignment: .leading, spacing: 1) {
                 if let title = category.title {
-                    // Starts where the tiles of the rows start.
                     Text(title).acornSectionLabel().accessibilityAddTraits(.isHeader)
                         .padding(.horizontal, 7).padding(.bottom, 3)
                 }
@@ -224,7 +202,6 @@ private struct SettingsWindowContent: View {
         }
     }
 
-    /// The hits below the page they are on.
     @ViewBuilder private func results(_ groups: [SettingsHits]) -> some View {
         if groups.isEmpty {
             Text("No results").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(.horizontal, 8)
@@ -257,7 +234,6 @@ private struct SettingsWindowContent: View {
             let i = hits.firstIndex { $0.id == chosen } ?? -1
             let hit = hits[max(0, min(hits.count - 1, i + by))]
             chosen = hit.id
-            // A bot's settings open in the main window: only with a click or ↩.
             if case .settings(let t) = hit.place { show(t) }
             Speak.now(hit.path == hit.title ? hit.title : "\(hit.title), \(hit.path)")
         } else {
@@ -277,11 +253,7 @@ private struct SettingsWindowContent: View {
         }
     }
 
-    // MARK: Page
-
-    /// From the edge of the column to the arrows in the toolbar: the groups start there too.
     private static let inset: CGFloat = 10
-    /// The same for the last thing in the toolbar, as the search field of Shortcuts.
     private static let trailingInset: CGFloat = 8
     private var showsHero: Bool { section.purpose != nil && !isPastHero }
 
@@ -294,11 +266,9 @@ private struct SettingsWindowContent: View {
             .padding(.leading, Self.inset).padding(.trailing, Self.trailingInset).padding(.top, 8).padding(.bottom, 28)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // Each page starts at its top.
         .id(section)
         .modifier(FadesUnderToolbar())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // By itself the column has the color of the system's windows.
         .background { if !AcornTheme.current.isTranslucent { AcornColor.canvas.ignoresSafeArea() } }
         .navigationTitle(section.title)
         .toolbar(removing: showsHero ? .title : nil)
@@ -326,7 +296,6 @@ private struct FadesUnderToolbar: ViewModifier {
                 GeometryReader { g in
                     let bar = g.safeAreaInsets.top
                     VStack(spacing: 0) {
-                        // Nothing shows behind the title; the fade ends where a page starts.
                         Color.clear.frame(height: bar * 0.7)
                         LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: bar * 0.3 + 8)
                         Color.black

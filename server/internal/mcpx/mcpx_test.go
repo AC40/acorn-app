@@ -161,7 +161,6 @@ func TestPerBotToolsAndAuth(t *testing.T) {
 	defer cancel()
 	srv, _ := newTestServer(t)
 
-	// Wrong token: rejected.
 	if cs, err := connect(t, ctx, srv.URL+"/mcp/bots/bot1", "tok-admin"); err == nil {
 		cs.Close()
 		t.Fatal("token of another bot accepted")
@@ -201,8 +200,6 @@ func (slowProvider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, e
 	}}, nil
 }
 
-// A tool call that runs for a long time tells the client that it still
-// runs, so that the client does not give up on it.
 func TestRunningToolCallSendsProgress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -213,8 +210,6 @@ func TestRunningToolCallSendsProgress(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	// call runs the slow tool in a session of its own and returns how many
-	// progress notifications came.
 	call := func(params *mcp.CallToolParams) int32 {
 		var seen atomic.Int32
 		c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ClientOptions{
@@ -243,7 +238,6 @@ func TestRunningToolCallSendsProgress(t *testing.T) {
 	if n := call(params); n < 3 {
 		t.Fatalf("progress notifications: %d, want at least 3", n)
 	}
-	// Without a progress token the call works and nothing is sent.
 	if n := call(&mcp.CallToolParams{Name: "slow"}); n != 0 {
 		t.Fatalf("progress without a token: %d", n)
 	}

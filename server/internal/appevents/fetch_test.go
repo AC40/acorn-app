@@ -21,8 +21,8 @@ func TestMemoryTakesEachEventOnce(t *testing.T) {
 		t.Fatalf("the past started a run: %v", got)
 	}
 	list := []Event{ev("a", t0, ""), ev("b", t0.Add(time.Minute), ""), ev("b", t0.Add(time.Minute), ""),
-		ev("old", t0.Add(-48*time.Hour), ""),                                         // came back into the list
-		ev("pr2", t0.Add(time.Minute), ""), ev("pr2-c1", t0.Add(time.Minute), "pr2"), // the first commit is part of the opening
+		ev("old", t0.Add(-48*time.Hour), ""),
+		ev("pr2", t0.Add(time.Minute), ""), ev("pr2-c1", t0.Add(time.Minute), "pr2"),
 		ev("pr1-c2", t0.Add(time.Minute), "pr1")}
 	got := m.Take(list, t0.Add(2*time.Minute))
 	var keys []string
@@ -124,7 +124,6 @@ func TestLinearClient(t *testing.T) {
 	if _, err := c.Linear(ctx, "x", time.Now()); !errors.As(err, &le) {
 		t.Fatalf("limit: %v", err)
 	}
-	// Anybody who may write an issue can put these words in it.
 	code, answer = 200, `{"data":{"issues":{"nodes":[{"id":"i","title":"Login fails","description":"The log says AUTHENTICATION_ERROR, then \"RATELIMITED\" and [\"RATELIMITED\"]","createdAt":"2026-01-02T03:00:00Z"}]},
 		"comments":{"nodes":[{"id":"c","body":"RATELIMITED","createdAt":"2026-01-02T03:00:00Z","issue":{"id":"i"}}]}}}`
 	if es, err := c.Linear(ctx, "x", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil || names(es) != "issue.created comment.created" {
@@ -140,7 +139,6 @@ func TestLinearClient(t *testing.T) {
 	}
 }
 
-// More than one page: all of it is read, each list as far as it goes.
 func TestLinearPages(t *testing.T) {
 	var asked []map[string]any
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +170,6 @@ func TestLinearPages(t *testing.T) {
 	}
 }
 
-// ACORN_REAL_GITHUB=owner/name reads a real public repository, without a token.
 func TestRealGitHub(t *testing.T) {
 	repo := os.Getenv("ACORN_REAL_GITHUB")
 	if repo == "" {
@@ -191,4 +188,20 @@ func TestRealGitHub(t *testing.T) {
 		keys[e.Key] = true
 	}
 	t.Log(len(es), n)
+}
+
+func TestAnEventThatIsStillListedIsNotForgotten(t *testing.T) {
+	t0 := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	var m Memory
+	m.Take(nil, t0)
+	list := make([]Event, maxKeys+10)
+	for i := range list {
+		list[i] = Event{Key: fmt.Sprint("n", i), At: t0}
+	}
+	if got := m.Take(list, t0); len(got) != len(list) {
+		t.Fatalf("took %d", len(got))
+	}
+	if again := m.Take(list, t0); len(again) != 0 {
+		t.Fatalf("%d events came twice", len(again))
+	}
 }

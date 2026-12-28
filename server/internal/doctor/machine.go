@@ -17,9 +17,6 @@ import (
 	"acorn/internal/backup"
 )
 
-// Checks of the machine and the data folder. They need no running server.
-
-// DataDir: the folder is there and can be written.
 func DataDir(dir string) Probe {
 	return Probe{"data", "Data folder", func(context.Context) Check {
 		fi, err := os.Stat(dir)
@@ -39,8 +36,6 @@ func DataDir(dir string) Probe {
 	}}
 }
 
-// MasterKey: the key of the vault is there, opens, and is closed to others.
-// load tries it; file is where it lies, "" when it comes from outside.
 func MasterKey(file string, load func() error) Probe {
 	return Probe{"key", "Vault key", func(context.Context) Check {
 		if file == "" {
@@ -64,7 +59,6 @@ func MasterKey(file string, load func() error) Probe {
 	}}
 }
 
-// Tool: a program that Acorn starts is there and runs.
 func Tool(name, why, hint string) Probe {
 	return Probe{name, name, func(ctx context.Context) Check {
 		p, err := exec.LookPath(name)
@@ -79,10 +73,8 @@ func Tool(name, why, hint string) Probe {
 	}}
 }
 
-// minNode is the oldest Node.js that the agents run with.
 const minNode = 22
 
-// Node: Node.js is there and new enough.
 func Node() Probe {
 	hint := fmt.Sprintf("Install Node.js %d or newer: https://nodejs.org", minNode)
 	p := Tool("node", "Most agents need Node.js.", hint)
@@ -98,7 +90,6 @@ func Node() Probe {
 	return p
 }
 
-// Tools are the programs that agents need.
 func Tools() []Probe {
 	return []Probe{
 		Node(),
@@ -107,7 +98,6 @@ func Tools() []Probe {
 	}
 }
 
-// Disk: there is room.
 func Disk(dir string) Probe {
 	return Probe{"disk", "Disk", func(context.Context) Check {
 		d, err := backup.ReadDisk(dir)
@@ -126,7 +116,6 @@ func Disk(dir string) Probe {
 	}}
 }
 
-// Port: it is free, or Acorn answers there.
 func Port(addr string) Probe {
 	return Probe{"port", "Port", func(context.Context) Check {
 		if ln, err := net.Listen("tcp", addr); err == nil {
@@ -142,15 +131,12 @@ func Port(addr string) Probe {
 	}}
 }
 
-// ServerInfo is how a server introduces itself.
 type ServerInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	// Nightlies: its user wants nightly versions, too.
-	Nightlies bool `json:"nightlies"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Nightlies bool   `json:"nightlies"`
 }
 
-// AskServer asks the Acorn that listens on this machine who it is.
 func AskServer(addr string) (ServerInfo, error) {
 	var info ServerInfo
 	host, port, err := net.SplitHostPort(addr)
@@ -172,7 +158,6 @@ func AskServer(addr string) (ServerInfo, error) {
 	return info, nil
 }
 
-// quote makes a path safe to paste into a shell.
 func quote(p string) string {
 	if strings.IndexFunc(p, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-", r))

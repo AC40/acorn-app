@@ -1,14 +1,8 @@
 import AcornBlob
 import SwiftUI
 
-// The pieces around a chat's menu (`ChatMenuItems` in AppMenus.swift): the
-// sheets and questions its items open, and the list's titles. And the snooze of
-// an inbox note.
-
-/// Snooze a note for a while, until a time, or end it.
 struct SnoozeMenu: View {
     var target: SnoozeTarget
-    /// The end of a snooze that runs now.
     var until: Date?
     @Environment(AppModel.self) private var app
 
@@ -23,7 +17,6 @@ struct SnoozeMenu: View {
     }
 }
 
-/// The offered times, for a menu or a dialog.
 struct SnoozeButtons: View {
     var target: SnoozeTarget
     @Environment(AppModel.self) private var app
@@ -36,18 +29,11 @@ struct SnoozeButtons: View {
     }
 }
 
-// MARK: - Sheets and dialogs
-
 extension View {
-    /// The sheets, names and questions the chat menus open. Once per window.
     func chatSheets() -> some View { modifier(ChatSheets()) }
 
-    /// Asks for the new name of a chat, where no row can turn into a field.
     func renameDialog() -> some View { modifier(RenameDialog()) }
 
-    /// Asks before the delete of a chat that must be confirmed. Put it on the
-    /// button that deletes: on the iPhone the question points at it. A question for the
-    /// `wholeWindow` has no such button and stands in the middle there.
     func confirmsDelete(_ pending: Binding<ChatEntry?>, wholeWindow: Bool = false, onDelete: @escaping () -> Void = {}, onError: ((AcornError) -> Void)? = nil) -> some View {
         modifier(ConfirmsDelete(pending: pending, wholeWindow: wholeWindow, onDelete: onDelete, onError: onError))
     }
@@ -137,7 +123,6 @@ private struct ChatSheets: ViewModifier {
                 if case .rename(let s) = naming { name = s.name } else if naming != nil { name = "" }
             }
             #if os(iOS)
-            // The Mac renames in the row.
             .renameDialog()
             #endif
     }
@@ -156,7 +141,6 @@ private struct ChatSheets: ViewModifier {
     }
 }
 
-/// The offered times as rows, and a date and time of one's own.
 struct SnoozeSheet: View {
     var target: SnoozeTarget
     @Environment(AppModel.self) private var app
@@ -198,7 +182,6 @@ struct SnoozeSheet: View {
     }
 }
 
-/// A new bot like this one.
 struct DuplicateBotSheet: View {
     var botId: String
     @Environment(AppModel.self) private var app
@@ -247,10 +230,6 @@ struct DuplicateBotSheet: View {
     }
 }
 
-// MARK: - Row pieces
-
-/// The right end of a row's first line: the time of the last news, or the
-/// row's ⌘ number.
 struct ChatRowTime: View {
     var at: Date?
     var number: Int?
@@ -264,7 +243,6 @@ struct ChatRowTime: View {
     }
 }
 
-/// A small bell with a line through it, next to a muted chat's name.
 struct MutedMark: View {
     var chatId: String
     @Environment(AcornStore.self) private var store
@@ -276,7 +254,6 @@ struct MutedMark: View {
     }
 }
 
-/// On the iPhone the whole row of a title takes the touch.
 private struct PartHeaderFrame: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
@@ -287,12 +264,9 @@ private struct PartHeaderFrame: ViewModifier {
     }
 }
 
-/// The title of a part of the sidebar that folds with a click: the title, a
-/// chevron, and, while folded, what the part keeps from view.
 struct SidebarFoldHeader<Badge: View>: View {
     var title: String
     var folded: Bool
-    /// For VoiceOver, while folded: ", 2 unread".
     var news = ""
     var identifier: String
     var toggle: () -> Void
@@ -316,7 +290,6 @@ struct SidebarFoldHeader<Badge: View>: View {
     }
 }
 
-/// The title of a part of the list. A section folds with a click.
 struct ChatPartHeader: View {
     var part: ChatLayout.Part
     @Environment(AppModel.self) private var app
@@ -352,7 +325,6 @@ struct ChatPartHeader: View {
         return waits ? String(localized: ", an approval waits") : unread > 0 ? String(localized: ", \(unread) unread") : ""
     }
 
-    /// What a folded part keeps from view.
     @ViewBuilder private var badge: some View {
         if waits {
             Image(systemName: "hand.raised.fill").font(.system(size: 8)).foregroundStyle(AcornColor.onTint)
@@ -379,17 +351,14 @@ struct ChatPartHeader: View {
         Button("Move Up", systemImage: "arrow.up") { app.store?.attempt { try await $0.updateSection(s.id, index: i - 1) } }.disabled(i == 0)
         Button("Move Down", systemImage: "arrow.down") { app.store?.attempt { try await $0.updateSection(s.id, index: i + 1) } }.disabled(i >= sections.count - 1)
         Divider()
-        // The bots in it go back to the list: nothing is lost, so nothing is asked.
         Button("Remove Section", systemImage: "folder.badge.minus") { app.store?.attempt { try await $0.deleteSection(s.id) } }
     }
 }
 
-/// A part with nothing in it.
 struct ChatPartNote: View {
     var part: ChatLayout.Part
     @Environment(AppModel.self) private var app
 
-    /// Short: a row of the Mac sidebar has one line.
     private static let emptySection: String = {
         #if os(macOS)
         String(localized: "Right-click a bot to move it here")

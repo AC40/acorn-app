@@ -14,9 +14,7 @@ import (
 	"acorn/internal/vault"
 )
 
-// HumanError is an error with a message and a hint written for people.
 type HumanError struct {
-	// State is "error" or "needs_auth".
 	State   string
 	Message string
 	Hint    string
@@ -44,13 +42,12 @@ func installHint(cmd string) string {
 	return "Install it on the server or give the full path."
 }
 
-// humanize turns a connect error into words a person can act on.
 func (ses *session) humanize(err error) *HumanError {
 	var he *HumanError
 	if errors.As(err, &he) {
 		return he
 	}
-	if errors.Is(err, errUnauthorized) {
+	if errors.Is(err, errRefusedBeforeRunning) {
 		switch {
 		case ses.auth == "oauth":
 			return &HumanError{State: "needs_auth", Err: err, Message: "This server needs you to sign in.", Hint: "Press Sign in to connect your account."}
@@ -94,7 +91,6 @@ func (ses *session) humanize(err error) *HumanError {
 		h := &HumanError{State: "error", Err: err, Message: "The connection's program stopped before it was ready."}
 		return ses.withStderr(h)
 	}
-	// The words of a server can repeat what it was sent.
 	msg := vault.NewScrubber(ses.secrets).String(strings.TrimSpace(err.Error()))
 	return &HumanError{State: "error", Err: err, Message: "The connection failed: " + msg + "."}
 }

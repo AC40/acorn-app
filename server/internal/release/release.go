@@ -1,16 +1,3 @@
-// Package release finds, checks and installs a new version of the server.
-//
-// A release is a folder on a web server with VERSION, SHA256SUMS, its signature
-// SHA256SUMS.sig and one program for each system (acorn-linux-amd64 and so on),
-// also compressed as acorn-linux-amd64.gz. tools/release.sh makes it. The
-// signature covers all files through their checksums, VERSION too: an old
-// release cannot come back under a new number. ACORN_RELEASE_URL names another
-// folder than DefaultURL, and ACORN_RELEASE_KEY the key of whoever makes the
-// releases there.
-//
-// Nightly versions ("0.4.5-nightly.1234") are for those who want new things
-// early. The folder NightlyURL has only the VERSION of the newest one and its
-// signed checksums. The files are beside it, in "v" and the version.
 package release
 
 import (
@@ -33,38 +20,28 @@ import (
 	"time"
 )
 
-// DefaultURL is where releases are.
 const DefaultURL = "https://github.com/AC40/acorn-app/releases/latest/download"
 
-// NightlyURL is where the newest nightly version is named.
 const NightlyURL = "https://github.com/AC40/acorn-app/releases/download/nightly"
 
-// Source is a folder with releases, of which it shows the latest.
 type Source struct {
-	URL string
-	// Nightly is the folder that names the newest nightly version. Empty: this
-	// source has none.
+	URL     string
 	Nightly string
 
 	Client *http.Client
 	keys   []string
-	any    bool // takes releases without a signature
+	any    bool
 	max    int64
 }
 
-// maxProgram is many times the size of the program. Who can change the files on
-// the web server but has no key must not fill the disk with them.
 const maxProgram = 512 << 20
 
-// Release is a release whose signature was checked.
 type Release struct {
 	Version string
 	from    Source
 	sums    string
 }
 
-// From returns the source the environment names (ACORN_RELEASE_URL and
-// ACORN_RELEASE_KEY), or the default one.
 func From(url, key string) Source {
 	if url = strings.TrimRight(strings.TrimSpace(url), "/"); url == "" {
 		url = DefaultURL
@@ -77,7 +54,6 @@ func From(url, key string) Source {
 	return s
 }
 
-// Program is the file name of the server program for this machine.
 func Program() string { return "acorn-" + runtime.GOOS + "-" + runtime.GOARCH }
 
 var errMissing = errors.New("it is not there")
@@ -114,8 +90,6 @@ func (s Source) small(ctx context.Context, name string) (string, error) {
 	return string(b), err
 }
 
-// Latest finds the latest release and checks its signature. With nightlies,
-// that can be a nightly version, when it comes after the last release.
 func (s Source) Latest(ctx context.Context, nightlies bool) (Release, error) {
 	r, err := s.latest(ctx)
 	if err != nil || !nightlies || s.Nightly == "" {
@@ -125,7 +99,7 @@ func (s Source) Latest(ctx context.Context, nightlies bool) (Release, error) {
 	at.URL = s.Nightly
 	n, err := at.latest(ctx)
 	if errors.Is(err, errMissing) {
-		return r, nil // there is none yet
+		return r, nil
 	}
 	if err != nil {
 		return n, err
@@ -169,8 +143,6 @@ func (s Source) latest(ctx context.Context) (Release, error) {
 	return r, nil
 }
 
-// program opens the program of this machine: the compressed file when the
-// release has one (a third of the size), else the plain one.
 func (s Source) program(ctx context.Context, sums string) (io.ReadCloser, error) {
 	if sumOf(sums, Program()+".gz") == "" {
 		return s.get(ctx, Program())
@@ -192,9 +164,6 @@ func (s Source) program(ctx context.Context, sums string) (io.ReadCloser, error)
 
 func isVersion(v string) bool { _, ok := parse(v); return ok }
 
-// Download puts the program next to exe and returns its path. It fails when
-// the file is not the one SHA256SUMS names, or does not say it is the version
-// of the release.
 func (r Release) Download(ctx context.Context, exe string) (string, error) {
 	s, version := r.from, r.Version
 	want := sumOf(r.sums, Program())
@@ -240,7 +209,6 @@ func (r Release) Download(ctx context.Context, exe string) (string, error) {
 	return path, nil
 }
 
-// sumOf finds a file's checksum in the output of sha256sum.
 func sumOf(sums, name string) string {
 	sc := bufio.NewScanner(strings.NewReader(sums))
 	for sc.Scan() {
@@ -251,8 +219,6 @@ func sumOf(sums, name string) string {
 	return ""
 }
 
-// versionForm leaves no room for other text: the user reads a version before
-// anybody has checked its signature.
 var versionForm = regexp.MustCompile(`^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]{0,32})?$`)
 
 func parse(v string) (out [3]int, ok bool) {
@@ -261,32 +227,26 @@ func parse(v string) (out [3]int, ok bool) {
 		return out, false
 	}
 	for i := range out {
-		out[i], _ = strconv.Atoi(parts[i+1]) // at most nine digits
+		out[i], _ = strconv.Atoi(parts[i+1])
 	}
 	return out, true
 }
 
 var nightlyForm = regexp.MustCompile(`^v?\d{1,9}\.\d{1,9}\.\d{1,9}-nightly\.(\d{1,9})$`)
 
-// nightly is the number of a nightly version.
 func nightly(v string) (n int, ok bool) {
 	m := nightlyForm.FindStringSubmatch(v)
 	if m == nil {
 		return 0, false
 	}
-	n, _ = strconv.Atoi(m[1]) // at most nine digits
+	n, _ = strconv.Atoi(m[1])
 	return n, true
 }
 
-// IsNightly reports whether v is a nightly version, such as "0.4.5-nightly.1234".
 func IsNightly(v string) bool { _, ok := nightly(v); return ok }
 
-// IsDevelopment reports whether v is a build that no release has.
 func IsDevelopment(v string) bool { return strings.Contains(v, "-") && !IsNightly(v) }
 
-// Newer reports whether version a comes after b. A version with a suffix
-// ("0.1.0-dev") comes before the same one without, and nightly versions of the
-// same one come in the order of their numbers.
 func Newer(a, b string) bool {
 	x, ok := parse(a)
 	if !ok {

@@ -59,7 +59,7 @@ func (s *Service) toolSend(ctx context.Context, call tools.Call, a struct {
 			return tools.Result{}, err
 		}
 		l.mail.Files, l.mail.Bcc = files, hiddenOnly(bcc, l.mail.To, l.mail.Cc)
-		if m.InReplyTo != "" { // keeps the thread of the draft
+		if m.InReplyTo != "" {
 			l.answers = s.answered(ctx, m)
 		}
 	} else {
@@ -83,8 +83,6 @@ func (s *Service) toolSend(ctx context.Context, call tools.Call, a struct {
 	return s.send(ctx, call, l)
 }
 
-// answered is the mail that a draft answers. When it is not here, only what
-// the draft says about it is known.
 func (s *Service) answered(ctx context.Context, m storedMail) *storedMail {
 	if l, err := s.copy.byMessageID(ctx, m.Account, m.InReplyTo); err == nil && len(l) > 0 {
 		return &l[0]
@@ -96,7 +94,6 @@ func (s *Service) answered(ctx context.Context, m storedMail) *storedMail {
 	return &storedMail{Account: m.Account, MessageID: m.InReplyTo, Refs: refs}
 }
 
-// answerTo works out who gets an answer.
 func answerTo(m storedMail, acc domain.MailAccount, all bool) (to, cc []string) {
 	own := func(x string) bool {
 		return strings.EqualFold(x, acc.Address) || strings.EqualFold(x, acc.User)
@@ -110,7 +107,7 @@ func answerTo(m storedMail, acc domain.MailAccount, all bool) (to, cc []string) 
 		return out
 	}
 	from := plain(m.From)
-	if len(from) > 0 && own(from[0]) { // the user goes on with their own mail
+	if len(from) > 0 && own(from[0]) {
 		to = plain(m.To)
 		if all {
 			cc = plain(m.Cc)
@@ -195,7 +192,7 @@ func (s *Service) toolDraft(ctx context.Context, call tools.Call, a draftArgs) (
 		return tools.Result{}, err
 	}
 	defer s.dropCopies(files)
-	if _, err := mailbox.Compose(o); err != nil { // the files come after the yes
+	if _, err := mailbox.Compose(o); err != nil {
 		return tools.Result{}, modelError{plainError(err)}
 	}
 	show := approvals.Email{From: acc.Address, To: o.To, Cc: o.Cc, Bcc: o.Bcc, Subject: o.Subject, Text: o.Text, Files: files}
@@ -235,8 +232,6 @@ func (s *Service) toolDraft(ctx context.Context, call tools.Call, a draftArgs) (
 	return tools.Text(text), nil
 }
 
-// newDraft works out the account and the mail of a draft. old is the draft
-// that it takes the place of, or nil.
 func (s *Service) newDraft(ctx context.Context, call tools.Call, a draftArgs) (acc domain.MailAccount, o mailbox.Outgoing, old *storedMail, err error) {
 	fail := func(err error) (domain.MailAccount, mailbox.Outgoing, *storedMail, error) { return acc, o, nil, err }
 	if strings.TrimSpace(a.Text) == "" {
@@ -273,8 +268,6 @@ func (s *Service) newDraft(ctx context.Context, call tools.Call, a draftArgs) (a
 	return acc, o, old, nil
 }
 
-// moreOfDraft gives a draft its hidden recipients and returns copies of its
-// files. What the bot leaves out stays as it is in the old draft.
 func (s *Service) moreOfDraft(ctx context.Context, call tools.Call, a draftArgs, account string, o *mailbox.Outgoing, old *storedMail) (files []approvals.EmailFile, err error) {
 	if o.Bcc, err = cleanBcc(a.Bcc, o.To, o.Cc); err != nil {
 		return nil, err
@@ -296,8 +289,6 @@ func (s *Service) moreOfDraft(ctx context.Context, call tools.Call, a draftArgs,
 	return files, nil
 }
 
-// draftAccount finds the mails that a draft names and the account they are
-// in, which must be the same for all.
 func (s *Service) draftAccount(ctx context.Context, call tools.Call, a draftArgs) (acc domain.MailAccount, answers, old *storedMail, err error) {
 	for _, x := range []struct {
 		id  string
@@ -325,8 +316,6 @@ func (s *Service) draftAccount(ctx context.Context, call tools.Call, a draftArgs
 	return named, answers, old, err
 }
 
-// storeDraft puts a mail into the drafts folder and into the copy. id is ""
-// when the draft is on the server, but did not get into the copy.
 func (s *Service) storeDraft(ctx context.Context, account string, raw []byte, messageID string) (id string, err error) {
 	stored := false
 	err = s.with(ctx, account, func(c *mailbox.Conn) error {

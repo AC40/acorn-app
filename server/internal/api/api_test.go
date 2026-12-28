@@ -74,13 +74,11 @@ func newHarnessWith(t *testing.T, script fakeruntime.Script, o app.Options) *har
 	return h
 }
 
-// do sends a JSON request and decodes the answer; it fails on another status.
 func (h *harness) do(method, path string, body any, want int, out any) []byte {
 	h.t.Helper()
 	return h.send(h.request(h.token, method, path, body), want, out)
 }
 
-// request makes a JSON request signed in with token ("" = not signed in).
 func (h *harness) request(token, method, path string, body any) *http.Request {
 	var rd io.Reader
 	if body != nil {
@@ -123,7 +121,6 @@ func (h *harness) createBot(name string, extra map[string]any) domain.Bot {
 	return b
 }
 
-// until asks again until ok answers true.
 func (h *harness) until(what string, ok func() bool) {
 	h.t.Helper()
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
@@ -192,7 +189,6 @@ func TestErrorsNameTheFault(t *testing.T) {
 		{"GET", "/api/nothing-here", nil, 404, "not_found"},
 		{"POST", "/api/bots", map[string]any{"name": ""}, 400, "invalid_input"},
 		{"POST", "/api/bots", map[string]any{"name": 3}, 400, "bad_request"},
-		// The features with routes of their own answer the same way.
 		{"PATCH", "/api/mail/settings", map[string]any{"keepDays": 31}, 400, "invalid_input"},
 		{"PATCH", "/api/mail/accounts/nope", map[string]any{"name": "x"}, 404, "not_found"},
 		{"POST", "/api/meetings/recordings", map[string]any{"source": "tv"}, 400, "invalid_input"},
@@ -283,7 +279,6 @@ func TestBotsThreadAndWebSocket(t *testing.T) {
 		t.Fatalf("answer %q", domain.Deref(items[1].Text))
 	}
 
-	// The socket saw the turn.
 	seen := map[string]bool{}
 	var lastSeq float64
 	for !seen["turn.completed"] {
@@ -303,7 +298,6 @@ func TestBotsThreadAndWebSocket(t *testing.T) {
 	}
 	c.Close(websocket.StatusNormalClosure, "")
 
-	// Resume: events after a seq are replayed; an unknown seq asks for resync.
 	h.do("POST", "/api/threads/"+b.ThreadID+"/read", map[string]any{"seq": 3}, 204, nil)
 	c2, _, err := websocket.Dial(ctx, wsURL+"&since="+jsonNum(lastSeq), nil)
 	if err != nil {
@@ -314,8 +308,6 @@ func TestBotsThreadAndWebSocket(t *testing.T) {
 	if read()["type"] != "hello" {
 		t.Fatal("no hello on resume")
 	}
-	// The server also sends events of its own accord, so others can be between,
-	// but none is left out.
 	for replayed := ""; replayed != "bot.updated"; {
 		m := read()
 		seq, _ := m["seq"].(float64)
@@ -335,7 +327,6 @@ func TestBotsThreadAndWebSocket(t *testing.T) {
 		t.Fatalf("want resync, got %v", m)
 	}
 
-	// Paging.
 	var page struct {
 		Items   []domain.Item `json:"items"`
 		HasMore bool          `json:"hasMore"`
@@ -411,8 +402,6 @@ func TestSecretsAndInternalResolve(t *testing.T) {
 	var res struct {
 		Values map[string]string `json:"values"`
 	}
-	// balanced asks before a secret leaves the vault (no plaintext without
-	// a card or a rule).
 	type resp struct {
 		status int
 		body   []byte
@@ -442,7 +431,6 @@ func TestSecretsAndInternalResolve(t *testing.T) {
 	if r.status != 200 || json.Unmarshal(r.body, &res) != nil || res.Values["API_TOKEN"] != "tok-123456" {
 		t.Fatalf("resolve after allow: %d %s", r.status, r.body)
 	}
-	// The rule covers the same secret and command, without a card.
 	res.Values = nil
 	h.do("POST", "/api/internal/secrets/resolve", map[string]any{"names": []string{"API_TOKEN"}, "command": "curl"}, 200, &res)
 	if res.Values["API_TOKEN"] != "tok-123456" {
@@ -450,7 +438,6 @@ func TestSecretsAndInternalResolve(t *testing.T) {
 	}
 	h.do("POST", "/api/internal/secrets/resolve", map[string]any{"names": []string{"OTHER"}}, 403, nil)
 	h.do("POST", "/api/internal/secrets/resolve", map[string]any{"names": []string{"NOPE"}}, 404, nil)
-	// Device tokens do not work on internal endpoints, and bot tokens not on device endpoints.
 	h.token = devTok
 	h.do("GET", "/api/internal/secrets", nil, 401, nil)
 	h.token = botTok
@@ -481,7 +468,6 @@ func TestComputerOverWebSocket(t *testing.T) {
 		}
 		return len(ds) == 1
 	})
-	// Answer requests like the Mac app does.
 	go func() {
 		for {
 			_, b, err := c.Read(ctx)
@@ -516,7 +502,6 @@ func TestComputerOverWebSocket(t *testing.T) {
 	}
 }
 
-// An app reports its time zone; bad names are refused and change nothing.
 func TestDeviceReportsTimezone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -529,4 +514,15 @@ func TestDeviceReportsTimezone(t *testing.T) {
 	if got := usertz.Location(context.Background(), h.app.Store).String(); got != "Europe/Berlin" {
 		t.Fatalf("zone after other patches %q", got)
 	}
+}
+
+func TestACookieNeverSignsIn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	h.do("GET", "/api/bots", nil, 200, nil)
+	req := h.request("", "GET", "/api/bots", nil)
+	for _, name := range []string{"Authorization", "token", "acorn_token", "session"} {
+		req.AddCookie(&http.Cookie{Name: name, Value: h.token})
+	}
+	h.send(req, 401, nil)
 }

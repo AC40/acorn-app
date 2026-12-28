@@ -8,16 +8,13 @@ import (
 	"acorn/internal/runtime"
 )
 
-// CodeQuota is what claude-agent-acp and codex-acp answer when the plan or
-// the credit is used up. Data then often says when it starts again.
 const CodeQuota = -32003
 
-// quotaData is the data of a failed prompt, as far as the agents send it.
 type quotaData struct {
-	ResetsAt  string `json:"resetsAt"` // RFC 3339
+	ResetsAt  string `json:"resetsAt"`
 	ErrorKind string `json:"errorKind"`
 	RateLimit struct {
-		ResetsAt json.Number `json:"resetsAt"` // Unix seconds
+		ResetsAt json.Number `json:"resetsAt"`
 		Status   string      `json:"status"`
 	} `json:"rateLimit"`
 	Details string `json:"details"`
@@ -32,7 +29,6 @@ func (e *RPCError) quota() quotaData {
 
 var _ runtime.CauseError = (*RPCError)(nil)
 
-// Cause implements runtime.CauseError ("" when the error does not say).
 func (e *RPCError) Cause() (string, time.Time) {
 	d := e.quota()
 	var at time.Time
@@ -48,7 +44,7 @@ func (e *RPCError) Cause() (string, time.Time) {
 		if d.RateLimit.Status == "rejected" {
 			return runtime.CauseLimit, at
 		}
-		return runtime.CauseDown, time.Time{} // too many requests at once: passes soon
+		return runtime.CauseDown, time.Time{}
 	}
 	switch d.ErrorKind {
 	case "overloaded", "server_error":
@@ -61,7 +57,6 @@ func (e *RPCError) Cause() (string, time.Time) {
 	return "", time.Time{}
 }
 
-// Text is the error for people: without the code and without raw data.
 func (e *RPCError) Text() string {
 	msg := strings.TrimSpace(e.Message)
 	d := e.quota()

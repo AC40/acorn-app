@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// Anonymous numbers for the makers of Acorn: how many devices use it, which
-/// versions, and which parts. They go to TelemetryDeck, only after the user
-/// said yes, and never with a name, an address, a text or a count of anything
-/// the user has. docs/PRIVACY.md lists every field; keep it in step.
-///
-/// The names of the TelemetryDeck app are in the Info.plist of released
-/// builds. A build without them has no numbers and does not ask.
 @MainActor @Observable
 public final class UsageNumbers {
     public struct Project: Equatable, Sendable {
@@ -26,10 +19,8 @@ public final class UsageNumbers {
 
     static let choiceKey = "usageNumbers.share", idKey = "usageNumbers.id", sentKey = "usageNumbers.sent"
 
-    /// Nil until the user has answered.
     public private(set) var shares: Bool?
     public var isAvailable: Bool { project != nil }
-    /// The question is still open.
     public var asks: Bool { isAvailable && shares == nil }
 
     @ObservationIgnored private let project: Project?
@@ -51,7 +42,6 @@ public final class UsageNumbers {
         shares = defaults.object(forKey: Self.choiceKey) as? Bool
     }
 
-    /// Counts this device once a day while the app runs. Only the apps call it, not tests.
     public func start() {
         guard isAvailable, clock == nil else { return }
         clock = Task { [weak self] in
@@ -62,7 +52,6 @@ public final class UsageNumbers {
         }
     }
 
-    /// The user's answer. No also forgets the number of this device.
     public func share(_ yes: Bool) {
         shares = yes
         defaults.set(yes, forKey: Self.choiceKey)
@@ -74,13 +63,11 @@ public final class UsageNumbers {
         }
     }
 
-    /// A part of Acorn was opened. Counted once a day.
     public func used(_ feature: Feature) {
         guard clock != nil else { return }
         Task { await count("used", feature: feature.rawValue) }
     }
 
-    /// Sends one number, unless it went out today.
     func count(_ what: String, feature: String? = nil) async {
         guard let project, shares == true, !quiet() else { return }
         let key = [what, feature].compactMap { $0 }.joined(separator: ".")
@@ -95,7 +82,6 @@ public final class UsageNumbers {
         defaults.set(sent, forKey: Self.sentKey)
     }
 
-    /// A random number, made for this and used for nothing else.
     private var device: String {
         if let id = defaults.string(forKey: Self.idKey) { return id }
         let id = UUID().uuidString
@@ -103,7 +89,6 @@ public final class UsageNumbers {
         return id
     }
 
-    /// All that is ever sent.
     static func event(_ what: String, feature: String?, project: Project, device: String, session: String, at: Date) -> [String: String] {
         var e = [
             "appID": project.app,
@@ -140,7 +125,6 @@ public final class UsageNumbers {
     }
 }
 
-/// What the app says about itself in feedback and in the numbers.
 public enum DeviceFacts {
     public static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     public static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
@@ -151,7 +135,6 @@ public enum DeviceFacts {
         "iOS"
         #endif
     }
-    /// "26.1"
     public static var systemVersion: String {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         return "\(v.majorVersion).\(v.minorVersion)"

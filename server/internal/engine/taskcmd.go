@@ -22,15 +22,12 @@ import (
 	"acorn/internal/threads"
 )
 
-// startCommand runs a command task on a goroutine of its own.
 func (e *Engine) startCommand(parent context.Context, t domain.Task) {
 	ctx, end := context.WithCancelCause(parent)
 	cancel := func() { end(nil) }
 	e.tasks.with(t.ID, func(l *taskLive) { l.cancel = cancel })
 	e.spawn(func() {
 		defer cancel()
-		// The time counts from the start of the command, not while it waits for
-		// the user's yes.
 		var limit *time.Timer
 		out, code, err := e.runCommandTask(ctx, t, func() {
 			limit = time.AfterFunc(time.Duration(cmp.Or(t.TimeoutMinutes, 120))*time.Minute, func() { end(errTaskTimeout) })
@@ -39,11 +36,11 @@ func (e *Engine) startCommand(parent context.Context, t domain.Task) {
 			limit.Stop()
 		}
 		if parent.Err() != nil {
-			return // the server stops
+			return
 		}
 		bg := context.WithoutCancel(parent)
-		e.tasks.mu.Lock()
-		defer e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Lock()
+		defer e.tasks.beforeActorMu.Unlock()
 		cur, gerr := e.Store.Task(bg, t.ID)
 		if gerr != nil || cur.State != domain.TaskRunning {
 			return
@@ -71,8 +68,6 @@ func (e *Engine) startCommand(parent context.Context, t domain.Task) {
 
 var errTaskTimeout = errors.New("the task ran too long")
 
-// tailBuffer keeps the end of what a command writes and the whole of it in
-// a log file.
 type tailBuffer struct {
 	mu  sync.Mutex
 	buf []byte
@@ -80,7 +75,6 @@ type tailBuffer struct {
 	n   int64
 }
 
-// maxTaskLog bounds the log file of a command.
 const maxTaskLog = 64 << 20
 
 func (b *tailBuffer) Write(p []byte) (int, error) {
@@ -103,8 +97,6 @@ func (b *tailBuffer) text(n int) (string, int64) {
 	return tail(strings.ToValidUTF8(string(b.buf), "�"), n), b.n
 }
 
-// runCommandTask asks for approval and runs the command; begins is called when
-// it starts.
 func (e *Engine) runCommandTask(ctx context.Context, t domain.Task, begins func()) (output string, code int, err error) {
 	bot, err := e.Store.Bot(ctx, t.WorkerID)
 	if err != nil {
@@ -120,7 +112,6 @@ func (e *Engine) runCommandTask(ctx context.Context, t domain.Task, begins func(
 	}
 	if err := e.allowCommand(ctx, bot, t, step.data); err != nil {
 		if ctx.Err() != nil {
-			// Stopped while it waited: it never ran, so there is nothing to show.
 			step.item.Status = domain.ItemCancelled
 			_ = e.Writer.Update(context.WithoutCancel(ctx), step.item)
 			return "", 0, ctx.Err()
@@ -159,12 +150,10 @@ func (e *Engine) runCommandTask(ctx context.Context, t domain.Task, begins func(
 	return out, code, err
 }
 
-// commandStep makes the item that shows the command in the task's thread.
 func (e *Engine) commandStep(ctx context.Context, bot domain.Bot, t domain.Task) (*toolCall, error) {
 	step := &toolCall{data: domain.ToolCallData{ToolCallID: t.ID, Title: t.Prompt, Kind: "execute", Status: "in_progress",
 		Input: domain.MustJSON(map[string]string{"command": t.Prompt})}}
 	ctx = context.WithoutCancel(ctx)
-	// A command that asked before a restart and never ran keeps its place.
 	if old, ok := e.unstartedCommand(ctx, t); ok {
 		old.Status, old.Data = domain.ItemStreaming, domain.MustJSON(step.data)
 		step.item = &old
@@ -175,17 +164,14 @@ func (e *Engine) commandStep(ctx context.Context, bot domain.Bot, t domain.Task)
 	return step, e.Writer.Create(ctx, step.item)
 }
 
-// showOutput shows what the command has printed so far, or how it ended.
 func (e *Engine) showOutput(ctx context.Context, step *toolCall, out, status string) {
 	step.data.Output, step.data.Status = &out, status
 	step.item.Data, step.item.Status = domain.MustJSON(step.data), toolItemStatus(status)
 	_ = e.Writer.Update(context.WithoutCancel(ctx), step.item)
 }
 
-// allowCommand waits until the command may run. The error says in words why
-// it may not.
 func (e *Engine) allowCommand(ctx context.Context, bot domain.Bot, t domain.Task, step domain.ToolCallData) error {
-	reason := t.Title // says what the command is for
+	reason := t.Title
 	if strings.HasPrefix(t.Prompt, strings.TrimRight(reason, "….")) {
 		reason = ""
 	}
@@ -193,7 +179,6 @@ func (e *Engine) allowCommand(ctx context.Context, bot domain.Bot, t domain.Task
 	d := e.checkAction(ctx, bot, session, step, approvals.Request{BotID: bot.ID, ThreadID: t.ThreadID, Kind: "execute", Tool: "task_command",
 		Title: t.Title, Input: step.Input, Preview: t.Prompt, Reason: reason})
 	if d.Allowed {
-		// Its output is read like that of the bot's own shell.
 		for _, src := range evidence.SourcesOf(step) {
 			src.BotID = bot.ID
 			e.Approvals.MarkSession(context.WithoutCancel(ctx), session, src)
@@ -216,13 +201,11 @@ func (e *Engine) allowCommand(ctx context.Context, bot domain.Bot, t domain.Task
 	return errors.New(msg)
 }
 
-// startProcess starts the command in the shell of the bot.
 func (e *Engine) startProcess(ctx context.Context, bot domain.Bot, t domain.Task, out io.Writer) (*exec.Cmd, error) {
 	cfg, err := e.sessionConfig(ctx, bot, domain.TaskSession(bot.ID, t.ID), "")
 	if err != nil {
 		return nil, err
 	}
-	// watchProcess ends it: it asks first.
 	cmd := acp.ShellOf(cfg).Command(context.WithoutCancel(ctx), acp.Bash(), t.Prompt)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 5 * time.Second
@@ -232,14 +215,11 @@ func (e *Engine) startProcess(ctx context.Context, bot domain.Bot, t domain.Task
 	return cmd, nil
 }
 
-// watchProcess waits for the end of a command and ends it when ctx does. show
-// gets the end of the output while it grows.
 func watchProcess(ctx context.Context, cmd *exec.Cmd, buf *tailBuffer, show func(string)) (code int, err error) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	// What the command left running in its group ends with it.
 	defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }()
 	var seen int64
 	stop := ctx.Done()
@@ -256,7 +236,6 @@ func watchProcess(ctx context.Context, cmd *exec.Cmd, buf *tailBuffer, show func
 			}
 			return 0, err
 		case <-stop:
-			// Ask first, so that the program can clean up.
 			stop = nil
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 			kill = time.After(3 * time.Second)
@@ -271,12 +250,8 @@ func watchProcess(ctx context.Context, cmd *exec.Cmd, buf *tailBuffer, show func
 	}
 }
 
-// taskLog is the name of the log in the folder of the task.
 const taskLog = "output.log"
 
-// openTaskLog makes the log of a command. The bot owns the folder and knows
-// the id of the task before the command starts, so it can have put a link
-// there: the server writes only inside the home, and into a new file.
 func (e *Engine) openTaskLog(bot domain.Bot, taskID string) (*os.File, error) {
 	dir, err := e.Files.EnsureHome(bot.Handle)
 	if err != nil {
@@ -298,8 +273,6 @@ func (e *Engine) openTaskLog(bot domain.Bot, taskID string) (*os.File, error) {
 	return home.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 }
 
-// unstartedCommand finds the command in a task's thread that a restart ended
-// before it printed or was refused.
 func (e *Engine) unstartedCommand(ctx context.Context, t domain.Task) (domain.Item, bool) {
 	items, err := e.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindToolCall}, 0, 200)
 	if err != nil || len(items) == 0 {
@@ -313,8 +286,6 @@ func (e *Engine) unstartedCommand(ctx context.Context, t domain.Task) (domain.It
 	return it, true
 }
 
-// lastLine is the last line with text; programs that redraw a line with \r
-// count as one line.
 func lastLine(s string) string {
 	lines := strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' })
 	for i := len(lines) - 1; i >= 0; i-- {

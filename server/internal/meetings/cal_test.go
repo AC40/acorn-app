@@ -70,7 +70,6 @@ func TestCalCom(t *testing.T) {
 	if l := r.call("GET", "/api/meetings", nil, 200)["meetings"].([]any); len(l) != 1 {
 		t.Fatal("fetched twice")
 	}
-	// The server was off for five days: it looks back over all of them.
 	seen, _ := r.st.Setting(context.Background(), keyCalSeen)
 	since, last, _ := strings.Cut(seen, " ")
 	if _, err := time.Parse(time.RFC3339, last); err != nil {
@@ -84,7 +83,6 @@ func TestCalCom(t *testing.T) {
 	}
 }
 
-// calWeb is a Cal.com with one recorded call.
 func calWeb(t *testing.T, r *rig, answer func(w http.ResponseWriter, q *http.Request) bool) {
 	end := time.Now().Add(-20 * time.Minute).UTC()
 	var web *httptest.Server
@@ -166,11 +164,10 @@ func TestACallOfCalComThatIsPurgedWhileItLoads(t *testing.T) {
 	if _, err := os.Stat(r.s.Dir(id)); err != nil {
 		t.Fatal(err)
 	}
-	// In the store only, because the service would break off the download.
 	if err := r.st.DeleteMeeting(context.Background(), id, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.st.PurgeMeeting(context.Background(), id); err != nil {
+	if err := r.st.PurgeMeetingRows(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}
 	close(goOn)
@@ -195,4 +192,16 @@ func TestCalComWaitsForTheFirstBot(t *testing.T) {
 	makeBot(t, r.st, "Bea")
 	r.s.importCal(ctx)
 	r.onlyMeeting()
+}
+
+func TestTheSignedLinkOfATranscriptStaysSecret(t *testing.T) {
+	t.Parallel()
+	refuses := httptest.NewServer(http.NotFoundHandler())
+	defer refuses.Close()
+	for _, base := range []string{"http://127.0.0.1:1", refuses.URL, "http://bad host", ":"} {
+		_, err := readSigned(t.Context(), base+"/call.vtt?X-Amz-Signature=SECRETSIG")
+		if err == nil || strings.Contains(err.Error(), "SECRETSIG") || strings.Contains(err.Error(), "call.vtt") {
+			t.Errorf("%s: %v", base, err)
+		}
+	}
 }

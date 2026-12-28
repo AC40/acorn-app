@@ -1,8 +1,6 @@
 import Foundation
 import AcornKit
 
-// MARK: - Generated thread
-
 public nonisolated enum Gen {
     public static let longBot = "bot_long"
     public static let shortBot = "bot_short"
@@ -46,7 +44,6 @@ public nonisolated enum Gen {
         return s
     }
 
-    /// About eight items a turn: a message, thinking, tool calls, the answer, the summary.
     public static func items(thread: String, botId: String, count: Int) -> [Item] {
         var out: [Item] = []
         var seq = 0

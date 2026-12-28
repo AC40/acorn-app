@@ -23,7 +23,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// CallbackPath is where the authorization server sends the browser back.
 const CallbackPath = "/oauth/callback"
 
 const pendingTTL = 15 * time.Minute
@@ -34,13 +33,9 @@ type pendingAuth struct {
 	state        *OAuthState
 	issSupported bool
 	created      time.Time
-	// returnURL is where the browser goes after the callback (the app's
-	// acorn://oauth-done link), "" for the plain "close this window" page.
-	returnURL string
+	returnURL    string
 }
 
-// SetOAuthReturn sets where the browser is sent after the callback of the
-// flow with this state (an app link such as acorn://oauth-done?connection=…).
 func (s *Service) SetOAuthReturn(state, returnURL string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -49,21 +44,12 @@ func (s *Service) SetOAuthReturn(state, returnURL string) {
 	}
 }
 
-// OAuthStart is the result of StartOAuth.
 type OAuthStart struct {
-	// URL is the authorization URL the client app opens in a browser.
-	URL string `json:"url"`
-	// State identifies the flow (also part of URL).
-	State string `json:"state"`
-	// Callback says where the sign-in comes back: "server" (this server's
-	// /oauth/callback) or "loopback" (the client app receives it on its own
-	// 127.0.0.1 address and hands it over with FinishOAuth).
+	URL      string `json:"url"`
+	State    string `json:"state"`
 	Callback string `json:"callback"`
 }
 
-// LoopbackRedirect checks a return address offered by a client app. It must
-// be plain http on the loopback interface with a port (RFC 8252 section
-// 7.3); anything else would let a sign-in code leave the user's device.
 func LoopbackRedirect(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
@@ -76,11 +62,6 @@ func LoopbackRedirect(raw string) (string, bool) {
 	return "", false
 }
 
-// redirectFor picks the return address of a sign-in. A server reached over
-// https receives it itself: that works from every device. A server reached
-// over plain http (a home network, a tailnet) cannot, because sign-in
-// servers refuse http return addresses that are not local; then the client
-// app's loopback address is used.
 func (s *Service) redirectFor(loopback string) (redirect, via string) {
 	public := strings.TrimSpace(s.opts.PublicURL)
 	if lb, ok := LoopbackRedirect(loopback); ok && !strings.HasPrefix(strings.ToLower(public), "https://") {
@@ -92,7 +73,6 @@ func (s *Service) redirectFor(loopback string) (redirect, via string) {
 	return s.RedirectURL(), "server"
 }
 
-// Discovery is what OAuth discovery found for a server.
 type Discovery struct {
 	Resource         string
 	ResourceMetadata *oauthex.ProtectedResourceMetadata
@@ -100,18 +80,12 @@ type Discovery struct {
 	Scopes           []string
 }
 
-// signInHTTP makes the requests to sign-in servers.
 var signInHTTP = &http.Client{Timeout: 30 * time.Second}
 
-// RedirectURL is the OAuth redirect URI registered for this server.
 func (s *Service) RedirectURL() string {
 	return strings.TrimRight(s.opts.PublicURL, "/") + CallbackPath
 }
 
-// Discover runs OAuth discovery for a remote connection: it probes the MCP
-// URL for a WWW-Authenticate challenge, reads the protected resource
-// metadata (RFC 9728) and the authorization server metadata (RFC 8414 or
-// OpenID discovery).
 func (s *Service) Discover(ctx context.Context, c domain.Connection) (*Discovery, error) {
 	address := domain.Deref(c.URL)
 	if address == "" {
@@ -181,7 +155,6 @@ func (s *Service) Discover(ctx context.Context, c domain.Connection) (*Discovery
 	return d, nil
 }
 
-// probe sends an unauthenticated initialize and returns the challenges.
 func probe(ctx context.Context, address string) []oauthex.Challenge {
 	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"acorn","version":"probe"}}}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(body))
@@ -199,7 +172,6 @@ func probe(ctx context.Context, address string) []oauthex.Challenge {
 	return cs
 }
 
-// prmCandidates lists [metadataURL, resource] pairs to try (MCP spec order).
 func prmCandidates(metaURL, resource string) [][2]string {
 	var out [][2]string
 	if metaURL != "" {
@@ -222,12 +194,6 @@ func prmCandidates(metaURL, resource string) [][2]string {
 	return out
 }
 
-// StartOAuth discovers the server's sign-in, registers Acorn as a client
-// when needed (dynamic client registration), and returns the authorization
-// URL with PKCE for the client app to open. loopback is the
-// http://127.0.0.1:port/… address of an app that can receive the sign-in
-// itself, "" when it has none (see redirectFor). The sign-in that a
-// connection has stays as it is until the new one is complete.
 func (s *Service) StartOAuth(ctx context.Context, c domain.Connection, loopback string) (*OAuthStart, error) {
 	if s.IsLocalT3(c) {
 		s.markT3Stale(c.ID)
@@ -287,8 +253,6 @@ func (s *Service) StartOAuth(ctx context.Context, c domain.Connection, loopback 
 	return &OAuthStart{URL: authURL, State: state, Callback: via}, nil
 }
 
-// pendingStates are the sign-ins of a connection that were started. Their
-// registration serves again when the user starts once more.
 func (s *Service) pendingStates(connID string) []*OAuthState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -303,9 +267,6 @@ func (s *Service) pendingStates(connID string) []*OAuthState {
 
 var errNoRegistration = errors.New("the sign-in server does not take registrations")
 
-// clientFor returns Acorn's registration at a sign-in server as a state
-// without a token: the one that a known state (nil is skipped) was made
-// with, or a new one.
 func clientFor(ctx context.Context, asm *oauthex.AuthServerMeta, meta *oauthex.ClientRegistrationMetadata, known ...*OAuthState) (*OAuthState, error) {
 	st := &OAuthState{Issuer: asm.Issuer, AuthURL: asm.AuthorizationEndpoint, TokenURL: asm.TokenEndpoint,
 		RegistrationURL: asm.RegistrationEndpoint, RedirectURL: meta.RedirectURIs[0], TokenAuthMethod: meta.TokenEndpointAuthMethod}
@@ -352,12 +313,6 @@ func randomString(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// FinishOAuth takes the answer of the sign-in server (the query of the
-// callback: state, code, iss, or error and error_description), exchanges the
-// code for a token, stores it and reports the connection as signed in. The
-// server's own callback page and client apps that received the answer on
-// their loopback address both end here. The connection id is returned when
-// the flow is known, also with an error.
 func (s *Service) FinishOAuth(ctx context.Context, q url.Values) (string, error) {
 	s.mu.Lock()
 	p := s.pending[q.Get("state")]
@@ -372,7 +327,6 @@ func (s *Service) FinishOAuth(ctx context.Context, q url.Values) (string, error)
 	if time.Since(p.created) > pendingTTL {
 		return p.connID, &HumanError{State: "error", Message: "This sign-in link is old or was already used.", Hint: "Start the sign-in again from the app."}
 	}
-	// RFC 9207: the issuer in the response must match.
 	iss := q.Get("iss")
 	if iss != "" && strings.TrimRight(iss, "/") != strings.TrimRight(p.state.Issuer, "/") {
 		return p.connID, &HumanError{State: "error", Message: "The sign-in answer came from an unexpected server.", Hint: "Start the sign-in again."}
@@ -386,15 +340,16 @@ func (s *Service) FinishOAuth(ctx context.Context, q url.Values) (string, error)
 	if err := s.hooks.Tokens.SaveOAuth(ctx, p.connID, p.state); err != nil {
 		return p.connID, err
 	}
-	s.Invalidate(p.connID) // the next use connects with the new token
-	// First the status: the calls that waited for the sign-in go on with
-	// OnSignedIn, and what they report is newer.
-	s.tell(p.connID, Status{State: "unknown", Auth: "oauth", Hint: "Signed in. Testing the connection."})
-	go s.hooks.OnSignedIn(p.connID)
+	s.Invalidate(p.connID)
+	s.tellBeforeSignedInHook(p.connID)
 	return p.connID, nil
 }
 
-// exchange gets the token for the code of a sign-in.
+func (s *Service) tellBeforeSignedInHook(connID string) {
+	s.tell(connID, Status{State: "unknown", Auth: "oauth", Hint: "Signed in. Testing the connection."})
+	go s.hooks.OnSignedIn(connID)
+}
+
 func exchange(ctx context.Context, st *OAuthState, code, verifier string) (err error) {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, signInHTTP)
 	st.Token, err = oauthConfig(st).Exchange(ctx, code, oauth2.VerifierOption(verifier), oauth2.SetAuthURLParam("resource", st.Resource))
@@ -409,7 +364,6 @@ main{max-width:28rem;text-align:center;padding:2rem}h1{font-size:1.4rem}p{color:
 a.btn{display:inline-block;margin-top:.5rem;padding:.6rem 1.2rem;border-radius:999px;background:#2f2a24;color:#fff;text-decoration:none}</style></head>
 <body><main><svg width="88" height="88" viewBox="0 0 80 80" aria-hidden="true"><path fill="#855333" d="M30.0 50.2L43.7 22.2v3L30.0 53.2zM43.7 22.2L36.5 1.4v3L43.7 25.2zM36.5 1.4L22.9 29.4v3L36.5 4.4zM22.9 29.4L30.0 50.2v3L22.9 32.4z"/><path fill="#c87c46" d="M30.0 50.2 43.7 22.2 36.5 1.4 22.9 29.4z"/><path fill="#976843" d="M7.6 38.9L30.2 76.6v3L7.6 41.9zM30.2 76.6L45.3 16.2v3L30.2 79.6zM45.3 16.2L7.6 38.9v3L45.3 19.2z"/><path fill="#e8a061" d="M7.6 38.9 30.2 76.6 45.3 16.2z"/><path fill="#723e23" d="M67.9 53.9L45.3 16.2v3L67.9 56.9zM45.3 16.2L30.2 76.6v3L45.3 19.2zM30.2 76.6L67.9 53.9v3L30.2 79.6z"/><path fill="#a9592b" d="M67.9 53.9 45.3 16.2 30.2 76.6z"/><circle cx="23.3" cy="46.2" r="4.6" fill="#2b1a14"/><circle cx="22.0" cy="44.7" r="1.3" fill="#fff"/><circle cx="50.6" cy="53.0" r="4.6" fill="#2b1a14"/><circle cx="49.3" cy="51.5" r="1.3" fill="#fff"/><path fill="#a29283" d="M29.7 33.1L35.1 11.7v3L29.7 36.1zM35.1 11.7L8.4 27.8v3L35.1 14.7zM8.4 27.8L29.7 33.1v3L8.4 30.8z"/><path fill="#f9e5ca" d="M29.7 33.1 35.1 11.7 8.4 27.8z"/><path fill="#9c795a" d="M29.7 33.1L51.1 38.4v3L29.7 36.1zM51.1 38.4L56.4 17.1v3L51.1 41.4zM56.4 17.1L35.1 11.7v3L56.4 20.1zM35.1 11.7L29.7 33.1v3L35.1 14.7z"/><path fill="#efbc88" d="M29.7 33.1 51.1 38.4 56.4 17.1 35.1 11.7z"/><path fill="#613521" d="M51.1 38.4L72.4 43.7v3L51.1 41.4zM72.4 43.7L56.4 17.1v3L72.4 46.7zM56.4 17.1L51.1 38.4v3L56.4 20.1z"/><path fill="#8d4b27" d="M51.1 38.4 72.4 43.7 56.4 17.1z"/></svg><h1>{{.Title}}</h1><p>{{.Body}}</p>{{if .Link}}<a class="btn" href="{{.Link}}">Back to Acorn</a>{{end}}</main></body></html>`))
 
-// OAuthCallbackHandler serves /oauth/callback.
 func (s *Service) OAuthCallbackHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -439,7 +393,6 @@ func (s *Service) OAuthCallbackHandler() http.Handler {
 			return
 		}
 		if returnURL != "" {
-			// Back to the app: the in-app browser sheet closes by itself.
 			http.Redirect(w, r, returnURL, http.StatusFound)
 			return
 		}
@@ -447,8 +400,6 @@ func (s *Service) OAuthCallbackHandler() http.Handler {
 	})
 }
 
-// storeTokenSource gives the token of a connection, renews it when it
-// expired or was refused, and saves the new one.
 type storeTokenSource struct {
 	svc    *Service
 	connID string
@@ -463,30 +414,26 @@ func (t *storeTokenSource) current() (string, error) {
 	if t.st.Token.Valid() {
 		return t.st.Token.AccessToken, nil
 	}
-	return t.refresh()
+	return t.refreshLocked()
 }
 
-// renew returns another token than the one the server refused.
 func (t *storeTokenSource) renew(refused string) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.st.Token.AccessToken != refused {
-		return t.st.Token.AccessToken, nil // another request renewed it
+		return t.st.Token.AccessToken, nil
 	}
-	return t.refresh()
+	return t.refreshLocked()
 }
 
-// refresh gives errUnauthorized when only a new sign-in helps. The caller
-// holds mu.
-func (t *storeTokenSource) refresh() (string, error) {
+func (t *storeTokenSource) refreshLocked() (string, error) {
 	if t.st.Local == t3LocalMarker {
-		// These keys cannot be renewed: the next connect signs in again.
 		t.svc.markT3Stale(t.connID)
-		return "", errUnauthorized
+		return "", errRefusedBeforeRunning
 	}
 	old := *t.st.Token
 	if old.RefreshToken == "" {
-		return "", errUnauthorized
+		return "", errRefusedBeforeRunning
 	}
 	old.Expiry = time.Now().Add(-time.Minute)
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, signInHTTP)
@@ -495,7 +442,7 @@ func (t *storeTokenSource) refresh() (string, error) {
 		t.svc.log.Warn("the sign-in of a connection could not be renewed", "connection", t.connID, "error", err)
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && re.Response.StatusCode/100 == 4 && re.Response.StatusCode != http.StatusTooManyRequests {
-			return "", errUnauthorized
+			return "", errRefusedBeforeRunning
 		}
 		return "", &HumanError{State: "error", Err: err, Message: "The sign-in server could not be reached, so the sign-in could not be renewed.", Hint: "Try again later."}
 	}

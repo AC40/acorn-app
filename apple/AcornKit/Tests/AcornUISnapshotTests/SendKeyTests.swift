@@ -3,8 +3,6 @@ import AppKit
 import Testing
 @testable import AcornUI
 
-/// "⌘Return sends" shares its key with "Allow once" on an approval card. A
-/// message that is being written must never allow something.
 @MainActor
 @Suite(.serialized)
 struct SendKeyTests {

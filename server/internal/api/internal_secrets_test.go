@@ -13,8 +13,6 @@ import (
 	"acorn/internal/outside"
 )
 
-// A session that read outside text needs a card for a secret. The token names
-// the session; headers do not count, so a bot cannot pass as another session.
 func TestTokenNamesTheSessionThatAsksForASecret(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -84,7 +82,6 @@ func TestTokenNamesTheSessionThatAsksForASecret(t *testing.T) {
 		}
 	}
 
-	// The bot's own chat has read nothing, so it gets the secret at once.
 	chat, err := h.app.Tokens.Token(ctx, b.ID)
 	if err != nil {
 		t.Fatal(err)

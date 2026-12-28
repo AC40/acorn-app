@@ -83,7 +83,6 @@ func (w *world) overview() []calendars.Account {
 
 func (w *world) state() calendars.State { w.t.Helper(); return w.overview()[0].Status.State }
 
-// mayUse are the accounts of a bot.
 func (w *world) mayUse(bot string) int {
 	w.t.Helper()
 	l, err := w.s.ForBot(w.ctx, bot)
@@ -93,7 +92,6 @@ func (w *world) mayUse(bot string) int {
 	return len(l)
 }
 
-// says checks that an error is one for the model, with a text in it.
 func (w *world) says(err error, part string) apple.Error {
 	w.t.Helper()
 	e, ok := errors.AsType[apple.Error](err)
@@ -124,7 +122,6 @@ func (w *world) events(from, to string) []apple.Event {
 	return l
 }
 
-// timed is a draft with a time, given in UTC.
 func timed(title, from, to string) apple.EventDraft {
 	return apple.EventDraft{Title: &title, AllDay: ptr(false), Start: ptr(at(from)), End: ptr(at(to))}
 }
@@ -133,7 +130,6 @@ func allDay(title string, from, to apple.Day) apple.EventDraft {
 	return apple.EventDraft{Title: &title, AllDay: ptr(true), FirstDay: from, LastDay: to}
 }
 
-// of makes a draft one for an event that was read.
 func of(e apple.Event, scope string, p apple.EventDraft) apple.EventDraft {
 	p.ID, p.Version, p.Scope = e.ID, e.Version, scope
 	return p
@@ -164,8 +160,6 @@ func (w *world) delete(e apple.Event, scope string) {
 	}
 }
 
-// The same way through an account on the server of the tests and, when
-// ACORN_CALDAV_URL names one (user "ada", any password), on a real one.
 func TestAccount(t *testing.T) {
 	urls := map[string]string{"fake": caldavtest.New(t).URL}
 	if u := os.Getenv("ACORN_CALDAV_URL"); u != "" {
@@ -182,7 +176,6 @@ func throughAccount(t *testing.T, server string) {
 	if len(a.Calendars) == 0 || a.Status.State != calendars.StateOK || a.Default == "" {
 		t.Fatalf("%+v", a)
 	}
-	// Berlin changes the clock on 2026-03-29.
 	p := timed("Übung; one, two", "2026-03-23T13:00", "2026-03-23T14:00")
 	p.Location, p.Notes, p.AlarmMinutes = ptr("Room 1"), ptr("a\nb"), &[]int{10}
 	p.Repeat = &apple.Repeat{Every: "week", Interval: 1, Days: []string{"mon"}, Until: "2026-04-20"}
@@ -197,7 +190,6 @@ func throughAccount(t *testing.T, server string) {
 	if l[0].Series == "" || l[0].Series != l[4].Series || l[0].ID == l[4].ID {
 		t.Fatalf("the dates do not say that they are one series: %+v", l)
 	}
-	// One date moves, the others stay.
 	e = w.update(of(l[1], "this", timed("Moved", "2026-03-31T08:00", "2026-03-31T09:00")))
 	if e.Title != "Moved" || !e.Start.Equal(at("2026-03-31T08:00")) {
 		t.Fatalf("moved: %+v", e)
@@ -205,11 +197,9 @@ func throughAccount(t *testing.T, server string) {
 	if l = w.events("2026-03-01", "2026-05-01"); len(l) != 5 || l[1].Title != "Moved" || l[2].Title != "Übung; one, two" {
 		t.Fatalf("%+v", l)
 	}
-	// What was read before is old now.
 	stale := l[2]
 	stale.Version = `"old"`
 	w.says(w.s.DeleteEvent(w.ctx, w.id, of(stale, "this", apple.EventDraft{})), "changed in the meantime")
-	// This date and all after it.
 	w.update(of(l[3], "future", apple.EventDraft{Location: ptr("Room 2")}))
 	l = w.events("2026-03-01", "2026-05-01")
 	if len(l) != 5 || l[2].Location != "Room 1" || l[3].Location != "Room 2" || l[4].Location != "Room 2" {
@@ -220,7 +210,6 @@ func throughAccount(t *testing.T, server string) {
 	if l = w.events("2026-03-01", "2026-05-01"); len(l) != 1 || l[0].Location != "Room 2" {
 		t.Fatalf("deleted: %+v", l)
 	}
-	// All days, and the edges of a range.
 	e = w.create(allDay("Trip", "2026-06-10", "2026-06-12"))
 	if !e.AllDay || e.FirstDay != "2026-06-10" || e.LastDay != "2026-06-12" {
 		t.Fatalf("days: %+v", e)
@@ -283,8 +272,6 @@ func TestWhatCannotBeChanged(t *testing.T) {
 	}
 }
 
-// An id comes through a model. It leads only to a file in a calendar of the
-// account, also when a proxy takes the escapes out of an address.
 func TestAnIDLeadsOnlyToAFileInACalendar(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
@@ -310,7 +297,6 @@ func TestStateAndPassword(t *testing.T) {
 	if err := set("", input(srv.URL, "ada", caldavtest.Password)); err == nil {
 		t.Fatal("the same account twice")
 	}
-	// The password does not go to another server.
 	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { t.Error("the password went out", r.Header) }))
 	defer other.Close()
 	if err := set(a.ID, calendars.Input{Server: &other.URL}); err == nil {
@@ -373,7 +359,7 @@ func TestWhichCalendarsAreFound(t *testing.T) {
 	for address, want := range map[string]string{
 		srv.URL:                                   "Home Work Holidays(read) Team(shared)",
 		srv.URL + "/dav/principals/ada/":          "Home Work Holidays(read) Team(shared)",
-		srv.URL + caldavtest.Home + "Work/":       "Work", // the address of one calendar
+		srv.URL + caldavtest.Home + "Work/":       "Work",
 		srv.URL + caldavtest.Home + "Team/":       "Team(shared)",
 		srv.URL + caldavtest.Home + "Tasks/":      "This account has no calendars.",
 		srv.URL + "/dav/principals/nobody-there/": "There is no calendar server at this address.",
@@ -400,7 +386,6 @@ func TestWhichCalendarsAreFound(t *testing.T) {
 	}
 }
 
-// weekly makes four Mondays and returns them.
 func (w *world) weekly() []apple.Event {
 	w.t.Helper()
 	p := timed("Standup", "2026-03-09T09:00", "2026-03-09T09:15")
@@ -409,18 +394,16 @@ func (w *world) weekly() []apple.Event {
 	return w.events("2026-03-01", "2026-05-01")
 }
 
-// A change of "this and all following dates" is two changes on the server.
-// Whatever happens between them, no date is lost.
 func TestASeriesThatIsCutInTwoLosesNoDate(t *testing.T) {
 	type step struct {
-		method string // "later" and "old" are the two PUTs
+		method string
 		fault  caldavtest.Fault
 	}
 	stored, lost := caldavtest.Fault{Status: 504, Done: true}, caldavtest.Fault{Status: 502}
 	no, fine := caldavtest.Fault{Status: 403}, caldavtest.Fault{}
 	for name, c := range map[string]struct {
-		steps   []step // the last one of a kind goes on
-		says    string // "" when it works
+		steps   []step
+		says    string
 		objects int
 		dates   int
 	}{
@@ -473,8 +456,6 @@ func TestASeriesThatIsCutInTwoLosesNoDate(t *testing.T) {
 	}
 }
 
-// A date that somebody else changed while the answer was open is not taken for
-// Acorn's own change.
 func TestASeriesThatSomebodyElseChangedIsNotCut(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
@@ -538,7 +519,7 @@ func TestWhatABotIsToldAfterAFailedWrite(t *testing.T) {
 		w.connect(srv.URL)
 		srv.Close()
 		_, err := w.s.CreateEvent(w.ctx, w.id, p)
-		w.says(err, "does not work now") // the request never went out
+		w.says(err, "does not work now")
 	})
 }
 
@@ -573,8 +554,6 @@ func TestEventsNameWhatIsMissing(t *testing.T) {
 	}
 }
 
-// hold makes the next request with a method wait. arrived is closed when it
-// came, release lets it go on.
 func hold(t *testing.T, srv *caldavtest.Server, method string) (arrived chan struct{}, release func()) {
 	arrived, gate := make(chan struct{}), make(chan struct{})
 	var once atomic.Bool
@@ -595,8 +574,6 @@ func hold(t *testing.T, srv *caldavtest.Server, method string) (arrived chan str
 	return arrived, release
 }
 
-// The server takes its time for a new password. What the user changes
-// meanwhile stays, above all which bots may read.
 func TestAChangeKeepsWhatWasSavedWhileTheServerWasAsked(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
@@ -647,7 +624,6 @@ func TestTheSameAccountAddedTwiceAtOnceIsThereOnce(t *testing.T) {
 	}
 }
 
-// What the old server said does not go into an account that has a new one.
 func TestCalendarsOfTheOldSignInAreNotKept(t *testing.T) {
 	old, next := caldavtest.New(t), caldavtest.New(t)
 	next.Share("Team")
@@ -687,14 +663,12 @@ func TestTheListOfCalendarsIsReadAgainAfterTenMinutes(t *testing.T) {
 	}
 }
 
-// After a restore with another key the password cannot be read. The account
-// does not vanish: the user can enter it again or delete it.
 func TestAnAccountThatCannotBeOpenedIsShown(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
 	a := w.connect(srv.URL)
 	spoil := func() {
-		if err := w.st.SetSetting(w.ctx, "calendar_account:"+a.ID, `"AAAA"`); err != nil {
+		if _, err := w.st.DB().Exec(`UPDATE settings SET value = ? WHERE key = ?`, `"AAAA"`, "calendar_account:"+a.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -766,7 +740,6 @@ func TestANextcloudIsFoundBelowItsHost(t *testing.T) {
 	}
 }
 
-// late is a context whose time ends when end is called.
 type late struct {
 	context.Context
 	over chan struct{}
@@ -783,7 +756,6 @@ func (l late) Err() error {
 }
 func (l late) end() { close(l.over) }
 
-// A request that ran out of time is what the apps have to hear about.
 func TestTheAppsAreToldThatAServerIsTooSlow(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
@@ -806,7 +778,6 @@ func TestTheAppsAreToldThatAServerIsTooSlow(t *testing.T) {
 	}
 }
 
-// The answer to an old password comes after the new one was saved.
 func TestAnOldSignInSaysNothingAboutTheNewOne(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
@@ -836,8 +807,6 @@ func TestTheStartLooksAtEachAccount(t *testing.T) {
 	}
 }
 
-// The place of the user or of the calendars is gone: that is about the server
-// and not about an event.
 func TestAUserWhoIsNotOnTheServerAnyMore(t *testing.T) {
 	for _, gone := range []string{"/dav/principals/ada", caldavtest.Home} {
 		srv := caldavtest.New(t)
@@ -862,7 +831,7 @@ func TestACalendarThatIsGoneIsNamed(t *testing.T) {
 	srv := caldavtest.New(t)
 	w := newWorld(t)
 	w.connect(srv.URL)
-	for _, status := range []int{404, 409} { // servers say it in both ways
+	for _, status := range []int{404, 409} {
 		srv.On(func(_, _ string) caldavtest.Fault { return caldavtest.Fault{Status: status} })
 		p := timed("Call", "2026-03-09T09:00", "2026-03-09T09:15")
 		p.Calendar = "Work"

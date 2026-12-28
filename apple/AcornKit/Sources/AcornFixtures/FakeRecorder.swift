@@ -2,7 +2,6 @@ import AcornKit
 import Foundation
 import Observation
 
-/// A recorder that hears nothing: for previews, pictures and tests of the app.
 @MainActor
 @Observable
 public final class FakeRecorder: MeetingRecording {
@@ -14,9 +13,7 @@ public final class FakeRecorder: MeetingRecording {
     public var call: DetectedCall?
     public var offersCalls = true
     public var permissions: [RecordingPermission: RecordingPermission.Status] = [.microphone: .allowed, .systemAudio: .allowed]
-    /// The sound it hands over. Without one it makes up a small file.
     @ObservationIgnored public var file: URL?
-    /// Runs its clock; off for pictures, which should be the same each time.
     public var runs = false
     @ObservationIgnored public private(set) var discarded: [String] = []
     @ObservationIgnored public let output: AsyncStream<RecordingOutput>
@@ -29,7 +26,6 @@ public final class FakeRecorder: MeetingRecording {
         (output, out) = AsyncStream.makeStream()
     }
 
-    /// Two people who take turns.
     public var levels: RecordingLevels {
         guard state == .recording else { return RecordingLevels() }
         let t = runs ? Date.timeIntervalSinceReferenceDate : 2.2
@@ -68,7 +64,6 @@ public final class FakeRecorder: MeetingRecording {
         out.yield(.finished(files(id)))
         elapsed = 0
     }
-    /// It breaks off by itself.
     public func fail(_ words: String) {
         guard let id = current else { return }
         clock?.cancel()
@@ -76,7 +71,6 @@ public final class FakeRecorder: MeetingRecording {
         state = .failed(words)
         out.yield(.failed(meetingId: id, words))
     }
-    /// A line it understood while it records.
     public func say(_ text: String) {
         guard let id = current else { return }
         out.yield(.segments(meetingId: id, [RecordedSegment(key: "1", startMs: 0, endMs: 900, speaker: .me, text: text, final: true)]))

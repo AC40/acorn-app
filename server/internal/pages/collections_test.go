@@ -92,7 +92,6 @@ func TestCollectionBadInput(t *testing.T) {
 			t.Errorf("%s=%.40v: %v", tc.col, tc.v, err)
 		}
 	}
-	// One bad row: none is added.
 	_, err := a.Pages.AddRows(ctx, p.ID, "deals", []pages.AddRow{{Cells: map[string]any{"Name": "ok"}}, {Cells: map[string]any{"Value": "x"}}}, user)
 	if err == nil || !strings.Contains(err.Error(), "row 2") {
 		t.Errorf("bad row: %v", err)
@@ -112,7 +111,6 @@ func TestCollectionBadInput(t *testing.T) {
 			t.Errorf("%+v accepted: %v", in, err)
 		}
 	}
-	// Good values are stored in one form.
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: id, Cells: map[string]any{
 		"Site": "me@acme.com", "Value": " 12.5 ", "Signed": "yes", "Owner": " Ada  L "}}}, user); err != nil {
 		t.Fatal(err)
@@ -134,14 +132,12 @@ func TestEditsDoNotGetLost(t *testing.T) {
 		_, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: id, Version: v, Cells: cells}}, by)
 		return err
 	}
-	// Both start from version 1. Different cells: both edits stay.
 	if err := set(user, 1, map[string]any{"Value": 1500.0}); err != nil {
 		t.Fatal(err)
 	}
 	if err := set(bot, 1, map[string]any{"Stage": "Won"}); err != nil {
 		t.Fatal(err)
 	}
-	// The same cell: the second one is told and changes nothing, not even its other cells.
 	err := set(bot, 1, map[string]any{"Value": 900.0, "Owner": "Bot"})
 	var c *pages.Conflict
 	if !errors.As(err, &c) || c.Current != "1500" || c.Yours != "900" || c.Column != "Value" || c.Version != 3 || c.By.Type != domain.AuthorUser {
@@ -150,7 +146,6 @@ func TestEditsDoNotGetLost(t *testing.T) {
 	if cell(t, a, ctx, p, id, "Value") != 1500.0 || cell(t, a, ctx, p, id, "Owner") != nil || cell(t, a, ctx, p, id, "Stage") != "Won" {
 		t.Fatal("a refused edit changed something")
 	}
-	// The same value twice is no conflict; with the current version it goes through.
 	if err := set(bot, 1, map[string]any{"Value": 1500.0}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +153,6 @@ func TestEditsDoNotGetLost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Many writers at once, each its own row and cell.
 	add := make([]pages.AddRow, 20)
 	for i := range add {
 		add[i].Cells = map[string]any{"Name": fmt.Sprint("n", i)}
@@ -184,7 +178,6 @@ func TestEditsDoNotGetLost(t *testing.T) {
 			t.Fatalf("row %d lost an edit", i)
 		}
 	}
-	// A deleted row says so.
 	if _, err := a.Pages.DeleteRows(ctx, p.ID, "deals", []string{id}, bot); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +201,6 @@ func TestUndo(t *testing.T) {
 	}
 	both := edit(user, map[string]any{"Value": 1.0, "Owner": "Ada"})
 	edit(botActor(b), map[string]any{"Value": 2.0})
-	// The bot changed one of the two cells since: only the other goes back.
 	un, kept, err := a.Pages.Undo(ctx, p.ID, "deals", "", user)
 	if err != nil || kept != 1 || domain.Deref(un.Change.UndoOf) != both.Change.ID {
 		t.Fatalf("undo %+v kept %d: %v", un.Change, kept, err)
@@ -222,11 +214,9 @@ func TestUndo(t *testing.T) {
 	if _, _, err := a.Pages.Undo(ctx, p.ID, "deals", "", user); err == nil {
 		t.Fatal("undo took a change of the bot")
 	}
-	// Redo is the undo of the undo.
 	if _, _, err := a.Pages.Undo(ctx, p.ID, "deals", un.Change.ID, user); err != nil || cell(t, a, ctx, p, id, "Owner") != "Ada" {
 		t.Fatalf("redo: %v", err)
 	}
-	// Deleted rows come back in their place with all cells.
 	before := rows(t, a, ctx, p, pages.Query{})
 	if _, err := a.Pages.DeleteRows(ctx, p.ID, "deals", []string{id, ev.Rows[2].ID}, user); err != nil {
 		t.Fatal(err)
@@ -238,7 +228,6 @@ func TestUndo(t *testing.T) {
 	if len(after) != 3 || after[0].ID != id || len(after[0].Cells) != len(before[0].Cells) {
 		t.Fatalf("rows after undo %+v", after)
 	}
-	// The whole table comes back, too.
 	drop, err := a.Pages.DropCollection(ctx, p.ID, "deals", botActor(b))
 	if err != nil {
 		t.Fatal(err)
@@ -260,14 +249,12 @@ func TestColumnsKeepData(t *testing.T) {
 		_, err := a.Pages.ChangeColumns(ctx, p.ID, "deals", in, botActor(b))
 		return err
 	}
-	// A rename: the filter of an old block still works.
 	if err := do(pages.ColumnsInput{Change: []pages.ColumnChange{{Column: "Stage", Name: "Status", RenameOptions: map[string]string{"Open": "In talks"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := rows(t, a, ctx, p, pages.Query{Where: []string{"Stage is In talks"}}); len(got) != 2 {
 		t.Fatalf("by the old name %d", len(got))
 	}
-	// A deleted column in use: clear errors, and the cells are kept.
 	if err := do(pages.ColumnsInput{Delete: []string{"Value"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +274,6 @@ func TestColumnsKeepData(t *testing.T) {
 	if err := do(pages.ColumnsInput{Restore: []string{"value"}}); err != nil || cell(t, a, ctx, p, id, "Value") != 1200.0 {
 		t.Fatalf("restore: %v", err)
 	}
-	// Types change only when every value fits.
 	if err := do(pages.ColumnsInput{Change: []pages.ColumnChange{{Column: "Name", Type: "number"}}}); err == nil || !strings.Contains(err.Error(), `"ACME"`) {
 		t.Fatalf("bad retype: %v", err)
 	}
@@ -301,7 +287,6 @@ func TestColumnsKeepData(t *testing.T) {
 	if _, _, err := a.Pages.Undo(ctx, p.ID, "deals", chs[0].ID, user); err != nil || cell(t, a, ctx, p, id, "Value") != 1200.0 {
 		t.Fatalf("undo of a retype: %v", err)
 	}
-	// The columns end as they were, but cells were written: the history says what happened.
 	if err := do(pages.ColumnsInput{Change: []pages.ColumnChange{{Column: "Value", Type: "text"}, {Column: "Value", Type: "number"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +330,6 @@ func TestMoveRows(t *testing.T) {
 	if order() != "AIG" {
 		t.Fatal(order())
 	}
-	// Without end between the same two rows: the positions are numbered again in time.
 	renumbered := false
 	for i := range 60 {
 		x := r[i%2+1].ID
@@ -366,7 +350,6 @@ func TestPageVersionsAndData(t *testing.T) {
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: ev.Rows[0].ID, Cells: map[string]any{"Value": 7.0}}}, user); err != nil {
 		t.Fatal(err)
 	}
-	// Data changes make no version of the page; the page counts as changed.
 	pg, _ := a.Store.Page(ctx, p.ID)
 	if pg.Version != 1 || pg.UpdatedBy != "data" || pg.UpdatedAt.Before(p.UpdatedAt) {
 		t.Fatalf("page %+v", pg)
@@ -374,7 +357,6 @@ func TestPageVersionsAndData(t *testing.T) {
 	if _, _, err := a.Pages.Write(ctx, pages.WriteInput{BotID: b.ID, Name: "deals", Title: "Deals", Content: "gone"}); err != nil {
 		t.Fatal(err)
 	}
-	// Restoring an old text never touches the rows.
 	if _, err := a.Pages.Restore(ctx, p.ID, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +384,6 @@ func TestDataEvents(t *testing.T) {
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: ev.Rows[0].ID, Cells: map[string]any{"Stage": "Won"}}}, script); err != nil {
 		t.Fatal(err)
 	}
-	// The same values again: no change, no event.
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: ev.Rows[0].ID, Cells: map[string]any{"Stage": "Won"}}}, user); err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +425,6 @@ func TestLongTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Four rows for each value from 499 down to 103, by three.
 	first, last := cell(t, a, ctx, p, r.Rows[0].ID, "Name"), cell(t, a, ctx, p, r.Rows[len(r.Rows)-1].ID, "Name")
 	if r.Total != 4*133+1 || len(r.Rows) != 50 || first != "Deal 0499" || last != "Deal 0963" {
 		t.Errorf("%d of %d rows, from %v to %v", len(r.Rows), r.Total, first, last)

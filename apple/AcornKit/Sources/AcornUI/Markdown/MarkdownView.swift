@@ -2,12 +2,9 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
-/// The sizes Markdown is written in.
 enum MarkdownText {
     case message, body, callout
-    /// A table in a PDF.
     case print
-    /// A table with many columns on a sheet, which does not scroll.
     case caption
 
     var font: Font {
@@ -20,7 +17,6 @@ enum MarkdownText {
         }
     }
 
-    /// The same in points, for AppKit and for formulas.
     var points: CGFloat {
         #if os(macOS)
         switch self {
@@ -36,8 +32,6 @@ enum MarkdownText {
     }
 }
 
-/// The spaces of Markdown text. `MarkdownBlockView` and, for text that can be
-/// selected, `ProseBuilder` both draw with them.
 nonisolated enum MarkdownMetrics {
     static let lines: CGFloat = 3
     static let blocks: CGFloat = 10
@@ -50,18 +44,13 @@ nonisolated enum MarkdownMetrics {
     static let afterMarker: CGFloat = 7
     static let bulletWidth: CGFloat = 10
     static let numberWidth: CGFloat = 18
-    /// On the Mac. A heading in a chat answer only marks a part: a little
-    /// larger than the text, never a title.
     static func headingPoints(_ level: Int) -> CGFloat { level == 1 ? 17 : level == 2 ? 15.5 : 14 }
 }
 
-/// Renders chat markdown natively: headings, lists, code blocks with copy,
-/// tables, quotes, links. Parsing is cached per text.
 struct MarkdownView: View {
     var text: String
     var size: MarkdownText
     var color: Color
-    /// Fill the available width (messages) or hug the text (bubbles).
     var fills: Bool
 
     init(_ text: String, size: MarkdownText = .message, color: Color = AcornColor.ink, fills: Bool = true) {
@@ -111,7 +100,6 @@ struct MarkdownView: View {
         }
     }
 
-    // Text of a message is drawn by `ProseText`, which can quote a part of it.
     @Environment(\.isMessageText) private var isMessageText
     @Environment(\.messageTokens) private var tokens
     @Environment(\.textLinks) private var links
@@ -138,8 +126,6 @@ final class MarkdownCache {
         var a = (try? AttributedString(markdown: words, options: .init(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                                          failurePolicy: .returnPartiallyParsedIfPossible))) ?? AttributedString(words)
         for run in a.runs {
-            // Inline code is told apart by its face alone: no box, no
-            // colour. The accent is kept for what can be clicked.
             if run.link != nil {
                 a[run.range].foregroundColor = AcornColor.accent
                 a[run.range].underlineStyle = .single
@@ -235,8 +221,6 @@ struct MarkdownBlockView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Fenced blocks become pictures in what a bot wrote, not in what the
-    /// user sent or in a log.
     @Environment(\.drawsBlocks) private var draws
     @Environment(\.markdownDocument) private var document
     @Environment(PageDataContext.self) private var onPage: PageDataContext?
@@ -265,7 +249,6 @@ struct MarkdownBlockView: View {
 struct InlineText: View {
     var text: String
     var font: Font
-    /// The size of the formulas in it.
     var points: CGFloat
     var color: Color
     init(_ text: String, font: Font, points: CGFloat, color: Color) {
@@ -274,11 +257,8 @@ struct InlineText: View {
         self.points = points
         self.color = color
     }
-    /// Mentions, skills and a leading command in a user's message.
     @Environment(\.messageTokens) private var tokens
-    /// Bots and files named in a bot's message.
     @Environment(\.textLinks) private var links
-    /// Words of a find in the thread.
     @Environment(\.searchMarks) private var marks
     @Environment(\.searchMarkCurrent) private var markCurrent
 
@@ -304,7 +284,6 @@ struct InlineText: View {
             .modifier(hit)
     }
 
-    /// The line of the match, by how much of the text is before it.
     private var hit: MarksHit {
         guard markCurrent, let best = marks?.best(in: self.text) else { return MarksHit(score: nil) { _ in 0 } }
         let part = CGFloat(self.text.distance(from: self.text.startIndex, to: best.range.lowerBound)) / CGFloat(max(self.text.count, 1))
@@ -312,18 +291,12 @@ struct InlineText: View {
     }
 }
 
-/// A code block with language label, copy button and light highlighting.
 struct CodeBlockView: View {
     var code: String
-    /// Enables highlighting and is the default label.
     var language: String?
-    /// Header text; nil shows the language (or nothing).
     var label: String?
-    /// Long blocks scroll inside this height; short ones fit their text.
     var maxHeight: CGFloat?
-    /// Wrap long lines instead of scrolling sideways (for prose like mail previews).
     var wraps = false
-    /// HTML can be looked at.
     var previews = false
     @State private var showsPreview = false
     @State private var copied = false
@@ -392,7 +365,6 @@ struct CodeBlockView: View {
                 ScrollView(.horizontal, showsIndicators: false) { codeText }
             }
         }
-        // No title: no header row; the copy button sits in the corner.
         .padding(.top, title == nil ? 10 : 0)
         .overlay(alignment: .topTrailing) {
             if title == nil, !paper {
@@ -429,7 +401,6 @@ struct MarkdownTableView: View {
     var alignments: [TableText.Alignment]
     var rows: [[String]]
     var size: MarkdownText
-    /// Not Markdown and as wide as the page: values of a page's table, for a PDF.
     var plain = false
     var cellWidth: CGFloat = 320
     @Environment(\.textLinks) private var links
@@ -439,7 +410,6 @@ struct MarkdownTableView: View {
         if plain || paper { grid } else { grid.fixedSize() }
     }
 
-    /// Many columns on a sheet, which does not scroll.
     private var tight: Bool { paper && header.count > 6 }
 
     private var grid: some View {
@@ -525,8 +495,6 @@ private struct CellWidth: Layout {
     }
 }
 
-/// The shading of a row reaches over the whole cell, also beside a taller or
-/// wider one.
 private struct CellShade: ViewModifier {
     var color: Color
     var alignment: Alignment
@@ -535,7 +503,6 @@ private struct CellShade: ViewModifier {
     }
 }
 
-/// Light, fast syntax coloring: comments, strings, numbers and keywords.
 enum CodeHighlighter {
     static let keywords: Set<String> = [
         "func", "let", "var", "if", "else", "for", "while", "return", "import", "struct", "class", "enum", "case", "switch", "guard", "in",
@@ -544,7 +511,6 @@ enum CodeHighlighter {
         "new", "do", "fn", "pub", "use", "mut", "impl", "match", "elif", "not", "and", "or", "echo", "then", "fi", "done", "select", "where",
     ]
 
-    /// Their comments start with "#".
     private static let hashLanguages: Set<String> = [
         "python", "py", "sh", "bash", "zsh", "fish", "shell", "console", "ruby", "rb", "perl", "yaml", "yml", "toml", "ini", "r", "dockerfile", "makefile", "make", "cmake",
         "powershell", "ps1", "elixir", "ex", "exs", "julia", "nix", "hcl", "terraform", "tf", "nginx", "env", "dotenv",
@@ -555,12 +521,9 @@ enum CodeHighlighter {
         "html", "xml", "svg", "vue", "svelte", "css", "scss", "less",
     ]
 
-    /// Colours and fonts are the theme's, at the size chosen.
     private struct Key: Hashable { var code: String; var language: String; var theme: AcornTheme; var scale: CGFloat }
     @MainActor private static var made = RecentCache<Key, AttributedString>(sure: 150)
 
-    /// Text, a log or a language that is not known stays as it is: the
-    /// apostrophe of a "don't" would start a string there.
     @MainActor static func highlight(_ code: String, language: String) -> AttributedString {
         let language = language.lowercased()
         guard hashLanguages.contains(language) || otherLanguages.contains(language) else { return AttributedString(code) }
@@ -584,9 +547,6 @@ enum CodeHighlighter {
         let comment = AcornColor.inkTertiary, string = AcornColor.moss, number = AcornColor.plum
         while i < chars.count {
             let c = chars[i]
-            // Comments.
-            // In a shell "//" is part of an address or path, and "#" starts a
-            // comment only at the start of a word.
             if (c == "/" && !hashComments && i + 1 < chars.count && chars[i + 1] == "/") || (c == "#" && hashComments && (i == 0 || chars[i - 1].isWhitespace)) || (c == "-" && i + 1 < chars.count && chars[i + 1] == "-" && language == "sql") {
                 var j = i
                 while j < chars.count && chars[j] != "\n" { j += 1 }
@@ -594,7 +554,6 @@ enum CodeHighlighter {
                 i = j
                 continue
             }
-            // Strings.
             if c == "\"" || c == "'" || c == "`" {
                 var j = i + 1
                 while j < chars.count && chars[j] != c && chars[j] != "\n" {
@@ -606,7 +565,6 @@ enum CodeHighlighter {
                 i = j
                 continue
             }
-            // Numbers.
             if c.isNumber && (i == 0 || !(chars[i - 1].isLetter || chars[i - 1] == "_")) {
                 var j = i
                 while j < chars.count && (chars[j].isNumber || chars[j] == "." || chars[j] == "_" || chars[j] == "x") { j += 1 }
@@ -614,13 +572,11 @@ enum CodeHighlighter {
                 i = j
                 continue
             }
-            // Words.
             if c.isLetter || c == "_" {
                 var j = i
                 while j < chars.count && (chars[j].isLetter || chars[j].isNumber || chars[j] == "_") { j += 1 }
                 let word = String(chars[i..<j])
                 if keywords.contains(word) {
-                    // Keywords stand out by weight; colour is for strings and numbers.
                     var a = AttributedString(word)
                     a.font = .acornMono.weight(.semibold)
                     out.append(a)
@@ -645,17 +601,13 @@ enum CodeHighlighter {
 }
 
 extension EnvironmentValues {
-    /// Markdown shown as a document (pages, skills): full-size headings.
-    /// Off in chat, where headings stay close to the text size.
     @Entry var markdownDocument = false
-    /// Mermaid, charts and HTML results are drawn.
     @Entry var drawsBlocks = false
 }
 
 extension AttributedString {
     var formulas: [MathText.Formula] { runs.compactMap { $0[FormulaAttribute.self] } }
 
-    /// Words with the drawn formulas between them.
     func text(with drawings: [String: Drawing]) -> Text {
         var out = Text(verbatim: ""), rest = startIndex
         for run in runs {
@@ -672,7 +624,6 @@ extension AttributedString {
         return out
     }
 
-    /// The words, formulas as they were written.
     var plainWithFormulas: String {
         runs.map { $0[FormulaAttribute.self]?.source ?? String(self[$0.range].characters) }.joined()
     }
@@ -691,8 +642,6 @@ extension MarkdownBlock {
     }
 }
 
-/// A paragraph that is one web address, maybe after a short lead such as
-/// an emoji: shown as one line, not a raw address broken over lines.
 nonisolated struct LinkLine: Hashable {
     var lead: String
     var url: URL
@@ -704,7 +653,6 @@ nonisolated struct LinkLine: Hashable {
         var rest = Substring(t)
         if let space = t.firstIndex(of: " ") {
             let head = t[..<space]
-            // A lead of a few symbols ("👉", "→", "-"), never words.
             guard head.count <= 3, !head.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
             lead = String(head)
             rest = t[t.index(after: space)...].drop(while: { $0 == " " })
@@ -715,7 +663,6 @@ nonisolated struct LinkLine: Hashable {
         } else if address.hasPrefix("["), let mid = address.range(of: "]("), address.hasSuffix(")") {
             let label = String(address[address.index(after: address.startIndex)..<mid.lowerBound])
             let target = String(address[mid.upperBound..<address.index(before: address.endIndex)])
-            // Only a link that shows its own address; a named link reads fine inline.
             guard label == target || label.trimmingCharacters(in: CharacterSet(charactersIn: "<>")) == target else { return nil }
             address = target
         }
@@ -730,7 +677,6 @@ nonisolated struct LinkLine: Hashable {
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
 
-    /// The rest of the address, decoded, for a grey tail that may be cut.
     var tail: String {
         var p = url.path(percentEncoded: false)
         if let q = url.query(percentEncoded: true), !q.isEmpty { p += "?" + (q.removingPercentEncoding ?? q) }
@@ -746,8 +692,6 @@ struct LinkLineView: View {
     @Environment(\.linkPreviews) private var previews
     @Environment(AcornStore.self) private var store: AcornStore?
 
-    /// The page's own title, once the server has read it. The line keeps its
-    /// height, so nothing moves when it arrives.
     private var shown: LinkPreviews.Shown? {
         guard previews, let store else { return nil }
         return LinkPreviews.shared.shown(line.url, api: store.api)
@@ -800,7 +744,6 @@ struct LinkLineView: View {
         .frame(maxWidth: textScaled(560), alignment: .leading)
         .animation(Motion.fade, value: shown)
         .task(id: previews) {
-            // A moment on screen first: a quick scroll past asks for nothing.
             guard previews, let store, (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
             await LinkPreviews.shared.load(line.url, api: store.api)
         }

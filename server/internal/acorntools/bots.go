@@ -13,19 +13,17 @@ import (
 )
 
 type botCreateArgs struct {
-	Name         string         `json:"name"`
-	Role         string         `json:"role"`
-	Instructions string         `json:"instructions"`
-	Brain        *domain.Brain  `json:"brain"`
-	Avatar       *domain.Avatar `json:"avatar"`
-	// Optional narrowing; never wider than the creator's own rights.
+	Name           string                 `json:"name"`
+	Role           string                 `json:"role"`
+	Instructions   string                 `json:"instructions"`
+	Brain          *domain.Brain          `json:"brain"`
+	Avatar         *domain.Avatar         `json:"avatar"`
 	Permissions    *domain.BotPermissions `json:"permissions"`
 	ApprovalPreset domain.Preset          `json:"approvalPreset"`
 	ConnectionIDs  *[]string              `json:"connectionIds"`
 	Secrets        *[]string              `json:"secrets"`
 }
 
-// botView is another bot as a bot sees it.
 type botView struct {
 	ID     string          `json:"id"`
 	Handle string          `json:"handle"`
@@ -183,7 +181,6 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 	return out
 }
 
-// presetStrictness orders approval presets: careful > balanced > autonomous.
 func presetStrictness(p domain.Preset) int {
 	switch p {
 	case domain.PresetCareful:
@@ -194,8 +191,6 @@ func presetStrictness(p domain.Preset) int {
 	return 1
 }
 
-// limitChild sets the rights of a bot that the bot me creates: at most
-// me's own. Requested values (nil/"" = default) can only narrow them.
 func (p *Provider) limitChild(ctx context.Context, me domain.Bot, in *domain.BotInput,
 	perms *domain.BotPermissions, preset domain.Preset, connIDs, secretNames *[]string) error {
 	want := bots.DefaultPermissions()

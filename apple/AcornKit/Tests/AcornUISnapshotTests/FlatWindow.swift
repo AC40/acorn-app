@@ -2,8 +2,6 @@ import AcornKit
 import SwiftUI
 @testable import AcornUI
 
-/// What a see-through window shows where no window is on screen: previews
-/// and offscreen renders. A soft picture like a blurred desktop under glass.
 struct GlassStandIn: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -19,7 +17,6 @@ struct GlassStandIn: View {
     }
 }
 
-/// The app as a picture taken off screen can show it.
 struct FlatRoot: View {
     @Environment(AppModel.self) private var app
 
@@ -33,8 +30,6 @@ struct FlatRoot: View {
 }
 
 #if os(macOS)
-/// The main window as plain panes. The system's sidebar, toolbar and side
-/// panel do not draw in a picture taken off screen.
 struct FlatWindow: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -73,7 +68,6 @@ struct FlatWindow: View {
         .background { if AcornTheme.current.isTranslucent { GlassStandIn() } }
         .acornWindowBackground()
         .background { WindowSizeReader { size = $0 } }
-        // Loads the meetings, for the number in the sidebar.
         .meetingSheets(app, store: store)
         .overlay { PaletteHost() }
         .environment(\.macWindowSize, size)

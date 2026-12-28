@@ -4,14 +4,11 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// What VoiceOver and other readers of the screen get while Acorn is locked.
-/// Each test first finds the words with the lock open: a reader that finds
-/// nothing at all proves nothing.
 @Suite("Nothing readable behind the lock", .serialized)
 struct LockCoverTests {
     private func openLock() async throws -> (LockCover, AppLock) {
         let space = SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent("acorn-lock-\(UUID().uuidString)"))
-        space.write(SharedSettings(lock: AppLockSettings(isOn: true, delay: .now)), to: .settings)
+        space.writeSettingsFromApp(SharedSettings(lock: AppLockSettings(isOn: true, delay: .now)))
         let lock = AppLock(space: space, authenticator: FakeAuthenticator())
         await lock.unlock()
         try #require(!lock.isLocked)
@@ -30,8 +27,6 @@ struct LockCoverTests {
         return w
     }
 
-    /// The labels a reader reaches: "modal" does not count, as it does not
-    /// for another window.
     private func labels(_ scene: UIWindowScene) -> [String] {
         func walk(_ v: UIView) -> [String] {
             if v.isHidden || v.accessibilityElementsHidden { return [] }
@@ -49,7 +44,6 @@ struct LockCoverTests {
         try await until("the words are read") { reads("private words") }
         lock.lockNow()
         try await until("the words are gone") { !reads("private words") }
-        // A window that opens while it is locked.
         let late = window(scene, "late words")
         defer { late.isHidden = true }
         try await until("the late words are gone") { !reads("late words") }
@@ -87,7 +81,6 @@ struct LockCoverTests {
         #expect(locked.count == 1 && !before.contains { locked.contains($0) })
         #expect(w.title == "Acorn")
         #expect(bubble.contentView?.isHidden == true)
-        // While it is locked the bot gets another name, and the system adds a bar.
         w.title = "new bot in the title"
         let bar = NSView()
         content.superview?.addSubview(bar)

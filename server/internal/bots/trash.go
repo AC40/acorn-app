@@ -10,9 +10,6 @@ import (
 	"acorn/internal/events"
 )
 
-// Delete stops a bot and archives its files. It can come back with Restore
-// until store.KeepDeleted is over: its thread, routines, rules and memories
-// are kept, but nothing lists or runs them.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	b, err := s.store.Bot(ctx, strings.TrimPrefix(id, "@"))
 	if err != nil {
@@ -26,14 +23,10 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	for _, g := range gs {
 		trash.Groups = append(trash.Groups, domain.TrashedMembership{GroupID: g.ID, Index: slices.Index(g.MemberIDs, b.ID), Emptied: len(g.MemberIDs) == 1})
 	}
-	// Without the lock: this waits for the turns of the bot, and a turn can
-	// wait for the lock. It leaves its groups first, so that no round starts a
-	// turn of it any more.
-	s.groups.BotRemoved(ctx, b.ID)
-	s.engine.BotRemoved(ctx, b.ID)
+	s.stopTurnsBeforeLocking(ctx, b.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b, err = s.store.Bot(ctx, b.ID); err != nil { // its handle can have changed
+	if b, err = s.store.Bot(ctx, b.ID); err != nil {
 		return err
 	}
 	now := domain.Now()
@@ -50,9 +43,11 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// Restore brings a deleted bot back with its thread, files, routines, rules,
-// memories and places in groups. When its handle was taken meanwhile it
-// gets a free one; note says so.
+func (s *Service) stopTurnsBeforeLocking(ctx context.Context, id string) {
+	s.groups.BotRemoved(ctx, id)
+	s.engine.BotRemoved(ctx, id)
+}
+
 func (s *Service) Restore(ctx context.Context, id string) (out domain.Bot, note string, err error) {
 	d, err := s.store.DeletedBot(ctx, id)
 	if err != nil {
@@ -76,7 +71,7 @@ func (s *Service) Restore(ctx context.Context, id string) (out domain.Bot, note 
 	}
 	if err := s.store.RestoreBot(ctx, d.ID, handle, domain.Now()); err != nil {
 		if moved {
-			_ = s.files.Archive(handle, name) // as it was
+			_ = s.files.Archive(handle, name)
 		}
 		return out, "", err
 	}
@@ -98,8 +93,6 @@ func (s *Service) Restore(ctx context.Context, id string) (out domain.Bot, note 
 	return out, strings.Join(notes, " "), nil
 }
 
-// Purge removes a deleted bot for good: its files first, so that nothing is
-// left behind untracked when that fails, then everything in the database.
 func (s *Service) Purge(ctx context.Context, id string) error {
 	d, err := s.store.DeletedBot(ctx, id)
 	if err != nil {
@@ -125,7 +118,6 @@ func (s *Service) Purge(ctx context.Context, id string) error {
 	return nil
 }
 
-// DropUploads removes the given uploads unless something still uses them.
 func (s *Service) DropUploads(ctx context.Context, ids []string) {
 	for _, id := range ids {
 		if path, err := s.store.DropUnusedUpload(ctx, id); err == nil && path != "" {
@@ -134,16 +126,11 @@ func (s *Service) DropUploads(ctx context.Context, ids []string) {
 	}
 }
 
-// DuplicateInput says how to copy a bot.
 type DuplicateInput struct {
 	Name   string `json:"name"`
 	Memory bool   `json:"memory"`
 }
 
-// Duplicate makes a new bot with the settings of another: look, role,
-// instructions, brain, rights, rules, connections and secrets, and its
-// memories when asked. The chat, files and routines are not copied: two
-// bots doing the same routine would do everything twice.
 func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (domain.Bot, error) {
 	src, err := s.store.Bot(ctx, strings.TrimPrefix(id, "@"))
 	if err != nil {
@@ -156,7 +143,7 @@ func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (
 		}
 	}
 	avatar := src.Avatar
-	other := RandomAvatar() // same colours, another shape
+	other := RandomAvatar()
 	for other.Shape == avatar.Shape {
 		other = RandomAvatar()
 	}
@@ -178,7 +165,6 @@ func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (
 	})
 }
 
-// copyName is "Ada copy", "Ada copy 2" … A long name gets shorter for it.
 func (s *Service) copyName(ctx context.Context, name string) (string, error) {
 	bs, err := s.store.Bots(ctx)
 	if err != nil {

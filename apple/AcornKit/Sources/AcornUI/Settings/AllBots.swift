@@ -1,23 +1,18 @@
 import AcornKit
 import SwiftUI
 
-// "All bots" beside a list of bots: everywhere the same switch, mark and words.
-
 extension AcornStore {
     func share(of ids: some Collection<String>) -> Share {
         let n = bots.count { ids.contains($0.id) }
         return n == 0 ? .none : n == bots.count ? .all : .some
     }
 
-    /// "All bots" says it better than every face in a row.
     func isEverybodys(_ item: AccessItem) -> Bool { isForAll(item) || bots.count > 1 && share(of: item) == .all }
 
-    /// "2 of 5 chosen", under "All bots".
     func chosenNote(_ ids: some Collection<String>) -> String? {
         share(of: ids) == .some ? String(localized: "\(bots.count { ids.contains($0.id) }) of \(bots.count) selected") : nil
     }
 
-    /// The line under "All bots".
     func allBotsNote(_ item: AccessItem) -> String? {
         switch share(of: item) {
         case .some: String(localized: "\(bots(with: item).count) of \(bots.count) enabled")
@@ -28,12 +23,10 @@ extension AcornStore {
     }
 }
 
-/// On for all, for some, or for none, as a round mark.
 struct ShareMark: View {
     var share: AcornStore.Share
     var tint = AcornColor.moss
     var size: CGFloat = 16
-    /// The pointer is on it: a click does something.
     var hovered = false
 
     var body: some View {
@@ -44,7 +37,6 @@ struct ShareMark: View {
     }
 }
 
-/// The first row of a form that lists bots with switches: all on, or all off.
 struct AllBotsToggle: View {
     var chosen: [String]
     var note: String?
@@ -61,15 +53,11 @@ struct AllBotsToggle: View {
     }
 }
 
-/// A group of a page with a switch for all bots and one for each.
 struct BotSwitches<Control: View>: View {
     var title: String
-    /// Under "All bots".
     var note: String?
     var showsAll: Bool
-    /// Under the name of a bot: what it has, when that is only a part.
     var botNote: (Bot) -> String? = { _ in nil }
-    /// The switch of a bot. Nil: of all of them.
     @ViewBuilder var control: (Bot?) -> Control
     @Environment(AcornStore.self) private var store
 

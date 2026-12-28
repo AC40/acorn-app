@@ -25,7 +25,6 @@ struct MainWindowMinimum: NSViewRepresentable {
 
     final class Probe: NSView {
         private var watch: NSKeyValueObservation?
-        /// The page's own minimum, for when the edge is let go.
         private var before: CGFloat?
 
         override func viewWillMove(toWindow new: NSWindow?) {

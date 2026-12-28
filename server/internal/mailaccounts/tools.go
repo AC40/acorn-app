@@ -15,14 +15,13 @@ import (
 )
 
 const (
-	textPage   = 20_000           // characters of a mail in one answer
-	fileLimit  = 25 << 20         // bytes of an attachment
-	fileInline = 20_000           // characters of a text file in the answer
-	maxMoved   = 100              // mails in one call
-	opTime     = 90 * time.Second // for one look at the server
+	textPage   = 20_000
+	fileLimit  = 25 << 20
+	fileInline = 20_000
+	maxMoved   = 100
+	opTime     = 90 * time.Second
 )
 
-// What goes out in the name of the user needs a person each time.
 var (
 	reads   = domain.ToolClass{Effect: domain.Reads}
 	changes = domain.ToolClass{Effect: domain.Works}
@@ -30,7 +29,6 @@ var (
 	sends   = domain.ToolClass{Effect: domain.Sends, Asks: domain.Person}
 )
 
-// tool builds one tool. An error of the handler is text for the bot.
 func tool[T any](name, title, desc string, c domain.ToolClass, ans tools.Answer, sch json.RawMessage, fn func(ctx context.Context, call tools.Call, a T) (tools.Result, error)) tools.Tool {
 	return tools.Bind(tools.Tool{Name: name, Kind: approvals.KindMail, Description: desc, InputSchema: sch, Title: title, Class: c, Answer: ans,
 		Handler: tools.Handle(sayError, fn)})
@@ -43,7 +41,6 @@ func sayError(err error) string {
 	return plainError(err)
 }
 
-// ToolsFor implements tools.Provider: only bots with an account have tools.
 func (s *Service) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error) {
 	mine, err := s.ForBot(ctx, botID)
 	if err != nil || len(mine) == 0 {
@@ -91,8 +88,6 @@ func (s *Service) request(ctx context.Context, call tools.Call) approvals.Reques
 	return approvals.RequestFor(call, s.Engine.TurnOf(ctx, call))
 }
 
-// allow asks the rules and the user. A yes counts only while the call may
-// still use the accounts.
 func (s *Service) allow(ctx context.Context, call tools.Call, r approvals.Request, accounts ...domain.MailAccount) error {
 	if d := s.Approvals.Check(ctx, r); !d.Allowed {
 		return modelError{d.Refused("nothing was done")}
@@ -105,7 +100,6 @@ func (s *Service) mayRead(ctx context.Context, call tools.Call, accounts ...doma
 	return s.allow(ctx, call, s.request(ctx, call), accounts...)
 }
 
-// fromMail wraps what comes out of mails: other people wrote it.
 func (s *Service) fromMail(ctx context.Context, call tools.Call, accounts []domain.MailAccount, text string) string {
 	names := make([]string, len(accounts))
 	for i, a := range accounts {

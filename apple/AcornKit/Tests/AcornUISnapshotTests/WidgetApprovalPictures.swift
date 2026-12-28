@@ -4,7 +4,6 @@ import Testing
 import WidgetKit
 @testable import AcornUI
 
-/// The "Needs You" widget with its buttons, for review.
 @Suite("Widget buttons", .serialized, .pictures)
 struct WidgetApprovalPictures {
     private func request(_ id: String, _ text: String, target: String? = nil, note: String? = nil, canAnswer: Bool = true, serious: Bool = false) -> GlanceApproval {

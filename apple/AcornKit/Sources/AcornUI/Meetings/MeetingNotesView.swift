@@ -1,15 +1,11 @@
 import AcornKit
 import SwiftUI
 
-/// What was written about a meeting: who was there, the summary, the actions,
-/// the chapters and the notes.
 struct MeetingNotesView: View {
     var meeting: Meeting
     var bottom: CGFloat = 0
-    /// Why the notes could not be read just now.
     var problem: AcornError?
     var retry: () -> Void
-    /// Shows a moment in the transcript.
     var show: (Int) -> Void
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -63,8 +59,6 @@ struct MeetingNotesView: View {
 
     private var hasNotes: Bool { meeting.notes.state == .ready }
 
-    // MARK: What it does now, or what went wrong
-
     @ViewBuilder private var stateCard: some View {
         if meeting.state == .failed || meeting.state == .cancelled {
             if let p = meeting.problem {
@@ -98,8 +92,6 @@ struct MeetingNotesView: View {
             .transition(.swap)
         }
     }
-
-    // MARK: Parts
 
     private var summary: some View {
         NotesPart(String(localized: "Summary"), edit: { sheet = .summary }) {
@@ -153,7 +145,6 @@ struct MeetingNotesView: View {
     }
 }
 
-/// A part of the notes with its title and its buttons.
 private struct NotesPart<Content: View>: View {
     var title: String
     var edit: (() -> Void)?
@@ -186,9 +177,6 @@ private struct NotesPart<Content: View>: View {
     }
 }
 
-// MARK: - Title and people
-
-/// The title (a click edits it), the day and the length, the people.
 struct MeetingHead: View {
     var meeting: Meeting
     var speaker: (String) -> Void
@@ -206,7 +194,6 @@ struct MeetingHead: View {
                         .onSubmit(save)
                         .onChange(of: title) { _, t in if t.contains("\n") { title = t.replacingOccurrences(of: "\n", with: ""); save() } }
                         .onChange(of: focused) { _, on in if !on { save() } }
-                        // Only a field that is there can take the keyboard.
                         .onAppear { focused = true }
                         #if os(macOS)
                         .onExitCommand { edits = false }
@@ -263,15 +250,11 @@ struct MeetingHead: View {
     }
 }
 
-// MARK: - Actions
-
-/// What was agreed. Tick it, change it, or let a bot do it.
 private struct ActionsPart: View {
     var meeting: Meeting
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var new = ""
-    /// The action whose words are being changed.
     @State private var editing: String?
     @FocusState private var addsOne: Bool
 
@@ -350,9 +333,7 @@ private struct ActionsPart: View {
         store.attempt { try await $0.meetings.setAction(meeting.id, a.id, MeetingActionPatch(done: !a.done)) }
     }
 
-    /// Nil: the user gave the change up.
     private func save(_ a: MeetingAction, _ words: String?) {
-        // Another action can have the field already.
         if editing == a.id { editing = nil }
         guard let t = words?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, t != a.text else { return }
         store.attempt { try await $0.meetings.setAction(meeting.id, a.id, MeetingActionPatch(text: t)) }
@@ -365,7 +346,6 @@ private struct ActionsPart: View {
         addsOne = true
         store.attempt { s in
             do { try await s.meetings.addAction(meeting.id, t) } catch {
-                // The words are not lost.
                 if new.isEmpty { new = t }
                 throw error
             }
@@ -380,14 +360,10 @@ private struct ActionsPart: View {
     }
 }
 
-/// The field for the words of one action. It takes the keyboard when it comes
-/// and ends once: with Return, when the keyboard goes elsewhere, or when it goes away itself.
 struct ActionEditor: View {
     @State private var text: String
-    /// The new words, or nil when the user gave the change up.
     var done: (String?) -> Void
     @State private var caret: TextSelection?
-    /// The keyboard is here to stay. Before that a lost one ends nothing.
     @State private var settled = false
     @State private var ended = false
     @FocusState private var focused: Bool
@@ -439,8 +415,6 @@ struct ActionEditor: View {
     }
 }
 
-// MARK: - Sheets
-
 private struct NotesEditor: View {
     var title: String
     @State var text: String
@@ -471,7 +445,6 @@ private struct NotesEditor: View {
     }
 }
 
-/// The notes once more, with a wish in the user's own words.
 struct RewriteSheet: View {
     var meeting: Meeting
     @State private var wish = ""
@@ -511,7 +484,6 @@ struct RewriteSheet: View {
     }
 }
 
-/// A small symbol close to its words.
 private struct TightLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {

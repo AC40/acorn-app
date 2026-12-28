@@ -1,19 +1,14 @@
 import SwiftUI
 
-/// The instructions of a bot, with who changed them and when. They are saved
-/// by themselves: on leaving the field, and after a longer pause in writing,
-/// because every save is a version in the history.
 struct BotInstructionsSection: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
     @State private var text = ""
-    /// The instructions the text started from.
     @State private var base = ""
     @State private var saver = Autosaver()
     @State private var historyTick = 0
     @FocusState private var isWriting: Bool
 
-    /// Someone else (another bot, another device) saved while this was edited.
     private var changedElsewhere: Bool { bot.instructions != base && hasEdits && !saver.isSaving }
     private var hasEdits: Bool { text.trimmed != base.trimmed && text.trimmed != bot.instructions.trimmed }
 
@@ -49,14 +44,10 @@ struct BotInstructionsSection: View {
         }
         .onAppear { text = bot.instructions; base = bot.instructions }
         .autosaves(text, after: .seconds(15)) { closing in
-            // With another version in between, the user chooses. Text is never
-            // lost: on closing it is saved, the other one is in the history.
-            if closing || !changedElsewhere { save(closing: closing) }
+            if Self.shouldSave(closing: closing, changedElsewhere: changedElsewhere) { save(closing: closing) }
         }
-        .onChange(of: isWriting) { _, writing in if !writing, !changedElsewhere { save() } }
+        .onChange(of: isWriting) { _, writing in if !writing, Self.shouldSave(closing: false, changedElsewhere: changedElsewhere) { save() } }
         .onChange(of: bot.instructions) { _, now in
-            // Text that nobody is editing follows; edits stay.
-            // The answer to a save of this page comes back in `save`.
             if !hasEdits || text.trimmed == base.trimmed {
                 text.follow(now, from: base)
                 base = now
@@ -64,6 +55,8 @@ struct BotInstructionsSection: View {
             historyTick += 1
         }
     }
+
+    static func shouldSave(closing: Bool, changedElsewhere: Bool) -> Bool { closing || !changedElsewhere }
 
     private var conflict: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -88,7 +81,6 @@ struct BotInstructionsSection: View {
     }
 
     private func save(closing: Bool = false) {
-        // A deleted bot has nothing to save.
         guard hasEdits, store.bot(bot.id) != nil else { return }
         let sent = text
         saver.save(onError: closing ? { store.report($0) } : nil) {
@@ -100,10 +92,8 @@ struct BotInstructionsSection: View {
     }
 }
 
-/// The versions of the instructions, newest first.
 struct InstructionHistoryGroup: View {
     var bot: Bot
-    /// Changes when there may be a new version.
     var tick: Int
     var onRestore: (Bot) -> Void
     @Environment(AcornStore.self) private var store
@@ -114,15 +104,11 @@ struct InstructionHistoryGroup: View {
 
     private static let first = 5
 
-    /// A version with what it did to the one before. Worked out once per
-    /// load: the page is drawn again with every letter that is written on it.
     nonisolated struct Entry: Identifiable, Sendable {
         var version: InstructionVersion
         var change: String
         var id: InstructionVersion.ID { version.id }
 
-        /// `versions`: newest first. Away from the main thread: a hundred long
-        /// texts take long enough to be felt while writing.
         @concurrent static func list(_ versions: [InstructionVersion]) async -> [Entry] {
             versions.enumerated().map { i, v in
                 let before = versions.dropFirst(i + 1).first
@@ -197,7 +183,6 @@ struct InstructionHistoryGroup: View {
             entries = await Entry.list(try await store.api.instructionHistory(bot: bot.id))
             error = nil
         } catch {
-            // A list that is on screen stays.
             if entries == nil { self.error = AcornError.from(error) }
         }
     }
@@ -229,8 +214,6 @@ struct InstructionAuthorIcon: View {
     }
 }
 
-/// One version: what it changed, how it differs from now, or its whole text;
-/// and the way to bring it back.
 struct InstructionVersionSheet: View {
     enum Mode: Hashable, CaseIterable {
         case change, now, text
@@ -291,7 +274,6 @@ struct InstructionVersionSheet: View {
     @ViewBuilder private var content: some View {
         switch mode {
         case .change: if let before { TextChangesView(changes: TextChanges(from: before.text, to: version.text)) }
-        // From what is there now to what a restore gives.
         case .now: TextChangesView(changes: TextChanges(from: bot.instructions, to: version.text))
         case .text:
             Text(version.text.isEmpty ? String(localized: "No instructions.") : version.text).font(.acornBody)
@@ -317,7 +299,6 @@ struct InstructionVersionSheet: View {
     }
 }
 
-/// The lines two texts do not share: red with − went, green with + came.
 struct TextChangesView: View {
     var changes: TextChanges
 
@@ -352,7 +333,6 @@ struct TextChangesView: View {
         var text = AttributedString()
         for p in pieces {
             var a = AttributedString(p.text)
-            // A mark on the words, only when a part of the line stayed.
             if let ground, p.changed, pieces.count > 1 { a.backgroundColor = ground.opacity(0.24) }
             text += a
         }

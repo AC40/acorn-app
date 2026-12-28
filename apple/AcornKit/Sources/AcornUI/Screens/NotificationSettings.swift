@@ -5,12 +5,9 @@ import AppKit
 import UIKit
 #endif
 
-/// Settings › Notifications: what Acorn shows as system notifications while
-/// it runs, the sound and the badge. Kept on this device.
 struct NotificationSettings: View {
     @Environment(AcornStore.self) private var store
     @AppStorage(NotificationPrefs.key) private var prefs = NotificationPrefs()
-    /// Missing in previews and MacShots (no app bundle to ask the system for).
     @Environment(NotificationAccess.self) private var access: NotificationAccess?
 
     var body: some View {
@@ -68,7 +65,6 @@ struct NotificationSettings: View {
             if on { Task { await access?.requestIfNeeded() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: Self.becameActive)) { _ in
-            // Back from System Settings: show the new answer.
             Task { await access?.refresh() }
         }
     }
@@ -80,7 +76,6 @@ struct NotificationSettings: View {
 
     @ViewBuilder
     private func permissionRow(_ access: NotificationAccess) -> some View {
-        // Beside a button there is no room for the words on a phone.
         let row = PlatformTouch.isTouch ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: Space.m))
         row {
             if !PlatformTouch.isTouch { SymbolTile("bell.slash.fill", tint: AcornColor.amber) }
@@ -119,7 +114,6 @@ struct NotificationSettings: View {
     #endif
 }
 
-/// Bot Settings › Profile: this bot's notifications, on every device.
 struct BotNotificationsGroup: View {
     var bot: Bot
     @AppStorage(NotificationPrefs.key) private var prefs = NotificationPrefs()

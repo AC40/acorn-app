@@ -10,6 +10,7 @@ import (
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/runtime"
+	"acorn/internal/threads"
 )
 
 func recentText(h *runtime.Handoff) string {
@@ -43,7 +44,6 @@ func TestFreshSession(t *testing.T) {
 	if d := decodeData[domain.SystemData](t, div); domain.Deref(d.Code) != "fresh_session" {
 		t.Fatalf("%+v", d)
 	}
-	// Back, as long as nothing was said.
 	if err := s.eng.UndoFresh(s.ctx, b.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +67,6 @@ func TestFreshSession(t *testing.T) {
 	}
 }
 
-// A fresh session that could not be stored did not happen: the user hears it,
-// and the bot goes on in the old one.
 func TestFreshSessionThatFailsKeepsTheOldOne(t *testing.T) {
 	t.Parallel()
 	for name, refuse := range map[string]string{
@@ -139,7 +137,6 @@ func TestContextMeter(t *testing.T) {
 	if c := s.eng.ContextOf(s.ctx, b.ID); c == nil || c.UsedTokens != 3000 || c.WindowTokens != 10000 {
 		t.Fatalf("%+v", c)
 	}
-	// Another model of the same agent: the size stays, its window is not known.
 	nb := b.Brain
 	nb.Model = "m2"
 	if _, err := s.eng.SwitchBrain(s.ctx, b.ID, nb); err != nil {
@@ -173,5 +170,41 @@ func TestPreviewSwitch(t *testing.T) {
 	p, err := s.eng.PreviewSwitch(s.ctx, b.ID, otherBrain)
 	if err != nil || !p.LosesContext || p.Messages != 4 || p.Carried != 4 || !p.LiveSummary {
 		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestBotFromTheTrashDoesNotGetWhatWasBeforeItsFreshSession(t *testing.T) {
+	t.Parallel()
+	s := newSrv(t, nil, nil)
+	b := s.bot("ada", domain.BotPermissions{})
+	s.talk(b, "the secret word is banana")
+	if _, err := s.eng.FreshSession(s.ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.DeleteBot(s.ctx, b.ID, domain.Now(), domain.BotTrash{}); err != nil {
+		t.Fatal(err)
+	}
+	s.eng.BotRemoved(s.ctx, b.ID)
+	if err := s.store.RestoreBot(s.ctx, b.ID, b.Handle, domain.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.talk(b, "hello again")
+	p := s.lastPrompt()
+	if all := recentText(p.Handoff) + fakeruntime.PromptText(p); strings.Contains(all, "banana") {
+		t.Fatalf("the restored bot got:\n%s", all)
+	}
+}
+
+func TestHandoffDoesNotTellTheWordsOfACallAsAcorns(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	b := e.bot("ada", domain.BotPermissions{})
+	it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindMeeting, Author: threads.BotAuthor(b), Status: domain.ItemDone, Text: domain.Ptr("text of others"),
+		Data: domain.MustJSON(domain.MeetingCardData{MeetingID: "m1", Title: "title of others", Notes: "notes of others", Summary: "summary of others"})}
+	if err := e.store.CreateItem(e.ctx, &it); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.eng.TranscriptSummary(e.ctx, b); !strings.Contains(got, "id m1") || strings.Contains(got, "of others") {
+		t.Fatalf("handoff:\n%s", got)
 	}
 }

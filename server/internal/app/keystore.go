@@ -9,7 +9,6 @@ import (
 	"acorn/internal/store"
 )
 
-// keyStore keeps provider records in the store; keys are sealed there.
 type keyStore struct{ st *store.Store }
 
 func (k keyStore) record(ctx context.Context, p domain.Provider) (native.ProviderRecord, error) {

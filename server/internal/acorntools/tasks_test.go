@@ -12,7 +12,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Only a front session has tools for the work that runs in the chat.
 func TestWorkTools(t *testing.T) {
 	t.Parallel()
 	a, ctx := setup(t)
@@ -46,7 +45,6 @@ func TestTaskTools(t *testing.T) {
 	ts, _ := a.BotTools.ToolsFor(ctx, ada.ID)
 	bts, _ := a.BotTools.ToolsFor(ctx, bob.ID)
 
-	// Commands and other bots are offered only to a bot that may use them.
 	schema := func(l []tools.Tool) string { b, _ := json.Marshal(find(l, "task_start").InputSchema); return string(b) }
 	if s := schema(ts); !strings.Contains(s, `"command"`) || !strings.Contains(s, `"bot"`) {
 		t.Fatalf("ada's schema %s", s)
@@ -55,7 +53,6 @@ func TestTaskTools(t *testing.T) {
 		t.Fatalf("bob's schema %s", s)
 	}
 
-	// callErr returns what the model reads, as a result or as an error.
 	callErr := func(l []tools.Tool, name string, c tools.Call, args any) string {
 		c.Args, _ = json.Marshal(args)
 		res, err := find(l, name).Handler(ctx, c)
@@ -103,7 +100,6 @@ func TestTaskTools(t *testing.T) {
 		t.Fatalf("stop nothing: %s", out)
 	}
 
-	// The names agents guess before they have seen the schema work too.
 	if out := callErr(ts, "task_read", me, map[string]any{"taskId": id}); !strings.Contains(out, "Compare trains") {
 		t.Fatalf("read by taskId: %s", out)
 	}
@@ -111,11 +107,9 @@ func TestTaskTools(t *testing.T) {
 		t.Fatalf("message by taskId: %s", out)
 	}
 
-	// One task without the list around it, as agents guess it.
 	if out := callErr(ts, "task_start", me, map[string]any{"title": "Alone", "prompt": "x"}); !strings.Contains(out, "Alone") {
 		t.Fatalf("one task: %s", out)
 	}
-	// Its own tasks out of the chat bring the chat along; not those for another bot, or when it says so.
 	start(map[string]any{"title": "Bare", "prompt": "x", "context": "none"}, map[string]any{"title": "Given", "prompt": "x", "bot": "@bob"})
 	all, _ = a.Store.Tasks(ctx, store.TaskFilter{OwnerID: ada.ID})
 	for _, x := range all {
@@ -124,7 +118,6 @@ func TestTaskTools(t *testing.T) {
 		}
 	}
 
-	// Another bot sees nothing of it.
 	him := tools.Call{Session: domain.ChatSession(bob.ID)}
 	if out := callErr(bts, "task_list", him, map[string]any{}); strings.Contains(out, "Compare") {
 		t.Fatalf("bob's list: %s", out)
@@ -134,7 +127,6 @@ func TestTaskTools(t *testing.T) {
 			t.Fatalf("bob used %s: %s", name, out)
 		}
 	}
-	// A task cannot start or steer tasks.
 	inside := tools.Call{Session: domain.TaskSession(ada.ID, id)}
 	for name, args := range map[string]any{
 		"task_start":   map[string]any{"tasks": []any{map[string]any{"title": "x", "prompt": "x"}}},

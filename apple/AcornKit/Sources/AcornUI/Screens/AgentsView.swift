@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// ACP agents (install, sign in) and API-key providers.
 public struct AgentsAndKeysView: View {
     @Environment(AcornStore.self) private var store
     @State private var signingIn: AgentInfo?
@@ -76,7 +75,6 @@ public struct AgentsAndKeysView: View {
     }
 }
 
-/// A place for an API key, with or without one.
 struct ProviderSlot: Identifiable {
     var id: String
     var name: String
@@ -84,7 +82,6 @@ struct ProviderSlot: Identifiable {
     var provider: ProviderInfo?
 }
 
-/// How many agents have a newer version, on the row of the page.
 struct AgentUpdatesBadge: View {
     @Environment(AcornStore.self) private var store
     var body: some View {
@@ -93,7 +90,6 @@ struct AgentUpdatesBadge: View {
     }
 }
 
-/// New versions of the installed agents.
 struct AgentUpdatesGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var checking = false
@@ -167,7 +163,6 @@ struct AgentRow: View {
             HStack(spacing: 12) {
                 BrainSourceIcon(brain: .acp(agent.id), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    // Beside the name when both fit on one line, else below it.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { name.lineLimit(1); version }
                         VStack(alignment: .leading, spacing: 1) { name; version }
@@ -190,7 +185,6 @@ struct AgentRow: View {
         if !versionText.isEmpty { Text(versionText).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle) }
     }
 
-    /// The version bots run on, and the newer one there is.
     var versionText: String {
         guard agent.installed, let own = agent.installedVersion, !own.isEmpty else { return agent.version }
         return agent.updateAvailable ? "\(own) → \(agent.version)" : own
@@ -257,7 +251,6 @@ struct AgentRow: View {
     }
 }
 
-/// What the app says about one kind of provider.
 struct ProviderWords {
     struct Address {
         var title: String
@@ -266,13 +259,11 @@ struct ProviderWords {
 
     var add = String(localized: "Add Key")
     var missing = String(localized: "No key (secret)", defaultValue: "No key")
-    /// In a menu; it asks first.
     var remove = String(localized: "Remove Key…")
     var removeNow = String(localized: "Remove Key (secret)", defaultValue: "Remove Key")
     var afterRemoval = String(localized: "Bots cannot use its models until you add it again.")
     var broken = String(localized: "Key not working")
     var keyExample = "sk-…"
-    /// It is reached at an address that the user enters.
     var address: Address?
 }
 
@@ -293,10 +284,8 @@ extension ProviderKind {
 }
 
 extension ProviderInfo {
-    /// What is saved, and what it gives: "sk-…4f2a · 12 models". Nil: nothing is saved.
     var status: String? {
         guard configured else { return nil }
-        // The user's speech server is known by its address, others by the key.
         let saved = (kind == .voiceServer ? baseUrl : keyHint) ?? String(localized: "Key saved")
         if isVoice { return saved + " · " + (lastError == nil ? String(localized: "Voice mode ready") : kind.words.broken) }
         if lastError != nil { return saved }
@@ -313,7 +302,6 @@ struct ProviderRow: View {
     @State private var confirmRemove = false
     @State private var error: AcornError?
 
-    /// A custom endpoint goes away entirely; a built-in provider loses its key.
     private var canRemove: Bool { provider.map { $0.configured || kind == .openaiCompatible } ?? false }
 
     var body: some View {
@@ -360,7 +348,6 @@ struct ProviderRow: View {
     }
 }
 
-/// Paste an API key (and base URL for compatible endpoints).
 struct ProviderKeySheet: View {
     var id: String
     var kind: ProviderKind
@@ -447,7 +434,6 @@ struct ProviderKeySheet: View {
     }
 }
 
-/// Shows the server's login flow: open URL, device code, paste code, terminal.
 public struct AgentSignInSheet: View {
     public var agent: AgentInfo
     @Environment(AcornStore.self) private var store
@@ -456,11 +442,15 @@ public struct AgentSignInSheet: View {
     @State private var signIn = AgentSignIn()
     @State private var input = ""
     @State private var showsTerminal = false
+    @State private var showsOtherMethods = false
 
     public init(agent: AgentInfo) { self.agent = agent }
 
     private var flow: LoginFlow? { signIn.flowId.flatMap { store.loginFlows[$0] } }
-    private var hasChoice: Bool { agent.authMethods.count > 1 }
+    private var otherMethods: [AuthMethod] {
+        let current = signIn.methodId ?? agent.authMethods.first?.id
+        return agent.authMethods.filter { $0.id != current }
+    }
 
     public var body: some View {
         SheetScaffold(String(localized: "Sign In"), size: CGSize(width: 540, height: 560),
@@ -474,32 +464,20 @@ public struct AgentSignInSheet: View {
                             Text(stateText).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         }
                     }
-                    if flow == nil && !signIn.isStarting && hasChoice {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("How do you want to sign in?").acornSectionLabel()
-                            ForEach(agent.authMethods) { m in
-                                Button { start(m.id) } label: {
-                                    SettingsRow(icon: "person.badge.key", title: m.name, subtitle: m.description) { Image(systemName: "chevron.right").foregroundStyle(AcornColor.inkTertiary) }
-                                        .acornCard(padding: 0)
-                                }
-                                .buttonStyle(.acornRow)
-                            }
-                        }
-                    }
                     if let flow { flowBody(flow) }
                     if let error = signIn.error { ErrorMessageView(error) { start(signIn.methodId) } }
+                    if !otherMethods.isEmpty && !signIn.isStarting && flow?.state != .succeeded { otherWays }
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .task {
-            if !hasChoice { start(nil) }
+            start(nil)
         }
         .task(id: signIn.flowId) {
             if let id = signIn.flowId { await store.followLogin(id) }
         }
-        // Not only on Cancel: a swipe closes the sheet too.
         .onDisappear { Task { await signIn.close(store) } }
         .onChange(of: flow?.state) { _, state in
             if state == .succeeded {
@@ -509,9 +487,26 @@ public struct AgentSignInSheet: View {
         }
     }
 
+    private var otherWays: some View {
+        DisclosureGroup(isExpanded: $showsOtherMethods) {
+            VStack(spacing: 8) {
+                ForEach(otherMethods) { m in
+                    Button { start(m.id) } label: {
+                        SettingsRow(icon: "person.badge.key", title: m.name, subtitle: m.description) { Image(systemName: "chevron.right").foregroundStyle(AcornColor.inkTertiary) }
+                            .acornCard(padding: 0)
+                    }
+                    .buttonStyle(.acornRow)
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            Text("Other ways to sign in").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+        }
+    }
+
     private var stateText: String {
         switch flow?.state {
-        case nil where hasChoice && !signIn.isStarting: return String(localized: "Choose how to sign in.")
+        case nil where signIn.error != nil: return String(localized: "Sign-in failed.")
         case nil: return String(localized: "Starting sign-in…")
         case .starting: return String(localized: "Starting…")
         case .waitingUser: return String(localized: "Complete sign-in in your browser.")
@@ -548,7 +543,7 @@ public struct AgentSignInSheet: View {
                         .font(.system(size: 34, weight: .semibold, design: .monospaced))
                         .tracking(4)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5) // one line: a wrapped code is easy to mistype
+                        .minimumScaleFactor(0.5)
                         .foregroundStyle(AcornColor.ink)
                         .textSelection(.enabled)
                     Spacer()
@@ -560,7 +555,7 @@ public struct AgentSignInSheet: View {
         }
         if flow.needsInput && !flow.state.isFinished {
             VStack(alignment: .leading, spacing: 8) {
-                Text(flow.inputPrompt ?? String(localized: "Paste the code from the browser")).acornSectionLabel()
+                Text("Paste the code from the browser").acornSectionLabel()
                 HStack {
                     TextField("Code", text: $input).textFieldStyle(.plain).font(.acornMono)
                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -599,6 +594,8 @@ public struct AgentSignInSheet: View {
     }
 
     private func start(_ methodId: String?) {
+        showsOtherMethods = false
+        input = ""
         Task { await signIn.start(agent, method: methodId, store) }
     }
 
@@ -610,7 +607,6 @@ public struct AgentSignInSheet: View {
     }
 }
 
-/// One sheet's sign-in on the server. It ends there too when the sheet closes.
 @Observable final class AgentSignIn {
     private(set) var flowId: String?
     private(set) var methodId: String?
@@ -621,15 +617,20 @@ public struct AgentSignInSheet: View {
     func start(_ agent: AgentInfo, method: String?, _ store: AcornStore) async {
         guard !isStarting else { return }
         (methodId, error, isStarting) = (method, nil, true)
+        await cancelRunning(store)
+        flowId = nil
         do { flowId = try await store.startLogin(agentId: agent.id, methodId: method).id } catch { self.error = AcornError.from(error) }
         isStarting = false
-        // Closed before the server had answered.
         if isClosed { await close(store) }
     }
 
     func close(_ store: AcornStore) async {
         isClosed = true
+        await cancelRunning(store)
+    }
+
+    private func cancelRunning(_ store: AcornStore) async {
         guard let flowId, store.loginFlows[flowId]?.state.isFinished == false else { return }
-        try? await store.api.cancelLogin(flowId) // It runs out by itself too.
+        try? await store.api.cancelLogin(flowId)
     }
 }

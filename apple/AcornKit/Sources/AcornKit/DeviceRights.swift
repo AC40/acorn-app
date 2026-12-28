@@ -1,19 +1,12 @@
 import Foundation
 
-/// What a paired device may do. The server decides; the app only leaves out
-/// what would be refused.
 public enum DeviceRights: String, OpenEnum, CaseIterable, Identifiable {
-    /// Everything, as every device could before there were rights.
     case all
-    /// Chat, and allow or deny one request at a time.
     case approve
-    /// Chat, and answer the questions of bots.
     case chat
     public var id: String { rawValue }
-    /// A right this app does not know: the smallest one it does.
     public static let unknownValue = DeviceRights.chat
 
-    /// Allow and deny what bots ask for.
     var mayApprove: Bool { self != .chat }
 
     public var title: String {
@@ -33,16 +26,13 @@ public enum DeviceRights: String, OpenEnum, CaseIterable, Identifiable {
     }
 }
 
-/// `GET` and `PUT /api/device-settings`.
 public struct DeviceSettings: Codable, Hashable, Sendable {
-    /// 0 = never.
     @Lenient public var signOutAfterDays: Int
     public init(signOutAfterDays: Int = 0) { self.signOutAfterDays = signOutAfterDays }
     public static let choices = [0, 30, 90]
 }
 
 extension Device {
-    /// Whether the server would sign it out now under this setting.
     public func isIdle(days: Int, now: Date = Date()) -> Bool {
         days > 0 && !online && (lastSeenAt ?? createdAt) < now.addingTimeInterval(-Double(days) * 86_400)
     }
@@ -51,8 +41,6 @@ extension Device {
 extension APIClient {
     public func createPairingCode(rights: DeviceRights) async throws -> PairingCode {
         let code: PairingCode = try await request(.post, "/api/devices/pairing-code", body: ["rights": rights.rawValue])
-        // A server that says nothing about rights makes a code for everything:
-        // never hand out more than was asked for.
         guard (code.rights ?? .all) == rights else { throw AcornError.olderServer }
         return code
     }
@@ -64,17 +52,13 @@ extension APIClient {
 }
 
 extension AcornStore {
-    /// This device may change bots and settings.
     public var maySetUp: Bool { deviceRights ?? .all == .all }
-    /// This device may allow and deny what bots ask for.
     public var mayApprove: Bool { (deviceRights ?? .all).mayApprove }
 
-    /// Whether this device may answer the request.
     public func mayAnswer(_ request: ApprovalRequest) -> Bool {
         request.isQuestion || (request.isSecretRequest || request.lasts ? maySetUp : mayApprove)
     }
 
-    /// The parts of Acorn a limited device can use.
     func mayUse(_ f: Feature) -> Bool {
         switch f {
         case .tasks, .pages, .voice: true
@@ -82,8 +66,6 @@ extension AcornStore {
         }
     }
 
-    /// The server says it with every connection. Kept on the device, so that
-    /// nothing flashes up at the start that this device may not use.
     public func take(rights: DeviceRights?) {
         guard rights != deviceRights else { return }
         deviceRights = rights

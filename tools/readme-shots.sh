@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Capture clean README screenshots against a fresh synthetic `demo` scratch
-# server (invented bots Pip, Scout, Juniper, Mabel — never the live server).
-#
-#   tools/readme-shots.sh [outdir]
-#
-# Requires a reachable Mac with Xcode configured via ACORN_MAC and ACORN_DEV_URL
-# (see apple/Tools/macshots.sh).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 outdir="${1:-$root/assets/screenshots}"
@@ -21,16 +14,19 @@ cleanup() {
 trap cleanup EXIT
 
 tools/testserver.sh wipe "$port" >/dev/null
-mkdir -p "$data/agents"
-tools/testserver.sh start "$port" >/dev/null
+ACORN_TEST_AGENTS=none tools/testserver.sh start "$port" >/dev/null
 python3 tools/breakui/seed.py "$port" demo
-# Never display the build host's name in public screenshots.
-python3 - "$data/acorn.db" <<'PY'
+hide_host_name() {
+  python3 - "$data/acorn.db" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('server_name', 'Home')")
 db.commit()
 PY
+  local shown; shown="$(curl -fsS "http://127.0.0.1:$port/api/info" | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
+  [ "$shown" = Home ] || { echo "The pictures are public, and the server is still called $shown." >&2; exit 1; }
+}
+hide_host_name
 
 cat >"$tmp/shots.jsonl" <<'EOF'
 {"theme":"acorn","scheme":"light"}

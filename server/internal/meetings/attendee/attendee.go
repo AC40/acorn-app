@@ -1,6 +1,3 @@
-// Package attendee talks to Attendee (attendee.dev), the program that sends a
-// bot into a call. It can be Acorn's own (internal/meetings/stack), one that
-// the user runs, or the hosted one.
 package attendee
 
 import (
@@ -19,16 +16,12 @@ import (
 	"time"
 )
 
-// Client is a connection to one Attendee.
 type Client struct {
-	URL string
-	Key string
-	// Storage and StorageAddr: links to recordings name the host Storage,
-	// which this computer reaches at StorageAddr (own stack only).
+	URL                  string
+	Key                  string
 	Storage, StorageAddr string
 }
 
-// Error is an answer that is not a success.
 type Error struct {
 	Status int
 	Body   string
@@ -36,7 +29,6 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("attendee: %d: %s", e.Status, e.Body) }
 
-// StatusOf returns the HTTP status of an error, or 0 when nothing answered.
 func StatusOf(err error) int {
 	var e *Error
 	if errors.As(err, &e) {
@@ -89,30 +81,25 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	return nil
 }
 
-// get reads an answer into a new value.
 func get[T any](ctx context.Context, c *Client, path string) (T, error) {
 	var v T
 	err := c.do(ctx, "GET", path, nil, &v)
 	return v, err
 }
 
-// Status is how the own stack stands.
 type Status struct {
 	Version string `json:"version"`
 	Seats   int    `json:"seats"`
 	Busy    int    `json:"busy"`
 	Waiting int    `json:"waiting"`
 	Zoom    bool   `json:"zoom"`
-	// Acorn: the containers reach the Acorn server.
-	Acorn *bool `json:"acorn"`
+	Acorn   *bool  `json:"acorn"`
 }
 
-// Status asks the own stack.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	return get[Status](ctx, c, "/acorn/status")
 }
 
-// Queued reports whether a bot of the own stack still waits for a seat.
 func (c *Client) Queued(ctx context.Context, id string) (bool, error) {
 	a, err := get[struct {
 		Queued bool `json:"queued"`
@@ -120,8 +107,6 @@ func (c *Client) Queued(ctx context.Context, id string) (bool, error) {
 	return a.Queued, err
 }
 
-// Cancel takes a bot of the own stack out of the queue for a seat; false: a
-// seat has it already.
 func (c *Client) Cancel(ctx context.Context, id string) (bool, error) {
 	var a struct {
 		Cancelled bool `json:"cancelled"`
@@ -130,8 +115,6 @@ func (c *Client) Cancel(ctx context.Context, id string) (bool, error) {
 	return a.Cancelled, err
 }
 
-// SetZoom saves the keys of a Zoom app in the own stack; empty ones remove
-// them.
 func (c *Client) SetZoom(ctx context.Context, id, secret string) error {
 	if id == "" {
 		return c.do(ctx, "DELETE", "/acorn/zoom", nil, nil)
@@ -139,12 +122,10 @@ func (c *Client) SetZoom(ctx context.Context, id, secret string) error {
 	return c.do(ctx, "POST", "/acorn/zoom", map[string]string{"client_id": id, "client_secret": secret}, nil)
 }
 
-// Check asks for something harmless that needs the key.
 func (c *Client) Check(ctx context.Context) error {
 	return c.do(ctx, "GET", "/api/v1/bots?limit=1", nil, nil)
 }
 
-// State is where a bot is on its way through a call.
 type State string
 
 const (
@@ -166,8 +147,6 @@ const (
 	DataDeleted      State = "data_deleted"
 )
 
-// Progress is how far a recording or a transcript is: one of these, or
-// paused, complete, failed.
 type Progress string
 
 const (
@@ -175,14 +154,12 @@ const (
 	InProgress Progress = "in_progress"
 )
 
-// Event is a step of a bot.
 type Event struct {
 	Type      string    `json:"type"`
 	SubType   string    `json:"sub_type"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Bot is a bot in a call.
 type Bot struct {
 	ID                 string   `json:"id"`
 	State              State    `json:"state"`
@@ -191,12 +168,10 @@ type Bot struct {
 	RecordingState     Progress `json:"recording_state"`
 }
 
-// Over reports whether nothing will change any more.
 func (b Bot) Over() bool {
 	return b.State == Ended || b.State == FatalError || b.State == DataDeleted
 }
 
-// Event returns the last event of a type.
 func (b Bot) Event(kind string) *Event {
 	for i := len(b.Events) - 1; i >= 0; i-- {
 		if b.Events[i].Type == kind {
@@ -206,15 +181,12 @@ func (b Bot) Event(kind string) *Event {
 	return nil
 }
 
-// Create sends a bot.
 func (c *Client) Create(ctx context.Context, spec Spec) (Bot, error) {
 	var b Bot
 	err := c.do(ctx, "POST", "/api/v1/bots", spec, &b)
 	return b, err
 }
 
-// ByKey finds the bot that was made with a deduplication key: the one that is
-// not over, else the last one. Its ID is "" when there is none.
 func (c *Client) ByKey(ctx context.Context, key string) (Bot, error) {
 	list, err := page[Bot](ctx, c, "/api/v1/bots?deduplication_key="+url.QueryEscape(key))
 	if err != nil || len(list) == 0 {
@@ -228,54 +200,45 @@ func (c *Client) ByKey(ctx context.Context, key string) (Bot, error) {
 	return list[0], nil
 }
 
-// Bot reads a bot.
 func (c *Client) Bot(ctx context.Context, id string) (Bot, error) {
 	return get[Bot](ctx, c, botPath(id, ""))
 }
 
 func botPath(id, rest string) string { return "/api/v1/bots/" + url.PathEscape(id) + rest }
 
-// Leave takes the bot out.
 func (c *Client) Leave(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", botPath(id, "/leave"), map[string]any{}, nil)
 }
 
-// Pause and Resume stop and go on with recording.
 func (c *Client) Pause(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", botPath(id, "/pause_recording"), map[string]any{}, nil)
 }
 
-// Resume goes on with recording.
 func (c *Client) Resume(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", botPath(id, "/resume_recording"), map[string]any{}, nil)
 }
 
-// DeleteData removes recording and transcript from Attendee.
 func (c *Client) DeleteData(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", botPath(id, "/delete_data"), map[string]any{}, nil)
 }
 
-// Word is a word with its time in seconds from the start of its utterance.
 type Word struct {
 	Word  string  `json:"word"`
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
 }
 
-// Utterance is what one person said without a pause.
 type Utterance struct {
-	SpeakerName string `json:"speaker_name"`
-	SpeakerUUID string `json:"speaker_uuid"`
-	TimestampMs int64  `json:"timestamp_ms"` // Unix time
-	DurationMs  int64  `json:"duration_ms"`
-	// Transcription is null while it is not written down yet.
+	SpeakerName   string `json:"speaker_name"`
+	SpeakerUUID   string `json:"speaker_uuid"`
+	TimestampMs   int64  `json:"timestamp_ms"`
+	DurationMs    int64  `json:"duration_ms"`
 	Transcription *struct {
 		Transcript string `json:"transcript"`
 		Words      []Word `json:"words"`
 	} `json:"transcription"`
 }
 
-// Transcript returns what was said; with after, only what is new since then.
 func (c *Client) Transcript(ctx context.Context, id string, after time.Time) ([]Utterance, error) {
 	p := botPath(id, "/transcript")
 	if !after.IsZero() {
@@ -284,14 +247,12 @@ func (c *Client) Transcript(ctx context.Context, id string, after time.Time) ([]
 	return get[[]Utterance](ctx, c, p)
 }
 
-// Participant is a person who is or was in the call.
 type Participant struct {
 	Name string `json:"name"`
 	UUID string `json:"uuid"`
 	Host bool   `json:"is_host"`
 }
 
-// page reads all pages of a list.
 func page[T any](ctx context.Context, c *Client, path string) ([]T, error) {
 	var out []T
 	for range 40 {
@@ -315,37 +276,30 @@ func page[T any](ctx context.Context, c *Client, path string) ([]T, error) {
 	return nil, errors.New("attendee: the list does not end")
 }
 
-// Participants lists the people of a call.
 func (c *Client) Participants(ctx context.Context, id string) ([]Participant, error) {
 	return page[Participant](ctx, c, botPath(id, "/participants"))
 }
 
-// ParticipantEvent says that somebody came or went.
 type ParticipantEvent struct {
 	UUID        string `json:"participant_uuid"`
 	Name        string `json:"participant_name"`
-	Type        string `json:"event_type"` // join, leave, ...
+	Type        string `json:"event_type"`
 	TimestampMs int64  `json:"timestamp_ms"`
 }
 
-// ParticipantEvents lists who came and went.
 func (c *Client) ParticipantEvents(ctx context.Context, id string) ([]ParticipantEvent, error) {
 	return page[ParticipantEvent](ctx, c, botPath(id, "/participant_events"))
 }
 
-// File is a recording at Attendee.
 type File struct {
-	URL string `json:"url"`
-	// StartMs is the Unix time at which the recording starts.
-	StartMs int64 `json:"start_timestamp_ms"`
+	URL     string `json:"url"`
+	StartMs int64  `json:"start_timestamp_ms"`
 }
 
-// ErrNoRecording: there is none (nobody let the bot in, or nothing was heard).
 var ErrNoRecording = errors.New("there is no recording")
 
 var storageCode = regexp.MustCompile(`<Code>([A-Za-z]{1,60})</Code>`)
 
-// File returns the recording of a bot.
 func (c *Client) File(ctx context.Context, id string) (File, error) {
 	var f File
 	err := c.do(ctx, "GET", botPath(id, "/recording"), nil, &f)
@@ -358,10 +312,8 @@ func (c *Client) File(ctx context.Context, id string) (File, error) {
 	return f, err
 }
 
-// stalled is how long a download may bring nothing.
 var stalled = 90 * time.Second
 
-// moving is a reader that tells of each piece.
 type moving struct {
 	io.Reader
 	piece func()
@@ -375,10 +327,6 @@ func (m moving) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Download writes a recording to w and returns its type. It fails when fewer
-// bytes come than were promised, or none for a while. A w with
-// Expect(size int64) error is asked before the first byte. Errors never hold
-// the link: whoever has it can load the recording.
 func (c *Client) Download(ctx context.Context, f File, w io.Writer) (contentType string, n int64, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -419,7 +367,7 @@ func (c *Client) Download(ctx context.Context, f File, w io.Writer) (contentType
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-		code := "" // the rest of the answer can hold parts of the link
+		code := ""
 		if m := storageCode.FindSubmatch(raw); m != nil {
 			code = " (" + string(m[1]) + ")"
 		}

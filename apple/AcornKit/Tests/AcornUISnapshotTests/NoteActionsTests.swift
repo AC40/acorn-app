@@ -27,7 +27,6 @@ import AcornKit
         #expect(Deletion.notes([a, b]).doneText == "Deleted 2 notes")
     }
 
-    /// Refuses all that has to do with one id.
     nonisolated struct Refusing: HTTPTransport {
         var id: String
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -40,7 +39,6 @@ import AcornKit
 
     private func app(refusing id: String) -> AppModel { AppModel(store: AcornStore(account: Fixtures.account, transport: Refusing(id: id))) }
 
-    /// What was done before one failed can still be taken back.
     @Test func aDeleteThatStopsHalfwayOffersItsUndo() async throws {
         let app = app(refusing: "bad")
         let notes = try ["a", "b", "bad", "c"].map { try note($0, "Brief", at: "2026-12-20T08:00:00Z") }
@@ -55,7 +53,6 @@ import AcornKit
         #expect(app.undo?.text.hasPrefix("Note snoozed until ") == true)
     }
 
-    /// The user clicked a message and does not get there: they learn why.
     @Test func aMessageThatCannotBeFoundSaysWhy() async throws {
         let app = app(refusing: "itm_1")
         app.locate("itm_1", openedChat: "b1")

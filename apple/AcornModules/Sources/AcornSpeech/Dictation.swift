@@ -2,33 +2,24 @@
 import Foundation
 import Observation
 
-/// Writes down what the user says, live, on this device. It only gives out
-/// text; the message field decides what to do with it, and nothing is sent.
 @MainActor
 @Observable
 public final class Dictation {
     public enum Phase: Equatable, Sendable {
         case idle
-        /// Permission, language, microphone. The words say what takes long.
         case preparing(String)
         case listening
-        /// Stopped; the last words are being written down.
         case finishing
     }
 
     public private(set) var phase: Phase = .idle
-    /// All words so far; the last ones may still change.
     public private(set) var text = ""
-    /// The microphone, 0 to 1.
     public private(set) var level: Double = 0
-    /// Why it did not start or stopped.
     public private(set) var problem: SpeechProblem?
 
     public var isActive: Bool { phase != .idle }
 
-    /// Called with all words so far, each time they change.
     @ObservationIgnored public var onText: ((String) -> Void)?
-    /// Called once when it is over (the text is final then).
     @ObservationIgnored public var onEnd: (() -> Void)?
 
     @ObservationIgnored private let devices: AudioDevices
@@ -45,14 +36,11 @@ public final class Dictation {
     @ObservationIgnored private let meter = Meter()
     @ObservationIgnored private let quietLimit: Duration
 
-    /// It ends by itself after `quietLimit` without a word: a forgotten
-    /// microphone must not stay open.
     public init(devices: AudioDevices = .shared, quietLimit: Duration = .seconds(45)) {
         self.devices = devices
         self.quietLimit = quietLimit
     }
 
-    /// The languages this device can write down, by name.
     public static func languages() async -> [Locale] {
         await DeviceRecognizer.locales().sorted {
             (Locale.current.localizedString(forIdentifier: $0.identifier) ?? $0.identifier)
@@ -60,8 +48,6 @@ public final class Dictation {
         }
     }
 
-    /// Starts. `language` nil uses the language of the device. `terms` are
-    /// names to listen for and to write the user's way.
     public func start(language: String? = nil, terms: [SpokenTerm] = [], names: [String] = []) async {
         let locale = Locale(identifier: language ?? Locale.preferredLanguages.first ?? Locale.current.identifier)
         let known = Array((terms.map(\.term) + names).prefix(100))
@@ -88,7 +74,6 @@ public final class Dictation {
             try await recognizer.start { [weak self] words, isFinal in
                 if let self, mine == self.run { self.heard(words, isFinal) }
             } onFailure: { [weak self] error in
-                // While it finishes, `stop` hears of it.
                 guard let self, mine == self.run, self.phase != .finishing else { return }
                 recognizer.cancel()
                 input.stop()
@@ -108,7 +93,6 @@ public final class Dictation {
             lastWords = .now
             watchOver(mine)
             microphone = devices.resolution(.input).device ?? devices.system(.input)
-            // Another microphone was picked, or the chosen one is gone.
             listener = devices.listen { [weak self] in self?.changeMicrophone() }
         } catch {
             recognizer.cancel()
@@ -118,7 +102,6 @@ public final class Dictation {
         }
     }
 
-    /// Stops listening and writes down the last words.
     public func stop() async {
         switch phase {
         case .idle, .finishing: return
@@ -136,7 +119,6 @@ public final class Dictation {
         }
     }
 
-    /// Stops at once. Words that were not final stay as they are.
     public func cancel() {
         guard isActive else { return }
         recognizer?.cancel()
@@ -189,7 +171,6 @@ public final class Dictation {
         do { try input?.restart() } catch { microphoneIsLost(error) }
     }
 
-    /// Writes down the last words, then says why it ended.
     private func microphoneIsLost(_ error: any Error) {
         guard phase == .listening else { return }
         input?.stop()

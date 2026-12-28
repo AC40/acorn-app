@@ -11,27 +11,20 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// InternetMode says what a bot reaches on the internet.
 type InternetMode string
 
 const (
 	InternetAll   InternetMode = "all"
-	InternetSites InternetMode = "sites" // only BotPermissions.Sites
-	InternetOff   InternetMode = "off"   // nothing, also not for its commands
+	InternetSites InternetMode = "sites"
+	InternetOff   InternetMode = "off"
 )
 
-// MaxSites is how many websites the list of a bot can hold.
 const MaxSites = 300
 
-// Limited reports whether something stands between the bot and the internet,
-// also for its commands. A bot from before Internet existed has Network only,
-// and that is about its web tools.
 func (p BotPermissions) Limited() bool {
 	return p.Internet == InternetSites || p.Internet == InternetOff
 }
 
-// AllowsHost reports whether the bot may open host, without what its brain
-// needs.
 func (p BotPermissions) AllowsHost(host string) bool {
 	switch p.Internet {
 	case InternetOff:
@@ -42,12 +35,9 @@ func (p BotPermissions) AllowsHost(host string) bool {
 	return true
 }
 
-// ErrSitesFull: the list of a bot takes no more websites.
 var ErrSitesFull = fmt.Errorf("the list can hold %d websites", MaxSites)
 
-// WithSite returns p with host on the list, for a bot that opens only the
-// websites of its list. host is as CleanHost gives it.
-func (p BotPermissions) WithSite(host string) (BotPermissions, error) {
+func (p BotPermissions) WithCleanedHost(host string) (BotPermissions, error) {
 	if p.Internet != InternetSites || SiteMatch(p.Sites, host) {
 		return p, nil
 	}
@@ -58,9 +48,6 @@ func (p BotPermissions) WithSite(host string) (BotPermissions, error) {
 	return p, nil
 }
 
-// Over returns p as the new permissions of a bot that has old. An app that
-// does not know Internet sends only Network: what it does not know stays, and
-// its switch still works.
 func (p BotPermissions) Over(old BotPermissions) (BotPermissions, error) {
 	if p.Internet == "" {
 		p.Sites = old.Sites
@@ -98,8 +85,6 @@ func (p BotPermissions) Over(old BotPermissions) (BotPermissions, error) {
 	return p, nil
 }
 
-// Within returns p with no more internet than most has: for a bot that
-// another bot makes.
 func (p BotPermissions) Within(most BotPermissions) BotPermissions {
 	rank := map[InternetMode]int{InternetSites: 1, InternetOff: 2}
 	own := p.Internet
@@ -122,9 +107,6 @@ func (p BotPermissions) Within(most BotPermissions) BotPermissions {
 	return p
 }
 
-// CleanSite turns what a person types into the name of a website: without
-// https://, path, port and a leading "*.". A site stands for its subdomains
-// too, so a whole ending ("com", "co.uk") is refused.
 func CleanSite(s string) (string, error) {
 	raw := strings.TrimSpace(s)
 	bad := func(why string) (string, error) {
@@ -152,9 +134,6 @@ func CleanSite(s string) (string, error) {
 	return host, nil
 }
 
-// CleanHost brings a host name into the form that lists hold. false: it is
-// not a name with a dot, for example an IP address in one of its many
-// spellings ("127.1", "0x7f.0.0.1", "2130706433").
 func CleanHost(host string) (string, bool) {
 	host = strings.TrimSuffix(host, ".")
 	host, err := idna.Lookup.ToASCII(host)
@@ -168,14 +147,12 @@ func CleanHost(host string) (string, bool) {
 			return "", false
 		}
 	}
-	// No ending of a name starts with a digit; numbers are addresses.
 	if c := labels[len(labels)-1][0]; c >= '0' && c <= '9' {
 		return "", false
 	}
 	return host, true
 }
 
-// SiteMatch reports whether host is one of sites or below one.
 func SiteMatch(sites []string, host string) bool {
 	host, ok := CleanHost(host)
 	return ok && slices.ContainsFunc(sites, func(s string) bool { return host == s || strings.HasSuffix(host, "."+s) })

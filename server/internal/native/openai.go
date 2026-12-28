@@ -14,18 +14,14 @@ import (
 	"acorn/internal/domain"
 )
 
-// Base URLs of OpenAI-compatible providers.
 const (
 	DefaultOpenAIURL     = "https://api.openai.com/v1"
 	DefaultOpenRouterURL = "https://openrouter.ai/api/v1"
 	DefaultGoogleURL     = "https://generativelanguage.googleapis.com/v1beta/openai"
 )
 
-// OpenAICompat talks to a Chat Completions endpoint with streaming. It
-// serves OpenRouter, Google's OpenAI-compatible API and custom endpoints, and
-// what of OpenAI the Responses API does not (responses.go).
 type OpenAICompat struct {
-	Kind    string // openai|openrouter|google|openai_compatible
+	Kind    string
 	BaseURL string
 	APIKey  string
 	Client  *http.Client
@@ -94,8 +90,6 @@ func toOpenAI(system string, msgs []Message) []map[string]any {
 			out = append(out, msg)
 			continue
 		}
-		// User message: tool results become role "tool" messages, the rest
-		// one user message.
 		var content []map[string]any
 		for _, p := range m.Parts {
 			switch p.Type {
@@ -133,12 +127,10 @@ type oaRequest struct {
 	StreamOptions oaStreamOptions  `json:"stream_options"`
 	Tools         []oaTool         `json:"tools,omitempty"`
 	MaxTokens     int              `json:"max_completion_tokens,omitempty"`
-	// OpenRouter has its own form for the effort, and adds the real cost of the
-	// call to the usage when it is asked to.
-	Effort    string       `json:"reasoning_effort,omitempty"`
-	Reasoning *oaReasoning `json:"reasoning,omitempty"`
-	Usage     *oaUsage     `json:"usage,omitempty"`
-	Cache     *aType       `json:"cache_control,omitempty"` // for Claude (promptcache.go)
+	Effort        string           `json:"reasoning_effort,omitempty"`
+	Reasoning     *oaReasoning     `json:"reasoning,omitempty"`
+	Usage         *oaUsage         `json:"usage,omitempty"`
+	Cache         *aType           `json:"cache_control,omitempty"`
 }
 
 type oaStreamOptions struct {
@@ -188,7 +180,6 @@ func (o *OpenAICompat) request(req ChatRequest) oaRequest {
 	return out
 }
 
-// Chat implements Provider.
 func (o *OpenAICompat) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error) {
 	resp, err := postStream(ctx, o.Client, o.base()+"/chat/completions", o.headers, o.request(req))
 	if err != nil {
@@ -197,10 +188,9 @@ func (o *OpenAICompat) Chat(ctx context.Context, req ChatRequest, onEvent func(S
 	return readAnswer(ctx, resp, &openaiStream{onEvent: onEvent, costs: o.Kind == domain.ProviderOpenRouter, calls: map[int]*oaPartial{}})
 }
 
-// openaiStream puts an answer together from its chunks.
 type openaiStream struct {
 	onEvent        func(StreamEvent)
-	costs          bool // its costs are real, in dollars
+	costs          bool
 	text, thinking strings.Builder
 	calls          map[int]*oaPartial
 	usage          ChatUsage
@@ -328,10 +318,8 @@ func clampEffort(e string) string {
 	return "medium"
 }
 
-// nonChat filters OpenAI model ids that cannot chat.
 var nonChat = []string{"embedding", "whisper", "tts", "dall-e", "moderation", "davinci", "babbage", "transcribe", "image", "realtime", "audio", "search", "sora", "computer-use"}
 
-// Models implements Provider.
 func (o *OpenAICompat) Models(ctx context.Context) ([]domain.ModelInfo, error) {
 	var body struct {
 		Data []struct {

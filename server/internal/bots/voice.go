@@ -6,7 +6,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// applyVoice sets or clears the bot's own voice.
 func applyVoice(b *domain.Bot, in domain.Optional[domain.BotVoice]) error {
 	b.Voice = nil
 	if in.Null {

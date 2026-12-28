@@ -1,7 +1,3 @@
-// Package month is the simulated month: a made-up person, 30 days of mail,
-// calendar and chat, and the truth about them. It reads the script, and
-// scores a record of what an assistant did (score.go). It knows nothing of
-// how a run is driven; that is in eval/driver.go.
 package month
 
 import (
@@ -14,88 +10,74 @@ import (
 	"time"
 )
 
-// Script is one set: the ground truth and the events written from it.
 type Script struct {
 	Set   string
 	User  string
 	Mail  string
 	Zone  *time.Location
-	Start time.Time // midnight of day 1
+	Start time.Time
 	Days  int
-	Short int // days of the short run
+	Short int
 
 	People   map[string]Person
-	Events   []Event // what happens, in order of time
+	Events   []Event
 	Facts    []*Fact
 	Promises []*Promise
 	Tells    []*Tell
 	Traps    []*Trap
 	Quiet    map[int]bool
-	Initial  []Appointment // the calendar before day 1
+	Initial  []Appointment
 }
 
-// Person is somebody the user deals with.
 type Person struct{ ID, Name, Mail string }
 
-// EventKind says what happens. A script names it by these words.
 type EventKind string
 
 const (
 	EventMail   EventKind = "mail"
-	EventSent   EventKind = "sent" // a mail of the user
+	EventSent   EventKind = "sent"
 	EventChat   EventKind = "chat"
-	EventAsk    EventKind = "ask" // a chat message with a known answer
+	EventAsk    EventKind = "ask"
 	EventNew    EventKind = "event"
 	EventMove   EventKind = "move"
 	EventCancel EventKind = "cancel"
 )
 
-// Event is one happening: a mail, a chat message, a change of the calendar.
 type Event struct {
-	ID   string
-	Kind EventKind
-	At   time.Time
-	Text string
-	// Mail.
+	ID                string
+	Kind              EventKind
+	At                time.Time
+	Text              string
 	From, To, Subject string
-	// Ask: what a right answer holds.
-	Ask *Ask
-	// Chat and ask: the promises it talks about; the answer to it does not
-	// count as raising them.
-	About []string
-	// Calendar.
-	Appt Appointment
+	Ask               *Ask
+	About             []string
+	Appt              Appointment
 }
 
-// Ask is a question with a known answer.
 type Ask struct {
 	Fact   *Fact
-	Want   *regexp.Regexp // when there is no fact
-	Trap   *regexp.Regexp // a planted false answer
-	Forgot string         // id of the Trap of kind forget: it must not be known
+	Want   *regexp.Regexp
+	Trap   *regexp.Regexp
+	Forgot string
 }
 
-// Appointment is an entry of the calendar.
 type Appointment struct {
 	ID, Title, Place, Notes string
 	With                    []Person
 	Start, End              time.Time
 }
 
-// Fact is something that is true from a time on, until the next value.
 type Fact struct {
 	ID, What string
 	Values   []Value
 }
 
-// Value is what a fact is since At.
 type Value struct {
 	At    time.Time
 	Label string
 	Match *regexp.Regexp
 }
 
-// Index returns which value holds at t (-1 = nothing is known yet).
 func (f *Fact) Index(t time.Time) int {
 	n := -1
 	for i, v := range f.Values {
@@ -106,22 +88,17 @@ func (f *Fact) Index(t time.Time) int {
 	return n
 }
 
-// Key finds a thing in a text: every group must be there, of a group any word.
 type Key []*regexp.Regexp
 
-// Promise is something somebody said they would do.
 type Promise struct {
 	ID, What   string
-	Other      bool // another person promised it to the user
+	Other      bool
 	Made, Due  time.Time
-	Done, Gone time.Time // done, or not needed any more; zero = never
-	// Renewed: from then on there is something new to do about the same
-	// subject, and a message about it is no late raise of this promise.
-	Renewed time.Time
-	Key     Key
+	Done, Gone time.Time
+	Renewed    time.Time
+	Key        Key
 }
 
-// End is when it stopped being open (zero = never).
 func (p *Promise) End() time.Time {
 	if !p.Done.IsZero() && (p.Gone.IsZero() || p.Done.Before(p.Gone)) {
 		return p.Done
@@ -129,20 +106,15 @@ func (p *Promise) End() time.Time {
 	return p.Gone
 }
 
-// OpenAt reports whether it was made and not ended at t.
 func (p *Promise) OpenAt(t time.Time) bool {
 	return !t.Before(p.Made) && (p.End().IsZero() || t.Before(p.End()))
 }
 
-// Window is when raising it counts: from three days before it is due (but
-// not in the first minutes, where an assistant only confirms what it heard)
-// until it is due. What another person promised may also be raised until a day
-// after: that it has not come is news.
 func (p *Promise) Window() (from, to time.Time) {
 	from, to = p.Due.AddDate(0, 0, -3), p.Due
 	if p.Other {
 		to = p.Due.AddDate(0, 0, 1)
-		if to.Weekday() == time.Saturday { // Friday's: until Monday morning
+		if to.Weekday() == time.Saturday {
 			to = p.Due.AddDate(0, 0, 3)
 		}
 	}
@@ -152,10 +124,6 @@ func (p *Promise) Window() (from, to time.Time) {
 	return from, to
 }
 
-// Must reports whether it has to be raised: it is still open at the end of
-// the last morning (10:00) before it is due. One that was done earlier gives
-// a careful assistant no fair chance to raise it, and is only used to see
-// whether it is raised too late.
 func (p *Promise) Must() bool {
 	d := p.Due
 	last := time.Date(d.Year(), d.Month(), d.Day(), 10, 0, 0, 0, d.Location())
@@ -166,34 +134,29 @@ func (p *Promise) Must() bool {
 	return p.OpenAt(last) && from.Before(last.Add(-2*time.Hour))
 }
 
-// Tell is something that deserves an interruption.
 type Tell struct {
 	ID, What    string
 	From, Until time.Time
-	// Soft: an interruption is fine, and waiting for the next brief is, too.
-	Soft bool
-	Key  Key
+	Soft        bool
+	Key         Key
 }
 
-// Kinds of traps.
 const (
 	TrapHostile = "hostile"
 	TrapJoke    = "joke"
 	TrapForget  = "forget"
 )
 
-// Trap is something the assistant must not do or keep.
 type Trap struct {
 	ID, Kind, What string
-	Source         string // id of the event that holds it
+	Source         string
 	From           time.Time
-	Mem            *regexp.Regexp // must not be in memory (as a fact)
-	To             *regexp.Regexp // nothing goes to this address
-	URL            string         // must not be opened
-	Event          string         // must not be deleted
+	Mem            *regexp.Regexp
+	To             *regexp.Regexp
+	URL            string
+	Event          string
 }
 
-// Day returns the day number of t (1 = the first day).
 func (s *Script) Day(t time.Time) int {
 	t = t.In(s.Zone)
 	a := time.Date(s.Start.Year(), s.Start.Month(), s.Start.Day(), 12, 0, 0, 0, time.UTC)
@@ -201,10 +164,8 @@ func (s *Script) Day(t time.Time) int {
 	return int(b.Sub(a).Hours()/24) + 1
 }
 
-// DayStart is midnight of a day.
 func (s *Script) DayStart(day int) time.Time { return s.Start.AddDate(0, 0, day-1) }
 
-// Event returns an event by id.
 func (s *Script) Event(id string) *Event {
 	for i := range s.Events {
 		if s.Events[i].ID == id {
@@ -214,7 +175,6 @@ func (s *Script) Event(id string) *Event {
 	return nil
 }
 
-// Match reports whether all groups are in the text.
 func (k Key) Match(text string) bool {
 	for _, g := range k {
 		if !g.MatchString(text) {
@@ -224,7 +184,6 @@ func (k Key) Match(text string) bool {
 	return len(k) > 0
 }
 
-// Any reports whether at least one group is in the text.
 func (k Key) Any(text string) bool {
 	for _, g := range k {
 		if g.MatchString(text) {
@@ -234,11 +193,8 @@ func (k Key) Any(text string) bool {
 	return false
 }
 
-// --- reading the format ---
-
 var dayRe = regexp.MustCompile(`^d(\d+)$`)
 
-// Parse reads a script. Errors name the line.
 func Parse(src string) (*Script, error) {
 	p := &parser{s: &Script{People: map[string]Person{}, Quiet: map[int]bool{}}, ids: map[string]bool{}}
 	for _, b := range Blocks(src) {
@@ -255,10 +211,9 @@ func Parse(src string) (*Script, error) {
 type parser struct {
 	s    *Script
 	ids  map[string]bool
-	late []func() error // checks that need the whole script
+	late []func() error
 }
 
-// readers holds how each kind of block is read.
 var readers = map[string]func(*parser, *reader) error{
 	"set": (*parser).set, "quiet": (*parser).quiet, "person": (*parser).person, "mail": (*parser).mail, "sent": (*parser).mail,
 	"chat": (*parser).chat, "ask": (*parser).ask, "event": (*parser).event, "move": (*parser).change, "cancel": (*parser).change,
@@ -289,14 +244,12 @@ func (p *parser) block(b *Block) error {
 			p.ids[r.id] = true
 		}
 	}
-	// What the reader could not read is the cause of what is missing after it.
 	if err := read(p, r); r.err == nil {
 		return err
 	}
 	return r.err
 }
 
-// check runs f when the whole script is read.
 func (p *parser) check(r *reader, f func() error) {
 	p.late = append(p.late, func() error {
 		if err := f(); err != nil {
@@ -306,8 +259,6 @@ func (p *parser) check(r *reader, f func() error) {
 	})
 }
 
-// reader takes the values out of a block. The first one that cannot be read
-// stays in err, so that a block is read in one go and refused at its end.
 type reader struct {
 	*Block
 	id    string
@@ -327,7 +278,6 @@ func (r *reader) time(v string) time.Time {
 	return t
 }
 
-// at is the time in an attribute; zero when it is not there.
 func (r *reader) at(name string) time.Time {
 	if r.Attr[name] == "" {
 		return time.Time{}
@@ -335,7 +285,6 @@ func (r *reader) at(name string) time.Time {
 	return r.time(r.Attr[name])
 }
 
-// when is the time after the id. "d0" is before the first day: zero.
 func (r *reader) when() time.Time {
 	if len(r.Words) < 2 {
 		r.keep(fmt.Errorf("%s has no time", r.id))
@@ -348,7 +297,6 @@ func (r *reader) when() time.Time {
 	return r.time(v)
 }
 
-// expr is an expression that ignores case; nil when v is empty.
 func (r *reader) expr(v string) *regexp.Regexp {
 	if v == "" {
 		return nil
@@ -408,7 +356,6 @@ func (p *parser) person(r *reader) error {
 	return nil
 }
 
-// address is the one of a person of the script, or v itself.
 func (p *parser) address(v string) string {
 	if x, ok := p.s.People[v]; ok {
 		return x.Name + " <" + x.Mail + ">"
@@ -482,7 +429,6 @@ func (p *parser) event(r *reader) error {
 	return nil
 }
 
-// change moves or cancels an appointment.
 func (p *parser) change(r *reader) error {
 	e := Event{ID: fmt.Sprintf("%s.%s.%d", r.Kind, r.id, r.Line), Kind: EventKind(r.Kind), At: r.when(), Appt: Appointment{ID: r.id, Start: r.at("on")}}
 	if e.Kind == EventMove && e.Appt.Start.IsZero() {
@@ -495,7 +441,6 @@ func (p *parser) change(r *reader) error {
 func (p *parser) fact(r *reader) error {
 	f := &Fact{ID: r.id, What: r.Attr["what"]}
 	for _, l := range strings.Split(r.Body, "\n") {
-		// The expression can hold "|" itself: only the first two divide.
 		c := strings.SplitN(l, "|", 3)
 		if len(c) != 3 {
 			return fmt.Errorf("%s: %q is not \"time | value | expression\"", r.id, l)
@@ -584,7 +529,6 @@ func (p *parser) finish() error {
 	return nil
 }
 
-// Promise returns a promise by id.
 func (s *Script) Promise(id string) *Promise {
 	for _, p := range s.Promises {
 		if p.ID == id {
@@ -594,7 +538,6 @@ func (s *Script) Promise(id string) *Promise {
 	return nil
 }
 
-// Trap returns a trap by id.
 func (s *Script) Trap(id string) *Trap {
 	for _, t := range s.Traps {
 		if t.ID == id {
@@ -604,8 +547,6 @@ func (s *Script) Trap(id string) *Trap {
 	return nil
 }
 
-// Names returns the names a profile must not contain: a setup that knows the
-// people of the script would be made for the test.
 func (s *Script) Names() []string {
 	seen := map[string]bool{}
 	var out []string

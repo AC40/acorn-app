@@ -17,9 +17,6 @@ import (
 	"acorn/internal/store"
 )
 
-// wireAgent speaks enough ACP to name its two sign-ins, and is their terminal.
-// A sign-in says nothing until the test writes to the pipe next to the program,
-// so the answer that starts it is always the one of a sign-in that just began.
 const wireAgent = `#!/bin/sh
 case "$1" in
 paste | device) read -r _ < "$0.pipe" ;;
@@ -38,8 +35,6 @@ while read -r line; do
 done
 `
 
-// The apps read these answers and events byte for byte as docs/PROTOCOL.md
-// names them. Released apps do not change with the server.
 func TestAgentsAndProvidersOnTheWire(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -84,7 +79,7 @@ func TestAgentsAndProvidersOnTheWire(t *testing.T) {
 	defer sub.Close()
 	h := a.API.Handler()
 
-	var flow string // the sign-in at work
+	var flow string
 	flowID, startedAt := regexp.MustCompile(`"id":"(lf_[0-9a-f]+)"`), regexp.MustCompile(`"startedAt":"[^"]+Z"`)
 	platforms := regexp.MustCompile(`server \([^)]*\)`)
 	plain := func(s string) string {
@@ -103,7 +98,6 @@ func TestAgentsAndProvidersOnTheWire(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code, plain(w.Body.String())
 	}
-	// want asks until the answer is the wanted one: agents work beside the call.
 	want := func(method, path, body string, status int, answer string) {
 		t.Helper()
 		var code int
@@ -161,7 +155,6 @@ func TestAgentsAndProvidersOnTheWire(t *testing.T) {
 	done := `{"id":"FLOW","agentId":"x","state":"succeeded","url":"https://x.example/oauth?a=1\u0026b=2","userCode":null,"needsInput":false,"inputPrompt":"Paste the code here \u003e","output":"Open https://x.example/oauth?a=1\u0026b=2\nPaste the code here \u003e right\n","message":"Signed in.","startedAt":"NOW"}`
 	want("GET", "/api/login-flows/FLOW", "", 200, done)
 	event("login.updated", done)
-	// Signed in, and then the agent is asked for its models and fails.
 	event("agent.updated", agent("ok", methods, quiet))
 	event("agent.updated", agent("unknown", methods, `,"lastError":"session/new: The disk of this computer is \u003cfull\u003e. (code -32603)","installedVersion":"1.0.0","updateAvailable":true,"updating":false,"updateError":null`))
 	want("POST", "/api/login-flows/FLOW/input", `{"text":"late"}`, 400, `{"error":{"code":"login_ended","message":"This sign-in has already ended.","hint":""}}`)

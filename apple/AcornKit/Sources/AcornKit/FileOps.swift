@@ -1,21 +1,16 @@
 import Foundation
 
-/// One file or folder that gets another path.
 public struct FileMove: Codable, Hashable, Sendable {
     public var from: String
     public var to: String
     public init(from: String, to: String) { self.from = from; self.to = to }
 
-    /// The same move back.
     public var undone: FileMove { FileMove(from: to, to: from) }
 }
 
-/// What a move does when the name is taken.
 public enum FileClash: String, Codable, Sendable { case replace, keep }
 
 extension APIClient {
-    /// Moves and renames. A taken name without `clash` answers 409
-    /// `file_exists`, and nothing has moved.
     public func moveFiles(root: FileRoot, _ moves: [FileMove], to other: FileRoot? = nil, clash: FileClash? = nil) async throws -> [FileMove] {
         struct Body: Encodable { var moves: [FileMove]; var toRoot: String?; var onTaken: FileClash? }
         struct Answer: Decodable { var moved: [FileMove] }
@@ -29,8 +24,6 @@ extension APIClient {
         return try await request(.post, "/api/files/folder", query: [.init(name: "root", value: root.queryValue)], body: Body(path: path))
     }
 
-    /// Files and folders as one zip, written to `file` (what is there is
-    /// replaced).
     public func downloadZip(root: FileRoot, paths: [String], to file: URL) async throws {
         let req = try makeRequest(.get, "/api/files/zip", query: [.init(name: "root", value: root.queryValue)] + paths.map { .init(name: "path", value: $0) })
         try await download(req) { _ in file }

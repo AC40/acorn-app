@@ -4,7 +4,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// Takes the permissions a bot is given; anything else comes from the fixtures.
 nonisolated private struct InternetServer: HTTPTransport {
     actor Log {
         var bodies: [[String: Any]] = []
@@ -42,7 +41,6 @@ struct BotInternetTests {
 
     private func json(_ p: BotPermissions) throws -> String { String(decoding: try AcornJSON.encoder.encode(p), as: UTF8.self) }
 
-    /// Without this the server would leave open what the user closed, and say nothing.
     @Test func whatOnlyTheChoiceCanCloseIsRefusedWithoutIt() async throws {
         let (store, log) = try await setUp()
         var bot = try #require(store.bot("bot_scout"))
@@ -51,10 +49,8 @@ struct BotInternetTests {
         store.apply(.botUpdated(bot))
         await #expect(throws: AcornError.olderServer) { try await store.setInternet(.sites, bot: bot.id) }
         #expect(await log.count == 0)
-        // Its web tools it can turn off.
         try await store.setInternet(.off, bot: bot.id)
         #expect(await log.last.network == false)
-        // Its commands it cannot.
         bot.permissions.network = false
         store.apply(.botUpdated(bot))
         await #expect(throws: AcornError.olderServer) { try await store.setInternet(.off, bot: bot.id) }
@@ -77,7 +73,7 @@ struct BotInternetTests {
         #expect(p.internet == .sites && p.network)
         var plain = BotPermissions().with(internet: .before)
         plain.useInternet(false)
-        #expect(plain.internet == .off) // a choice of today is about commands too
+        #expect(plain.internet == .off)
         plain.useInternet(true)
         #expect(plain.internet == .all)
     }
@@ -99,7 +95,6 @@ struct BotInternetTests {
         #expect(await log.last.network == false)
         #expect(await log.last.sites?.count == 3)
         #expect(!store.allows(.ability(.network), store.bot(id)!))
-        // "All bots" on: this one goes back to its list, the others stay as they are.
         try await store.setAccess(.ability(.network), bot: nil, on: true)
         #expect(await log.last.internet == "sites")
         #expect(await log.count == 4)

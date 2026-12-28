@@ -11,7 +11,7 @@ import (
 )
 
 type fakeLearner struct {
-	here bool // the model is on this machine
+	here bool
 	next voice.Learned
 }
 
@@ -72,7 +72,6 @@ func TestTheUserTeachesTheirVoice(t *testing.T) {
 	if err != nil || raw == "" || strings.Contains(raw, "0.25") {
 		t.Fatalf("the voice print is not stored encrypted: %q, %v", raw, err)
 	}
-	// On another machine after a restore: the call goes on without it.
 	learner.here = false
 	if print() != nil {
 		t.Fatal("a voice print without its model")
@@ -84,7 +83,6 @@ func TestTheUserTeachesTheirVoice(t *testing.T) {
 	}
 }
 
-// A yes in a voice that is not the user's decides nothing; a no does.
 func TestAYesInAStrangeVoice(t *testing.T) {
 	c := newCall(t, nil)
 	strange := func(id, text, while string) voice.Reply {
@@ -94,7 +92,7 @@ func TestAYesInAStrangeVoice(t *testing.T) {
 		return r
 	}
 	r, _ := c.ask(issue("Broken link"))
-	for _, want := range []bool{true, true, false} { // twice it asks again, then it leaves it
+	for _, want := range []bool{true, true, false} {
 		out := strange(r.ID, "Yes, go ahead.", "")
 		if out.Commit || out.Listen != want || !strings.Contains(out.Say, "sound like you") {
 			t.Fatalf("%+v", out)
@@ -104,7 +102,6 @@ func TestAYesInAStrangeVoice(t *testing.T) {
 	if got := c.state(r.ID); got.State != domain.ApprovalPending {
 		t.Fatalf("a strange voice decided: %s", got.State)
 	}
-	// The user themself, then somebody else talks over the read-back.
 	if out := c.say(r.ID, "Yes."); !out.Commit {
 		t.Fatalf("the user's own yes: %+v", out)
 	}

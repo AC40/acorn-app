@@ -46,7 +46,6 @@ func TestUpcomingLimits(t *testing.T) {
 	if len(got[0]) != 2 || len(got[1]) != 1 {
 		t.Fatalf("three runs are left, in the order of time: %v", got)
 	}
-	// The next week has none of them.
 	if got := upcoming(r, now, to, to.AddDate(0, 0, 7)); len(got[0])+len(got[1]) != 0 {
 		t.Fatalf("next week: %v", got)
 	}
@@ -63,7 +62,6 @@ func TestUpcomingLimits(t *testing.T) {
 	if count(routineWith(paused)) != 0 || count(off) != 0 {
 		t.Fatal("paused or off")
 	}
-	// A week in the future starts there, in step with the interval.
 	n := mustTime("2026-12-24T12:10:00Z")
 	iv := domain.Trigger{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 7200}, State: domain.TriggerState{NextRunAt: &n}}
 	got = upcoming(routineWith(iv), now, mustTime("2027-01-10T00:00:00Z"), mustTime("2027-01-10T06:00:00Z"))
@@ -86,7 +84,7 @@ func TestWeek(t *testing.T) {
 	if err := st.CreateBot(ctx, bot); err != nil {
 		t.Fatal(err)
 	}
-	now := mustTime("2026-12-24T23:30:00Z") // 00:30 on the 25th in Berlin
+	now := mustTime("2026-12-24T23:30:00Z")
 	bus := events.NewBus(100)
 	s := New(Deps{Store: st, Bus: bus, Notify: notify.New(st, bus), Engine: &fakeEnq{}, Env: &fakeEnv{}, Apps: struct{ EventSource }{},
 		Sender: func(context.Context, string, domain.EventConfig, appevents.Event) string { return "" }})
@@ -125,12 +123,10 @@ func TestWeek(t *testing.T) {
 		!w.Bands[0].Last.Equal(mustTime("2026-12-25T16:55:00Z")) || w.Bands[0].Past {
 		t.Fatalf("bands %+v", w.Bands)
 	}
-	// Seven days that end today: what was, and what is left of today.
 	w, err = s.Week(ctx, "b", mustTime("2026-12-19T00:00:00Z"))
 	if err != nil || len(w.Bands) != 1 || len(w.Runs) != 3 || w.Runs[0].Run.ID != "old" || w.Runs[2].Run != nil {
 		t.Fatalf("last week %+v %v", w, err)
 	}
-	// Many runs that were are a band too.
 	for i := range 20 {
 		status := domain.RunOK
 		if i%10 == 0 {
@@ -144,7 +140,6 @@ func TestWeek(t *testing.T) {
 	}
 }
 
-// The clocks change on 28 March 2027: 08:00 stays 08:00.
 func TestWeekOverTheChangeOfClocks(t *testing.T) {
 	r := routineWith(schedule("0 8 * * *", "2027-03-27T07:00:00Z"))
 	got := upcoming(r, mustTime("2027-03-27T00:00:00Z"), mustTime("2027-03-26T23:00:00Z"), mustTime("2027-03-29T22:00:00Z"))

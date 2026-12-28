@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// The slow way to find addresses, which says what the fast one has to give.
 var slowLink = regexp.MustCompile("https?://[^\\s\"<>\\\\`{}|^\\x{7f}-\\x{10ffff}]+")
 
 func slowBare(raw string) string {
@@ -64,7 +63,6 @@ func FuzzLinks(f *testing.F) {
 	f.Fuzz(func(t *testing.T, text string) { sameLinks(t, text) })
 }
 
-// What a bot waits for before it opens an address, in a long thread.
 func BenchmarkSeenLink(b *testing.B) {
 	for _, n := range []int{20, 400} {
 		b.Run(fmt.Sprintf("1500 pages of %d links", n), func(b *testing.B) {

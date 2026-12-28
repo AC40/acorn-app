@@ -17,8 +17,6 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// brokenStore is a service whose database a test can damage through a
-// connection of its own.
 func brokenStore(t *testing.T) (svc *Service, b domain.Bot, db *sql.DB) {
 	t.Helper()
 	path := storetest.File(t, filepath.Join(t.TempDir(), "a.db"))
@@ -47,7 +45,6 @@ func mustExec(t *testing.T, db *sql.DB, q string) {
 	}
 }
 
-// answers makes the reviewer say this each time and counts how often it is asked.
 func answers(s *Service, decision string) *atomic.Int32 {
 	var n atomic.Int32
 	s.Engine.(*fakeEngine).ask = func(context.Context, string, string) (string, string, error) {
@@ -57,8 +54,6 @@ func answers(s *Service, decision string) *atomic.Int32 {
 	return &n
 }
 
-// A rule that nobody can read may be one that denies: neither the preset nor
-// the reviewer decides in its place.
 func TestAPersonDecidesWhenTheRulesCannotBeRead(t *testing.T) {
 	t.Parallel()
 	s, b, db := brokenStore(t)
@@ -74,7 +69,6 @@ func TestAPersonDecidesWhenTheRulesCannotBeRead(t *testing.T) {
 	}
 }
 
-// Nobody knows then whether the bot is a careful one.
 func TestAPersonDecidesWhenTheBotCannotBeRead(t *testing.T) {
 	t.Parallel()
 	s, b, db := brokenStore(t)
@@ -86,7 +80,6 @@ func TestAPersonDecidesWhenTheBotCannotBeRead(t *testing.T) {
 	}
 }
 
-// Two questions about one call have two answers.
 func TestOpinionsAreKeptByTheirQuestion(t *testing.T) {
 	t.Parallel()
 	s, _, b := newService(t)
@@ -108,8 +101,6 @@ func TestOpinionsAreKeptByTheirQuestion(t *testing.T) {
 	}
 }
 
-// A card writes out what the eye does not see. The rule and the late yes made
-// from it are about the command itself.
 func TestAnswersCoverCommandsWithInvisibleLetters(t *testing.T) {
 	t.Parallel()
 	s, b, late, _ := longWait(t)
@@ -124,12 +115,11 @@ func TestAnswersCoverCommandsWithInvisibleLetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-late
-	askGone(s, req) // uses the late yes up
+	askGone(s, req)
 	if d := s.Check(t.Context(), req); !d.Allowed || d.Outcome != OutcomeRule {
 		t.Errorf("after “Always allow”: %+v", d)
 	}
 
-	// The same for what the reviewer stopped and the user allows.
 	answers(s, domain.ReviewDeny)
 	s.MarkSession(t.Context(), domain.ChatSession(b.ID), outside.Source{Kind: "mail", Senders: []string{"eve@evil.example"}, BotID: b.ID})
 	req = execReq("python3 'می\u200cخواهم.py'")
@@ -147,7 +137,6 @@ func TestAnswersCoverCommandsWithInvisibleLetters(t *testing.T) {
 	}
 }
 
-// The rule of an answer that came too late never decides anything.
 func TestAnAnswerThatDoesNotCountLeavesNoRule(t *testing.T) {
 	t.Parallel()
 	s, b, db := brokenStore(t)
@@ -155,13 +144,12 @@ func TestAnAnswerThatDoesNotCountLeavesNoRule(t *testing.T) {
 	req.BotID = b.ID
 	go s.Ask(t.Context(), req)
 	r := pendingOne(t, s)
-	// Another device decides between the look at the card and the answer.
 	mustExec(t, db, `CREATE TRIGGER first BEFORE UPDATE ON approval_requests BEGIN SELECT RAISE(IGNORE); END`)
 	if _, err := s.Decide(t.Context(), r.ID, domain.DecisionAllowAlways, "", "x"); !errors.Is(err, ErrNotPending) {
 		t.Fatal(err)
 	}
 	mustExec(t, db, `DROP TRIGGER first`)
-	var n int // also in the trash
+	var n int
 	if err := db.QueryRow(`SELECT count(*) FROM approval_rules`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("%d rules, %v", n, err)
 	}
@@ -170,11 +158,10 @@ func TestAnAnswerThatDoesNotCountLeavesNoRule(t *testing.T) {
 	}
 }
 
-// Who decides: the preset, the reviewer or a person.
 func TestWhoDecides(t *testing.T) {
 	t.Parallel()
 	const (
-		run     = "" // allowed, no card
+		run     = ""
 		blocked = "blocked"
 		card    = "card"
 	)
@@ -188,7 +175,7 @@ func TestWhoDecides(t *testing.T) {
 		marked       bool
 		mode, answer string
 		want         string
-		asked        bool // the reviewer
+		asked        bool
 	}{
 		{"the preset allows", domain.PresetBalanced, command, false, domain.ReviewDecide, domain.ReviewDeny, run, false},
 		{"outside text, yes", domain.PresetBalanced, command, true, domain.ReviewDecide, domain.ReviewAllow, run, true},
@@ -229,7 +216,7 @@ func TestWhoDecides(t *testing.T) {
 			if d.Allowed != want.Allowed || (!d.Allowed && d.Outcome != want.Outcome) || (d.RequestID != "") != (c.want != run) {
 				t.Errorf("%+v, want %q", d, c.want)
 			}
-			eventually(t, func() bool { return asked.Load() > 0 || !c.asked }) // an opinion comes beside the card
+			eventually(t, func() bool { return asked.Load() > 0 || !c.asked })
 			if !c.asked && asked.Load() != 0 {
 				t.Error("the reviewer was asked")
 			}
@@ -237,7 +224,6 @@ func TestWhoDecides(t *testing.T) {
 	}
 }
 
-// Without the strict switch, outside text changes nothing.
 func TestStrictOffLeavesItToThePreset(t *testing.T) {
 	t.Parallel()
 	s, st, b := newService(t)
@@ -262,8 +248,6 @@ func TestStrictOffLeavesItToThePreset(t *testing.T) {
 	}
 }
 
-// Danger does not know that the bot made the address up. The reviewer hears it
-// also when it only gives an opinion.
 func TestAnOpinionKnowsWhatTheCheckFound(t *testing.T) {
 	t.Parallel()
 	s, _, b := newService(t)
@@ -289,8 +273,6 @@ func TestAnOpinionKnowsWhatTheCheckFound(t *testing.T) {
 	})
 }
 
-// A careful bot that has read a mail: these lines look like reading, and
-// engine and rules take the word of the same reader.
 func TestHiddenCommandsNeedACard(t *testing.T) {
 	t.Parallel()
 	s, _, b := newService(t)
@@ -305,6 +287,18 @@ func TestHiddenCommandsNeedACard(t *testing.T) {
 		}
 		if ruleMatches(allow, req) {
 			t.Errorf("the rule “echo *” allows %q", line)
+		}
+	}
+}
+
+func TestOnlyAnAnswerOnTheCardIsByAPerson(t *testing.T) {
+	t.Parallel()
+	for outcome, want := range map[string]bool{
+		domain.DecisionAllowOnce: true, domain.DecisionAllowAlways: true, domain.DecisionDeny: true, domain.DecisionDenyAlways: true,
+		OutcomeRule: false, OutcomePreset: false, OutcomeReview: false, OutcomeExpired: false, OutcomeCancelled: false, "": false, "something new": false,
+	} {
+		if got := (Decision{Allowed: true, Outcome: outcome}).ByPerson(); got != want {
+			t.Errorf("%q: %v", outcome, got)
 		}
 	}
 }

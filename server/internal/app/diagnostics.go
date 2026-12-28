@@ -16,8 +16,6 @@ import (
 	"acorn/internal/secrets"
 )
 
-// diagnostics is the text behind "Save Diagnostics…": how the server is, not
-// what is on it. A new section goes into docs/PRIVACY.md first.
 func (a *App) diagnostics(ctx context.Context) (string, error) {
 	c, err := a.cleaner(ctx)
 	if err != nil {
@@ -53,8 +51,6 @@ func (a *App) diagnostics(ctx context.Context) (string, error) {
 		{Title: "Features", Lines: []string{strings.Join(on, ", ")}}, {Title: "Counts", Lines: []string{strings.Join(numbers, ", ")}}}, a.Opts.Logs, c), nil
 }
 
-// cleaner knows the names and the secrets of this server. When it cannot read
-// them there are no diagnostics: no pattern finds a plain name.
 func (a *App) cleaner(ctx context.Context) (*diag.Cleaner, error) {
 	names, err := a.Store.Names(ctx)
 	if err != nil {
@@ -65,7 +61,6 @@ func (a *App) cleaner(ctx context.Context) (*diag.Cleaner, error) {
 		short, _, _ := strings.Cut(h, ".")
 		add(h, short)
 	}
-	// "root" is no name, and it is a word of many messages.
 	if u, err := user.Current(); err == nil && u.Username != "root" && u.Username != "acorn" {
 		add(u.Username)
 	}

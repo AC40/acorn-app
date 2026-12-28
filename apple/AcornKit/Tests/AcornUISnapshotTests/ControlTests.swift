@@ -1,9 +1,9 @@
 import AcornFixtures
 import AcornKit
+import Foundation
 import Testing
 @testable import AcornUI
 
-/// What Control Center and the Action button ask of the app.
 @Suite("Controls", .serialized)
 struct ControlTests {
     private func app() async -> AppModel {
@@ -36,5 +36,24 @@ struct ControlTests {
         app.recordings.recorder = FakeRecorder()
         await app.take(.record)
         #expect(app.meetingSheet == .record)
+    }
+
+    @Test func aSecondPressDoesNotEndTheRecording() async throws {
+        let app = await app(), recorder = FakeRecorder()
+        app.recordings.recorder = recorder
+        await app.recordings.start(.room)
+        try #require(app.recordings.isRecording)
+        await app.take(.record)
+        #expect(app.recordings.isRecording && recorder.state == .recording && app.meetingSheet == nil)
+    }
+
+    @Test func noLinkStartsACallOrARecording() async throws {
+        let app = await app(), bot = try #require(app.store?.bots.first)
+        app.recordings.recorder = FakeRecorder()
+        for link in ["talk", "talk/\(bot.id)", "call/\(bot.id)", "voice/\(bot.id)", "ask/\(bot.id)", "record", "recording", "record-call", "control/record", "action/record",
+                     "bot/\(bot.id)?call=1&start=call&kind=call", "bot/\(bot.id)/call", "meetings?record=1", "meetings/record", "meeting/m1?record=1", "inbox?record=1"] {
+            app.handle(url: try #require(URL(string: "acorn://" + link)))
+            #expect(app.composerStart == nil && app.meetingSheet == nil && !app.recordings.isRecording, "\(link)")
+        }
     }
 }

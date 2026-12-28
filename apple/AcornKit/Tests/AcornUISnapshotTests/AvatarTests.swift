@@ -2,8 +2,10 @@ import AcornKit
 import AcornTangram
 import CoreGraphics
 import Foundation
+import ImageIO
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 @testable import AcornUI
 
 @Suite("Avatars")
@@ -13,7 +15,6 @@ struct AvatarTests {
         #expect(BlobMood(BotStatus(state: .thinking, doing: .writing)) == .writing)
         #expect(BlobMood(BotStatus(state: .working)) == .working)
         #expect(BlobMood(BotStatus(state: .working, doing: .unknown)) == .working)
-        // What needs the user counts more than what the bot did before.
         #expect(BlobMood(BotStatus(state: .waitingApproval, doing: .reading)) == .waiting)
         #expect(BlobMood(BotStatus(state: .idle, doing: .reading)) == .idle)
     }
@@ -23,7 +24,6 @@ struct AvatarTests {
         #expect(old.shape == nil && old.figure == TangramShape.allCases[2])
         let new = try JSONDecoder().decode(Avatar.self, from: Data(##"{"colors":[],"seed":3,"shape":"whale"}"##.utf8))
         #expect(new.figure == .whale && new.look.colors.count == 3)
-        // A shape from a newer server.
         #expect(Avatar(colors: [], seed: 0, shape: "dragon").figure == .fox)
         #expect(String(data: try JSONEncoder().encode(new), encoding: .utf8)!.contains("whale"))
     }
@@ -37,7 +37,6 @@ struct AvatarTests {
         let avatar = Avatar(colors: [], seed: 1, shape: "cat", ownShape: shape, picture: Data([1, 2, 3]))
         #expect(try JSONDecoder().decode(Avatar.self, from: JSONEncoder().encode(avatar)) == avatar)
         #expect(avatar.isOwn && avatar.look.own?.shape != nil && avatar.look.own?.picture?.count == 3)
-        // A shape that cannot be drawn or read does not cost the bot.
         var broken = shape
         broken.order = ["a"]
         #expect(broken.drawn == nil && shape.drawn == shape.drawn)
@@ -50,10 +49,26 @@ struct AvatarTests {
         let made = try #require(AvatarPicture(photo))
         let image = try #require(ImageMarkup.decode(made.jpeg, maxSide: 2000))
         #expect(image.width == AvatarPicture.side && image.height == AvatarPicture.side && made.jpeg.count <= AvatarPicture.maxBytes)
-        // Mostly gray with some blue: the theme is blue.
         let middle = try #require(TangramColor(hex: made.colors[0]))
         #expect(made.colors.count == 3 && middle.b > middle.r + 0.1)
         #expect(AvatarPicture(Data("no picture".utf8)) == nil)
+    }
+
+    @Test func aPhotoLosesThePlaceWhereItWasTaken() throws {
+        func hasPlace(_ data: Data) -> Bool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return false }
+            return facts[kCGImagePropertyGPSDictionary] != nil
+        }
+        let plain = try #require(Self.photo(width: 400, height: 400)), taken = NSMutableData()
+        let source = try #require(CGImageSourceCreateWithData(plain as CFData, nil))
+        let camera = try #require(CGImageDestinationCreateWithData(taken, UTType.jpeg.identifier as CFString, 1, nil))
+        let place: [CFString: Any] = [kCGImagePropertyGPSLatitude: 48.1, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 11.5, kCGImagePropertyGPSLongitudeRef: "E"]
+        CGImageDestinationAddImageFromSource(camera, source, 0, [kCGImagePropertyGPSDictionary: place] as CFDictionary)
+        try #require(CGImageDestinationFinalize(camera))
+        #expect(hasPlace(taken as Data))
+        let made = try #require(AvatarPicture(taken as Data))
+        #expect(!hasPlace(made.jpeg))
     }
 
     static func photo(width: Int, height: Int) -> Data? {

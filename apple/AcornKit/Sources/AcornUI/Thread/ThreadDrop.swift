@@ -1,11 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Files dropped anywhere on a thread go into its message.
 struct ThreadDrop: ViewModifier {
     var draft: DraftContext
     var name: String
-    /// Over the thread; the message field reports for itself (`dropOnField`).
     @State private var over = false
 
     func body(content: Content) -> some View {
@@ -26,7 +24,6 @@ struct ThreadDrop: ViewModifier {
     #endif
 }
 
-/// What the whole thread shows while files are held over it.
 struct DropHint: View {
     var name: String
 
@@ -51,10 +48,7 @@ struct DropHint: View {
 }
 
 extension DraftFiles {
-    /// Reads what was dropped: a file from its place, a picture (from a web
-    /// page or Photos) from its data.
     func add(dropped: [NSItemProvider], store: AcornStore) {
-        // One after the other: the files keep the order they were dropped in.
         Task {
             for p in dropped { await add(p, store: store) }
         }

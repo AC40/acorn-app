@@ -8,9 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// mailAccountsMigration makes mailboxes accounts of their own. Those that
-// triggers read so far move over with the same id and the same sealed
-// password, so that no trigger notices and the user is not asked again.
 const mailAccountsMigration = `
 CREATE TABLE mail_accounts (
 	id            TEXT PRIMARY KEY,
@@ -62,25 +59,18 @@ func scanMailAccount(row scanner) (a domain.MailAccount, err error) {
 	return a, rowErr("mail account", a.ID, err)
 }
 
-// MailAccounts lists the mailboxes, the oldest first.
 func (s *Store) MailAccounts(ctx context.Context) ([]domain.MailAccount, error) {
 	return list(ctx, s.db, scanMailAccount, `SELECT `+mailAccountCols+` FROM mail_accounts ORDER BY created_at, id`)
 }
 
-// MailAccount returns one mailbox.
 func (s *Store) MailAccount(ctx context.Context, id string) (domain.MailAccount, error) {
 	return scanMailAccount(s.db.QueryRowContext(ctx, `SELECT `+mailAccountCols+` FROM mail_accounts WHERE id = ?`, id))
 }
 
-// SaveMailAccount creates or changes a mailbox. secret nil keeps the stored
-// password or token.
 func (s *Store) SaveMailAccount(ctx context.Context, a domain.MailAccount, secret []byte) error {
 	return s.saveMailAccount(ctx, s.db, a, secret)
 }
 
-// UpdateMailAccount changes a mailbox as it is stored at this moment, so that
-// a slow change does not take back what somebody else changed in between. An
-// error of change leaves it as it was.
 func (s *Store) UpdateMailAccount(ctx context.Context, id string, secret []byte, change func(a *domain.MailAccount) error) (a domain.MailAccount, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		if a, err = scanMailAccount(tx.QueryRowContext(ctx, `SELECT `+mailAccountCols+` FROM mail_accounts WHERE id = ?`, id)); err != nil {
@@ -112,7 +102,6 @@ func (s *Store) saveMailAccount(ctx context.Context, q queryer, a domain.MailAcc
 	return err
 }
 
-// SaveMailSecret replaces only the password or token.
 func (s *Store) SaveMailSecret(ctx context.Context, id string, secret []byte) error {
 	b, err := s.seal(secret)
 	if err != nil {
@@ -121,7 +110,6 @@ func (s *Store) SaveMailSecret(ctx context.Context, id string, secret []byte) er
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE mail_accounts SET sealed = ? WHERE id = ?`, b, id))
 }
 
-// MailSecret returns the password or token of a mailbox.
 func (s *Store) MailSecret(ctx context.Context, id string) ([]byte, error) {
 	var sealed []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT sealed FROM mail_accounts WHERE id = ?`, id).Scan(&sealed); err != nil {
@@ -130,16 +118,12 @@ func (s *Store) MailSecret(ctx context.Context, id string) ([]byte, error) {
 	return s.open(sealed)
 }
 
-// DeleteMailAccount forgets a mailbox and its password.
 func (s *Store) DeleteMailAccount(ctx context.Context, id string) error {
 	return checkAffected(s.db.ExecContext(ctx, `DELETE FROM mail_accounts WHERE id = ?`, id))
 }
 
-// --- outbox ---
-
 const outgoingCols = `id, account_id, bot_id, message_id, ask_hash, sent_hash, recipients, subject, state, detail, created_at, updated_at`
 
-// SaveOutgoingMail notes an attempt to send, or its result.
 func (s *Store) SaveOutgoingMail(ctx context.Context, m domain.OutgoingMail) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO mail_outbox (`+outgoingCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.AccountID, m.BotID, m.MessageID, m.AskHash, m.SentHash, toJSON(m.Recipients), m.Subject, m.State, m.Detail, ms(m.CreatedAt), ms(m.UpdatedAt))
@@ -154,24 +138,19 @@ func (s *Store) outgoing(ctx context.Context, where string, args ...any) ([]doma
 	}, `SELECT `+outgoingCols+` FROM mail_outbox WHERE `+where+` ORDER BY created_at DESC, id`, args...)
 }
 
-// SameOutgoingMail finds earlier attempts for the same mail since a time that
-// did not fail, the newest first.
 func (s *Store) SameOutgoingMail(ctx context.Context, accountID, hash string, since time.Time) ([]domain.OutgoingMail, error) {
 	return s.outgoing(ctx, `account_id = ? AND (ask_hash = ? OR sent_hash = ?) AND created_at >= ? AND state <> 'failed'`, accountID, hash, hash, ms(since))
 }
 
-// IsOutgoingMail reports whether Acorn sent a mail with this Message-ID.
 func (s *Store) IsOutgoingMail(ctx context.Context, messageID string) (yes bool, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM mail_outbox WHERE message_id = ?)`, messageID).Scan(&yes)
 	return yes, err
 }
 
-// OutgoingMailIn lists the attempts in a state.
 func (s *Store) OutgoingMailIn(ctx context.Context, state string) ([]domain.OutgoingMail, error) {
 	return s.outgoing(ctx, `state = ?`, state)
 }
 
-// PruneOutgoingMail forgets finished attempts from before a time.
 func (s *Store) PruneOutgoingMail(ctx context.Context, before time.Time) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM mail_outbox WHERE created_at < ? AND state <> 'sending'`, ms(before))
 	return err

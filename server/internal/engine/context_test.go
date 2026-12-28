@@ -47,13 +47,11 @@ func TestSkillTokensExpand(t *testing.T) {
 	if strings.Count(text, "<skill ") != 1 || !strings.HasSuffix(text, "</skill>\n\n"+typed) {
 		t.Fatalf("prompt:\n%s", text)
 	}
-	// The stored message is what the user typed.
 	stored, _ := e.store.Item(e.ctx, it.ID)
 	if domain.Deref(stored.Text) != typed {
 		t.Fatalf("stored %q", domain.Deref(stored.Text))
 	}
 
-	// "$5" alone is not a skill: nothing is attached.
 	_, req = e.send(b, engine.MessageInput{Text: "send me $5"})
 	if text := fakeruntime.PromptText(req); strings.Contains(text, "<skill") || strings.Contains(text, "invoked") {
 		t.Fatalf("$5 expanded:\n%s", text)
@@ -160,7 +158,6 @@ func TestMentionsResolve(t *testing.T) {
 		t.Log(text)
 	}
 
-	// A mention of an unknown kind is refused.
 	if _, err := e.eng.SendUserMessage(e.ctx, me.ID, engine.MessageInput{Text: "x", Mentions: []domain.Mention{{Kind: "planet", ID: "x"}}}); err == nil {
 		t.Fatal("unknown mention kind accepted")
 	}
@@ -182,7 +179,6 @@ func TestSlashCommandUnchanged(t *testing.T) {
 	if len(req.Content) != 1 || req.Content[0].Text != "/review the parser" {
 		t.Fatalf("slash command changed: %+v", req.Content)
 	}
-	// A path is not a command.
 	_, req = e.send(b, engine.MessageInput{Text: "/home/x is broken"})
 	if req.Content[0].Text == "/home/x is broken" {
 		t.Fatal("a path was sent as a command")
@@ -201,7 +197,6 @@ func TestSlashCommandUnchanged(t *testing.T) {
 			t.Fatal("no bot.commands event")
 		}
 	}
-	// An API brain has no commands.
 	api := b
 	api.Brain = domain.Brain{Kind: "api", Provider: "other"}
 	if got := e.eng.Commands(e.ctx, api); len(got) != 0 {
@@ -214,7 +209,6 @@ func TestSlashCommandDefersHandoff(t *testing.T) {
 	e := newEnv(t, nil)
 	b := e.bot("ada", domain.BotPermissions{})
 	e.send(b, engine.MessageInput{Text: "remember the word acorn"})
-	// A new session (as after a restart) does not hold the thread yet.
 	e.eng.BotRemoved(e.ctx, b.ID)
 	_, req := e.send(b, engine.MessageInput{Text: "/compact"})
 	if req.Handoff != nil || req.Content[0].Text != "/compact" {

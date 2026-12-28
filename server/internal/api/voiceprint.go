@@ -6,7 +6,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// voiceTeach makes the user's voice print of a recording (the request body).
 func (s *Server) voiceTeach(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.voiceInUse(r)
 	if err != nil {
@@ -27,7 +26,6 @@ func (s *Server) voiceTeach(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// voiceForget deletes the voice print, also while voice is turned off.
 func (s *Server) voiceForget(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.voiceService()
 	if err != nil {

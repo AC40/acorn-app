@@ -22,12 +22,8 @@ import (
 	"acorn/internal/mailbox"
 )
 
-// Folder is the folder of the data folder with the local copy of mail. It is
-// left out of backups: everything in it can be fetched again.
 const Folder = "mail-copy"
 
-// copySchema is the number of the layout. A copy of the layout before it gets
-// the new column; any other is thrown away and fetched again.
 const copySchema = 3
 
 const copyTables = `
@@ -83,7 +79,6 @@ CREATE TABLE accounts (id TEXT PRIMARY KEY, complete INTEGER NOT NULL DEFAULT 0,
 CREATE VIRTUAL TABLE mails_fts USING fts5(subject, people, text, files, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
 `
 
-// mailCopy is the local copy of mail.
 type mailCopy struct{ db *sql.DB }
 
 func openCopy(ctx context.Context, dataDir string) (*mailCopy, error) {
@@ -107,14 +102,10 @@ func openCopy(ctx context.Context, dataDir string) (*mailCopy, error) {
 
 var errOtherLayout = errors.New("the copy of mail has another layout")
 
-// useless reports a file that can only be made anew. A full disk or a stop in
-// the middle says nothing about the file. SQLITE_ERROR means that the tables
-// are not those of the layout: 0.3.0 left some of them without a number when
-// it was stopped while it made them.
 func useless(err error) bool {
 	var e *sqlite.Error
 	if errors.As(err, &e) {
-		switch e.Code() & 0xff { // the rest names the kind
+		switch e.Code() & 0xff {
 		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_ERROR:
 			return true
 		}
@@ -138,19 +129,16 @@ func openCopyAt(ctx context.Context, path string) (*mailCopy, error) {
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
 		return fail(err)
 	}
+	if v == 2 {
+		if err := migrate2to3(ctx, db); err != nil {
+			return fail(err)
+		}
+		v = 3
+	}
 	switch v {
 	case copySchema:
 	case 0:
 		if _, err := db.ExecContext(ctx, fmt.Sprintf("BEGIN; %s PRAGMA user_version = %d; COMMIT;", copyTables, copySchema)); err != nil {
-			return fail(err)
-		}
-	case 2:
-		// Drafts are the mails that can have Bcc: those are read once more.
-		if _, err := db.ExecContext(ctx, fmt.Sprintf(`BEGIN;
-			ALTER TABLE mails ADD COLUMN bcc TEXT NOT NULL DEFAULT '[]';
-			DELETE FROM places WHERE EXISTS (SELECT 1 FROM folders f WHERE f.account = places.account AND f.name = places.folder AND f.role = 'drafts');
-			UPDATE folders SET validity = 0, uid_next = 0, messages = 0 WHERE role = 'drafts';
-			PRAGMA user_version = %d; COMMIT;`, copySchema)); err != nil {
 			return fail(err)
 		}
 	default:
@@ -158,6 +146,15 @@ func openCopyAt(ctx context.Context, path string) (*mailCopy, error) {
 	}
 	_ = os.Chmod(path, 0o600)
 	return &mailCopy{db}, nil
+}
+
+func migrate2to3(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `BEGIN;
+		ALTER TABLE mails ADD COLUMN bcc TEXT NOT NULL DEFAULT '[]';
+		DELETE FROM places WHERE EXISTS (SELECT 1 FROM folders f WHERE f.account = places.account AND f.name = places.folder AND f.role = 'drafts');
+		UPDATE folders SET validity = 0, uid_next = 0, messages = 0 WHERE role = 'drafts';
+		PRAGMA user_version = 3; COMMIT;`)
+	return err
 }
 
 func (c *mailCopy) tx(ctx context.Context, f func(tx *sql.Tx) error) error {
@@ -195,7 +192,6 @@ func mailID(account, key string) string {
 	return "m" + hex.EncodeToString(sum[:8])
 }
 
-// folderState is a folder and how far it is copied.
 type folderState struct {
 	mailbox.Folder
 	mailbox.Status
@@ -224,8 +220,6 @@ func (c *mailCopy) folders(ctx context.Context, account string) (out []folderSta
 	return out, rows.Err()
 }
 
-// setFolders notes which folders there are and forgets the mails of those
-// that are gone.
 func (c *mailCopy) setFolders(ctx context.Context, account string, list []mailbox.Folder) error {
 	return c.tx(ctx, func(tx *sql.Tx) error {
 		names := make([]string, 0, len(list))
@@ -259,10 +253,6 @@ func saveFolder(ctx context.Context, db execer, account string, f folderState) e
 	return err
 }
 
-// renumber forgets the places in a folder that has a new validity: the server
-// gave its mails new numbers. The new validity is saved at once, because the
-// places that are added from here on count with it. Everything else of the
-// folder says "complete" and waits for the end of the copy.
 func (c *mailCopy) renumber(ctx context.Context, account string, f folderState, validity uint32) (folderState, error) {
 	f = folderState{Folder: f.Folder, Status: mailbox.Status{Validity: validity}}
 	err := c.tx(ctx, func(tx *sql.Tx) error {
@@ -281,8 +271,6 @@ type place struct {
 	Role   string
 }
 
-// places lists what is copied of a folder: uid → flags. held names those that
-// were only fetched for a search on the server.
 func (c *mailCopy) places(ctx context.Context, account, folder string) (flags map[uint32]string, held map[uint32]bool, err error) {
 	rows, err := c.db.QueryContext(ctx, `SELECT p.uid, p.flags, m.hold FROM places p JOIN mails m ON m.n = p.n WHERE p.account = ? AND p.folder = ?`, account, folder)
 	if err != nil {
@@ -332,7 +320,6 @@ func (c *mailCopy) setFlags(ctx context.Context, account, folder string, flags m
 	})
 }
 
-// flagText keeps the flags that matter, in a fixed order.
 func flagText(flags []string) string {
 	var out []string
 	for _, f := range flags {
@@ -345,8 +332,6 @@ func flagText(flags []string) string {
 	return strings.Join(out, " ")
 }
 
-// add stores mails of a folder. hold is set for mails outside the window
-// that a search on the server brought.
 func (c *mailCopy) add(ctx context.Context, account, folder string, ms []mailbox.Message, hold time.Time) (ids []string, err error) {
 	err = c.tx(ctx, func(tx *sql.Tx) error {
 		for _, m := range ms {
@@ -387,7 +372,7 @@ func (c *mailCopy) add(ctx context.Context, account, folder string, ms []mailbox
 				}
 			case err != nil:
 				return err
-			case hold.IsZero(): // it is in the window now
+			case hold.IsZero():
 				if _, err := tx.ExecContext(ctx, `UPDATE mails SET hold = 0, bcc = ? WHERE n = ?`, js(m.Bcc), n); err != nil {
 					return err
 				}
@@ -401,13 +386,8 @@ func (c *mailCopy) add(ctx context.Context, account, folder string, ms []mailbox
 	return ids, err
 }
 
-// holdFor is how long the copy keeps a mail that it holds outside of the
-// window: for a search on the server, or because it is in the bin.
 const holdFor = 7 * 24 * time.Hour
 
-// clean removes mails that are in no folder any more, and those that were
-// held long enough. Nobody looks into the bin and into spam after a move, so
-// a mail that is only there is held from now on.
 func (c *mailCopy) clean(ctx context.Context, account string, now time.Time) error {
 	err := c.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE mails SET hold = ?2 WHERE hold = 0
@@ -436,7 +416,6 @@ func dropMails(ctx context.Context, tx *sql.Tx, where string, args ...any) error
 	return nil
 }
 
-// forget removes everything of an account.
 func (c *mailCopy) forget(ctx context.Context, account string) error {
 	err := c.tx(ctx, func(tx *sql.Tx) error {
 		if err := dropMails(ctx, tx, `account = ?`, account); err != nil {
@@ -452,13 +431,12 @@ func (c *mailCopy) forget(ctx context.Context, account string) error {
 	if err != nil {
 		return err
 	}
-	_, _ = c.db.ExecContext(ctx, `INSERT INTO mails_fts(mails_fts) VALUES ('optimize')`) // the index forgets the words, too
+	_, _ = c.db.ExecContext(ctx, `INSERT INTO mails_fts(mails_fts) VALUES ('optimize')`)
 	_, _ = c.db.ExecContext(ctx, `PRAGMA incremental_vacuum`)
 	_, err = c.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return err
 }
 
-// keepOnly removes the copies of accounts that are not in the list.
 func (c *mailCopy) keepOnly(ctx context.Context, ids []string) error {
 	rows, err := c.db.QueryContext(ctx, `SELECT DISTINCT account FROM folders UNION SELECT DISTINCT account FROM mails`)
 	if err != nil {
@@ -487,10 +465,9 @@ func (c *mailCopy) keepOnly(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// progress of the copy of an account.
 type copyState struct {
-	Complete bool      // everything since Since is there
-	Checked  time.Time // last look at all folders
+	Complete bool
+	Checked  time.Time
 	Since    time.Time
 	Mails    int
 }
@@ -508,9 +485,6 @@ func (c *mailCopy) setState(ctx context.Context, account string, s copyState) er
 	return err
 }
 
-// --- reading ---
-
-// storedMail is a mail of the copy.
 type storedMail struct {
 	n                         int64
 	ID, Account               string
@@ -584,7 +558,6 @@ func (c *mailCopy) where(ctx context.Context, m *storedMail) error {
 	return rows.Err()
 }
 
-// unread counts the unread mails of each folder.
 func (c *mailCopy) unread(ctx context.Context, account string) (map[string]int, error) {
 	rows, err := c.db.QueryContext(ctx, `SELECT folder, count(*) FROM places WHERE account = ? AND flags NOT LIKE '%seen%' GROUP BY folder`, account)
 	if err != nil {
@@ -603,7 +576,6 @@ func (c *mailCopy) unread(ctx context.Context, account string) (map[string]int, 
 	return out, rows.Err()
 }
 
-// mail returns a mail when it is in one of the accounts.
 func (c *mailCopy) mail(ctx context.Context, accounts []string, id string) (storedMail, bool, error) {
 	l, err := c.query(ctx, `SELECT `+mailCols+` FROM mails m WHERE m.id = ? AND m.account IN (SELECT value FROM json_each(?))`, strings.TrimSpace(id), js(accounts))
 	if err != nil || len(l) == 0 {
@@ -612,13 +584,10 @@ func (c *mailCopy) mail(ctx context.Context, accounts []string, id string) (stor
 	return l[0], true, nil
 }
 
-// byMessageID finds the copies of a mail in an account.
 func (c *mailCopy) byMessageID(ctx context.Context, account, messageID string) ([]storedMail, error) {
 	return c.query(ctx, `SELECT `+mailCols+` FROM mails m WHERE m.account = ? AND m.message_id = ?`, account, messageID)
 }
 
-// thread returns the other mails of a conversation in the account, oldest
-// first.
 func (c *mailCopy) thread(ctx context.Context, m storedMail, limit int) ([]storedMail, error) {
 	known := map[string]bool{}
 	add := func(l ...string) (fresh bool) {
@@ -654,12 +623,11 @@ func (c *mailCopy) thread(ctx context.Context, m storedMail, limit int) ([]store
 	return out, nil
 }
 
-// find is what a search looks for.
 type find struct {
 	Words    string
 	From, To string
 	Subject  string
-	Folder   string // a name or a role
+	Folder   string
 	Since    time.Time
 	Before   time.Time
 	Unread   bool
@@ -668,12 +636,8 @@ type find struct {
 	Skip     int
 }
 
-// cameOrWent is the condition for mail that somebody got: no draft, no spam,
-// not in the bin.
 const cameOrWent = `EXISTS (SELECT 1 FROM places p JOIN folders f ON f.account = p.account AND f.name = p.folder WHERE p.n = m.n AND f.role NOT IN ('drafts', 'junk', 'trash'))`
 
-// terms makes full text terms of what someone typed: every word must be
-// there, the last letters may be missing. "…" keeps words together.
 func terms(s string) string {
 	var out []string
 	add := func(t string, prefix bool) {

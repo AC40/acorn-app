@@ -3,15 +3,11 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-/// A running app that a background action targets.
 struct TargetApp: Sendable {
     var name: String
     var bundleId: String?
     var pid: pid_t
 
-    /// Finds a running app by name ("Notes"), bundle id ("com.apple.Notes") or pid ("4711").
-    /// Never Acorn itself (unless a check tool says so): a bot could press "Allow"
-    /// on the card that asks the user about this very bot.
     @MainActor
     static func resolve(_ ref: String, allowsOwnProcess: Bool) throws -> TargetApp {
         let own = TargetApp(name: ProcessInfo.processInfo.processName, bundleId: Bundle.main.bundleIdentifier, pid: getpid())
@@ -46,7 +42,6 @@ struct TargetApp: Sendable {
     }
 }
 
-/// One element in a `ui_tree` result.
 struct UINode: Sendable, Equatable {
     var id: String
     var depth: Int
@@ -82,7 +77,6 @@ struct UINode: Sendable, Equatable {
         return .object(o)
     }
 
-    /// One compact line for the bot: `w0.2.1 button "Save" (press)`.
     var line: String {
         var parts = [String(repeating: "  ", count: depth) + id, Self.shortRole(role)]
         if let t = title, !t.isEmpty { parts.append("\"\(Self.clip(t))\"") }
@@ -107,7 +101,6 @@ struct UINode: Sendable, Equatable {
         r.hasPrefix("AX") ? String(r.dropFirst(2)).lowercased() : r
     }
 
-    /// Roles that are only layout and carry nothing to act on or read.
     var isNoise: Bool {
         let layout: Set<String> = ["AXGroup", "AXSplitGroup", "AXScrollArea", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXSplitter", "AXGrowArea"]
         let hasText = [title, label, value, identifier, placeholder].contains { ($0 ?? "").isEmpty == false }
@@ -115,7 +108,6 @@ struct UINode: Sendable, Equatable {
     }
 }
 
-/// Accessibility access to one app's elements. Every call is IPC to that app.
 struct AXApp: @unchecked Sendable {
     let target: TargetApp
     let root: AXUIElement
@@ -135,18 +127,15 @@ struct AXApp: @unchecked Sendable {
         return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
     }
 
-    /// Several attributes in one call to the app. What an element does not have is left out.
     static func values(_ el: AXUIElement, _ names: [String]) -> [String: CFTypeRef] {
         var list: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &list) == .success,
               let list = list as? [CFTypeRef], list.count == names.count else { return [:] }
         return Dictionary(uniqueKeysWithValues: zip(names, list).filter { _, v in
-            // An attribute that failed comes as its error.
             !(CFGetTypeID(v) == AXValueGetTypeID() && AXValueGetType(v as! AXValue) == .axError) // swiftlint:disable:this force_cast
         })
     }
 
-    /// An attribute that holds another element (checked, since CF casts always "succeed").
     static func elementAttr(_ el: AXUIElement, _ name: String) -> AXUIElement? {
         guard let v = value(el, name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         return (v as! AXUIElement) // swiftlint:disable:this force_cast
@@ -184,7 +173,6 @@ struct AXApp: @unchecked Sendable {
         return AXUIElementIsAttributeSettable(el, name as CFString, &settable) == .success && settable.boolValue
     }
 
-    /// The app's windows, front first. Throws when the app gives no Accessibility answer.
     func windows() throws -> [AXUIElement] {
         var v: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &v)
@@ -211,13 +199,16 @@ struct AXApp: @unchecked Sendable {
                                 kAXIdentifierAttribute, kAXPlaceholderValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute, kAXPositionAttribute, kAXSizeAttribute]
     private static let editable: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXSlider", "AXCheckBox"]
 
+    static func maskedIfSecure(_ value: String?, subrole: String?) -> String? {
+        guard subrole == kAXSecureTextFieldSubrole else { return value }
+        return value.map { String(repeating: "•", count: min($0.count, 8)) }
+    }
+
     func node(_ el: AXUIElement, id: String, depth: Int) -> UINode {
         let v = Self.values(el, Self.shown)
         func text(_ name: String) -> String? { v[name].flatMap(Self.string) }
         let role = text(kAXRoleAttribute) ?? "AXUnknown", subrole = text(kAXSubroleAttribute)
-        var value = text(kAXValueAttribute)
-        // Never read back what is in a password field.
-        if subrole == kAXSecureTextFieldSubrole { value = value.map { String(repeating: "•", count: min($0.count, 8)) } }
+        let value = Self.maskedIfSecure(text(kAXValueAttribute), subrole: subrole)
         return UINode(id: id, depth: depth, role: role, subrole: subrole, title: text(kAXTitleAttribute),
                       label: text(kAXDescriptionAttribute) ?? text(kAXHelpAttribute), value: value,
                       identifier: text(kAXIdentifierAttribute), placeholder: text(kAXPlaceholderValueAttribute),
@@ -226,9 +217,6 @@ struct AXApp: @unchecked Sendable {
                       settable: Self.editable.contains(role) && Self.isSettable(el, kAXValueAttribute))
     }
 
-    /// Walks the windows (or one window) depth first. Ids are paths: `w0.3.1` is the
-    /// second child of the fourth child of the front window. Layout-only groups are
-    /// left out of the list but still count in the path.
     func tree(window: Int?, maxDepth: Int, maxNodes: Int) throws -> (nodes: [UINode], truncated: Bool, windowCount: Int) {
         let wins = try windows()
         var out: [UINode] = []
@@ -237,7 +225,6 @@ struct AXApp: @unchecked Sendable {
         func walk(_ el: AXUIElement, _ id: String, _ depth: Int) throws {
             try Task.checkCancellation()
             if out.count >= maxNodes { truncated = true; return }
-            // A broken app can list an ancestor (or itself) as a child; stop there.
             if ancestors.contains(where: { CFEqual($0, el) }) { return }
             let n = node(el, id: id, depth: depth)
             if !n.isNoise || depth == 0 { out.append(n) }
@@ -262,7 +249,6 @@ struct AXApp: @unchecked Sendable {
             indices = Array(wins.indices)
         }
         for i in indices { try walk(wins[i], "w\(i)", 0) }
-        // The menu bar is useful for commands but long: only its top items.
         if window == nil, let bar = Self.elementAttr(root, kAXMenuBarAttribute), out.count < maxNodes {
             for (i, item) in Self.children(bar).enumerated() where out.count < maxNodes {
                 try Task.checkCancellation()
@@ -272,7 +258,6 @@ struct AXApp: @unchecked Sendable {
         return (out, truncated, wins.count)
     }
 
-    /// Resolves an element id from `ui_tree` (`w0.3.1`, `m2`, `m2.0.4` for menu items).
     func element(id: String) throws -> AXUIElement {
         let parts = id.split(separator: ".").map(String.init)
         guard let head = parts.first, head.count >= 2, let first = Int(head.dropFirst()), first >= 0,
@@ -314,8 +299,6 @@ struct AXApp: @unchecked Sendable {
         }
     }
 
-    /// Finds the best element whose title, label, value, identifier or placeholder matches `query`.
-    /// Exact (case-insensitive) matches win over "contains"; an optional role narrows it.
     private func find(query: String, role: String?, window: Int?) throws -> (AXUIElement, UINode) {
         let (nodes, _, _) = try tree(window: window, maxDepth: 30, maxNodes: 4000)
         let q = query.lowercased()
@@ -329,7 +312,6 @@ struct AXApp: @unchecked Sendable {
         let candidates = nodes.filter { n in wantRole.map { n.role.lowercased() == $0 } ?? true }
         let exact = candidates.filter { texts($0).contains(q) }
         let partial = candidates.filter { n in texts(n).contains { $0.contains(q) } }
-        // Prefer elements that can be acted on.
         func rank(_ list: [UINode]) -> UINode? {
             list.first { !$0.actions.isEmpty || $0.settable } ?? list.first
         }

@@ -54,23 +54,20 @@ ACORN_URL = os.environ.get("ACORN_URL", "http://127.0.0.1:7777").rstrip("/")
 ACORN_SECRET = os.environ.get("ACORN_VOICE_SECRET", "")
 AGENT_NAME = os.environ.get("ACORN_VOICE_AGENT", "acorn-voice")
 
-# How turns are timed. The lab (server/voicelab) overrides single values with
-# ACORN_VOICE_TUNE (JSON) to compare settings.
 TUNE: dict[str, Any] = {
-    "vad_silence": 0.25,  # quiet before the voice detector says "stopped"
-    "min_delay": 0.6,  # shortest silence before the bot answers
-    "unsure_delay": 1.0,  # when the user may be done
-    "max_delay": 2.2,  # when the user is in the middle of a sentence
-    "threshold": 0.6,  # end-of-turn odds from here on: done
-    "unfinished": 0.25,  # below: in the middle of a sentence
-    "early_reply": True,  # think while waiting for the end of the turn
-    "min_interrupt": 0.5,  # seconds of voice that stop the bot
+    "vad_silence": 0.25,
+    "min_delay": 0.6,
+    "unsure_delay": 1.0,
+    "max_delay": 2.2,
+    "threshold": 0.6,
+    "unfinished": 0.25,
+    "early_reply": True,
+    "min_interrupt": 0.5,
     **json.loads(os.environ.get("ACORN_VOICE_TUNE") or "{}"),
 }
 
 
 def prewarm(proc: JobProcess) -> None:
-    # Loading the voice detector takes a moment; do it before a call starts.
     import openai.resources.chat.completions  # noqa: F401  (slow; else it blocks the first answer)
 
     proc.userdata["vad"] = silero.VAD.load(min_silence_duration=TUNE["vad_silence"])
@@ -79,7 +76,6 @@ def prewarm(proc: JobProcess) -> None:
 def talker_models(t: dict[str, Any]) -> list[llm.LLM]:
     """The model that talks and the ones that step in when it is late."""
     router = "openrouter" in t["baseUrl"] or t["id"].startswith("openrouter/")
-    # Thinking first would cost a second or more before each word.
     def one(m: str, hosts: list[str]) -> llm.LLM:
         how: dict[str, Any] = {"reasoning_effort": "none"}
         if router:
@@ -100,7 +96,7 @@ class PatientDetector(inference.TurnDetector):
     """
 
     session: AgentSession | None = None
-    pace: speech.Pace | None = None  # when words can come late
+    pace: speech.Pace | None = None
 
     @property
     def min_delay(self) -> float:
@@ -134,7 +130,6 @@ class PatientDetector(inference.TurnDetector):
 
 
 server = AgentServer(
-    # The health page is for this machine only.
     host="127.0.0.1",
     port=int(os.environ.get("ACORN_VOICE_WORKER_PORT", "7883")),
     num_idle_processes=int(os.environ.get("ACORN_VOICE_IDLE", "1")),
@@ -150,10 +145,9 @@ server = AgentServer(
 def make_agent(cfg: dict[str, Any], acorn: Acorn, status: Status, http: aiohttp.ClientSession, turns: PatientDetector) -> Listener:
     decider = jev(http, cfg["decider"]) if cfg["decider"] else None
     called = Called(cfg["botName"], cfg["settings"]["callWords"], decider)
-    # Without a decision model each line needs the name: the app says so.
     status.set(open="" if decider else "never")
     talk = Conversation(called, lambda on: status.set(open="1" if on else ""))
-    taught = cfg.get("voicePrint")  # the user has taught their voice
+    taught = cfg.get("voicePrint")
     how: dict[str, Any] = {"turns": turns, "write_like": words.written(cfg["terms"]),
                            "who": Who(taught["model"], taught["print"], TUNE["vad_silence"]) if taught else None}
     if cfg["talker"]:
@@ -163,9 +157,8 @@ def make_agent(cfg: dict[str, Any], acorn: Acorn, status: Status, http: aiohttp.
 
 def make_session(cfg: dict[str, Any], agent: Listener, vad: Any, turns: PatientDetector) -> AgentSession:
     settings, key = cfg["settings"], cfg["elevenLabsKey"]
-    hears, speaks = cfg.get("hear"), cfg.get("speak")  # None: ElevenLabs
+    hears, speaks = cfg.get("hear"), cfg.get("speak")
     language, second = settings["language"] or NOT_GIVEN, settings["secondLanguage"]
-    # The lab puts a stand-in for ElevenLabs here.
     where = {"base_url": os.environ["ACORN_ELEVENLABS_URL"]} if os.environ.get("ACORN_ELEVENLABS_URL") else {}
     stt = speech.hear(hears, [x for x in (settings["language"], second) if x], cfg["keyterms"], vad) if hears else elevenlabs.STT(
         api_key=key,
@@ -178,16 +171,13 @@ def make_session(cfg: dict[str, Any], agent: Listener, vad: Any, turns: PatientD
         # Without these a short or unclear word can come out in any language.
         **({"secondary_languages": [second]} if second else {}),
         tag_audio_events=False,
-        # Names Scribe should know.
         keyterms=cfg["keyterms"],
         **where,
         enable_logging=False,
     )
     tts = speech.speak(speaks, settings["speed"], agent.acorn.base + "/openai", ACORN_SECRET) if speaks else elevenlabs.TTS(
         api_key=key,
-        # Raw audio: the default (MP3) has to be decoded first.
         encoding="pcm_24000",
-        # A short first sentence is spoken at once, not joined to the next.
         word_tokenizer=tokenize.blingfire.SentenceTokenizer(min_sentence_len=8),
         **where,
         voice_id=settings["voiceId"],
@@ -203,9 +193,6 @@ def make_session(cfg: dict[str, Any], agent: Listener, vad: Any, turns: PatientD
         llm=agent.session_model,
         tts=tts,
         turn_handling={
-            # LiveKit's turn model (runs on this machine, ~70 ms) listens to
-            # how the user speaks: "I'm exploring…" with a pause does not
-            # end the turn, a finished sentence does.
             "turn_detection": turns,
             # Silence before the turn ends (see PatientDetector and TUNE).
             # Scribe returns the last words after ~0.5 s: a turn that ends
@@ -215,16 +202,11 @@ def make_session(cfg: dict[str, Any], agent: Listener, vad: Any, turns: PatientD
                 "enabled": settings["interruptions"],
                 # "adaptive" needs LiveKit Cloud; voice detection runs here.
                 "mode": "vad",
-                # Half a second of voice pauses the bot at once...
                 "min_duration": TUNE["min_interrupt"],
                 "min_words": 0,
-                # ...and when no words follow (a cough, "mm-hm", noise) it
-                # goes on after 1.5 s of quiet.
                 "resume_false_interruption": True,
                 "false_interruption_timeout": 1.5,
             },
-            # The talker may think ahead: a reply to words that change is
-            # thrown away unheard. The bot's brain never gets guesses.
             "preemptive_generation": {"enabled": agent.talks and TUNE["early_reply"], "preemptive_tts": False},
         },
         user_away_timeout=None,
@@ -304,11 +286,10 @@ class Call:
             return
         text = item.text_content or ""
         logger.debug("item %s interrupted=%s %r", item.role, item.interrupted, text[:120])
-        if not text.startswith(ASIDE):  # said to somebody else: not a line of the call
+        if not text.startswith(ASIDE):
             self.agent.heard(item.role, text, item.interrupted)
 
     def _on_metrics(self, ev: Any) -> None:
-        # One line per step, to see where the time goes in worker.log.
         m = ev.metrics
         if isinstance(m, metrics.EOUMetrics):
             logger.info("timing: turn end %.2fs after speech, words %.2fs", m.end_of_utterance_delay, m.transcription_delay)
@@ -326,7 +307,7 @@ class Call:
         try:
             await self.session.interrupt(force=True)
         except RuntimeError:
-            pass  # the session is closing
+            pass
 
     async def _interrupt(self, _: rtc.RpcInvocationData) -> str:
         await self._hush()
@@ -386,7 +367,7 @@ async def entrypoint(ctx: JobContext) -> None:
     agent = make_agent(cfg, acorn, status, http, turns)
     session = make_session(cfg, agent, ctx.proc.userdata["vad"], turns)
     call = Call(session, agent, status, turns, cfg)
-    used = Used(acorn, session.stt, session.tts, *agent.models)  # the turns of the bot's brain are counted by the server
+    used = Used(acorn, session.stt, session.tts, *agent.models)
 
     async def on_close() -> None:
         await agent.close()

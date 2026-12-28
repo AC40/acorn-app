@@ -14,32 +14,21 @@ import (
 	"strings"
 )
 
-// Limits of a scrub.
 const (
-	scrubNote    = 2 << 20   // bytes of a note
-	scrubSession = 256 << 20 // bytes of an agent's session file
-	scrubFiles   = 20000     // files that are looked at
-	scrubMost    = 12        // notes that change without a "yes, all of them"
+	scrubNote    = 2 << 20
+	scrubSession = 256 << 20
+	scrubFiles   = 20000
+	scrubMost    = 12
 )
 
-// noteKinds are the files in which a bot writes for itself.
 var noteKinds = []string{".md", ".markdown", ".txt", ".org"}
 
-// Scrubbed says what a scrub did. Paths are relative.
 type Scrubbed struct {
-	Changed []string
-	// Left still hold it.
-	Left []string
-	// NotChecked counts the files that nobody could look into: too large, not
-	// readable, or too many.
+	Changed    []string
+	Left       []string
 	NotChecked int
 }
 
-// ScrubHome passes the notes in a bot's home through clean and stores what
-// comes back changed. Other files that hold it are only named: a program or a
-// table can break, and the bot knows what it is. The same goes for the files
-// of a repository, which others wrote, and for all of them when there are
-// very many and the user has not said that they mean it (sure).
 func (m *Manager) ScrubHome(handle string, sure bool, clean func(string) (string, bool)) (res Scrubbed) {
 	in, err := m.BotRoot(handle).open()
 	if err != nil {
@@ -84,7 +73,6 @@ func (m *Manager) ScrubHome(handle string, sure bool, clean func(string) (string
 			res.Left = append(res.Left, n.at.rel)
 		}
 	}
-	// What came with a message of the user, and what all bots share.
 	for _, d := range []struct {
 		at     place
 		prefix string
@@ -98,13 +86,7 @@ func (m *Manager) ScrubHome(handle string, sure bool, clean func(string) (string
 	return res
 }
 
-// ScrubSessions does the same with the files in which the bot's agents keep
-// their sessions, and those of the safety check, which reads the chat along.
-// No session of the bot that is still used may be among them. Sessions are
-// lines of JSON; settings and sign-ins, which lie beside them, are not
-// touched. It runs after the turn, when nobody waits for an answer: what it
-// could not do is in the log.
-func (m *Manager) ScrubSessions(handle string, clean func(string) (string, bool)) {
+func (m *Manager) ScrubEndedSessions(handle string, clean func(string) (string, bool)) {
 	left := 0
 	for _, dir := range []string{m.BotDir(handle), filepath.Join(m.dataDir, "review")} {
 		in, err := os.OpenRoot(filepath.Join(dir, "agent-private"))
@@ -130,8 +112,6 @@ func (m *Manager) ScrubSessions(handle string, clean func(string) (string, bool)
 
 func everything(string, bool) bool { return true }
 
-// eachText shows look the text files below a folder that want lets through.
-// Links are not followed. It returns how many files it could not look into.
 func eachText(dir place, most int64, want func(p string, isDir bool) bool, look func(at place, text string)) (notChecked int) {
 	n := 0
 	_ = fs.WalkDir(dir.in.FS(), dir.rel, func(p string, e fs.DirEntry, err error) error {
@@ -165,8 +145,6 @@ func eachText(dir place, most int64, want func(p string, isDir bool) bool, look 
 	return notChecked
 }
 
-// readText reads a file that is text. Another one gives "", a text of more
-// than most bytes an error.
 func (p place) readText(most int64) (string, error) {
 	f, fi, err := p.open()
 	if err != nil {
@@ -187,13 +165,11 @@ func (p place) readText(most int64) (string, error) {
 	return string(b) + string(rest), err
 }
 
-// cleanLines passes lines of JSON through clean. A line that was JSON stays
-// JSON, also when what is to go stood there as a bare number.
 func cleanLines(text string, clean func(string) (string, bool)) (string, bool) {
 	lines, hit := strings.SplitAfter(text, "\n"), false
 	for i, l := range lines {
 		out, ok := clean(l)
-		coded := strings.Contains(l, `\u`) // letters that clean cannot read there
+		coded := strings.Contains(l, `\u`)
 		if (!ok && !coded) || !json.Valid([]byte(l)) {
 			if ok {
 				lines[i], hit = out, true

@@ -16,23 +16,17 @@ import (
 	"acorn/internal/threads"
 )
 
-// signInWait is how long a bot waits for the user to sign in again before
-// it goes on without the connection. The card stays: when the user signs
-// in later, the work starts again by itself.
 const signInWait = 5 * time.Minute
 
-// signIns shows the cards that ask the user to sign in to a connection
-// again, and starts the work again after a late sign-in.
 type signIns struct {
 	Deps
 	wait time.Duration
 
 	mu      sync.Mutex
-	open    map[string]map[string]bool // connection id → items of open cards
-	waiting map[string][]chan bool     // item id → tool calls that wait
+	open    map[string]map[string]bool
+	waiting map[string][]chan bool
 }
 
-// newSignIns takes up the cards that were open when the server stopped.
 func newSignIns(ctx context.Context, d Deps) (*signIns, error) {
 	s := &signIns{Deps: d, wait: signInWait, open: map[string]map[string]bool{}, waiting: map[string][]chan bool{}}
 	items, err := s.Store.ItemsWithStatus(ctx, domain.KindSignIn, domain.ItemQueued)
@@ -58,8 +52,6 @@ func signInData(it domain.Item) domain.SignInData {
 	return d
 }
 
-// ask shows the card and waits for the sign-in. It returns false with a
-// text for the bot when the user did not sign in now.
 func (s *signIns) ask(ctx context.Context, in gateway.SignInRequest) (bool, string) {
 	turnID := in.TurnID
 	if turnID == "" && !in.NoWait {
@@ -101,7 +93,7 @@ func (s *signIns) ask(ctx context.Context, in gateway.SignInRequest) (bool, stri
 	}
 	limit := time.NewTimer(s.wait)
 	defer limit.Stop()
-	var over <-chan struct{} // never, when no turn asks
+	var over <-chan struct{}
 	if turnID != "" {
 		over = s.Engine.TurnOver(in.Session, turnID)
 	}
@@ -114,7 +106,7 @@ func (s *signIns) ask(ctx context.Context, in gateway.SignInRequest) (bool, stri
 	case <-limit.C:
 		signedIn, err := s.pause(ctx, item, ch)
 		switch {
-		case signedIn: // at the last moment
+		case signedIn:
 			return true, ""
 		case err != nil:
 			s.Log.Error("connections: a sign-in card does not remember that the bot goes on without it", "item", item, "err", err)
@@ -146,8 +138,6 @@ func (s *signIns) routineOf(ctx context.Context, turn domain.Turn) (id, name str
 	return d.RoutineID, d.RoutineName
 }
 
-// show finds the open card of the connection in the thread or makes one.
-// ch is nil when the user said "Not now" in this turn.
 func (s *signIns) show(ctx context.Context, bot domain.Bot, threadID, turnID string, d domain.SignInData, noWait bool) (ch chan bool, itemID string, fresh bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -206,9 +196,6 @@ func (s *signIns) leave(itemID string, ch chan bool) {
 	s.dropLocked(itemID, ch)
 }
 
-// pause marks the card as "the bot no longer waits": only with that mark does
-// a later sign-in start the work again. It returns true when the sign-in came
-// just now.
 func (s *signIns) pause(ctx context.Context, itemID string, ch chan bool) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,12 +205,11 @@ func (s *signIns) pause(ctx context.Context, itemID string, ch chan bool) (bool,
 	default:
 	}
 	s.dropLocked(itemID, ch)
-	_, err := s.edit(ctx, itemID, func(it *domain.Item, d *domain.SignInData) { d.Paused = true })
+	_, err := s.editLocked(ctx, itemID, func(it *domain.Item, d *domain.SignInData) { d.Paused = true })
 	return false, err
 }
 
-// edit changes a card. Callers hold mu.
-func (s *signIns) edit(ctx context.Context, itemID string, change func(it *domain.Item, d *domain.SignInData)) (domain.Item, error) {
+func (s *signIns) editLocked(ctx context.Context, itemID string, change func(it *domain.Item, d *domain.SignInData)) (domain.Item, error) {
 	it, err := s.Store.Item(ctx, itemID)
 	if err != nil {
 		return it, err
@@ -234,8 +220,6 @@ func (s *signIns) edit(ctx context.Context, itemID string, change func(it *domai
 	return it, s.Writer.Update(ctx, &it)
 }
 
-// signedIn closes the open cards of a connection that works again: calls
-// that wait go on, and work that had stopped waiting starts again.
 func (s *signIns) signedIn(connID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -248,7 +232,7 @@ func (s *signIns) signedIn(connID string) {
 			err := s.startAgain(ctx, it, d)
 			if ok = err == nil; !ok {
 				s.Log.Error("connections: work does not go on after a sign-in", "connection", connID, "thread", it.ThreadID, "err", err)
-				if !errors.Is(err, store.ErrNotFound) { // else the user has deleted it since
+				if !errors.Is(err, store.ErrNotFound) {
 					_, _ = s.Notify.Notify(ctx, bot, "Signed in to "+d.ConnectionName, cmp.Or(d.RoutineName, "The work that waited for it")+" could not start again by itself.", &it.ID)
 				}
 			}
@@ -258,7 +242,7 @@ func (s *signIns) signedIn(connID string) {
 			continue
 		}
 		s.mu.Lock()
-		_, err := s.edit(ctx, it.ID, func(_ *domain.Item, d *domain.SignInData) { d.Resumed = true })
+		_, err := s.editLocked(ctx, it.ID, func(_ *domain.Item, d *domain.SignInData) { d.Resumed = true })
 		s.mu.Unlock()
 		if err != nil {
 			s.Log.Error("connections: a sign-in card does not show that the work goes on", "item", it.ID, "err", err)
@@ -266,14 +250,12 @@ func (s *signIns) signedIn(connID string) {
 	}
 }
 
-// closeCards marks the open cards of a connection as done, lets the calls that
-// wait go on, and returns the cards whose work had stopped waiting.
 func (s *signIns) closeCards(ctx context.Context, connID string) (paused []domain.Item) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id := range s.open[connID] {
 		resume := false
-		it, err := s.edit(ctx, id, func(it *domain.Item, d *domain.SignInData) {
+		it, err := s.editLocked(ctx, id, func(it *domain.Item, d *domain.SignInData) {
 			resume = d.Paused && len(s.waiting[id]) == 0
 			it.Status, d.State = domain.ItemDone, domain.SignInDone
 		})
@@ -282,7 +264,6 @@ func (s *signIns) closeCards(ctx context.Context, connID string) (paused []domai
 		}
 		delete(s.waiting, id)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			// The card stays open here, so that the next sign-in finds it.
 			s.Log.Error("connections: a sign-in card stays open", "item", id, "err", err)
 			continue
 		}
@@ -294,8 +275,6 @@ func (s *signIns) closeCards(ctx context.Context, connID string) (paused []domai
 	return paused
 }
 
-// startAgain takes up the work of a card: a routine gets a new run, a task and
-// a chat hear that they can go on.
 func (s *signIns) startAgain(ctx context.Context, it domain.Item, d domain.SignInData) error {
 	if d.RoutineID != "" {
 		_, err := s.Routines.RunNow(ctx, d.RoutineID)
@@ -317,7 +296,6 @@ func (s *signIns) startAgain(ctx context.Context, it domain.Item, d domain.SignI
 	return s.Engine.SendSystem(ctx, bot.ID, text)
 }
 
-// dismiss answers "Not now".
 func (s *signIns) dismiss(ctx context.Context, itemID string) (domain.Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

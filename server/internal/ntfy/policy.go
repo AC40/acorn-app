@@ -24,18 +24,14 @@ const (
 	kindError
 )
 
-// news is one thing the user wants to hear about.
 type news struct {
-	kind kind
-	// chat is the bot or the group it belongs to ("" for Acorn itself).
-	chat string
-	// who is "Clover", or "Clover in Family".
+	kind        kind
+	chat        string
 	who         string
 	title, body string
-	link        string // acorn://…
+	link        string
 }
 
-// private is what the message says when its words may not leave Acorn.
 func (n news) private() string {
 	switch n.kind {
 	case kindApproval:
@@ -52,22 +48,20 @@ func (n news) private() string {
 	return n.who + " stopped with an error"
 }
 
-// policy decides which events are news. The rules are those of
-// NotificationPolicy.swift; change both together.
 type policy struct {
-	turns []runningTurn // oldest first
-	seen  []string      // told already
+	turns []runningTurn
+	seen  []string
 }
 
 type runningTurn struct {
 	id      string
-	forUser bool // its answer is
+	forUser bool
 }
 
 const (
 	maxTurns = 256
 	maxSeen  = 500
-	maxAge   = 2 * time.Minute // older news was missed, it is not new
+	maxAge   = 2 * time.Minute
 )
 
 type turnEvent struct {
@@ -77,7 +71,7 @@ type turnEvent struct {
 	Trigger     domain.TurnTrigger `json:"trigger"`
 	Status      domain.TurnStatus  `json:"status"`
 	InputItemID string             `json:"inputItemId"`
-	ForUser     *bool              `json:"forUser"` // missing = true
+	ForUser     *bool              `json:"forUser"`
 }
 
 func (p *policy) news(ctx context.Context, st *store.Store, ev events.Event) (news, bool) {
@@ -87,7 +81,6 @@ func (p *policy) news(ctx context.Context, st *store.Store, ev events.Event) (ne
 		if json.Unmarshal(ev.Data, &t) != nil {
 			break
 		}
-		// A turn whose end was missed stays here until it is the oldest.
 		if len(p.turns) >= maxTurns {
 			p.turns = slices.Delete(p.turns, 0, 1)
 		}
@@ -117,7 +110,7 @@ func (p *policy) news(ctx context.Context, st *store.Store, ev events.Event) (ne
 			break
 		}
 		key, at := "note."+n.ID, n.CreatedAt
-		if n.ReturnedAt != nil { // a snooze is over: news once more
+		if n.ReturnedAt != nil {
 			key, at = key+n.ReturnedAt.String(), *n.ReturnedAt
 		} else if ev.Type == events.TypeNotificationUpdated {
 			break
@@ -134,7 +127,6 @@ func (p *policy) news(ctx context.Context, st *store.Store, ev events.Event) (ne
 	return news{}, false
 }
 
-// first reports whether this is new, and remembers it.
 func (p *policy) first(key string, at time.Time) bool {
 	if time.Since(at) > maxAge {
 		return false
@@ -149,7 +141,6 @@ func (p *policy) first(key string, at time.Time) bool {
 	return true
 }
 
-// place is the chat of a thread, and how a message calls the bot there.
 func place(ctx context.Context, st *store.Store, threadID, botID string) (chat, who, link string) {
 	who = "A bot"
 	if b, err := st.Bot(ctx, botID); err == nil {
@@ -167,11 +158,9 @@ func isTask(ctx context.Context, st *store.Store, threadID string) bool {
 }
 
 func answer(ctx context.Context, st *store.Store, t turnEvent) (news, bool) {
-	// Routines report with notes, and work between bots is not the user's.
 	if t.Trigger != domain.TurnByUser && t.Trigger != domain.TurnByGroup && t.Trigger != domain.TurnByTaskResults || t.Status == domain.TurnError || t.Status == domain.TurnCancelled || isTask(ctx, st, t.ThreadID) {
 		return news{}, false
 	}
-	// A message that came through a channel is answered there.
 	if it, err := st.Item(ctx, t.InputItemID); err == nil {
 		var d struct {
 			Source *domain.MessageSource `json:"source"`
@@ -188,7 +177,7 @@ func answer(ctx context.Context, st *store.Store, t turnEvent) (news, bool) {
 	chat, who, home := place(ctx, st, t.ThreadID, t.BotID)
 	for _, it := range items {
 		if it.Kind == domain.KindError {
-			return news{}, false // the error is the news
+			return news{}, false
 		}
 		var d struct {
 			Quiet bool `json:"quiet"`
@@ -221,12 +210,11 @@ func approval(ctx context.Context, st *store.Store, a domain.ApprovalRequest) ne
 }
 
 func note(ctx context.Context, st *store.Store, n domain.Notification) news {
-	if n.BotID == "" { // from Acorn itself, a full disk
+	if n.BotID == "" {
 		return news{kind: kindNote, who: "Acorn", title: n.Title, body: n.Body, link: "acorn://inbox"}
 	}
 	_, who, link := place(ctx, st, "", n.BotID)
 	if n.ItemID != nil {
-		// The item may be in a group.
 		if it, err := st.Item(ctx, *n.ItemID); err == nil {
 			_, _, link = place(ctx, st, it.ThreadID, n.BotID)
 		}
@@ -247,7 +235,7 @@ func failure(ctx context.Context, st *store.Store, it domain.Item) (news, bool) 
 	if b, err := st.BotByThread(ctx, it.ThreadID); err == nil {
 		bot = b.ID
 	} else if _, err := st.GroupByThread(ctx, it.ThreadID); err != nil {
-		return news{}, false // a side question: it is on screen
+		return news{}, false
 	}
 	chat, who, link := place(ctx, st, it.ThreadID, bot)
 	return news{kind: kindError, chat: chat, who: who, title: who + " stopped with an error", body: domain.Deref(it.Text), link: link + "?item=" + it.ID}, true

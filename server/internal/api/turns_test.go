@@ -12,7 +12,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// refused sends a request that must be answered with 409 and this code.
 func (h *harness) refused(method, path string, body any, code string) {
 	h.t.Helper()
 	var e apiErr

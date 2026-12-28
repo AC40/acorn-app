@@ -3,33 +3,32 @@ import Foundation
 import Testing
 @testable import AcornKit
 
-/// Requests that go on to somebody else's server, or take long on this one.
 @Suite("Requests that take long")
 struct SlowAnswerTests {
     private func client(_ server: ScriptedServer) -> APIClient { APIClient(baseURL: URL(string: "http://box:7777")!, token: "t", transport: server) }
 
-    /// The server gives the other place a minute. Its reason is better than
-    /// "The server took too long to answer".
+    private static let serverLimits = (calendarOrCopy: 60.0, mail: 90.0, channel: 120.0, connection: 180.0)
+
     @Test func theAppWaitsLongerThanTheServerDoes() async throws {
         let server = ScriptedServer(), api = client(server)
         _ = try? await api.offsiteCopies()
         _ = try? await api.testOffsite()
         _ = try? await api.addCalendarAccount(CalendarAccountInput())
         _ = try? await api.checkCalendarAccount("c")
-        #expect(server.requests.count == 4 && server.requests.allSatisfy { $0.timeoutInterval > 60 })
-        // The time limit of the mail routes on the server is 90 seconds.
+        #expect(server.requests.count == 4 && server.requests.allSatisfy { $0.timeoutInterval > Self.serverLimits.calendarOrCopy })
         _ = try? await api.addMailAccount(MailAccountInput())
         _ = try? await api.checkMailAccount("m")
-        #expect(server.requests.suffix(2).allSatisfy { $0.timeoutInterval > 90 })
-        // Two minutes for a messenger, three for the program of a connection.
+        #expect(server.requests.suffix(2).allSatisfy { $0.timeoutInterval > Self.serverLimits.mail })
         _ = try? await api.createChannel(ChannelInput(kind: .slack))
         _ = try? await api.testChannel("c")
-        #expect(server.requests.suffix(2).allSatisfy { $0.timeoutInterval > 120 })
+        #expect(server.requests.suffix(2).allSatisfy { $0.timeoutInterval > Self.serverLimits.channel })
         _ = try? await api.testConnection("c")
-        #expect(server.requests.count == 9 && server.requests.last.map { $0.timeoutInterval > 180 } == true)
+        #expect(server.requests.count == 9 && server.requests.last.map { $0.timeoutInterval > Self.serverLimits.connection } == true)
+        _ = try? await api.teachVoice(Data([1]))
+        let serverTakes = try #require(ContractTests.file("shared-rules")["teachVoiceSeconds"]?.doubleValue)
+        #expect(server.requests.count == 10 && server.requests.last.map { $0.timeoutInterval > serverTakes } == true)
     }
 
-    /// "Save Diagnostics" names what the app could not read, also here.
     @Test func whatCannotBeReadIsNoted() async throws {
         let server = ScriptedServer()
         server.on("POST /api/voice/print", 200, #"{"at":"2026-12-24T08:00:00Z"}"#)

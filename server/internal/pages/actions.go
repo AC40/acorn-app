@@ -13,33 +13,20 @@ import (
 	"acorn/internal/store"
 )
 
-// ActionRunner is one kind of thing a page button can do ("routine",
-// "message", "task"). To add a kind, implement it and give it to New: the
-// kind is the key in the button's block.
 type ActionRunner interface {
-	// Describe checks a target as it is written on the page. does tells the
-	// user what a press does; ref names the exact thing, so a button that
-	// now points to something else asks the user again. An error says why the
-	// button cannot run.
 	Describe(ctx context.Context, p domain.Page, target string) (does, ref string, err error)
-	// Start does it and returns a reference to follow the run by.
 	Start(ctx context.Context, p domain.Page, target string) (run string, err error)
-	// Status tells how a run goes: a domain.Action… state and, when it
-	// failed, why.
 	Status(ctx context.Context, run string) (state, detail string, err error)
 }
 
-// ErrConfirm is returned for the first press of a button until the user has
-// agreed to what it does.
+const startLostAfter = time.Minute
+
 var ErrConfirm = errors.New("the user has not confirmed this button yet")
 
-// ErrBusy is returned when the button's last press still runs.
 var ErrBusy = errors.New("this is still running")
 
-// ErrNoAction is returned for a button that is not on the page (any more).
 var ErrNoAction = errors.New("this button is not on the page any more")
 
-// Actions lists the buttons of a page with what they do and their last run.
 func (s *Service) Actions(ctx context.Context, p domain.Page) ([]domain.PageAction, error) {
 	out := []domain.PageAction{}
 	if p.Content == nil {
@@ -85,9 +72,6 @@ func (s *Service) Actions(ctx context.Context, p domain.Page) ([]domain.PageActi
 	return out, nil
 }
 
-// RunAction presses a button. Only a button that is on the page now can
-// run. The first press needs confirm (the user saw what it does); after that
-// the user's agreement is remembered until the button does something else.
 func (s *Service) RunAction(ctx context.Context, p domain.Page, key string, confirm bool) (domain.PageActionRun, error) {
 	var run domain.PageActionRun
 	acts, err := s.Actions(ctx, p)
@@ -120,7 +104,6 @@ func (s *Service) RunAction(ctx context.Context, p domain.Page, key string, conf
 		return run, err
 	}
 	s.pokeActions()
-	// The run is on record: a client that hangs up does not take it back.
 	ctx = context.WithoutCancel(ctx)
 	run.Ref, err = s.runners[a.Kind].Start(ctx, p, a.Target)
 	if err != nil {
@@ -145,15 +128,12 @@ func (s *Service) pokeActions() {
 	}
 }
 
-// FollowActions keeps the state of running buttons current until ctx ends.
-// It looks every second while something runs or could not be read, and
-// sleeps otherwise.
 func (s *Service) FollowActions(ctx context.Context) {
 	failing := false
 	for {
 		open, err := s.CheckActions(ctx)
 		if err != nil && !failing && ctx.Err() == nil {
-			s.log.Error("pages: follow the buttons", "err", err) // once, not each second
+			s.log.Error("pages: follow the buttons", "err", err)
 		}
 		failing = err != nil
 		if open == 0 && err == nil {
@@ -171,9 +151,6 @@ func (s *Service) FollowActions(ctx context.Context) {
 	}
 }
 
-// CheckActions looks once at every running button and returns how many
-// still run. A button whose state could not be read or stored counts as
-// running.
 func (s *Service) CheckActions(ctx context.Context) (open int, err error) {
 	runs, err := s.Store.RunningActionRuns(ctx)
 	if err != nil {
@@ -197,11 +174,9 @@ func (s *Service) CheckActions(ctx context.Context) (open int, err error) {
 	return open, errors.Join(errs...)
 }
 
-// checkAction reports whether a run has ended, and then fills in how.
 func (s *Service) checkAction(ctx context.Context, r *domain.PageActionRun) (ended bool, err error) {
 	if r.Ref == "" {
-		// Start has not returned yet, or the server stopped in it.
-		if time.Since(r.StartedAt) < time.Minute {
+		if time.Since(r.StartedAt) < startLostAfter {
 			return false, nil
 		}
 		endRun(r, domain.ActionFailed, "The server stopped before it started.")

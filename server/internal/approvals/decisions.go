@@ -5,20 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"acorn/internal/domain"
 )
 
-// The list of what was decided without the user, and the rules made from it.
-
-// recordedPreview is how much of a command or text the list keeps.
 const recordedPreview = 4000
 
-// AutoDecisionTime is how long the list keeps a decision.
 const AutoDecisionTime = 60 * 24 * time.Hour
 
-// lists reports whether a decision is worth a line: everything but reading.
 func lists(req Request) bool {
 	if req.readOnly() {
 		return false
@@ -57,7 +53,13 @@ func (s *Service) record(ctx context.Context, req Request, action domain.RuleAct
 	}
 }
 
-// AutoDecision returns one decision with the rules it can become.
+func keptWhole(d domain.AutoDecision) bool {
+	if d.Kind == KindSecret && len(d.Input) == 0 {
+		return false
+	}
+	return !strings.HasSuffix(domain.Deref(d.Preview), "…") || len([]rune(*d.Preview)) <= recordedPreview
+}
+
 func (s *Service) AutoDecision(ctx context.Context, id string) (domain.AutoDecision, error) {
 	d, err := s.store.AutoDecision(ctx, id)
 	if err != nil {
@@ -74,16 +76,12 @@ func (s *Service) AutoDecision(ctx context.Context, id string) (domain.AutoDecis
 	return d, nil
 }
 
-// ErrNoRule: this decision cannot become the rule that was asked for.
 var ErrNoRule = errors.New("no rule can be made from this")
 
 func autoRequest(d domain.AutoDecision) domain.ApprovalRequest {
 	return domain.ApprovalRequest{BotID: d.BotID, Kind: d.Kind, Server: d.Server, Tool: d.Tool, Class: d.Class, Title: d.Title, Input: d.Input, Preview: d.Preview}
 }
 
-// decisionChoices lists the rules a decision can become, or says why there are
-// none. For "ask" and "block" the narrow ones cover as much as the wide ones:
-// any match counts there.
 func decisionChoices(d domain.AutoDecision) ([]choice, string) {
 	r := autoRequest(d)
 	if d.Class.Asks == domain.Person {
@@ -103,8 +101,6 @@ func decisionChoices(d domain.AutoDecision) ([]choice, string) {
 	return out, ""
 }
 
-// RuleFromDecision makes a rule out of a decision: allow it, always ask, or
-// block it from now on.
 func (s *Service) RuleFromDecision(ctx context.Context, id string, action domain.RuleAction, scope domain.RuleScope) (domain.ApprovalRule, error) {
 	d, err := s.store.AutoDecision(ctx, id)
 	if err != nil {
@@ -131,7 +127,6 @@ func (s *Service) RuleFromDecision(ctx context.Context, id string, action domain
 			bot = nil
 		}
 		rule := c.rule(bot, action, ends)
-		// The rule has to change what happens next time.
 		if !wins(rules, rule, requestOf(autoRequest(d))) {
 			return rule, ErrNoRule
 		}
@@ -143,7 +138,6 @@ func (s *Service) RuleFromDecision(ctx context.Context, id string, action domain
 	return domain.ApprovalRule{}, ErrNoRule
 }
 
-// RunSafety removes old decisions and marks once a day until ctx ends.
 func (s *Service) RunSafety(ctx context.Context) {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()

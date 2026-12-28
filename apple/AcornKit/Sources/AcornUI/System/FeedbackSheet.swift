@@ -4,15 +4,11 @@ import UniformTypeIdentifiers
 import PhotosUI
 #endif
 
-/// What is being written. The app model keeps it, so that a closed sheet or a
-/// failed send loses nothing.
 struct FeedbackDraft: Equatable {
     var kind = FeedbackReport.Kind.problem
     var text = ""
     var contact = ""
-    /// A JPEG that is ready to send.
     var picture: Data?
-    /// What the user has read and added.
     var diagnostics: String?
 
     var canSend: Bool {
@@ -44,7 +40,6 @@ extension FeedbackReport.Kind {
     }
 }
 
-/// "Send Feedback": a few words to the makers of Acorn, without an account.
 struct FeedbackSheet: View {
     var sender = FeedbackSender.current
     @Environment(AppModel.self) private var app
@@ -98,10 +93,8 @@ struct FeedbackSheet: View {
         @Bindable var root = root
         let draft = root.feedbackDraft
         VStack(alignment: .leading, spacing: 16) {
-            // On top: below, it could be out of sight.
             if let error { ErrorMessageView(error).transition(.reveal) }
             SegmentedChoice(String(localized: "Kind of feedback"), selection: $root.feedbackDraft.kind, options: FeedbackReport.Kind.allCases) { $0.title }
-            // Return makes a new line here; it does not send.
             TextEditor(text: $root.feedbackDraft.text)
                 .font(.acornBody).scrollContentBackground(.hidden)
                 .focused($writing)
@@ -188,7 +181,6 @@ struct FeedbackSheet: View {
         }
     }
 
-    /// Only a problem needs them, and only a server has them.
     @ViewBuilder private func diagnostics(_ draft: FeedbackDraft) -> some View {
         if draft.diagnostics != nil {
             HStack(spacing: 10) {
@@ -211,7 +203,7 @@ struct FeedbackSheet: View {
     }
 
     private func add(_ data: Data?) {
-        guard let jpeg = data.flatMap(Self.small) else {
+        guard let jpeg = data.flatMap(Self.redrawnWithoutMetadata) else {
             error = AcornError(code: "picture", message: String(localized: "Couldn’t read that image."), hint: String(localized: "Choose another one."))
             return
         }
@@ -219,9 +211,7 @@ struct FeedbackSheet: View {
         root.feedbackDraft.picture = jpeg
     }
 
-    /// A new JPEG that fits. Drawing it again leaves out what cameras write
-    /// into a file, such as the place.
-    static func small(_ data: Data) -> Data? {
+    static func redrawnWithoutMetadata(_ data: Data) -> Data? {
         for side in [2000, 1400, 900] {
             if let image = ImageMarkup.decode(data, maxSide: side), let jpeg = ImageMarkup.encode(image, jpeg: true), jpeg.count <= FeedbackReport.maxPicture { return jpeg }
         }
@@ -249,8 +239,6 @@ struct FeedbackSheet: View {
 }
 
 #if os(macOS)
-/// A picture of Acorn's own window. An app may see its own windows without the
-/// permission for screenshots.
 enum WindowPicture {
     static func take() -> Data? {
         let shown = NSApp.windows.filter { $0.isVisible && $0.level == .normal }
@@ -261,14 +249,12 @@ enum WindowPicture {
         guard let window = front?.sheetParent ?? front, window.windowNumber > 0,
               let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        // Only this window (1 << 3), without its shadow (1).
         guard let image = unsafeBitCast(symbol, to: Create.self)(.null, 1 << 3, UInt32(window.windowNumber), 1)?.takeRetainedValue(), image.width > 1 else { return nil }
         return ImageMarkup.encode(image, jpeg: false)
     }
 }
 #endif
 
-/// "Send Feedback" and the switch for the numbers, on the About page.
 struct HelpAcornGroup: View {
     var numbers = UsageNumbers.shared
     @State private var writes = false
@@ -299,7 +285,6 @@ struct HelpAcornGroup: View {
     }
 }
 
-/// The question about the numbers, at the end of the first setup.
 struct NumbersQuestion: View {
     var numbers = UsageNumbers.shared
 

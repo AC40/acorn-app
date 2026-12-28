@@ -1,9 +1,6 @@
 import AcornKit
 import SwiftUI
 
-// MARK: - Math
-
-/// The formulas of a text, drawn. Until they are, plain characters stand for them.
 struct WithFormulas<Content: View>: View {
     var formulas: [MathText.Formula]
     var size: CGFloat
@@ -38,13 +35,11 @@ struct WithFormulas<Content: View>: View {
     }
 }
 
-/// The formula a character of an attributed text stands for.
 enum FormulaAttribute: AttributedStringKey {
     typealias Value = MathText.Formula
     static let name = "acorn.formula"
 }
 
-/// A formula on lines of its own.
 struct MathBlockView: View {
     var tex: String
     var size: MarkdownText
@@ -61,7 +56,6 @@ struct MathBlockView: View {
             case .success(let d) where paper:
                 d.picture.resizable().scaledToFit().frame(maxWidth: d.size.width, maxHeight: d.size.height)
             case .success(let d):
-                // A wide formula scrolls; it is never made too small to read.
                 ScrollView(.horizontal, showsIndicators: false) {
                     d.picture.accessibilityHidden(true).padding(.vertical, 2)
                 }
@@ -81,8 +75,6 @@ struct MathBlockView: View {
         .task(id: [AnyHashable(job), AnyHashable(look)]) { result = await Drawings.shared.draw(job, look) }
     }
 }
-
-// MARK: - Mermaid
 
 struct MermaidView: View {
     var source: String
@@ -163,14 +155,9 @@ struct MermaidView: View {
     }
 }
 
-// MARK: - HTML results
-
-/// ```html show: a small result a bot made, in the pages' sandbox.
 enum HTMLResult {
     static let maxHeight: CGFloat = 520
 
-    /// The chat's colours, for a result that sets none of its own, and as
-    /// variables for one that does.
     static func document(_ html: String, _ look: Drawings.Look) -> String {
         func hex(_ c: Color) -> String { c.hex(dark: look.dark, over: AcornColor.surface) }
         let own = html.range(of: #"(?i)(background(-color)?|[^-]color)\s*:"#, options: .regularExpression) != nil
@@ -209,7 +196,6 @@ struct HTMLResultView: View {
 
     var body: some View {
         let look = Drawings.Look(scheme)
-        // Steps of 40 points: a window being resized does not draw anew at each width.
         let w = (width / 40).rounded(.down) * 40
         let job = Drawings.Job.html(html, width: max(w, 200))
         let shown = Drawings.shared.cached(job, look) ?? result
@@ -269,7 +255,6 @@ struct HTMLResultView: View {
     private func follow(_ d: PageSandbox.Decision) { if case .openOutside(let url) = d { link = url } }
 }
 
-/// HTML with room, live. Also the preview of an ordinary HTML code block.
 struct HTMLSheet: View {
     var html: String
     @Environment(\.openURL) private var openURL
@@ -288,7 +273,6 @@ struct HTMLSheet: View {
 }
 
 extension View {
-    /// A link in HTML a bot wrote opens only after a look at its address.
     func linkQuestion(_ link: Binding<URL?>, _ open: OpenURLAction) -> some View {
         alert(String(localized: "Open this link in your browser?"), isPresented: Binding(get: { link.wrappedValue != nil }, set: { if !$0 { link.wrappedValue = nil } }), presenting: link.wrappedValue) { url in
             Button("Open") { open(url) }

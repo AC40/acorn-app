@@ -45,7 +45,6 @@ func zipped(t *testing.T, items ...item) []byte {
 	return b.Bytes()
 }
 
-// repository makes what GitHub sends for a branch.
 func repository(t *testing.T, commit string, items ...item) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -69,7 +68,6 @@ func repository(t *testing.T, commit string, items ...item) []byte {
 	return b.Bytes()
 }
 
-// web answers addresses with bodies; what is not there is a 404.
 type web map[string][]byte
 
 func (w web) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -127,7 +125,7 @@ func TestZipWithAWholeFolder(t *testing.T) {
 	if _, err := l.InstallImport(t.Context(), in.ID, []string{"pdf"}, nil); !errors.Is(err, ErrNoImport) {
 		t.Fatalf("an import works once: %v", err)
 	}
-	if des, _ := os.ReadDir(l.Dir()); len(des) != 2 { // the skill and the index
+	if des, _ := os.ReadDir(l.Dir()); len(des) != 2 {
 		t.Fatalf("left over: %v", des)
 	}
 	if s, _ := l.Get(ctx, "pdf"); s.Origin != nil {
@@ -162,7 +160,6 @@ func TestZipThatIsNotToBeTrusted(t *testing.T) {
 	if _, err := FromZip(t.Context(), []byte("not a zip")); !errors.Is(err, ErrInvalid) {
 		t.Error(err)
 	}
-	// Names that show as something else are left out.
 	f, err := FromZip(t.Context(), zipped(t, ok, item{"a/run\u202etxt.sh", "x", 0}, item{"a/b\\c", "x", 0}))
 	if err != nil || !slices.Equal(paths(f.Skills[0].Files), []string{"SKILL.md"}) {
 		t.Fatalf("%+v %v", f, err)
@@ -204,11 +201,10 @@ func TestRepository(t *testing.T) {
 	if len(in.Skills) != 2 || in.Skills[0].Name != "docx" || in.Skills[1].Folder != "skills/pdf" || in.Origin.Commit != "c1" {
 		t.Fatalf("%+v", in)
 	}
-	if len(in.Problems) != 2 { // the bad one, and a second, different "pdf"
+	if len(in.Problems) != 2 {
 		t.Fatalf("%+v", in.Problems)
 	}
 
-	// A branch with a slash in its name, and one folder of it.
 	f, err = l.FromAddress(ctx, "https://github.com/acme/tools/tree/fix/one/skills/pdf")
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +224,6 @@ func TestRepository(t *testing.T) {
 		t.Fatalf("%+v", s.Origin)
 	}
 
-	// Nothing new; then a new version, on top of a change of the user.
 	if in, err = l.CheckUpdate(ctx, "pdf"); err != nil || !in.Skills[0].Same || in.Skills[0].Edited {
 		t.Fatalf("%+v %v", in, err)
 	}

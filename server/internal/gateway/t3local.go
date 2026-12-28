@@ -1,24 +1,5 @@
 package gateway
 
-// T3 Code on the same machine as the Acorn server.
-//
-// T3 Code serves an MCP server at <origin>/mcp (origin from
-// <T3 home>/userdata/server-runtime.json, usually http://127.0.0.1:3773).
-// It accepts only keys from its own OAuth sign-in. That sign-in is approved
-// either in a browser that is signed in to T3 Code, or with a one-time
-// pairing code (the way T3 Code links its own environments). The Acorn
-// server runs on the same machine as the same user, so it makes such a code
-// with the t3 command line and signs in by itself:
-//
-//  1. register Acorn as a client (dynamic client registration),
-//  2. `t3 auth pairing create` makes a one-time code (valid two minutes),
-//  3. POST /oauth/mcp/decision approves the authorization with that code,
-//  4. the code from the answer is exchanged for a key (PKCE).
-//
-// Keys last 30 days and cannot be refreshed, so the gateway signs in again
-// a day before a key ends, after T3 Code refused the key (revoked in T3 Code
-// settings) or when the access level changed, and revokes the key it replaces. T3 Connect is not used.
-
 import (
 	"bytes"
 	"cmp"
@@ -45,20 +26,12 @@ import (
 )
 
 const (
-	// t3LocalMarker marks OAuthState made by the local T3 Code sign-in.
-	t3LocalMarker = "t3-local"
-	// t3Redirect is the return address Acorn registers. The answer is
-	// read from the decision response; nothing listens there.
-	t3Redirect = "http://127.0.0.1/acorn/t3-signin"
-	// t3RenewBefore is how long before a key ends a new one is made.
-	t3RenewBefore = 24 * time.Hour
-	// t3DefaultAccess is the access level when Options.T3Access is empty:
-	// threads that bots start in T3 Code ask for approval there before
-	// they edit files or run commands (T3 Code's own default for links).
+	t3LocalMarker   = "t3-local"
+	t3Redirect      = "http://127.0.0.1/acorn/t3-signin"
+	t3RenewBefore   = 24 * time.Hour
 	t3DefaultAccess = "approval-required"
 )
 
-// t3Accesses are the access levels T3 Code knows, from least to most.
 var t3Accesses = []string{"read-only", "approval-required", "auto-accept-edits", "auto", "full-access"}
 
 type t3Runtime struct {
@@ -67,7 +40,6 @@ type t3Runtime struct {
 	ServerVersion string `json:"serverVersion"`
 }
 
-// t3Home is T3 Code's data folder ("" when switched off).
 func (s *Service) t3Home() string {
 	h := s.opts.T3Home
 	switch h {
@@ -112,9 +84,6 @@ func (s *Service) t3Runtime() (*t3Runtime, error) {
 	return &rt, nil
 }
 
-// IsLocalT3 reports whether c is the MCP server of T3 Code on this machine
-// (a loopback URL on T3 Code's port with the path /mcp) and has no
-// Authorization header of its own.
 func (s *Service) IsLocalT3(c domain.Connection) bool {
 	if hasAuthorization(c) {
 		return false
@@ -134,11 +103,6 @@ func (s *Service) IsLocalT3(c domain.Connection) bool {
 	return u.Port() == strconv.Itoa(rt.Port)
 }
 
-// t3Template is the catalog entry for T3 Code on this machine, or nil when
-// T3 Code is not installed here.
-//
-// Checked on 2026-12-18 with T3 Code 0.1.16: pairing-code approval at
-// /oauth/mcp/decision, keys last 30 days without refresh.
 func (s *Service) t3Template() *domain.ConnectionTemplate {
 	rt, err := s.t3Runtime()
 	if err != nil {
@@ -159,16 +123,12 @@ func (s *Service) t3Access() string {
 	return t3DefaultAccess
 }
 
-// markT3Stale notes that T3 Code refused the key of a connection, so the
-// next connect signs in again.
 func (s *Service) markT3Stale(connID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.t3Stale[connID] = true
 }
 
-// ensureT3Key makes sure a local T3 Code connection has a usable key. Only
-// one start of a connection runs at a time, so its sign-ins do too.
 func (s *Service) ensureT3Key(ctx context.Context, c domain.Connection) error {
 	prev, err := s.hooks.Tokens.LoadOAuth(ctx, c.ID)
 	if err != nil {
@@ -178,7 +138,6 @@ func (s *Service) ensureT3Key(ctx context.Context, c domain.Connection) error {
 	stale := s.t3Stale[c.ID]
 	last := s.t3Signed[c.ID]
 	s.mu.Unlock()
-	// A key keeps the access level it was made with: a changed level needs a new key.
 	usable := prev != nil && prev.Local == t3LocalMarker && prev.madeFor(domain.Deref(c.URL)) && prev.Access == s.t3Access() &&
 		prev.Token != nil && prev.Token.AccessToken != "" &&
 		(prev.Token.Expiry.IsZero() || time.Until(prev.Token.Expiry) > t3RenewBefore)
@@ -202,7 +161,6 @@ func t3NotReached(err error) error {
 		Hint: "Check that T3 Code is running (t3 status), then press Test again."}
 }
 
-// signInLocalT3 runs T3 Code's sign-in with a pairing code and stores the key.
 func (s *Service) signInLocalT3(ctx context.Context, c domain.Connection, prev *OAuthState) error {
 	d, err := s.Discover(ctx, c)
 	if err != nil {
@@ -234,15 +192,12 @@ func (s *Service) signInLocalT3(ctx context.Context, c domain.Connection, prev *
 	s.mu.Unlock()
 	s.log.Info("signed in to T3 Code", "connection", c.ID, "access", st.Access)
 
-	// The old key would stay valid in T3 Code until it ends: revoke it. A key
-	// of another server is not T3 Code's business.
 	if prev != nil && prev.Local == t3LocalMarker && prev.Token != nil && prev.Token.AccessToken != st.Token.AccessToken {
 		s.revokeT3Key(ctx, d.AuthServer.RevocationEndpoint, prev.Token.AccessToken)
 	}
 	return nil
 }
 
-// t3Decision approves an authorization request with a pairing code.
 type t3Decision struct {
 	Authorization struct {
 		ResponseType        string `json:"response_type"`
@@ -260,7 +215,6 @@ type t3Decision struct {
 	} `json:"decision"`
 }
 
-// t3Decide has T3 Code approve Acorn and returns the authorization code.
 func (s *Service) t3Decide(ctx context.Context, st *OAuthState, verifier string) (string, error) {
 	base, ok := strings.CutSuffix(st.AuthURL, "/authorize")
 	if !ok {
@@ -329,8 +283,6 @@ func (s *Service) revokeT3Key(ctx context.Context, endpoint, key string) {
 	}
 }
 
-// ReleaseLocalT3 revokes the key of a local T3 Code connection that is being
-// deleted, so it disappears from T3 Code's authorized clients at once.
 func (s *Service) ReleaseLocalT3(ctx context.Context, c domain.Connection) {
 	s.Invalidate(c.ID)
 	if !s.IsLocalT3(c) {
@@ -348,7 +300,6 @@ func (s *Service) ReleaseLocalT3(ctx context.Context, c domain.Connection) {
 	s.hooks.Tokens.DeleteOAuth(ctx, c.ID)
 }
 
-// t3Command finds the t3 program of the running T3 Code version.
 func (s *Service) t3Command() (string, error) {
 	if s.opts.T3Command != "" {
 		return s.opts.T3Command, nil
@@ -362,8 +313,6 @@ func (s *Service) t3Command() (string, error) {
 	return exec.LookPath("t3")
 }
 
-// t3Scopes are the scopes a pairing code needs to approve an access level.
-// T3 Code refuses a code with fewer (its mcpClientScopes, 0.1.17).
 func t3Scopes(access string) []string {
 	scopes := []string{"orchestration:read", "orchestration:operate"}
 	if access == "full-access" {
@@ -372,7 +321,6 @@ func t3Scopes(access string) []string {
 	return scopes
 }
 
-// t3PairingCode makes a one-time T3 Code pairing code for MCP access.
 func (s *Service) t3PairingCode(ctx context.Context) (string, error) {
 	bin, err := s.t3Command()
 	if err != nil {

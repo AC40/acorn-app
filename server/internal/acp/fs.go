@@ -10,27 +10,18 @@ import (
 	"strings"
 )
 
-// FSPolicy limits agent file access to a set of root folders (the bot's work
-// dir and its shared folder). Symlinks are resolved before the check.
 type FSPolicy struct {
-	Roots []string
-	// ReadRoots may be read but not written (the skill library).
+	Roots     []string
 	ReadRoots []string
 }
 
-// NewFSPolicy builds a policy for the folders the agent may read and write. A
-// link in one of them adds nothing: the bot can point it anywhere, and these
-// checks run outside its sandbox.
 func NewFSPolicy(dirs ...string) FSPolicy { return FSPolicy{Roots: realDirs(dirs)} }
 
-// WithReadOnly returns the policy with more folders the agent may read but
-// not write.
 func (f FSPolicy) WithReadOnly(dirs ...string) FSPolicy {
 	f.ReadRoots = append(f.ReadRoots, realDirs(dirs)...)
 	return f
 }
 
-// realDirs returns the folders with their links resolved, without empty ones.
 func realDirs(dirs []string) []string {
 	var out []string
 	for _, d := range dirs {
@@ -45,7 +36,6 @@ func realDirs(dirs []string) []string {
 	return out
 }
 
-// inside reports whether path is one of the roots or below one.
 func inside(path string, roots []string) bool {
 	for _, root := range roots {
 		if path == root || strings.HasPrefix(path, root+string(filepath.Separator)) {
@@ -55,18 +45,14 @@ func inside(path string, roots []string) bool {
 	return false
 }
 
-// Readable returns the real path of p when the agent may read there.
 func (f FSPolicy) Readable(p string) (string, error) { return f.resolve(p, false) }
 
-// resolve returns the real path of p (following symlinks of the longest
-// existing prefix) and checks that it is inside a root.
 func (f FSPolicy) resolve(p string, write bool) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", &RPCError{Code: CodeInvalidParams, Message: "path must be absolute: " + p}
 	}
 	p = filepath.Clean(p)
 	real := p
-	// Walk up until a part exists, resolve it, re-append the rest.
 	rest := ""
 	cur := p
 	for {
@@ -75,7 +61,6 @@ func (f FSPolicy) resolve(p string, write bool) (string, error) {
 			break
 		}
 		if _, err := os.Lstat(cur); err == nil {
-			// A link to nothing: writing to it creates a file where it points.
 			return "", &RPCError{Code: CodeInvalidParams, Message: fmt.Sprintf("access denied: %s is a broken link", cur)}
 		}
 		parent := filepath.Dir(cur)
@@ -97,11 +82,8 @@ func (f FSPolicy) resolve(p string, write bool) (string, error) {
 	return "", &RPCError{Code: CodeInvalidParams, Message: fmt.Sprintf("access denied: %s is outside the bot's folders (%s)", p, strings.Join(f.Roots, ", "))}
 }
 
-// maxReadBytes caps what one fs/read_text_file returns.
 const maxReadBytes = 10 << 20
 
-// ReadTextFile implements fs/read_text_file. line is 1-based; a limit below 1
-// means no limit.
 func (f FSPolicy) ReadTextFile(path string, line, limit *int) (string, error) {
 	if limit != nil && *limit < 1 {
 		limit = nil
@@ -138,8 +120,6 @@ func (f FSPolicy) ReadTextFile(path string, line, limit *int) (string, error) {
 	return readLines(bufio.NewReaderSize(file, 64<<10), skip, limit)
 }
 
-// readLines skips lines and returns the next ones, all of them when limit is
-// nil. It never holds more than maxReadBytes.
 func readLines(r *bufio.Reader, skip int, limit *int) (string, error) {
 	var out strings.Builder
 	for n := 0; limit == nil || n-skip < *limit; {
@@ -153,7 +133,7 @@ func readLines(r *bufio.Reader, skip int, limit *int) (string, error) {
 		switch {
 		case err == nil:
 			n++
-		case errors.Is(err, bufio.ErrBufferFull): // the line goes on
+		case errors.Is(err, bufio.ErrBufferFull):
 		case errors.Is(err, io.EOF):
 			return out.String(), nil
 		default:
@@ -163,7 +143,6 @@ func readLines(r *bufio.Reader, skip int, limit *int) (string, error) {
 	return out.String(), nil
 }
 
-// WriteTextFile implements fs/write_text_file (creates parent folders).
 func (f FSPolicy) WriteTextFile(path, content string) error {
 	real, err := f.resolve(path, true)
 	if err != nil {

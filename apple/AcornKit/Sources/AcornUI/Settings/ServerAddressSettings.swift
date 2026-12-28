@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings › Server › Addresses: the ways to the same server, from
-/// home and from elsewhere.
 struct ServerAddressSettings: View {
     @Environment(AcornStore.self) private var store
     @State private var adds = false
@@ -36,7 +34,6 @@ struct ServerAddressSettings: View {
 
 private struct AddressRow: View {
     var url: URL
-    /// The last one stays: without it the server is lost.
     var isOnly: Bool
     @Environment(AcornStore.self) private var store
     @State private var asks = false
@@ -56,7 +53,6 @@ private struct AddressRow: View {
         }
     }
 
-    /// "In use" stands here and not beside the address: a phone has no room for both.
     private var place: String {
         let place = ServerAddressSettings.place(url)
         return url == store.addressInUse && store.streamState == .connected ? place + " · " + String(localized: "In use") : place

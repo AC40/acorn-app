@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Numbered steps, one line each.
 struct NumberedSteps: View {
     var steps: [String]
     init(_ steps: [String]) { self.steps = steps }

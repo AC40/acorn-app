@@ -4,12 +4,10 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// The rows of a thread that are built, and the space of the others.
 @MainActor
 struct RowRoomTests {
     private func rows(_ range: Range<Int>) -> [ThreadRow] { range.map { .day(Date(timeIntervalSince1970: Double($0) * 86_400)) } }
 
-    /// Builds what `fit` asks for until it is content, as the thread does.
     @discardableResult
     private func settle(_ room: RowRoom, top: CGFloat, screen: CGFloat = 800, height: (Int) -> CGFloat = { _ in 86 }) -> Int {
         var rounds = 0
@@ -33,7 +31,6 @@ struct RowRoomTests {
         #expect(room.range().isEmpty && room.fit(top: 0, bottom: 800) == nil)
     }
 
-    /// Long messages fill the screen: the others are not built for the first frame.
     @Test func opensWithWhatFillsTheScreen() {
         let author = Author(type: .bot, id: "b", name: "B")
         let long = (0..<60).map { i in
@@ -46,8 +43,6 @@ struct RowRoomTests {
         #expect(RowRoom.firstBuilt(long + rows(0..<30), screen: 800) == 81)
     }
 
-    /// The fault this replaces: a short row beside a very tall one changed the
-    /// guess for all others, and the same rows were built and dropped without end.
     @Test func veryTallRowsComeToRest() {
         let tall: (Int) -> CGFloat = { $0 == 93 ? 9400 : $0 % 7 == 0 ? 1000 : 22 }
         for top in stride(from: CGFloat(0), through: 12_000, by: 137) {
@@ -62,13 +57,10 @@ struct RowRoomTests {
     @Test func oneRowAtATimeWhileEnoughIsReady() {
         let room = RowRoom()
         room.use(rows(0..<200), thread: "t")
-        // 100 points each with the gap; rows 91 to 199 are built.
         room.span = room.span(91..<200)
         for i in 0..<200 { room.note(room.ids[i], 86) }
         #expect(room.fit(top: 9_700, bottom: 10_500)?.lowerBound == 90)
-        // Hardly anything is left: what is needed now, the others follow.
         #expect(room.fit(top: 9_300, bottom: 10_100)?.lowerBound == 89)
-        // Far rows below are let go.
         #expect((room.fit(top: 9_700, bottom: 10_500)?.upperBound ?? 200) < 200)
     }
 
@@ -82,8 +74,6 @@ struct RowRoomTests {
         #expect(room.space(0..<88) == CGFloat(8786))
     }
 
-    /// Rows above the screen get their real height, and an older page comes
-    /// in: the scroll view moves by exactly that much.
     @Test func whatIsOnScreenStaysInPlace() {
         let room = RowRoom()
         var moved: CGFloat = 0
@@ -91,25 +81,23 @@ struct RowRoomTests {
         room.use(rows(100..<200), thread: "t")
         for i in 50..<100 { room.note(room.ids[i], 86) }
         _ = room.space(0..<50)
-        room.look(top: 6_020) // row 60
+        room.look(top: 6_020)
         #expect(moved == 0)
         room.note(room.ids[49], 186)
         #expect(moved == 100)
-        room.note(room.ids[70], 500) // below: nothing to correct
+        room.note(room.ids[70], 500)
         #expect(moved == 100)
         room.header = 40
         #expect(moved == 140)
         room.use(rows(90..<200), thread: "t")
         room.hold()
         #expect(moved > 140 + 10 * 24)
-        // At the end of the thread the scroll view holds its place itself.
         let before = moved
         room.shift = nil
         room.note(room.ids[0], 999)
         #expect(moved == before)
     }
 
-    /// A row nobody has seen keeps its number until it is built.
     @Test func estimatesDoNotSwing() {
         let room = RowRoom()
         room.use(rows(0..<100), thread: "t")
@@ -119,7 +107,6 @@ struct RowRoomTests {
         #expect(room.space(0..<90) == space)
     }
 
-    /// An older page while the reader is at the end: nothing far away is built.
     @Test func anOlderPageBuildsNothingAtTheEnd() {
         let room = RowRoom()
         room.use(rows(100..<150), thread: "t")
@@ -132,7 +119,6 @@ struct RowRoomTests {
         #expect(room.range().map { room.ids[$0] } == built)
     }
 
-    /// The oldest row is a group of tool calls, and the older page has more of them.
     @Test func aRowThatJoinsAnotherIsReplaced() {
         let room = RowRoom()
         var moved: CGFloat = 0
@@ -145,7 +131,6 @@ struct RowRoomTests {
         #expect(room.range() == 30..<39)
         room.hold()
         #expect(moved > 0)
-        // And once more, before anything was built.
         room.use(rows(0..<50) + rows(52..<70), thread: "t")
         #expect(room.range() == 50..<58)
     }
@@ -155,7 +140,7 @@ struct RowRoomTests {
         room.use(rows(50..<100), thread: "t")
         room.span = room.span(30..<50)
         room.use(rows(20..<101), thread: "t")
-        #expect(room.range() == 60..<81) // up to the end, with the new row
+        #expect(room.range() == 60..<81)
         room.span = room.span(10..<20)
         room.use(rows(0..<101), thread: "t")
         #expect(room.range() == 30..<40)
@@ -163,7 +148,6 @@ struct RowRoomTests {
         #expect(room.range() == 92..<101)
     }
 
-    /// A scroll view as high as the rows are, for places to go to.
     private final class View {
         var offset: CGFloat = 0, end: CGFloat = 100_000
     }
@@ -178,8 +162,6 @@ struct RowRoomTests {
         return room
     }
 
-    /// A jump with guessed heights: the row stays in its place while all of
-    /// them, above and in it, become known.
     @Test func aJumpEndsAtItsRow() {
         let view = View(), room = room(100, view)
         room.span = room.span(86..<100)
@@ -192,18 +174,14 @@ struct RowRoomTests {
         #expect(room.isReady)
         let y = room.space(0..<40) + 2 * RowRoom.spacing
         #expect(abs(view.offset - (y - 80)) < 1)
-        // A diagram above it is drawn later.
         room.note(room.ids[30], 1_000)
         #expect(abs(view.offset - (room.space(0..<40) + 2 * RowRoom.spacing - 80)) < 1)
-        // ⌘+ now: the row at the top is kept, not the one jumped to.
         #expect(room.spot?.row != room.ids[40] && room.spot != nil)
-        // The late end of a movement of our own does not count.
         let there = view.offset
         view.offset = 100
         room.screen.top = 100
         room.reported()
         #expect(room.isAiming && view.offset == there)
-        // The reader scrolls: from then on that is the place that is held.
         view.offset += 300
         room.screen.top = view.offset
         room.reported(at: .now + 2)
@@ -225,10 +203,9 @@ struct RowRoomTests {
         #expect(!room.isAtEnd)
     }
 
-    /// The point of a match in a tall message, not its start or its middle.
     @Test func whereARowStands() {
         let middle = RowRoom.Spot.middle(under: 50)
-        #expect(middle.top(y: 1_000, height: 150, screen: 800) == 650) // 300 above and below, and the bar
+        #expect(middle.top(y: 1_000, height: 150, screen: 800) == 650)
         #expect(middle.top(y: 1_000, height: 4_000, screen: 800) == 938)
         let hit = RowRoom.Spot.middle(under: 50, point: { 3_000 })
         #expect(abs(hit.top(y: 1_000, height: 4_000, screen: 800) - 3_687.5) < 0.01)
@@ -237,7 +214,6 @@ struct RowRoomTests {
         #expect(RowRoom.Spot.part(0.5).top(y: 1_000, height: 4_000, screen: 800) == 3_000)
     }
 
-    /// Rows that are lower than guessed: more are built without a scroll.
     @Test func lowRowsDoNotLeaveTheScreenEmpty() async throws {
         let view = View(), room = room(200, view)
         for i in 191..<200 { room.note(room.ids[i], 900) }
@@ -253,7 +229,6 @@ struct RowRoomTests {
         }
     }
 
-    /// "Show less": the message is in view again.
     @Test func aFoldedMessageStaysInView() {
         let view = View(), room = room(30, view)
         room.span = room.span(0..<30)
@@ -267,14 +242,12 @@ struct RowRoomTests {
         #expect(abs(view.offset - (1_000 + RowRoom.spacing - 48)) < 1)
     }
 
-    /// The details panel opens: every line breaks anew at each step, and at
-    /// the end SwiftUI puts the old offset back.
     @Test func aNewWidthKeepsTheTopRow() throws {
         let view = View(), room = room(30, view)
         room.span = room.span(0..<30)
         room.width = 900
         for i in 0..<30 { room.note(room.ids[i], i == 10 ? 2_000 : 86) }
-        view.offset = 2_000 // in the middle of the tall message
+        view.offset = 2_000
         room.screen.top = 2_000
         room.build()
         let before = try #require(room.spot)

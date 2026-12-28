@@ -21,9 +21,6 @@ import (
 	"acorn/internal/store"
 )
 
-// A server that stops ends the turns while their tools still answer, so none
-// goes on without them to a wrong end. The next start finds the turn as
-// interrupted. Live connections do not hold the stop up.
 func TestAStopCutsTurnsBeforeTheirToolsGo(t *testing.T) {
 	t.Parallel()
 	for name, restart := range map[string]bool{"stop": false, "restart for a backup": true} {
@@ -56,7 +53,6 @@ func TestAStopCutsTurnsBeforeTheirToolsGo(t *testing.T) {
 				}
 			}()
 			bot := must(a.Bots.Create(t.Context(), domain.BotInput{Name: domain.Ptr("Ann"), Brain: &domain.Brain{Kind: "acp", AgentID: "fake"}}))(t)
-			// An agent on another machine: no turn ends it.
 			far := must(openTools(addr, bot.ID, must(a.Tokens.Token(t.Context(), bot.ID))(t)))(t)
 			defer far.Close()
 			must(a.Engine.SendUserMessage(t.Context(), bot.ID, engine.MessageInput{Text: "do the work"}))(t)
@@ -94,14 +90,12 @@ func TestAStopCutsTurnsBeforeTheirToolsGo(t *testing.T) {
 
 			a = stopApp(t, data, fakeruntime.Echo)
 			defer func() { a.Engine.Stop(); a.Close() }()
-			// The next start goes on with the turns that have no end.
 			if left := must(a.Store.RunningTurns(t.Context()))(t); len(left) != 1 {
 				t.Errorf("%d turns wait for the next start, want the one that was cut off", len(left))
 			}
 			if err := a.Start(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			// It goes on by itself: it only read.
 			for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 				var said []string
 				items, _, _ := a.Store.ListItems(t.Context(), bot.ThreadID, 0, 0, 100)
@@ -126,20 +120,13 @@ func stopApp(t *testing.T, data string, script fakeruntime.Script) *App {
 		Factories: []runtime.Factory{&fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script}}}))(t)
 }
 
-// openTools opens a session with the tools of a bot, with the stream on which
-// the server could say something by itself.
 func openTools(addr, botID, tok string) (*mcp.ClientSession, error) {
 	return mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil).Connect(context.Background(),
 		&mcp.StreamableClientTransport{Endpoint: "http://" + addr + "/mcp/bots/" + botID, HTTPClient: &http.Client{Transport: bearer{tok, &http.Transport{}}}, MaxRetries: -1}, nil)
 }
 
-// usesTools plays an agent program: it has a session with Acorn's tools and a
-// stream open, and calls them again and again. Without them it gives up with
-// an answer, as a real one does.
 func usesTools(addr string, working chan<- struct{}) fakeruntime.Script {
 	return func(ctx context.Context, r *fakeruntime.Runtime, _ runtime.PromptRequest) (runtime.TurnResult, error) {
-		// A program does not hear of the stop of the server by itself, and it
-		// stays there after its turn.
 		cs, err := openTools(addr, r.Config().BotID, r.Config().Env["ACORN_BOT_TOKEN"])
 		if err != nil {
 			return runtime.TurnResult{}, err

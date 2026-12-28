@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,11 +13,6 @@ import (
 	"acorn/internal/store"
 )
 
-// What the engine does for approval cards besides asking: it says whether a
-// turn still runs, tells a bot about an answer that came after its call gave
-// up, and gives an ended request back to the bot ("Ask again").
-
-// TurnAlive reports whether a turn runs and was not stopped.
 func (e *Engine) TurnAlive(turnID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -31,13 +27,10 @@ func (e *Engine) TurnAlive(turnID string) bool {
 	return false
 }
 
-// LateDecision tells a bot what the user answered when the call that asked
-// no longer waits. It goes to the session that asked.
 func (e *Engine) LateDecision(r domain.ApprovalRequest, d approvals.Decision) {
 	e.tellSession(r, &input{kind: domain.TurnBySystem, message: message{text: lateText(r, d), attachments: d.Attachments}})
 }
 
-// tellSession gives in to the session that a request came from.
 func (e *Engine) tellSession(r domain.ApprovalRequest, in *input) {
 	ctx := context.Background()
 	p, err := e.placeOf(ctx, r.ThreadID)
@@ -45,7 +38,7 @@ func (e *Engine) tellSession(r domain.ApprovalRequest, in *input) {
 		if !errors.Is(err, store.ErrNotFound) {
 			e.Log.Error("engine: give the bot word of a request", "request", r.ID, "err", err)
 		}
-		return // the place is gone, and nobody waits for the answer there
+		return
 	}
 	switch {
 	case p.task != nil:
@@ -56,25 +49,23 @@ func (e *Engine) tellSession(r domain.ApprovalRequest, in *input) {
 	}
 }
 
-// lateToTask gives a background task an answer that came late. A task that
-// ended meanwhile goes on with it.
 func (e *Engine) lateToTask(ctx context.Context, id string, in *input) {
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	t, err := e.Store.Task(ctx, id)
 	if err != nil || t.Kind == domain.TaskCommand || e.workerThere(ctx, t) != nil {
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		return
 	}
 	if t.State == domain.TaskRunning {
 		in.kind, in.taskFollowUp, in.taskPrompt = domain.TurnByTask, true, t.Prompt
 		e.actorFor(domain.TaskSession(t.WorkerID, t.ID)).enqueue(in)
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		return
 	}
 	if t.Ended() {
 		if err := e.reopenForOwnerLocked(ctx, &t); err != nil {
 			e.Log.Error("engine: start a task again for a late answer", "task", t.ID, "err", err)
-			e.tasks.mu.Unlock()
+			e.tasks.beforeActorMu.Unlock()
 			return
 		}
 	}
@@ -82,28 +73,27 @@ func (e *Engine) lateToTask(ctx context.Context, id string, in *input) {
 		if l.late != nil {
 			in.text = l.late.text + "\n\n" + in.text
 			in.attachments = append(l.late.attachments, in.attachments...)
+			in.others = cmp.Or(in.others, l.late.others)
 		}
 		l.late = in
 	})
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	e.dispatchTasks()
 }
 
-// askTaskAgain gives an ended request back to the background task that made
-// it. A command never ran without the yes, so it starts again and asks anew.
 func (e *Engine) askTaskAgain(ctx context.Context, t domain.Task, m MessageInput) error {
 	if t.Kind == domain.TaskCommand {
 		_, err := e.RetryTask(ctx, t.ID)
 		return err
 	}
-	e.tasks.mu.Lock()
+	e.tasks.beforeActorMu.Lock()
 	cur, err := e.Store.Task(ctx, t.ID)
 	if err != nil {
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		return err
 	}
 	if !cur.Ended() {
-		e.tasks.mu.Unlock()
+		e.tasks.beforeActorMu.Unlock()
 		_, err := e.MessageTask(ctx, "", t.ID, m)
 		return err
 	}
@@ -114,7 +104,7 @@ func (e *Engine) askTaskAgain(ctx context.Context, t domain.Task, m MessageInput
 	if err == nil {
 		err = e.reopenForOwnerLocked(bg, &cur)
 	}
-	e.tasks.mu.Unlock()
+	e.tasks.beforeActorMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -146,7 +136,6 @@ func lateText(r domain.ApprovalRequest, d approvals.Decision) string {
 	return b.String()
 }
 
-// AnswerText is the user's answer to a question in words.
 func AnswerText(opts []domain.ApprovalOption, d approvals.Decision) string {
 	answer := d.Answer
 	if len(d.Answers) == 0 {
@@ -171,8 +160,6 @@ func AnswerText(opts []domain.ApprovalOption, d approvals.Decision) string {
 	return answer
 }
 
-// AttachmentBlocks turns uploads into what a model can read: pictures as
-// pictures, other files as copies in the bot's folder.
 func (e *Engine) AttachmentBlocks(ctx context.Context, bot domain.Bot, atts []domain.AttachmentRef) []runtime.ContentBlock {
 	var out []runtime.ContentBlock
 	for _, att := range atts {
@@ -181,12 +168,7 @@ func (e *Engine) AttachmentBlocks(ctx context.Context, bot domain.Bot, atts []do
 	return out
 }
 
-// AskAgain gives an ended request back to the bot, as a message of the user
-// in the thread where the card is: a chat, a side chat, a group or a
-// background task.
 func (e *Engine) AskAgain(ctx context.Context, id string) (domain.ApprovalRequest, error) {
-	// The mark comes after the message, so that a message that could not be
-	// sent can be sent again; the lock keeps two presses apart.
 	e.askMu.Lock()
 	defer e.askMu.Unlock()
 	r, err := e.Store.ApprovalRequest(ctx, id)
@@ -204,7 +186,7 @@ func (e *Engine) AskAgain(ctx context.Context, id string) (domain.ApprovalReques
 	if err != nil {
 		return r, err
 	}
-	m := MessageInput{Text: askAgainText(r), Prepared: true}
+	m := MessageInput{Text: askAgainText(r), NotTypedByUser: true}
 	switch {
 	case p.task != nil:
 		err = e.askTaskAgain(ctx, *p.task, m)
@@ -219,7 +201,6 @@ func (e *Engine) AskAgain(ctx context.Context, id string) (domain.ApprovalReques
 	if err != nil {
 		return r, err
 	}
-	// The message is out: an app that hangs up now must not leave the button.
 	if r, err = e.Store.MarkAskedAgain(context.WithoutCancel(ctx), id, domain.Now()); err != nil {
 		return r, err
 	}
@@ -237,8 +218,6 @@ func askAgainText(r domain.ApprovalRequest) string {
 	if r.State == domain.ApprovalExpired {
 		ended = "expired before I could answer"
 	}
-	// The user pressed "Ask again" to get the card back. A bot that only
-	// answers "Do you still want this?" gives them nothing to press.
 	const now = " The tool works, only my answer was missing. Do it now, with a new call: don't ask me in words first, the card is where I answer."
 	switch r.Kind {
 	case approvals.KindQuestion:

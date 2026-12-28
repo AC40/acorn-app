@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Above the message field: the passages the message quotes. With two or
-/// more, each has a line for a comment of its own; with one, the message
-/// itself is the comment.
 struct DraftQuotesBar: View {
     var focus: ThreadFocus
     var bot: Bot
@@ -25,7 +22,6 @@ struct DraftQuotesBar: View {
         .onChange(of: draft.commentFocus, initial: true) { _, id in
             guard let id else { return }
             draft.commentFocus = nil
-            // Once its row is there.
             Task { commenting = id }
         }
         .onChange(of: commenting) { _, id in draft.isCommenting = id != nil }
@@ -82,14 +78,12 @@ struct DraftQuotesBar: View {
 }
 
 extension QuoteText {
-    /// Whose words, or which lines of which file.
     static func title(_ q: MessageQuote, bot: Bot) -> String {
         if let f = q.file { return "\(f.name), \(f.lines)" }
         return q.author.map { author($0, bot: bot).capitalizedFirst } ?? String(localized: "Quote")
     }
 }
 
-/// The quotes of a sent message, each with its comment under it.
 struct QuotedPassages: View {
     var quotes: [MessageQuote]
     var bot: Bot
@@ -117,9 +111,6 @@ struct QuotedPassages: View {
     }
 }
 
-/// Where a quote is from. Versions of a file differ at the end of its name
-/// ("… v12.pdf", "… v13.pdf"), and a cut in the middle of the line took just
-/// that part away: here the end always stays.
 struct QuoteSourceLine: View {
     var text: String
     private static let end = 22

@@ -11,48 +11,19 @@ import (
 	"acorn/internal/files"
 )
 
-// Agent programs keep their sign-in in the same folder as the settings, hooks,
-// plugins and instructions they load (~/.claude, ~/.codex, ...). The user's own
-// programs load those outside of any sandbox, so a bot that can write there
-// runs what it likes as the user. That is why no bot can write in the real
-// folders at all: a bot has a folder of its own for each of them, under
-// <botDir>/agent-private, and its home points there.
-//
-// What comes in from the real folder is a list of what is known, not a list of
-// what is dangerous. An entry that a new version of an agent invents stays in
-// the bot's own folder, whatever it does. A list of what to forbid cannot work
-// with bubblewrap either: to cover an entry that does not exist yet, it has to
-// make that entry in the real folder.
-
-// OwnAgents is the folder in a bot's folder with its own agent folders.
 const OwnAgents = "agent-private"
 
-// AgentDir is a folder of an agent program. The lists are entries in it.
 type AgentDir struct {
-	Dir string // relative to the agent home, e.g. ".codex"
-	// SignIn are the files with the sign-in, which programs renew. All bots
-	// share them, through the folder of signin.go. "x/" means every JSON file
-	// in the folder x.
+	Dir    string
 	SignIn []string
-	// Env names the variable that moves the sign-in files of this agent into
-	// another folder. It matters for a program that replaces its file: the
-	// link that stands there in the bot's folder would be gone.
-	Env string
-	// Lock is a folder in it that the program makes while it renews the
-	// sign-in, so that no other does the same.
-	Lock string
-	// Copy are files with settings that the program also writes itself. The
-	// bot has a copy, and a new one when the real file changes.
-	Copy []string
-	// Read are files and folders the bot may only read.
-	Read []string
+	Env    string
+	Lock   string
+	Copy   []string
+	Read   []string
 }
 
-// maxAgentFile is the largest file that is copied for a bot.
 const maxAgentFile = 1 << 20
 
-// prepareAgents makes the bot's own agent folders. The bot can write in its
-// folder, so nothing here follows a link out of it (os.Root).
 func (s *Sandbox) prepareAgents(botDir string) {
 	if s.cfg.AgentHome == "" {
 		return
@@ -79,7 +50,6 @@ func (s *Sandbox) prepareAgents(botDir string) {
 	s.signIns.knows(botDir)
 }
 
-// ownAgentDir makes <botDir>/agent-private/<dir> and points <home>/<dir> to it.
 func (s *Sandbox) ownAgentDir(root *os.Root, botDir string, d AgentDir) error {
 	real, own := filepath.Join(s.cfg.AgentHome, d.Dir), filepath.Join(OwnAgents, d.Dir)
 	if err := root.MkdirAll(own, 0o700); err != nil {
@@ -110,15 +80,11 @@ func (s *Sandbox) ownAgentDir(root *os.Root, botDir string, d AgentDir) error {
 	return errors.Join(errs...)
 }
 
-// HomeLink is where <home>/<dir> of a bot leads to.
 func HomeLink(dir string) string {
 	up := strings.Repeat("../", strings.Count(filepath.Clean(dir), "/")+1)
 	return up + filepath.Join(OwnAgents, dir)
 }
 
-// homeLink replaces the link to the real folder, which is there from before
-// bots had their own (or from a time without a sandbox). What the bot keeps in
-// that place itself stays.
 func homeLink(root *os.Root, dir, real string) error {
 	link := filepath.Join("home", dir)
 	switch t, err := root.Readlink(link); {
@@ -129,7 +95,7 @@ func homeLink(root *os.Root, dir, real string) error {
 			return err
 		}
 	case !errors.Is(err, os.ErrNotExist):
-		return nil // no link
+		return nil
 	}
 	if err := root.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 		return err
@@ -140,8 +106,6 @@ func homeLink(root *os.Root, dir, real string) error {
 	return nil
 }
 
-// pointTo makes path a link to target, or removes the link when target is "".
-// What is there and is no link belongs to the bot and stays.
 func pointTo(root *os.Root, path, target string) error {
 	cur, err := root.Readlink(path)
 	if err == nil && cur == target {
@@ -167,8 +131,6 @@ func pointTo(root *os.Root, path, target string) error {
 	return nil
 }
 
-// copyNewer copies the real file when the bot has no copy or when the real one
-// changed since. A copy keeps the time of its original for that.
 func copyNewer(root *os.Root, own, real string) error {
 	fi, err := os.Stat(real)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxAgentFile {
@@ -188,7 +150,6 @@ func copyNewer(root *os.Root, own, real string) error {
 	return ReplaceFile(root, own, b, fi)
 }
 
-// ReplaceFile puts a new file in the place of rel, with the time of fi.
 func ReplaceFile(root *os.Root, rel string, b []byte, fi fs.FileInfo) error {
 	tmp := filepath.Join(filepath.Dir(rel), ".acorn-"+randomName())
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -213,8 +174,6 @@ func ReplaceFile(root *os.Root, rel string, b []byte, fi fs.FileInfo) error {
 	return err
 }
 
-// ReadPlain reads a file that a bot can put something else in the place of: a
-// link, a pipe that never ends, a huge file.
 func ReadPlain(root *os.Root, rel string) ([]byte, fs.FileInfo, error) {
 	before, err := root.Lstat(rel)
 	if err != nil {
@@ -244,21 +203,15 @@ func ReadPlain(root *os.Root, rel string) ([]byte, fs.FileInfo, error) {
 
 var (
 	errNotPlain = errors.New("not a plain small file")
-	// errChanged: a program put a new file there in the same moment. That one
-	// is as good as the one before, and the next try reads it.
-	errChanged = errors.New("the file was replaced while it was read")
+	errChanged  = errors.New("the file was replaced while it was read")
 )
 
-// migrateClaude copies a bot's Claude sessions from before sessions were
-// private, so they can still be resumed. Claude names a project folder after
-// its working directory (claudeProjectName).
 func (s *Sandbox) migrateClaude(root *os.Root, botDir, own, projects string) {
 	entries, err := os.ReadDir(projects)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		// The end of the name counts: "ann" is also the start of "anna".
 		home := claudeProjectName(filepath.Join(botDir, "home"))
 		if !e.IsDir() || e.Name() != claudeProjectName(botDir) && e.Name() != home && !strings.HasPrefix(e.Name(), home+"-") {
 			continue
@@ -287,8 +240,6 @@ func (s *Sandbox) migrateClaude(root *os.Root, botDir, own, projects string) {
 	}
 }
 
-// claudeProjectName is how Claude writes a path: every character that is no
-// letter and no digit becomes "-".
 func claudeProjectName(dir string) string {
 	b := []byte(filepath.Clean(dir))
 	for i, c := range b {
@@ -299,7 +250,6 @@ func claudeProjectName(dir string) string {
 	return string(b)
 }
 
-// agentReads lists the real paths that bots may read, by kind.
 func (s *Sandbox) agentReads() (dirs, plain []string) {
 	if s.cfg.AgentHome == "" {
 		return nil, nil
@@ -307,7 +257,6 @@ func (s *Sandbox) agentReads() (dirs, plain []string) {
 	for _, d := range s.cfg.AgentDirs {
 		for _, f := range d.Read {
 			p := realPath(filepath.Join(s.cfg.AgentHome, d.Dir, f))
-			// A link into the data folder would open what is hidden there.
 			if fi, err := os.Stat(p); err != nil || inside(p, realPath(s.cfg.DataDir)) || inside(realPath(s.cfg.DataDir), p) {
 				continue
 			} else if fi.IsDir() {
@@ -320,8 +269,6 @@ func (s *Sandbox) agentReads() (dirs, plain []string) {
 	return dirs, plain
 }
 
-// shownAgentDirs are the real agent folders that no hidden folder covers: with
-// ACORN_SANDBOX_HOME=show, or when the agent home is outside of the home.
 func (s *Sandbox) shownAgentDirs() []string {
 	if s.cfg.AgentHome == "" {
 		return nil
@@ -336,7 +283,6 @@ func (s *Sandbox) shownAgentDirs() []string {
 	return out
 }
 
-// agentArgs are the arguments of bubblewrap for all of this.
 func (s *Sandbox) agentArgs() []string {
 	if s.cfg.AgentHome == "" {
 		return nil

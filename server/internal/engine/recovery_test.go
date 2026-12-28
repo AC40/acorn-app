@@ -16,6 +16,7 @@ import (
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/native"
 	"acorn/internal/runtime"
+	"acorn/internal/threads"
 )
 
 func recovery(t *testing.T, it domain.Item) domain.Recovery {
@@ -35,7 +36,6 @@ func quotaError(reset time.Time) error {
 	return &acp.RPCError{Code: acp.CodeQuota, Message: "You've hit your session limit", Data: json.RawMessage(data)}
 }
 
-// mailThenFail sends a mail (once) and fails; later turns echo.
 func mailThenFail(err error) (fakeruntime.Script, *atomic.Int32) {
 	var n atomic.Int32
 	return func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -123,7 +123,6 @@ func TestErrorCauses(t *testing.T) {
 	}
 }
 
-// hoursLater is a clock that runs ahead.
 func hoursLater(h int) func(*engine.Config) {
 	return func(c *engine.Config) {
 		c.Now = func() time.Time { return domain.Now().Add(time.Duration(h) * time.Hour) }
@@ -200,7 +199,6 @@ func TestAutoResumeSetting(t *testing.T) {
 	s.waitFor("resumed", func() bool { return count(s.items(b), domain.KindTurnSummary) == 1 })
 }
 
-// cutOff runs a turn that never ends and stops the server in it.
 func cutOff(t *testing.T, dir string, tool runtime.ToolCall) domain.Bot {
 	t.Helper()
 	s := startSrv(t, dir, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -209,7 +207,6 @@ func cutOff(t *testing.T, dir string, tool runtime.ToolCall) domain.Bot {
 		r.Host().Emit(tool)
 		<-ctx.Done()
 		if tool.Status == "in_progress" {
-			// Claude does this: what the stop killed is reported as failed.
 			r.Host().Emit(runtime.ToolCall{ID: tool.ID, Status: "failed", Output: "killed"})
 		}
 		return runtime.TurnResult{}, ctx.Err()
@@ -240,8 +237,6 @@ func TestTurnGoesOnAfterRestart(t *testing.T) {
 	}
 }
 
-// The claim of a turn that goes on is a small state in the database. The work
-// of the user does not get lost when that cannot be written or taken away.
 func TestTurnGoesOnAfterRestartWithoutItsClaim(t *testing.T) {
 	t.Parallel()
 	for name, refuse := range map[string]string{
@@ -288,7 +283,6 @@ func TestUnclearActionAsksAfterRestart(t *testing.T) {
 	}
 }
 
-// Not to know what ran is not the same as that nothing ran.
 func TestWorkThatCannotBeReadAsksAfterRestart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -394,8 +388,6 @@ func TestRetryInGroupAndRoutine(t *testing.T) {
 	}
 }
 
-// "Try again" in a group on a message from before the member's last answer:
-// its turn still shows the message.
 func TestRetryOfAnOlderGroupMessageShowsIt(t *testing.T) {
 	t.Parallel()
 	var failed atomic.Bool
@@ -424,8 +416,6 @@ func TestRetryOfAnOlderGroupMessageShowsIt(t *testing.T) {
 	}
 }
 
-// "Try again" on a routine run that still waits for the bot when the server
-// stops: it runs once after the restart and knows what it did before.
 func TestRetriedRunThatWaitsSurvivesARestartOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -465,7 +455,7 @@ func TestRetriedRunThatWaitsSurvivesARestartOnce(t *testing.T) {
 	}, nil, nil)
 	defer s.stop()
 	s.waitFor("both turns", func() bool { return count(s.items(b), domain.KindTurnSummary) >= 2 && s.idle(b) })
-	time.Sleep(200 * time.Millisecond) // a second start would come from the resume loop
+	time.Sleep(200 * time.Millisecond)
 	if n := news.Load(); n != 1 {
 		t.Fatalf("the routine ran %d times after the restart", n)
 	}
@@ -477,8 +467,6 @@ func TestRetriedRunThatWaitsSurvivesARestartOnce(t *testing.T) {
 	}
 }
 
-// A run beside the chat that a restart cut off has a card with "Continue". Its
-// routine says nothing more about it, also when two routines share a name.
 func TestLostRunHasOneCard(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -512,5 +500,23 @@ func TestLostRunHasOneCard(t *testing.T) {
 	}
 	if n := count(s.items(b), domain.KindSystem); n != 0 {
 		t.Errorf("%d more notes: %q", n, domain.Deref(s.last(b, domain.KindSystem).Text))
+	}
+}
+
+func TestCutTurnGoesOnBeforeTheMessagesThatWaitedBehindIt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	b := cutOff(t, dir, runtime.ToolCall{ID: "1", Title: "Read notes", Kind: "read", Status: "completed"})
+	s := startSrv(t, dir, fakeruntime.Echo, nil, func(s *srv) {
+		it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(), Status: domain.ItemQueued,
+			Text: domain.Ptr("it waited"), Data: domain.MustJSON(domain.UserMessageData{})}
+		if err := s.store.CreateItem(s.ctx, &it); err != nil {
+			t.Fatal(err)
+		}
+	})
+	defer s.stop()
+	s.waitFor("both turns", func() bool { return count(s.items(b), domain.KindTurnSummary) == 2 })
+	if p := s.promptTexts(); len(p) != 2 || !strings.Contains(p[0], "do the work") || !strings.HasSuffix(p[1], "it waited") {
+		t.Fatalf("prompts %q", p)
 	}
 }

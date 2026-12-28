@@ -11,47 +11,32 @@ import (
 	"unicode/utf8"
 )
 
-// Avatar is drawn by clients as a tangram: seven tiles in seven shades of
-// Colors that form Shape. Without a shape the clients pick one from Seed.
-// Figure is a shape of the user's own and goes before Shape. Picture goes
-// before both while the bot rests; while it works, the tiles show what it does.
-// Shape stays set beside them for apps that know neither.
 type Avatar struct {
-	Emoji  *string       `json:"emoji"`
-	Colors []string      `json:"colors"`
-	Seed   int64         `json:"seed"`
-	Shape  string        `json:"shape,omitempty"`
-	Figure *AvatarFigure `json:"figure,omitempty"`
-	// Picture is a small square JPEG in base64. It is a part of the bot, so
-	// that it is there in widgets, in a bot file and without a connection.
-	Picture string `json:"picture,omitempty"`
+	Emoji   *string       `json:"emoji"`
+	Colors  []string      `json:"colors"`
+	Seed    int64         `json:"seed"`
+	Shape   string        `json:"shape,omitempty"`
+	Figure  *AvatarFigure `json:"figure,omitempty"`
+	Picture string        `json:"picture,omitempty"`
 }
 
-// AvatarShapes are the shapes the clients can draw.
 var AvatarShapes = []string{"fox", "owl", "cat", "rabbit", "dog", "fish", "whale", "bird",
 	"rocket", "boat", "house", "acorn", "mug", "scholar", "crown", "gem"}
 
-// AvatarChoices are the shapes for new bots. The boat gave its place to the
-// user's own shape; bots that have it keep it.
 var AvatarChoices = slices.DeleteFunc(slices.Clone(AvatarShapes), func(s string) bool { return s == "boat" })
 
-// AvatarTiles are the names of the seven tiles, in the order of AvatarFigure.Tiles.
 var AvatarTiles = []string{"a", "b", "c", "d", "e", "square", "slant"}
 
-// AvatarFigure is a shape made of the seven tiles.
 type AvatarFigure struct {
-	Name  string       `json:"name"`
-	Tiles []AvatarTile `json:"tiles"` // as in AvatarTiles
-	Order []string     `json:"order"` // back to front
-	Eyes  []AvatarEye  `json:"eyes"`
-	// EyeSize is 1 for the usual size.
-	EyeSize float64 `json:"eyeSize"`
-	// Talk moves while the bot speaks, Life sways at rest.
-	Talk []AvatarMove `json:"talk,omitempty"`
-	Life []AvatarMove `json:"life,omitempty"`
+	Name    string       `json:"name"`
+	Tiles   []AvatarTile `json:"tiles"`
+	Order   []string     `json:"order"`
+	Eyes    []AvatarEye  `json:"eyes"`
+	EyeSize float64      `json:"eyeSize"`
+	Talk    []AvatarMove `json:"talk,omitempty"`
+	Life    []AvatarMove `json:"life,omitempty"`
 }
 
-// AvatarTile is where a tile lies: its first corner (y up) and its angle in degrees.
 type AvatarTile struct {
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
@@ -59,14 +44,12 @@ type AvatarTile struct {
 	Flip  bool    `json:"flip,omitempty"`
 }
 
-// AvatarEye is an eye in a tile, in the coordinates of the figure.
 type AvatarEye struct {
 	Tile string  `json:"tile"`
 	X    float64 `json:"x"`
 	Y    float64 `json:"y"`
 }
 
-// AvatarMove is a small motion of one tile; Turn is in degrees.
 type AvatarMove struct {
 	Tile  string  `json:"tile"`
 	X     float64 `json:"x"`
@@ -76,12 +59,11 @@ type AvatarMove struct {
 }
 
 const (
-	maxAvatarPicture = 60 << 10 // bytes of the JPEG
-	maxAvatarSide    = 512      // pixels
-	maxFigureName    = 40       // characters
+	maxAvatarPicture = 60 << 10
+	maxAvatarSide    = 512
+	maxFigureName    = 40
 )
 
-// Check says why clients cannot draw the avatar; nil when they can.
 func (a Avatar) Check() error {
 	if a.Figure != nil {
 		if err := a.Figure.Check(); err != nil {
@@ -108,8 +90,6 @@ func (a Avatar) Check() error {
 	return nil
 }
 
-// Check says what makes the figure impossible to draw. Whether it looks good
-// is another question (package figures).
 func (f *AvatarFigure) Check() error {
 	in := func(most float64, vs ...float64) bool {
 		return !slices.ContainsFunc(vs, func(v float64) bool { return math.IsNaN(v) || math.Abs(v) > most })

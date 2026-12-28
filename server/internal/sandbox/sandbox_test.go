@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// usable makes a sandbox, or skips the test when bubblewrap does not work
-// here. ACORN_SANDBOX=bwrap makes that a failure, as it does for the server.
 func usable(t *testing.T, cfg Config) *Sandbox {
 	t.Helper()
 	cfg.Mode = Mode(os.Getenv("ACORN_SANDBOX"))
@@ -79,8 +77,6 @@ func TestSandboxOff(t *testing.T) {
 	}
 }
 
-// The host is read-only, the sign-in is shared, and agent sessions are
-// private per bot.
 func TestSandboxReadOnlyHostAndPrivateSessions(t *testing.T) {
 	data := t.TempDir()
 	agentHome := t.TempDir()
@@ -91,15 +87,13 @@ func TestSandboxReadOnlyHostAndPrivateSessions(t *testing.T) {
 		os.MkdirAll(d, 0o755)
 	}
 	os.WriteFile(filepath.Join(agentHome, ".claude", ".credentials.json"), []byte(oldSignIn), 0o600)
-	// A session of the operator.
 	opProject := filepath.Join(agentHome, ".claude", "projects", "-home-operator-work")
 	os.MkdirAll(opProject, 0o700)
 	os.WriteFile(filepath.Join(opProject, "o.jsonl"), []byte("OPERATOR"), 0o600)
 
-	// A host file outside /tmp and outside the data folder.
 	wd, err := os.Getwd()
 	if err != nil {
-		t.Fatalf("the folder of this test is gone: %v", err) // CreateTemp would take /tmp, where a bot may write
+		t.Fatalf("the folder of this test is gone: %v", err)
 	}
 	outside, err := os.CreateTemp(wd, "outside-*.txt")
 	if err != nil {
@@ -121,7 +115,6 @@ func TestSandboxReadOnlyHostAndPrivateSessions(t *testing.T) {
 	if b, _ := os.ReadFile(outside.Name()); string(b) != "ORIGINAL" {
 		t.Fatalf("host file changed: %q", b)
 	}
-	// The sign-in: every bot has it, and the server takes over a renewed one.
 	signIn := filepath.Join("agent-private", ".claude", ".credentials.json")
 	if out, err := run(annDir, "cd "+annDir+" && cat "+signIn+" && cat > $(readlink "+signIn+") <<'E'\n"+newSignIn+"\nE"); err != nil || out != sharedOld {
 		t.Fatalf("credentials: %q %v", out, err)
@@ -130,20 +123,17 @@ func TestSandboxReadOnlyHostAndPrivateSessions(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(agentHome, ".claude", ".credentials.json")); strings.TrimSpace(string(b)) != newSignIn {
 		t.Fatalf("credential write lost: %q", b)
 	}
-	// ann writes a session and finds it again, without the operator's.
 	projects := filepath.Join("home", ".claude", "projects")
 	run(annDir, "cd "+annDir+" && mkdir -p "+projects+"/x && echo ANN-NEW > "+projects+"/x/n.jsonl")
 	out, err := run(annDir, "cat "+annDir+"/"+projects+"/*/*.jsonl")
 	if err != nil || out != "ANN-NEW" {
 		t.Fatalf("ann projects: %q %v", out, err)
 	}
-	// The folder they lie in stays where it is: she could put a link there.
 	if out, err = run(annDir, "cd "+annDir+" && mv agent-private gone || rm -rf agent-private; ln -s "+agentHome+" agent-private"); err == nil {
 		if fi, err := os.Lstat(filepath.Join(annDir, "agent-private")); err != nil || !fi.IsDir() {
 			t.Fatalf("ann replaced a folder: %q %v", out, err)
 		}
 	}
-	// bob sees neither.
 	out, _ = run(bobDir, "cat "+bobDir+"/"+projects+"/*/*.jsonl "+annDir+"/"+projects+"/*/*.jsonl "+agentHome+"/.claude/projects/*/*.jsonl")
 	if strings.Contains(out, "ANN") || strings.Contains(out, "OPERATOR") {
 		t.Fatalf("bob sees other sessions: %q", out)
@@ -153,12 +143,9 @@ func TestSandboxReadOnlyHostAndPrivateSessions(t *testing.T) {
 	}
 }
 
-// A bot changes everything it can reach in its own folder and hopes that the
-// next process gets more bound into it. The same must hold when it had the
-// chance before, while bots ran without a sandbox.
 func TestABotCannotChooseWhatTheNextProcessSees(t *testing.T) {
 	for name, c := range map[string]struct {
-		plant string // runs in ann's folder; $DATA and $CLAUDE are the places it wants to see, $OWN is its own folder
+		plant string
 		read  string
 	}{
 		"a session folder is a link": {
@@ -196,7 +183,7 @@ func TestABotCannotChooseWhatTheNextProcessSees(t *testing.T) {
 				if inside {
 					path, args = sb.For(botDir)(path, args)
 				}
-				_ = exec.Command(path, args...).Run() // inside, most of it is refused
+				_ = exec.Command(path, args...).Run()
 				if fi, err := os.Lstat(filepath.Join(botDir, "home")); inside && (err != nil || !fi.IsDir()) {
 					t.Fatal("the server would follow the bot out of its home")
 				}
@@ -214,7 +201,6 @@ func TestABotCannotChooseWhatTheNextProcessSees(t *testing.T) {
 }
 
 func TestSandboxHidesTheServerUsersHome(t *testing.T) {
-	// Not under /tmp: the sandbox hides /tmp anyway, which would prove nothing.
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		t.Skip("no cache folder to make a test home in")
@@ -264,14 +250,12 @@ func TestSandboxHidesTheServerUsersHome(t *testing.T) {
 	if out, err := run(sb, "ls -A "+hostHome); err != nil || strings.Contains(out, ".ssh") || strings.Contains(out, "work") {
 		t.Fatalf("home listing: %q %v", out, err)
 	}
-	// Programs still run: a tool folder, and a link on PATH into an install folder.
 	if out, err := run(sb, filepath.Join(tools, "tool")+" && "+filepath.Join(localBin, "thing")); err != nil || out != "ran\nlinked" {
 		t.Fatalf("tools: %q %v", out, err)
 	}
 	if _, err := run(sb, "echo x > "+filepath.Join(tools, "tool")); err == nil {
 		t.Fatal("a tool folder is writable")
 	}
-	// The sign-in is still there, and the bot's own home is writable.
 	if out, err := run(sb, "cat "+filepath.Join(botDir, "agent-private", ".claude", ".credentials.json")+" && echo ok > "+filepath.Join(home, "f")); err != nil || !strings.Contains(out, "SIGNIN") {
 		t.Fatalf("sign-in folder or bot home: %q %v", out, err)
 	}

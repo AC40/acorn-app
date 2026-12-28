@@ -13,8 +13,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// besideScript holds routine turns of beside sessions until release is
-// closed; the chat answers at once.
 func besideScript(release chan struct{}) fakeruntime.Script {
 	return func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		if fakeruntime.SessionOf(r.Config()).RoutineID() != "" {
@@ -55,7 +53,6 @@ func (e *env) status(b domain.Bot) domain.BotStatus {
 	return e.eng.StatusOf(cur)
 }
 
-// chatPrompts are the prompts the chat's own sessions got.
 func (e *env) chatPrompts() []string {
 	var out []string
 	for _, r := range e.fake.Runtimes() {
@@ -86,12 +83,10 @@ func TestBesideRunLeavesTheChatFree(t *testing.T) {
 	if x := st.Beside[0]; x.RoutineID != r.ID || x.RunID != run.ID || x.RoutineName != "Disk check" || x.TurnID == "" {
 		t.Fatalf("beside %+v", x)
 	}
-	// Tool calls of the run's session belong to its turn, not to the chat.
 	session := domain.RoutineSession(b.ID, r.ID)
 	if e.eng.CurrentTurn(session) != st.Beside[0].TurnID || e.eng.CurrentTrigger(session) != "routine" || e.eng.CurrentTrigger(domain.ChatSession(b.ID)) != "" {
 		t.Fatal("the session of the call is not found")
 	}
-	// The status shows the run before its session has started.
 	e.waitFor("session of the run", func() bool {
 		return len(e.fake.Last().Config().MCPServers) > 0 && fakeruntime.SessionOf(e.fake.Last().Config()).RoutineID() != ""
 	})
@@ -100,7 +95,6 @@ func TestBesideRunLeavesTheChatFree(t *testing.T) {
 		t.Fatalf("session config: resume %q session %s", cfg.ResumeID, fakeruntime.SessionOf(cfg))
 	}
 
-	// The user can talk meanwhile, and stopping the chat leaves the run alone.
 	e.send(b, engine.MessageInput{Text: "are you there?"})
 	e.waitFor("answer while the run works", func() bool { return len(e.chatPrompts()) == 2 && e.idle(b) })
 	e.eng.Cancel(e.ctx, b.ID)
@@ -128,7 +122,6 @@ func TestBesideRunLeavesTheChatFree(t *testing.T) {
 		t.Error("the run's session is still open")
 	}
 
-	// The chat's session learns of the result, once.
 	e.send(b, engine.MessageInput{Text: "what about the disk?"})
 	e.waitFor("third turn", func() bool { return len(e.chatPrompts()) == 3 && e.idle(b) })
 	e.send(b, engine.MessageInput{Text: "thanks"})
@@ -166,7 +159,6 @@ func TestBesideRunsAreStoppedAndLimited(t *testing.T) {
 	if e.eng.StopRoutineRun(e.ctx, b.ID, "nope") {
 		t.Fatal("stopped an unknown run")
 	}
-	// Stopping one lets the fifth start.
 	if !e.eng.StopRoutineRun(e.ctx, b.ID, busy) {
 		t.Fatal("not stopped")
 	}
@@ -182,8 +174,6 @@ func TestBesideRunsAreStoppedAndLimited(t *testing.T) {
 	e.waitFor("all finished", func() bool { _, n := sk.last(); return n == 5 })
 }
 
-// An approval that a run beside the chat asks for shows on that run and
-// does not make the chat wait.
 func TestBesideApproval(t *testing.T) {
 	t.Parallel()
 	e := newEnvWith(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -201,12 +191,10 @@ func TestBesideApproval(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("%d approvals", len(pending))
 	}
-	e.eng.BotRemoved(e.ctx, b.ID) // stops the run too
+	e.eng.BotRemoved(e.ctx, b.ID)
 	e.waitFor("gone", func() bool { return len(e.status(b).Beside) == 0 })
 }
 
-// A model of the same agent runs in the chat's session, which goes back to
-// the bot's own model after; a model of another agent runs beside it.
 func TestRoutineModel(t *testing.T) {
 	t.Parallel()
 	sk := &sink{}
@@ -233,8 +221,6 @@ func TestRoutineModel(t *testing.T) {
 told:
 	e.send(b, engine.MessageInput{Text: "again"})
 	e.waitFor("chat again", func() bool { return len(e.chatPrompts()) == 3 && e.idle(b) })
-	// The effort of the run cannot be taken back in a live session, so the
-	// chat's session was opened again with the bot's own settings.
 	if br := e.fake.Last().Brain; br.Model != "m1" || br.Options["effort"] != "" || e.fake.Last().Config().ResumeID == "" {
 		t.Fatalf("chat uses %+v", br)
 	}
@@ -250,7 +236,6 @@ told:
 	}
 }
 
-// Runs are told what was reported before and which runs they stand for.
 func TestRoutineMemoryInPrompt(t *testing.T) {
 	t.Parallel()
 	sk := &sink{}
@@ -280,9 +265,6 @@ func TestRoutineMemoryInPrompt(t *testing.T) {
 	}
 }
 
-// A run beside the chat that starts background tasks reads their results in
-// a session of its own too: the chat never waits for it, and the run ends
-// once, with the answer of that turn.
 func TestBesideRunWithTasks(t *testing.T) {
 	t.Parallel()
 	gate := make(chan struct{})
@@ -345,7 +327,6 @@ func TestBesideRunWithTasks(t *testing.T) {
 	if d.Routine == nil || !d.Routine.Beside || d.Routine.RunID != run.ID || d.Done != 1 {
 		t.Fatalf("results item %+v", d)
 	}
-	// The chat hears the outcome, not the remark in between.
 	e.send(b, engine.MessageInput{Text: "hi"})
 	ps := e.chatPrompts()
 	if p := ps[len(ps)-1]; !strings.Contains(p, "The disk is nearly full.") || strings.Contains(p, "told the user: I started a check.") {
@@ -353,8 +334,6 @@ func TestBesideRunWithTasks(t *testing.T) {
 	}
 }
 
-// The next message in the chat brings the news from beside it. A message the
-// user writes to a running task must not use them up.
 func TestATaskLeavesTheNewsToTheChat(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("WAIT")}}, nil)

@@ -14,32 +14,20 @@ import (
 	"acorn/internal/sourcetext"
 )
 
-// WatchEnv runs the checks that need a bot's world (implemented by the app).
 type WatchEnv interface {
-	// RunCommand runs a shell command in the bot's sandbox, in its home
-	// folder, and returns its standard output. A non-zero exit is an error.
 	RunCommand(ctx context.Context, botID, command string) (string, error)
-	// BotHome is the bot's home folder.
 	BotHome(ctx context.Context, botID string) (string, error)
-	// CallTool calls a tool of one of the bot's connections through the
-	// gateway (with its approvals) and returns the result as text.
 	CallTool(ctx context.Context, botID, connectionID, tool string, args json.RawMessage) (string, error)
-	// WebClient is base for the pages of a bot: it keeps to the websites that
-	// the user chose for the bot.
 	WebClient(botID string, base *http.Client) *http.Client
 }
 
-// Watch limits.
 const (
-	// MaxWatchFailures in a row pause a watch.
 	MaxWatchFailures = 5
-	// maxDiff is the longest change text a run gets.
-	maxDiff         = 6000
-	checkTimeout    = 2 * time.Minute
-	mcpCheckTimeout = 35 * time.Minute // a tool call may wait for an approval
+	maxDiff          = 6000
+	checkTimeout     = 2 * time.Minute
+	mcpCheckTimeout  = 35 * time.Minute
 )
 
-// claim marks a trigger as being checked. It returns false when it is already.
 func (s *Service) claim(triggerID string) (release func(), ok bool) {
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
@@ -54,10 +42,7 @@ func (s *Service) claim(triggerID string) (release func(), ok bool) {
 	}, true
 }
 
-// startCheck starts a check of a due watch or event trigger unless one is
-// running, and returns the time of the next one. That time is written first,
-// so the scheduler does not start the check twice. Callers hold trigMu.
-func (s *Service) startCheck(ctx context.Context, r domain.Routine, t domain.Trigger) *time.Time {
+func (s *Service) startCheckLocked(ctx context.Context, r domain.Routine, t domain.Trigger) *time.Time {
 	release, ok := s.claim(t.ID)
 	if !ok {
 		return nil
@@ -88,12 +73,8 @@ func (s *Service) checkTrigger(ctx context.Context, r domain.Routine, t domain.T
 	s.check(ctx, r, t)
 }
 
-// checkAsk names a trigger the user wants checked now.
 type checkAsk struct{ routine, trigger string }
 
-// CheckSoon has the scheduler start a check of a watch or event trigger. The
-// check may take long (a tool call can wait for an approval) and ends with
-// the scheduler; its result arrives as routine.updated.
 func (s *Service) CheckSoon(ctx context.Context, routineID, triggerID string) error {
 	if _, err := s.store.Routine(ctx, routineID); err != nil {
 		return err
@@ -106,8 +87,6 @@ func (s *Service) CheckSoon(ctx context.Context, routineID, triggerID string) er
 	}
 }
 
-// CheckNow runs one check of a watch or event trigger and waits for it (tests and
-// CheckSoon).
 func (s *Service) CheckNow(ctx context.Context, routineID, triggerID string) error {
 	r, err := s.store.Routine(ctx, routineID)
 	if err != nil {
@@ -124,8 +103,6 @@ func (s *Service) CheckNow(ctx context.Context, routineID, triggerID string) err
 	return nil
 }
 
-// check reads the source, compares it with the baseline and starts a run
-// when it changed. The first check only stores the baseline.
 func (s *Service) check(ctx context.Context, r domain.Routine, t domain.Trigger) {
 	src := t.Watch.Source
 	timeout := checkTimeout
@@ -141,7 +118,6 @@ func (s *Service) check(ctx context.Context, r domain.Routine, t domain.Trigger)
 
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
-	// The trigger may have changed or gone while the check ran.
 	source := sourceKey(t.Watch)
 	t, err := s.store.RoutineTrigger(ctx, t.ID)
 	if err != nil || t.Watch == nil || sourceKey(t.Watch) != source {
@@ -177,20 +153,18 @@ func (s *Service) check(ctx context.Context, r domain.Routine, t domain.Trigger)
 	}
 	t.State.LastChangeAt = &now
 	if !r.Enabled || t.Paused || s.featureOff(ctx, r) {
-		// No run, so the old text stays: the change is news when it is on again.
 		_ = s.saveState(ctx, t)
 		return
 	}
 	diff, added, removed := sourcetext.Diff(old, text, maxDiff)
 	run := domain.RoutineRun{Trigger: domain.TriggerWatch, Detail: domain.Ptr(changeDetail(added, removed)),
 		Context: "What changed in " + label + " since the last check (lines with - are gone, lines with + are new):\n" +
-			outside.Wrap(label, diff)}
-	if _, err := s.fire(ctx, r, run, &t, effects{seen: &text}); err != nil {
+			outside.FenceWithoutMark(label, diff)}
+	if _, err := s.fireLocked(ctx, r, run, &t, effects{seen: &text}); err != nil {
 		s.log.Error("routines: fire watch", "routine", r.ID, "err", err)
 	}
 }
 
-// watchFailed counts a failed check and pauses the watch after too many.
 func (s *Service) watchFailed(ctx context.Context, r domain.Routine, t domain.Trigger, readErr error) {
 	msg := domain.Truncate(strings.TrimSpace(readErr.Error()), 400)
 	t.State.LastError = &msg
@@ -215,7 +189,6 @@ func changeDetail(added, removed int) string {
 	return count(removed, "line") + " removed"
 }
 
-// readSource reads what a watch looks at, as text.
 func (s *Service) readSource(ctx context.Context, botID string, src domain.WatchSource) (string, error) {
 	var text string
 	var err error

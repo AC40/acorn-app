@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import aiohttp  # noqa: E402
 from aiohttp import web  # noqa: E402
-from livekit.agents import APIStatusError, StopResponse, llm  # noqa: E402
+from livekit.agents import AgentSession, APIStatusError, StopResponse, llm, room_io  # noqa: E402
 
 import acorn_voice as worker  # noqa: E402
 import asks as asks_mod  # noqa: E402
@@ -191,12 +191,12 @@ class AsksTest(unittest.IsolatedAsyncioTestCase):
         await self.asked()
         turn = Turn()
         await self.speak("yes", turn)
-        turn.strange = True  # the model was slow
+        turn.strange = True
         await until(lambda: len(self.s.said) == 3)
         self.assertEqual(self.s.said[1:], ["Okay, then I'll do it.", "That didn't sound like you."])
         self.assertFalse(self.server.did("commit"))
         await until(lambda: self.a._while == "")
-        await self.speak("yes", Turn())  # the user says it again
+        await self.speak("yes", Turn())
         await until(lambda: self.server.did("commit"))
 
     async def test_a_yes_that_came_to_need_the_screen(self):
@@ -230,8 +230,7 @@ class AsksTest(unittest.IsolatedAsyncioTestCase):
             self.server.calls.clear(); self.s.said.clear()
             self.a._while = "reading"
             await self.asked()
-            self.a._ended -= 5.2  # they thought about it for long
-            # The time is over between the end of the read-back and the deed.
+            self.a._ended -= 5.2
             await asyncio.sleep(0.8)
             self.assertTrue(await self.speak("yes"))
             await until(lambda: self.server.did("commit") or self.server.did("leave"), 4)
@@ -356,7 +355,7 @@ def an_agent(kind, acorn=None, ask=None, now=time.monotonic, on_open=lambda on: 
 
 class QuietTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.odds, self.asked, self.shown = 0.9, [], []  # odds: how likely the line is for the bot
+        self.odds, self.asked, self.shown = 0.9, [], []
         self.now = 1000.0
 
         async def ask(said, *statements):
@@ -444,7 +443,7 @@ class QuietTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.turn("How long is it?"), "one line does not end it")
         self.bot("Two hours.")
         self.assertFalse(self.l.among_others)
-        for odds, still in ((0.1, True), (0.45, True), (0.1, False)):  # not sure: silent, but it counts for nothing
+        for odds, still in ((0.1, True), (0.45, True), (0.1, False)):
             self.odds = odds
             self.assertFalse(await self.turn("Popcorn, please."))
             self.assertEqual(self.l.open, still)
@@ -461,7 +460,7 @@ class QuietTest(unittest.IsolatedAsyncioTestCase):
         self.l.look_at_clock()
         self.assertTrue(self.l.open)
         self.later(8)
-        self.l.user_began()  # speaks when the time is over
+        self.l.user_began()
         self.later(1)
         self.l.look_at_clock()
         self.assertTrue(self.l.open)
@@ -479,7 +478,7 @@ class QuietTest(unittest.IsolatedAsyncioTestCase):
         self.bot("Okay.")
         self.assertFalse(self.l.open)
         self.assertFalse(await self.turn("How long is it?"))
-        self.l.open_up()  # it tells a result
+        self.l.open_up()
         self.assertTrue(await self.turn("Nice, and who made it?"))
         self.l.set_quiet(False)
         self.assertFalse(self.l.open)
@@ -489,7 +488,7 @@ class QuietTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_word_that_only_sounds_like_the_name(self):
         await self.turn("Pac, any good walk?")
         self.bot("Along the river.")
-        answers = iter([[0.1], [0.9, 0.1]])  # not called by name, but for it
+        answers = iter([[0.1], [0.9, 0.1]])
 
         async def ask(said, *statements):
             return next(answers)
@@ -520,7 +519,6 @@ class QuietTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Overheard, not said to you: "Do you want some tea?"', self.said.text_content)
         self.bot("Ten.")
         self.assertFalse(await self.turn("Do you want some tea?"))
-        # The answer never came: the room is not answered for ever.
         self.odds = 0.9
         await self.turn("Pac, how late is it?")
         self.later(20)
@@ -572,6 +570,19 @@ class QuietTest(unittest.IsolatedAsyncioTestCase):
         return read()
 
 
+class TypedTest(unittest.IsolatedAsyncioTestCase):
+    async def test_typed_text_never_answers_a_request(self):
+        acorn = FakeAcorn([[{"type": "done"}]])
+        agent = VoiceAgent(acorn, Shown(), Conversation(Called("Pac", ["Acorn"], None), lambda on: None), turns=None, write_like=written([]), who=None)
+        agent.asks = FakeAsks()
+        agent.asks.open = True
+        async with AgentSession(llm=agent.session_model) as session:
+            await session.start(agent)
+            await room_io.TextInputOptions().text_input_cb(session, SimpleNamespace(text="Yes, go ahead."))
+            await until(lambda: acorn.sent)
+        self.assertEqual((acorn.sent, agent.asks.got), (["Yes, go ahead."], []))
+
+
 class NotesTest(unittest.TestCase):
     def setUp(self):
         self.notes, self.ctx = Notes(), llm.ChatContext.empty()
@@ -598,7 +609,7 @@ class NotesTest(unittest.TestCase):
         self.ctx.add_message(role="user", content="Pac, what happened?", created_at=now)
 
         def talk(first, minutes):
-            for i in range(minutes * 9):  # about 900 characters a minute
+            for i in range(minutes * 9):
                 self.notes.add(line, start + first * 60 + i * 60 / 9)
 
         talk(0, 120)
@@ -872,7 +883,7 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         agent.session.on = on.__setitem__
         Call(agent.session, agent, agent.status, SimpleNamespace(words_came=late.append), {})
         agent.talk.user_began()
-        on["user_input_transcribed"](SimpleNamespace(is_final=True, transcript="call"))  # they still speak
+        on["user_input_transcribed"](SimpleNamespace(is_final=True, transcript="call"))
         agent.talk.user_ended()
         on["user_input_transcribed"](SimpleNamespace(is_final=True, transcript="call Kees"))
         self.assertEqual([round(x, 3) for x in late], [0.7])
@@ -996,7 +1007,7 @@ class UsedTest(unittest.IsolatedAsyncioTestCase):
         await used.report()
         await used.close()
         self.assertEqual(len(acorn.got), 2)
-        self.assertEqual(acorn.got[0], acorn.got[1])  # nothing new, but the server hears that the call goes on
+        self.assertEqual(acorn.got[0], acorn.got[1])
         path, uses = acorn.got[0]
         self.assertEqual(path, "/usage")
         self.assertEqual({u["kind"]: u for u in uses}, {

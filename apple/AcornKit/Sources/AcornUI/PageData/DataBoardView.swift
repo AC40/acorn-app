@@ -1,8 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// A row that is being dragged: "acorn-row|<table>|<row>". Other text that
-/// is dropped here is ignored.
 enum RowDrag {
     static func text(_ table: PageTableStore, _ row: String) -> String { "acorn-row|\(table.id)|\(row)" }
     static func row(_ items: [String], _ table: PageTableStore) -> String? {
@@ -11,14 +9,11 @@ enum RowDrag {
     }
 }
 
-/// Cards in columns, one column for each choice. A card moves by dragging,
-/// with ⌥ and the arrow keys, or from its menu.
 struct DataBoardView: View {
     var table: PageTableStore
     var ref: DataViewRef
     var result: DataViewCache.Result
     var full: Bool
-    /// Sorted by a column: cards change their column, not their order.
     var sorted: Bool
     @Environment(PageDataContext.self) private var context
     @State private var selected: String?
@@ -171,8 +166,6 @@ struct DataBoardView: View {
         table.edit(id, stays ? [:] : [by.id: g.value], move: place)
         Haptics.tap()
     }
-
-    // MARK: Keys
 
     private func key(_ k: BoardKeys.Key, _ groups: [DataGroup], _ by: PageColumn) -> Bool {
         let at = groups.enumerated().lazy.compactMap { i, g in g.rows.firstIndex { $0.id == selected }.map { (i, $0) } }.first

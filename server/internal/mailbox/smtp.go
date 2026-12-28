@@ -13,13 +13,10 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// ErrMaybeSent: the line broke after the whole mail was handed over and
-// before the server said yes. Nobody knows whether it went out.
 var ErrMaybeSent = errors.New("the connection broke off after the mail was handed over, before the server confirmed it")
 
-// RefusedError: the server does not take the mail. Nobody gets it.
 type RefusedError struct {
-	Recipient string // set when one recipient was refused
+	Recipient string
 	Code      int
 	Info      string
 }
@@ -31,7 +28,6 @@ func (e *RefusedError) Error() string {
 	return "the mail server does not accept the mail: " + e.Info
 }
 
-// answerLimit is how long a server may take to confirm a mail it got.
 const answerLimit = 5 * time.Minute
 
 type smtpConn struct {
@@ -51,7 +47,6 @@ func (s *smtpConn) quit() {
 	s.close()
 }
 
-// dialSMTP connects and signs in. a is the outgoing server.
 func dialSMTP(ctx context.Context, a Account) (*smtpConn, error) {
 	if a.Host == "" {
 		return nil, errors.New("the server for sending is not known")
@@ -73,8 +68,6 @@ func dialSMTP(ctx context.Context, a Account) (*smtpConn, error) {
 	return s, nil
 }
 
-// fail closes the connection and says why; an ended ctx is the reason for
-// every other error.
 func (s *smtpConn) fail(ctx context.Context, err error) error {
 	s.close()
 	if ctx.Err() != nil {
@@ -83,7 +76,6 @@ func (s *smtpConn) fail(ctx context.Context, err error) error {
 	return err
 }
 
-// greetSMTP connects and turns encryption on.
 func greetSMTP(ctx context.Context, a Account, security string) (*smtpConn, error) {
 	nc, g, err := connect(ctx, a.Host, a.Port, security, a.roots)
 	if err != nil {
@@ -177,7 +169,6 @@ func (a *smtpAuth) Next(_ []byte, more bool) ([]byte, error) {
 	return []byte(v), nil
 }
 
-// CheckSMTP signs in to the server for sending and sends nothing.
 func CheckSMTP(ctx context.Context, a Account) error {
 	s, err := dialSMTP(ctx, a)
 	if err != nil {
@@ -187,8 +178,6 @@ func CheckSMTP(ctx context.Context, a Account) error {
 	return nil
 }
 
-// Send hands a mail over. Every error but ErrMaybeSent means that nobody got
-// the mail. When one recipient is refused nobody gets it.
 func Send(ctx context.Context, a Account, from string, to []string, raw []byte) error {
 	envelope := make([]string, 0, len(to))
 	for _, r := range append([]string{from}, to...) {
@@ -220,7 +209,7 @@ func Send(ctx context.Context, a Account, from string, to []string, raw []byte) 
 		if err := cmd(25, "RCPT TO:<%s>", r); err != nil {
 			var te *textproto.Error
 			if errors.As(err, &te) {
-				s.quit() // before DATA: nothing goes to anybody
+				s.quit()
 				return &RefusedError{Recipient: to[i], Code: te.Code, Info: clipLine(te.Msg)}
 			}
 			return smtpErr(err)
@@ -248,7 +237,6 @@ func Send(ctx context.Context, a Account, from string, to []string, raw []byte) 
 	return nil
 }
 
-// EnvelopeAddress makes the form of an address that every server takes.
 func EnvelopeAddress(addr string) (string, error) {
 	addr = strings.TrimSpace(addr)
 	i := strings.LastIndexByte(addr, '@')

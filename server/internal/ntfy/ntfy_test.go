@@ -23,7 +23,6 @@ import (
 	"acorn/internal/store"
 )
 
-// fakeNtfy is an ntfy server that keeps what is published.
 type fakeNtfy struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -246,7 +245,6 @@ func TestMutedChat(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// They go out one after the other, so the quiet one would be here first.
 	if s := h.wait("note", 1); s[0]["message"] != "Loud has news for you" {
 		t.Fatalf("%v", s)
 	}
@@ -276,7 +274,6 @@ func TestTokenAndProblems(t *testing.T) {
 	if v.Problem == nil {
 		t.Fatal("the problem is not shown")
 	}
-	// The token does not go to another server.
 	other := newFakeNtfy(t)
 	h.do("PATCH", "/api/ntfy", map[string]any{"server": other.URL}, 200, &v)
 	h.do("POST", "/api/ntfy/test", nil, 200, nil)

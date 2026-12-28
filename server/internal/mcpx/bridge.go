@@ -16,15 +16,6 @@ import (
 	"time"
 )
 
-// RunBridge proxies a stdio MCP client (newline-delimited JSON-RPC on stdin
-// and stdout) to the Streamable HTTP endpoint serverURL, with token as the
-// bearer token and header on every request. It is a transparent pump: every
-// message is forwarded as is, so all MCP features work. When the server has
-// forgotten the session, the bridge opens a new one and the client does not
-// notice. It returns when stdin ends or ctx is done.
-//
-// serverURL is the full endpoint URL, for example
-// http://host:7777/mcp/bots/<botId>.
 func RunBridge(ctx context.Context, serverURL, token string, header http.Header, stdin io.Reader, stdout, stderr io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -55,7 +46,6 @@ func RunBridge(ctx context.Context, serverURL, token string, header http.Header,
 
 	var wg sync.WaitGroup
 	defer func() {
-		// Let running calls finish their responses, then end the session.
 		wg.Wait()
 		b.deleteSession()
 	}()
@@ -68,8 +58,7 @@ func RunBridge(ctx context.Context, serverURL, token string, header http.Header,
 		case line := <-lines:
 			m := inspect(bytes.TrimSpace(line))
 			if m.initialize {
-				// Nothing else may go out before the session is there.
-				b.open(m)
+				b.openBeforeOthers(m)
 				continue
 			}
 			wg.Go(func() { b.forward(m) })
@@ -77,8 +66,6 @@ func RunBridge(ctx context.Context, serverURL, token string, header http.Header,
 	}
 }
 
-// bridge never holds a timeout for a request: a tool call may wait for hours
-// for a person.
 type bridge struct {
 	url    string
 	token  string
@@ -87,15 +74,14 @@ type bridge struct {
 	stderr io.Writer
 	ctx    context.Context
 
-	writeMu sync.Mutex // one line at a time goes to out
+	writeMu sync.Mutex
 
-	renewMu sync.Mutex // held while a lost session is replaced
+	renewMu sync.Mutex
 	mu      sync.Mutex
 	session session
-	first   message // the initialize message, to open a session again
+	first   message
 }
 
-// session is what the server gave at initialize.
 type session struct{ id, protocol string }
 
 func (b *bridge) current() session {
@@ -104,10 +90,9 @@ func (b *bridge) current() session {
 	return b.session
 }
 
-// message is one JSON-RPC message of the client.
 type message struct {
 	raw        []byte
-	id         json.RawMessage // nil for notifications and responses
+	id         json.RawMessage
 	initialize bool
 }
 
@@ -126,12 +111,9 @@ func inspect(raw []byte) message {
 	return out
 }
 
-// errLost: the server does not know the session any more. It has not looked
-// at the message.
 var errLost = errors.New("the Acorn server closed the session")
 
-// open starts the session of the client.
-func (b *bridge) open(m message) {
+func (b *bridge) openBeforeOthers(m message) {
 	b.mu.Lock()
 	b.first = m
 	b.mu.Unlock()
@@ -140,7 +122,6 @@ func (b *bridge) open(m message) {
 	}
 }
 
-// forward sends a message, a second time when the session was lost.
 func (b *bridge) forward(m message) {
 	s := b.current()
 	err := b.post(m, s, b.deliver)
@@ -154,8 +135,6 @@ func (b *bridge) forward(m message) {
 	}
 }
 
-// renew replaces a lost session. Of several calls that lost it, one does the
-// work and the others wait.
 func (b *bridge) renew(lost session) error {
 	b.renewMu.Lock()
 	defer b.renewMu.Unlock()
@@ -165,15 +144,12 @@ func (b *bridge) renew(lost session) error {
 	b.mu.Lock()
 	first := b.first
 	b.mu.Unlock()
-	// The client has its answer to initialize already.
 	if err := b.initialize(first, func([]byte) {}); err != nil {
 		return err
 	}
 	return b.post(message{raw: []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)}, b.current(), b.deliver)
 }
 
-// initialize opens a session, hands the answer to deliver and starts to
-// listen to what the server says on its own.
 func (b *bridge) initialize(m message, deliver func([]byte)) error {
 	resp, err := b.do(b.ctx, http.MethodPost, m.raw, session{})
 	if err != nil {
@@ -189,7 +165,6 @@ func (b *bridge) initialize(m message, deliver func([]byte)) error {
 		}
 		if json.Unmarshal(data, &r) == nil && r.Result.ProtocolVersion != "" {
 			s.protocol = r.Result.ProtocolVersion
-			// The next message of the client can follow the answer at once.
 			b.mu.Lock()
 			b.session = s
 			b.mu.Unlock()
@@ -211,7 +186,6 @@ func (b *bridge) post(m message, s session, deliver func([]byte)) error {
 	return readAnswer(resp, m, deliver)
 }
 
-// do sends one request. Only a success comes back as a response.
 func (b *bridge) do(ctx context.Context, method string, body []byte, s session) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, b.url, bytes.NewReader(body))
 	if err != nil {
@@ -250,8 +224,6 @@ func (b *bridge) do(ctx context.Context, method string, body []byte, s session) 
 	return nil, fmt.Errorf("the Acorn server answered HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(text))
 }
 
-// readAnswer hands every message of a response to deliver. A request whose
-// answer is not among them is an error.
 func readAnswer(resp *http.Response, m message, deliver func([]byte)) error {
 	answered := m.id == nil
 	take := func(data []byte) {
@@ -269,14 +241,13 @@ func readAnswer(resp *http.Response, m message, deliver func([]byte)) error {
 	}
 	switch {
 	case answered:
-		return nil // a break after the answer takes nothing away
+		return nil
 	case err != nil:
 		return fmt.Errorf("the connection to Acorn broke off before the answer: %w", err)
 	}
 	return errors.New("the connection to Acorn broke off before the answer")
 }
 
-// answers reports whether data is the response to the request id.
 func answers(data []byte, id json.RawMessage) bool {
 	var r struct {
 		ID     any    `json:"id"`
@@ -286,7 +257,6 @@ func answers(data []byte, id json.RawMessage) bool {
 	return json.Unmarshal(data, &r) == nil && r.Method == "" && json.Unmarshal(id, &want) == nil && reflect.DeepEqual(r.ID, want)
 }
 
-// deliver writes one message to the client.
 func (b *bridge) deliver(data []byte) {
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, data); err != nil {
@@ -301,7 +271,6 @@ func (b *bridge) deliver(data []byte) {
 
 func (b *bridge) note(text string) { fmt.Fprintln(b.stderr, "acorn mcp-bridge:", text) }
 
-// fail notes an error, and gives it to the client when it waits for an answer.
 func (b *bridge) fail(m message, err error) {
 	b.note(err.Error())
 	if m.id == nil {
@@ -315,8 +284,6 @@ func (b *bridge) fail(m message, err error) {
 	b.deliver(resp)
 }
 
-// readSSE hands the data of each event to deliver. An event that is cut off
-// is dropped.
 func readSSE(r io.Reader, deliver func([]byte)) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 32<<20)
@@ -339,9 +306,6 @@ func readSSE(r io.Reader, deliver func([]byte)) error {
 	return sc.Err()
 }
 
-// listen passes on what the server sends on its own (notifications), as long
-// as the session is the current one. Servers may refuse it (405) or have
-// closed the session; then it stops.
 func (b *bridge) listen(s session) {
 	delay := time.Second
 	for b.current() == s {

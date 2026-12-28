@@ -50,8 +50,6 @@ func TestSideQuestion(t *testing.T) {
 	if count(s.items(b), domain.KindUserMessage) != 1 {
 		t.Fatal("the question is in the chat")
 	}
-	// A second question quotes the answer, and is sent twice by an app that
-	// got no answer the first time.
 	said := s.last(inSide, domain.KindAssistantMessage)
 	ask := engine.MessageInput{Text: "and now?", ClientID: "c-1", Quotes: []engine.QuoteInput{{ItemID: said.ID, Quote: "how far", Comment: "still true?"}}}
 	again, first2, err := s.eng.AskSide(s.ctx, b.ID, ask)
@@ -86,7 +84,6 @@ func TestSideQuestion(t *testing.T) {
 	}
 }
 
-// askedAside opens a side chat with one question and its answer.
 func (e *env) askedAside(b domain.Bot, text string) domain.SideChat {
 	e.t.Helper()
 	side, _, err := e.eng.AskSide(e.ctx, b.ID, engine.MessageInput{Text: text})
@@ -100,8 +97,6 @@ func (e *env) askedAside(b domain.Bot, text string) domain.SideChat {
 	return side
 }
 
-// A question can come from another device while the side chat moves into the
-// chat. The app hears that it was not taken, or it is somewhere.
 func TestMessageDuringAMoveIsNotLost(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -140,7 +135,6 @@ func TestMessageDuringAMoveIsNotLost(t *testing.T) {
 	}
 }
 
-// A move that broke off half way can be tried again.
 func TestMoveSideAgainDoesNotCopyTwice(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

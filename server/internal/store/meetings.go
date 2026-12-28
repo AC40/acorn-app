@@ -9,11 +9,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// meetingsMigration adds meetings. data is the meeting as clients see it,
-// work what only the server needs (the joining bot, the step that failed).
-// A line that went away keeps its row (removed), so that a client which was
-// away learns of it. meetings_fts holds each line under the rowid of its
-// segment, and title and notes under negative rowids.
 const meetingsMigration = `
 CREATE TABLE meetings (
 	n          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,50 +48,30 @@ CREATE INDEX meeting_segments_rev ON meeting_segments(meeting_id, rev);
 CREATE VIRTUAL TABLE meetings_fts USING fts5(body, tokenize='unicode61 remove_diacritics 2', prefix='2 3');
 `
 
-// MeetingWork is what only the server needs to know about a meeting.
 type MeetingWork struct {
-	// JoinerID is the bot at Attendee; JoinerGone: its data there is deleted.
-	JoinerID   string `json:"joinerId,omitempty"`
-	JoinerGone bool   `json:"joinerGone,omitempty"`
-	// Tries counts how often a bot was sent.
-	Tries int `json:"tries,omitempty"`
-	// ZeroMs is the time of the joiner's clock at which the audio starts.
-	ZeroMs int64 `json:"zeroMs,omitempty"`
-	// LastSeenAt is when the joiner last answered about this meeting.
-	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
-	// Parts are the files of a recording and their full sizes.
-	Parts map[string]MeetingPart `json:"parts,omitempty"`
-	// PausedAt is when the pause that goes on now began.
-	PausedAt *time.Time `json:"pausedAt,omitempty"`
-	// NotesWish is how the user wants these notes to look.
-	NotesWish string `json:"notesWish,omitempty"`
-	// EventEnd is when the calendar says the call ends.
-	EventEnd *time.Time `json:"eventEnd,omitempty"`
-	// People are the invited, for the names in the notes.
-	People []string `json:"people,omitempty"`
-	// Captions: the speech recognition could not be used, the captions of
-	// the call are.
-	Captions bool `json:"captions,omitempty"`
-	// CalUID is the booking at Cal.com.
-	CalUID string `json:"calUid,omitempty"`
-	// Told: the user got the news that it is over.
-	Told bool `json:"told,omitempty"`
-	// Refused is how many tries to write a line down failed.
-	Refused int `json:"refused,omitempty"`
-	// AutoTitle: the title is Acorn's own and says nothing about the call.
-	AutoTitle bool `json:"autoTitle,omitempty"`
-	// Merged are speakers that the user put into another one: their label at
-	// the source, and the id of the speaker who has their lines.
-	Merged map[string]string `json:"merged,omitempty"`
+	JoinerID   string                 `json:"joinerId,omitempty"`
+	JoinerGone bool                   `json:"joinerGone,omitempty"`
+	Tries      int                    `json:"tries,omitempty"`
+	ZeroMs     int64                  `json:"zeroMs,omitempty"`
+	LastSeenAt *time.Time             `json:"lastSeenAt,omitempty"`
+	Parts      map[string]MeetingPart `json:"parts,omitempty"`
+	PausedAt   *time.Time             `json:"pausedAt,omitempty"`
+	NotesWish  string                 `json:"notesWish,omitempty"`
+	EventEnd   *time.Time             `json:"eventEnd,omitempty"`
+	People     []string               `json:"people,omitempty"`
+	Captions   bool                   `json:"captions,omitempty"`
+	CalUID     string                 `json:"calUid,omitempty"`
+	Told       bool                   `json:"told,omitempty"`
+	Refused    int                    `json:"refused,omitempty"`
+	AutoTitle  bool                   `json:"autoTitle,omitempty"`
+	Merged     map[string]string      `json:"merged,omitempty"`
 }
 
-// MeetingPart is a file of a recording.
 type MeetingPart struct {
 	Bytes       int64  `json:"bytes"`
 	ContentType string `json:"contentType"`
 }
 
-// MeetingRecord is a meeting as it is stored.
 type MeetingRecord struct {
 	domain.Meeting
 	Work     MeetingWork
@@ -112,7 +87,6 @@ func scanMeeting(row scanner) (r MeetingRecord, err error) {
 	return r, rowErr("meeting", r.ID, err)
 }
 
-// asMeeting reads the column data. Its lists are never nil: clients get [].
 func asMeeting(m *domain.Meeting) column {
 	return func(raw any) error {
 		err := asJSON(m)(raw)
@@ -122,7 +96,6 @@ func asMeeting(m *domain.Meeting) column {
 	}
 }
 
-// CreateMeeting stores a new meeting. ErrConflict: its client id is taken.
 func (s *Store) CreateMeeting(ctx context.Context, r MeetingRecord) error {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO meetings (id, bot_id, state, client_id, event_id, begin_at, data, work, created_at, updated_at)
@@ -140,22 +113,20 @@ func (s *Store) CreateMeeting(ctx context.Context, r MeetingRecord) error {
 	return conflict(err)
 }
 
-// indexMeeting puts title and notes into the search.
 func indexMeeting(ctx context.Context, tx *sql.Tx, n int64, m domain.Meeting) error {
 	var acts strings.Builder
 	for _, a := range m.Notes.Actions {
 		acts.WriteString("\n" + a.Text + " " + a.Owner)
 	}
-	for i, body := range []string{m.Title, strings.TrimSpace(m.Notes.Summary + "\n" + m.Notes.Markdown + acts.String())} {
-		if err := setMeetingText(ctx, tx, -(2*n + int64(i)), body); err != nil {
-			return err
-		}
+	title, notes := meetingTextRows(n)
+	if err := setMeetingText(ctx, tx, title, m.Title); err != nil {
+		return err
 	}
-	return nil
+	return setMeetingText(ctx, tx, notes, strings.TrimSpace(m.Notes.Summary+"\n"+m.Notes.Markdown+acts.String()))
 }
 
-// setMeetingText sets what the search finds under a row; an empty text is
-// not found.
+func meetingTextRows(n int64) (title, notes int64) { return -2 * n, -(2*n + 1) }
+
 func setMeetingText(ctx context.Context, tx *sql.Tx, row int64, text string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM meetings_fts WHERE rowid = ?`, row); err != nil || text == "" {
 		return err
@@ -164,7 +135,6 @@ func setMeetingText(ctx context.Context, tx *sql.Tx, row int64, text string) err
 	return err
 }
 
-// SaveMeeting writes a meeting that exists.
 func (s *Store) SaveMeeting(ctx context.Context, r MeetingRecord) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var n int64
@@ -179,37 +149,31 @@ func (s *Store) SaveMeeting(ctx context.Context, r MeetingRecord) error {
 	})
 }
 
-// Meeting returns a meeting that is not deleted.
 func (s *Store) Meeting(ctx context.Context, id string) (MeetingRecord, error) {
 	return scanMeeting(s.db.QueryRowContext(ctx, `SELECT `+meetingCols+` FROM meetings m WHERE m.id = ? AND m.deleted_at IS NULL`, id))
 }
 
-// AnyMeeting returns a meeting, also a deleted one (Deleted).
 func (s *Store) AnyMeeting(ctx context.Context, id string) (MeetingRecord, error) {
 	return scanMeeting(s.db.QueryRowContext(ctx, `SELECT `+meetingCols+` FROM meetings m WHERE m.id = ?`, id))
 }
 
-// MeetingByClient returns the meeting a device made under its own id.
 func (s *Store) MeetingByClient(ctx context.Context, clientID string) (MeetingRecord, error) {
 	return scanMeeting(s.db.QueryRowContext(ctx, `SELECT `+meetingCols+` FROM meetings m WHERE m.client_id = ?`, clientID))
 }
 
-// MeetingPhase says which meetings a list holds; the zero value is all.
 type MeetingPhase int
 
 const (
-	AnyPhase      MeetingPhase = iota
-	OpenMeetings               // they are not over
-	EndedMeetings              // they are over
+	AnyPhase MeetingPhase = iota
+	OpenMeetings
+	EndedMeetings
 )
 
-// MeetingFilter narrows a list of meetings.
 type MeetingFilter struct {
-	BotID   string
-	EventID string
-	Phase   MeetingPhase
-	State   domain.MeetingState
-	// Unfinished: only those whose notes or transcript are being written.
+	BotID      string
+	EventID    string
+	Phase      MeetingPhase
+	State      domain.MeetingState
 	Unfinished bool
 	Before     time.Time
 	After      time.Time
@@ -218,7 +182,6 @@ type MeetingFilter struct {
 
 const endedStates = `('done', 'failed', 'cancelled')`
 
-// Meetings lists meetings, newest first.
 func (s *Store) Meetings(ctx context.Context, f MeetingFilter) ([]MeetingRecord, error) {
 	conds, args := []string{"m.deleted_at IS NULL"}, []any{}
 	add := func(c string, a ...any) { conds, args = append(conds, c), append(args, a...) }
@@ -254,25 +217,23 @@ func (s *Store) Meetings(ctx context.Context, f MeetingFilter) ([]MeetingRecord,
 	return list(ctx, s.db, scanMeeting, q, args...)
 }
 
-// DeleteMeeting puts a meeting among the deleted things.
 func (s *Store) DeleteMeeting(ctx context.Context, id string, at time.Time) error {
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE meetings SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, ms(at), id))
 }
 
-// PurgeMeeting removes a deleted meeting for good. Its files are the
-// caller's matter.
-func (s *Store) PurgeMeeting(ctx context.Context, id string) error {
+func (s *Store) PurgeMeetingRows(ctx context.Context, id string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var n int64
 		if err := tx.QueryRowContext(ctx, `SELECT n FROM meetings WHERE id = ? AND deleted_at IS NOT NULL`, id).Scan(&n); err != nil {
 			return notFound(err)
 		}
+		title, notes := meetingTextRows(n)
 		for _, q := range []struct {
 			sql  string
 			args []any
 		}{
 			{`DELETE FROM meetings_fts WHERE rowid IN (SELECT n FROM meeting_segments WHERE meeting_id = ?)`, []any{id}},
-			{`DELETE FROM meetings_fts WHERE rowid IN (?, ?)`, []any{-2 * n, -(2*n + 1)}},
+			{`DELETE FROM meetings_fts WHERE rowid IN (?, ?)`, []any{title, notes}},
 			{`DELETE FROM meeting_segments WHERE meeting_id = ?`, []any{id}},
 			{`DELETE FROM meetings WHERE n = ?`, []any{n}},
 		} {
@@ -284,16 +245,12 @@ func (s *Store) PurgeMeeting(ctx context.Context, id string) error {
 	})
 }
 
-// MeetingIDs returns the ids of all meetings, also of deleted ones.
 func (s *Store) MeetingIDs(ctx context.Context) (map[string]bool, error) {
 	return textSet(ctx, s.db, `SELECT id FROM meetings`)
 }
 
-// --- lines ---
-
 const lineCols = `n, removed, id, key, speaker_id, start_ms, end_ms, text, final, edited`
 
-// line is a line of a transcript as it is stored.
 type line struct {
 	domain.MeetingSegment
 	n       int64
@@ -305,14 +262,11 @@ func scanLine(row scanner) (l line, err error) {
 	return l, rowErr("line", l.ID, err)
 }
 
-// keeps reports that l stays as it is when g comes in for it: the user has
-// put it right, or g says the same.
 func (l line) keeps(g domain.MeetingSegment) bool {
 	g.ID, g.Edited = l.ID, l.Edited
 	return !l.removed && (l.Edited || l.MeetingSegment == g)
 }
 
-// writeLine stores l under its key, and gives it the id it has there.
 func writeLine(ctx context.Context, tx *sql.Tx, meetingID string, l *line, rev int64) error {
 	if err := tx.QueryRowContext(ctx, `INSERT INTO meeting_segments (id, meeting_id, key, speaker_id, start_ms, end_ms, text, final, edited, rev)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -335,17 +289,13 @@ func dropLine(ctx context.Context, tx *sql.Tx, l line, rev int64) error {
 	return setMeetingText(ctx, tx, l.n, "")
 }
 
-// SegmentChange is what a write to a transcript did.
 type SegmentChange struct {
 	Segments []domain.MeetingSegment
 	Removed  []string
 	Rev      int64
-	Count    int // lines of the transcript now
+	Count    int
 }
 
-// PutSegments adds lines, or changes those with the same key. A line that
-// the user has put right stays as it is. With replace, every other line of
-// the meeting goes away. Lines with an empty text are removed.
 func (s *Store) PutSegments(ctx context.Context, meetingID string, segs []domain.MeetingSegment, replace bool) (SegmentChange, error) {
 	var out SegmentChange
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -395,7 +345,6 @@ func (s *Store) PutSegments(ctx context.Context, meetingID string, segs []domain
 	return out, err
 }
 
-// EditSegment changes a line for the user.
 func (s *Store) EditSegment(ctx context.Context, meetingID, id string, text, speakerID *string) (domain.MeetingSegment, int64, error) {
 	var l line
 	var rev int64
@@ -419,7 +368,6 @@ func (s *Store) EditSegment(ctx context.Context, meetingID, id string, text, spe
 	return l.MeetingSegment, rev, err
 }
 
-// MoveSegments gives all lines of one speaker to another one.
 func (s *Store) MoveSegments(ctx context.Context, meetingID, from, to string) (SegmentChange, error) {
 	var out SegmentChange
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -436,8 +384,6 @@ func (s *Store) MoveSegments(ctx context.Context, meetingID, from, to string) (S
 	return out, err
 }
 
-// Segments returns the lines of a transcript in the order of time. With
-// after, only what changed since that revision, and what went away.
 func (s *Store) Segments(ctx context.Context, meetingID string, after int64) (segs []domain.MeetingSegment, removed []string, rev int64, err error) {
 	if err = s.db.QueryRowContext(ctx, `SELECT rev FROM meetings WHERE id = ?`, meetingID).Scan(&rev); err != nil {
 		return nil, nil, 0, notFound(err)
@@ -455,7 +401,6 @@ func (s *Store) Segments(ctx context.Context, meetingID string, after int64) (se
 	return segs, removed, rev, err
 }
 
-// SearchMeetings finds words in titles, notes and transcripts, best first.
 func (s *Store) SearchMeetings(ctx context.Context, query, botID string, limit int) ([]domain.MeetingHit, bool, error) {
 	q := MessageQuery(query)
 	if q == "" {

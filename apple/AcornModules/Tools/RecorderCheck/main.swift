@@ -1,21 +1,3 @@
-// Real runs of AcornRecorder without a microphone or a sound:
-//
-//   swift run -c release RecorderCheck long [hours] [folder]
-//       a long call with two clocks that run apart, faster than real time
-//   swift run RecorderCheck record <me> <others|-> <folder> [language] [speed] [seconds]
-//       records two files as if they were the devices, with the live transcript
-//       ("-" for others: a talk in a room). Kill it in the middle, then:
-//   swift run RecorderCheck list <folder>
-//   swift run RecorderCheck finish <folder> <id>
-//   swift run RecorderCheck permissions          (asks nothing)
-//   swift run RecorderCheck processes            (which apps use sound)
-//   swift run RecorderCheck calls [seconds]      (notices calls)
-//   swift run RecorderCheck tap <file>
-//       plays the file in a second process and records only that one, muted, so
-//       that nobody hears it. Needs the permission for system sound; without it
-//       this ends and asks nothing.
-//
-// Make files with `say -o me.wav --data-format=LEF32@48000 "…"`.
 import AcornRecorder
 @preconcurrency import AVFoundation
 import Foundation
@@ -40,7 +22,6 @@ func show(_ f: FinishedRecording) {
     }
 }
 
-/// Where the clicks are, in seconds, near the given places.
 func clicks(_ url: URL, near: [Double]) throws -> [Double?] {
     let f = try AVAudioFile(forReading: url)
     return try near.map { t in
@@ -56,8 +37,6 @@ func clicks(_ url: URL, near: [Double]) throws -> [Double?] {
 
 switch args.first {
 case "long":
-    // The microphone runs 80 millionths too fast at 44.1 kHz, the call 60 too
-    // slow at 48 kHz. Both hear a click at every whole minute.
     let hours = Double(arg(1) ?? "3")!, folder = URL(filePath: arg(2) ?? NSTemporaryDirectory() + "recordercheck-long")
     let store = RecordingStore(directory: folder)
     store.remove("long")
@@ -80,19 +59,16 @@ case "long":
                 let first = devices[i].1.at
                 var s = [Float](repeating: 0, count: d.n)
                 for k in 0..<d.n { s[k] = 0.03 * sin(Float((first + k) % 100_000) * d.tone) }
-                // The click of the minute that is in this piece.
                 let from = Double(first) / d.real, minute = (from / 60).rounded(.up) * 60
                 let k = Int((minute - from) * d.real)
                 if minute > 0, k < d.n { for j in k..<min(d.n, k + 12) { s[j] = 0.9 } }
                 devices[i].1.at += d.n
-                // The call loses a second of sound every ten minutes.
                 if origin == .others, from.truncatingRemainder(dividingBy: 600) > 300, from.truncatingRemainder(dividingBy: 600) < 301 { lost += 1; continue }
-                // Time stamps are not exact either.
                 session.push(Sound(samples: s, rate: d.rate, host: t0 + from + Double((first / d.n * 7919) % 21 - 10) / 1e4), from: origin, now: t0 + now)
             }
         }
         now += 0.1
-        if Int(now * 10) % 50 == 0 { _ = session.seconds(now: t0 + now) } // waits for the queue
+        if Int(now * 10) % 50 == 0 { _ = session.seconds(now: t0 + now) }
         if now >= report { top = max(top, megabytes()); report += 600; out("\(Int(now / 60)) min: \(megabytes()) MB") }
     }
     try await session.end(at: t0 + end, clock: clock)
@@ -167,7 +143,6 @@ case "calls":
     t.cancel()
 
 case "play" where args.count > 1:
-    // Only started by "tap": the sound goes into its muted tap.
     try await Task.sleep(for: .seconds(1))
     try await MacCheck.play(args[1])
 

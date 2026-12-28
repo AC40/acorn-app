@@ -15,12 +15,8 @@ import (
 	"acorn/internal/tools"
 )
 
-// secret_keep: the user has told the bot a password in the chat, and the bot
-// offers to put it into the vault. After a yes the bot no longer sees it.
-
 const noteKeepValue = "This only shows the user a card that offers to keep a value in their vault; a yes also takes the words out of the bot's memory and notes. Allow it when the user themselves told the bot this value above as a password, PIN, token or key, and the label says what it is. Deny it when the words are ordinary ones or something else than the label says."
 
-// keepMessages is how far back in the chat the value may stand.
 const keepMessages = 50
 
 func (p *Provider) secretKeepTool() tools.Tool {
@@ -64,8 +60,6 @@ func (p *Provider) secretKeepTool() tools.Tool {
 			} else if !ok {
 				return tools.Error("The user has not written this value to you, so it is not yours to keep. Use secret_request when you need a secret."), nil
 			}
-			// A yes to the card also takes the words out of memory and notes. A
-			// mail could name ordinary words of the user and call them a password.
 			if len(from) > 0 {
 				req := approvals.RequestFor(call, turn)
 				req.Title, req.Preview = "Offer to keep a value in the vault: "+label, p.whatTheyMean(ctx, bot.ID, []string{value}, nil)
@@ -80,7 +74,7 @@ func (p *Provider) secretKeepTool() tools.Tool {
 				return tools.Text("The name " + name + " is taken. Do not ask the user about the name: call secret_keep again now with another one that fits, for example " + free + ". Only when the user said that the value of " + name + " has changed, use secret_request with replace: true instead."), nil
 			}
 			card := approvals.RequestFor(call, turn)
-			card.Input = nil // it has the value
+			card.Input = nil
 			card.Title = "Keep this in your vault: " + label + " (" + store.ValueHint(value) + ")?"
 			card.Reason = "I can then use it without seeing it. I forget the value, and the vault never shows it again, so keep your own copy."
 			card.Preview = name + " " + store.ValueHint(value)
@@ -97,7 +91,6 @@ func (p *Provider) secretKeepTool() tools.Tool {
 			out := "It is in the vault as " + name + ". Use it by that name; do not write the value again. Tell the user that you can use it now, that their own message still shows it until they delete it, and that nobody can read it back from the vault, so they need their own copy."
 			got, scrubbed, err := p.forget(ctx, bot, memory.Forget{BotID: bot.ID, Words: []string{value}, TurnID: turn})
 			if err != nil {
-				// A value such as "home" stands in many texts, "!?#+" has no word.
 				return tools.Text(out + " Acorn could not take it out of your memory and the old chat by itself. If you have saved it in a note, delete that note."), nil
 			}
 			if len(scrubbed.Left) > 0 {
@@ -114,7 +107,6 @@ func (p *Provider) secretKeepTool() tools.Tool {
 	}
 }
 
-// freeName is the name itself, or the next free one: HOME_WIFI_2.
 func (p *Provider) freeName(ctx context.Context, name string) (string, error) {
 	for n, try := 2, name; ; n++ {
 		if _, err := p.Store.Secret(ctx, try); errors.Is(err, store.ErrNotFound) {
@@ -126,8 +118,6 @@ func (p *Provider) freeName(ctx context.Context, name string) (string, error) {
 	}
 }
 
-// userTold says whether the user wrote a value in the bot's chat. A mail that
-// came in there is not their own word.
 func (p *Provider) userTold(ctx context.Context, bot domain.Bot, value string) (bool, error) {
 	said, err := p.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, keepMessages)
 	if err != nil {

@@ -15,25 +15,21 @@ import (
 	"acorn/internal/usage"
 )
 
-// reading is how much of the Claude subscription is used, in percent.
 type reading struct {
 	At            time.Time
 	Text          string
 	Session, Week float64
 }
 
-// limitGuard keeps the runs of one command out of the limit of the
-// subscription, and out of paid extra usage.
 type limitGuard struct {
 	maxWeek float64
 	blind   bool
 	read    func() (reading, error)
 
 	mu     sync.Mutex
-	unread bool // with -blind: asking again only makes the wait longer
+	unread bool
 }
 
-// limitFlags adds the two flags of the guard to a command.
 func limitFlags(fs *flag.FlagSet, maxWeek float64) *limitGuard {
 	g := &limitGuard{read: subscription}
 	fs.Float64Var(&g.maxWeek, "max-week", maxWeek, "stop when this much of the weekly limit of the subscription is used, in percent")
@@ -41,8 +37,6 @@ func limitFlags(fs *flag.FlagSet, maxWeek float64) *limitGuard {
 	return g
 }
 
-// Check is an error when a run must not go on. A limit that cannot be read
-// counts as used up, unless the user said -blind.
 func (g *limitGuard) Check() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -62,7 +56,6 @@ func (g *limitGuard) Check() error {
 	return nil
 }
 
-// Print shows how much is used.
 func (g *limitGuard) Print(when string) {
 	l, err := g.read()
 	if err != nil {
@@ -71,11 +64,6 @@ func (g *limitGuard) Print(when string) {
 	fmt.Printf("subscription %s: %s\n", when, l.Text)
 }
 
-// subscription reads how much of the Claude subscription is used. It only
-// reads: it renews and changes nothing.
-//
-// Claude answers this question only now and then. A reading of the last ten
-// minutes counts; when there is no answer, one of the last half hour does.
 func subscription() (reading, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -114,7 +102,7 @@ func subscription() (reading, error) {
 	}
 	now.Text = strings.Join(parts, ", ")
 	if raw, err := json.Marshal(now); err == nil {
-		_ = os.WriteFile(file, raw, 0o600) // only a cache
+		_ = os.WriteFile(file, raw, 0o600)
 	}
 	return now, nil
 }

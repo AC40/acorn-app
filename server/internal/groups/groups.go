@@ -1,6 +1,3 @@
-// Package groups keeps the group chats: their names, their members and what
-// happens to them when a group or one of its bots is deleted or comes back.
-// The engine runs what is said in them.
 package groups
 
 import (
@@ -16,19 +13,14 @@ import (
 	"acorn/internal/store"
 )
 
-// ErrInvalid wraps group validation errors; the text is for people.
 var ErrInvalid = errors.New("invalid group")
 
-// Engine is what the service needs from the engine.
 type Engine interface {
 	GroupStatusOf(groupID string) domain.GroupStatus
-	// StopSession ends the session of a member that left.
 	StopSession(session domain.Session)
-	// StopGroup ends the work of a deleted group.
 	StopGroup(ctx context.Context, groupID string)
 }
 
-// Service manages groups.
 type Service struct {
 	store     *store.Store
 	bus       events.Publisher
@@ -36,12 +28,10 @@ type Service struct {
 	engine    Engine
 }
 
-// New returns a service.
 func New(s *store.Store, bus events.Publisher, a *approvals.Service, e Engine) *Service {
 	return &Service{store: s, bus: bus, approvals: a, engine: e}
 }
 
-// List returns the live groups with their status.
 func (s *Service) List(ctx context.Context) ([]domain.Group, error) {
 	gs, err := s.store.Groups(ctx)
 	if err != nil {
@@ -53,7 +43,6 @@ func (s *Service) List(ctx context.Context) ([]domain.Group, error) {
 	return gs, nil
 }
 
-// Get returns one live group with its status.
 func (s *Service) Get(ctx context.Context, id string) (domain.Group, error) {
 	g, err := s.store.Group(ctx, id)
 	if err == nil {
@@ -62,7 +51,6 @@ func (s *Service) Get(ctx context.Context, id string) (domain.Group, error) {
 	return g, err
 }
 
-// changed tells the apps how a group is now, and returns it.
 func (s *Service) changed(ctx context.Context, id string) (domain.Group, error) {
 	g, err := s.Get(ctx, id)
 	if err == nil {
@@ -71,7 +59,6 @@ func (s *Service) changed(ctx context.Context, id string) (domain.Group, error) 
 	return g, err
 }
 
-// cleanMembers checks a member list: 2–10 live bots, each once.
 func (s *Service) cleanMembers(ctx context.Context, ids []string) ([]string, error) {
 	out := []string{}
 	seen := map[string]bool{}
@@ -101,10 +88,8 @@ func cleanMaxAnswers(n *int, def int) (int, error) {
 	return *n, nil
 }
 
-// nameMax is the most characters of a group's name.
 const nameMax = 80
 
-// defaultName joins the members' names: "Ana, Ben and Cy".
 func (s *Service) defaultName(ctx context.Context, ids []string) string {
 	var names []string
 	for _, id := range ids {
@@ -115,9 +100,6 @@ func (s *Service) defaultName(ctx context.Context, ids []string) string {
 	return joinNames(names)
 }
 
-// joinNames is "Ana, Ben and Cy" or "Ana, Ben, Cy and 2 more". Long names
-// leave fewer of them, so that it is never longer than a name may be. The
-// apps show the same name before the group is made (BotGroup.defaultName).
 func joinNames(names []string) string {
 	if len(names) == 0 {
 		return "Group"
@@ -140,7 +122,6 @@ func joinNames(names []string) string {
 	return string([]rune(names[0])[:nameMax-1-len(more)]) + "…" + more
 }
 
-// Create makes a group with its thread.
 func (s *Service) Create(ctx context.Context, in domain.GroupInput) (domain.Group, error) {
 	members, err := s.cleanMembers(ctx, in.MemberIDs)
 	if err != nil {
@@ -166,8 +147,6 @@ func (s *Service) Create(ctx context.Context, in domain.GroupInput) (domain.Grou
 	return s.changed(ctx, g.ID)
 }
 
-// Update changes the name, the members (in order, the first leads) or
-// the number of answers.
 func (s *Service) Update(ctx context.Context, id string, in domain.GroupInput) (domain.Group, error) {
 	g, err := s.store.Group(ctx, id)
 	if err != nil {
@@ -213,8 +192,6 @@ func (s *Service) Update(ctx context.Context, id string, in domain.GroupInput) (
 	return s.changed(ctx, g.ID)
 }
 
-// Delete stops the group's work and removes it. Its bots stay; their
-// sessions for the group are forgotten. The thread stays in the database.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	g, err := s.store.Group(ctx, id)
 	if err != nil {
@@ -229,9 +206,6 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// BotRemoved takes a deleted bot out of its groups. A group left with
-// no member is deleted; one with a single member stays (the user adds
-// another to go on).
 func (s *Service) BotRemoved(ctx context.Context, botID string) {
 	gs, err := s.store.GroupsOfBot(ctx, botID)
 	if err != nil {
@@ -250,8 +224,6 @@ func (s *Service) BotRemoved(ctx context.Context, botID string) {
 	}
 }
 
-// Restore brings a deleted group back with its thread. Members that
-// were deleted meanwhile are left out; note says so.
 func (s *Service) Restore(ctx context.Context, id string) (out domain.Group, note string, err error) {
 	g, err := s.store.DeletedGroup(ctx, id)
 	if err != nil {
@@ -279,8 +251,6 @@ func (s *Service) Restore(ctx context.Context, id string) (out domain.Group, not
 	return out, note, err
 }
 
-// PutBack gives a restored bot its places in groups again. A group
-// that was deleted because the bot was its last member comes back too.
 func (s *Service) PutBack(ctx context.Context, botID string, places []domain.TrashedMembership) {
 	for _, p := range places {
 		if p.Emptied {

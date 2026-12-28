@@ -1,9 +1,6 @@
 import Testing
 @testable import AcornVoice
 
-/// Live captions arrive as LiveKit text streams (`lk.transcription`): one
-/// segment of speech can come in several streams (interim, then final), and
-/// each stream sends its text in chunks.
 @Suite("Live captions")
 struct TranscriptAssemblerTests {
     @Test func chunksOfOneStreamAddUp() {

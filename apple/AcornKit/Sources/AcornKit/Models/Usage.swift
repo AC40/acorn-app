@@ -1,8 +1,5 @@
 import Foundation
 
-// MARK: - Usage report (`GET /api/usage`)
-
-/// The time span of a usage report. Days are days in the user's time zone.
 public enum UsageRange: String, CaseIterable, Identifiable, Sendable {
     case today, week = "7d", thirtyDays = "30d", month
     public var id: String { rawValue }
@@ -16,7 +13,6 @@ public enum UsageRange: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Token and cost sums. `inputTokens` is input without the cache.
 public struct UsageTotals: Codable, Hashable, Sendable, HasDefaultValue {
     public static var defaultValue: Self { Self() }
 
@@ -26,14 +22,10 @@ public struct UsageTotals: Codable, Hashable, Sendable, HasDefaultValue {
     @Lenient public var cacheWriteTokens: Int
     @Lenient public var totalTokens: Int
     @Lenient public var turns: Int
-    /// Money spent on API keys: real where the provider reports it, else an estimate.
     @Lenient public var costUsd: Double
     @Lenient public var costEstimated: Bool
-    /// API turns on a model with no known price.
     @Lenient public var unpricedTurns: Int
-    /// What subscription agents said their use is worth at API prices. Not billed.
     @Lenient public var agentCostUsd: Double
-    /// What voice calls heard and said.
     @Lenient public var audioSeconds: Double
     @Lenient public var characters: Int
 
@@ -54,13 +46,10 @@ public struct UsageTotals: Codable, Hashable, Sendable, HasDefaultValue {
         self.characters = characters
     }
 
-    /// Cache reads and writes together.
     public var cacheTokens: Int { cacheReadTokens + cacheWriteTokens }
 }
 
-/// One local day of a report.
 public struct UsageDay: Decodable, Hashable, Identifiable, Sendable {
-    /// "YYYY-MM-DD".
     public var date: String
     public var totals: UsageTotals
     public var id: String { date }
@@ -77,7 +66,6 @@ public struct UsageDay: Decodable, Hashable, Identifiable, Sendable {
         totals = try UsageTotals(from: decoder)
     }
 
-    /// Noon of the day in `timeZone`, for charts.
     public func day(in timeZone: TimeZone) -> Date? {
         let parts = date.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
@@ -92,7 +80,6 @@ public enum UsageKind: String, OpenEnum {
     public static var unknownValue: Self { .unknown }
 }
 
-/// A row of a breakdown (by bot, model, provider or routine).
 public struct UsageGroup: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -123,7 +110,6 @@ public struct UsageReport: Decodable, Hashable, Sendable {
     @Lenient public var range: String
     public var from: Date?
     public var to: Date?
-    /// IANA name of the user's time zone, which the days follow.
     @Lenient public var timeZone: String
     @Lenient public var totals: UsageTotals
     @Lenient public var days: [UsageDay]
@@ -131,9 +117,7 @@ public struct UsageReport: Decodable, Hashable, Sendable {
     @Lenient public var byModel: [UsageGroup]
     @Lenient public var byProvider: [UsageGroup]
     @Lenient public var byRoutine: [UsageGroup]
-    /// The day the price table was last checked ("YYYY-MM-DD").
     public var pricesAsOf: String?
-    /// The same for the voice prices; nil without a call.
     public var voicePricesAsOf: String?
 
     public init(range: String, from: Date? = nil, to: Date? = nil, timeZone: String = TimeZone.current.identifier,
@@ -155,8 +139,6 @@ public struct UsageReport: Decodable, Hashable, Sendable {
     public var zone: TimeZone { TimeZone(identifier: timeZone) ?? .current }
 }
 
-// MARK: - Plan limits (`GET /api/usage/limits`)
-
 public enum LimitStatus: String, OpenEnum {
     case ok, notReported = "not_reported", error, unknown
     public static var unknownValue: Self { .unknown }
@@ -167,12 +149,10 @@ public enum LimitWindowKind: String, OpenEnum {
     public static var unknownValue: Self { .other }
 }
 
-/// A plan window, such as Claude's 5-hour session or its week.
 public struct LimitWindow: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var label: String
     @Lenient public var kind: LimitWindowKind
-    /// 0–100.
     @Lenient public var usedPercent: Double
     public var resetsAt: Date?
 
@@ -185,9 +165,7 @@ public struct LimitWindow: Decodable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Money or credits left on an account or key.
 public struct LimitBalance: Decodable, Hashable, Sendable {
-    /// "USD" or "credits".
     public var currency: String
     public var remaining: Double?
     public var limit: Double?
@@ -202,7 +180,6 @@ public struct LimitBalance: Decodable, Hashable, Sendable {
         self.label = label
     }
 
-    /// Part of the limit used, 0–1, when both sides are known.
     public var usedFraction: Double? {
         guard let limit, limit > 0 else { return nil }
         let u = used ?? remaining.map { limit - $0 }
@@ -210,7 +187,6 @@ public struct LimitBalance: Decodable, Hashable, Sendable {
     }
 }
 
-/// Plan limits of one signed-in agent, or the balance of one API key.
 public struct ProviderLimits: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -222,7 +198,6 @@ public struct ProviderLimits: Decodable, Hashable, Identifiable, Sendable {
     public var error: String?
     public var hint: String?
     public var checkedAt: Date?
-    /// API keys only: what Acorn recorded since the 1st of the month.
     public var monthSpendUsd: Double?
 
     public init(id: String, name: String, kind: UsageKind = .acp, status: LimitStatus = .ok, plan: String? = nil,
@@ -242,7 +217,6 @@ public struct ProviderLimits: Decodable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// `{providers: [ProviderLimits]}`, from `GET /api/usage/limits` and the `usage.limits` event.
 public struct UsageLimitsPayload: Decodable, Hashable, Sendable {
     @Lenient public var providers: [ProviderLimits]
     public init(providers: [ProviderLimits] = []) { self.providers = providers }

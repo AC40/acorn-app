@@ -12,10 +12,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Appointments returns the dates in the user's calendars from now to until,
-// for a trigger of a bot's routine, apart for each place that answered. The
-// bot must have been given the calendar. No approval card is made: the user
-// has set the trigger up.
 func (s *Service) Appointments(ctx context.Context, botID string, until time.Time) ([]appevents.PlaceDates, error) {
 	grants, err := s.grants(ctx, botID)
 	if err != nil {
@@ -31,10 +27,7 @@ func (s *Service) Appointments(ctx context.Context, botID string, until time.Tim
 	return s.dates(ctx, request{call: tools.Call{Session: domain.ChatSession(botID)}}, until)
 }
 
-// UserAppointments is Appointments for Acorn itself: the list of calls that
-// the user sees. No bot gets them. It reads the best device; the calendar
-// accounts are apart, see AccountAppointments.
-func (s *Service) UserAppointments(ctx context.Context, until time.Time) (deviceID, deviceName string, out []appevents.Appointment, err error) {
+func (s *Service) UserAppointmentsWithoutGrant(ctx context.Context, until time.Time) (deviceID, deviceName string, out []appevents.Appointment, err error) {
 	l, err := s.dates(ctx, request{appleOnly: true}, until)
 	if err != nil {
 		return "", "", nil, err
@@ -45,8 +38,7 @@ func (s *Service) UserAppointments(ctx context.Context, until time.Time) (device
 	return l[0].Place, deviceName, l[0].Dates, nil
 }
 
-// AccountAppointments is UserAppointments for one calendar account.
-func (s *Service) AccountAppointments(ctx context.Context, accountID string, until time.Time) ([]appevents.Appointment, error) {
+func (s *Service) AccountAppointmentsWithoutGrant(ctx context.Context, accountID string, until time.Time) ([]appevents.Appointment, error) {
 	l, err := s.dates(ctx, request{device: accountPrefix + accountID}, until)
 	if err != nil {
 		return nil, err
@@ -54,8 +46,6 @@ func (s *Service) AccountAppointments(ctx context.Context, accountID string, unt
 	return l[0].Dates, nil
 }
 
-// dates reads the places that a request goes to. At least one answered when
-// there is no error.
 func (s *Service) dates(ctx context.Context, r request, until time.Time) ([]appevents.PlaceDates, error) {
 	loc := s.loc(ctx)
 	now := s.Now()
@@ -83,7 +73,7 @@ func (e Event) appointment(loc *time.Location) appevents.Appointment {
 	a := appevents.Appointment{ID: e.ID, Series: e.Series, Title: e.Title, Calendar: e.Calendar, Place: e.Location, Notes: domain.Truncate(e.Notes, 4000), URL: e.URL,
 		Organizer: e.Organizer, Start: e.Start, End: e.End, AllDay: e.AllDay, When: e.when(loc),
 		MyAnswer: e.MyAnswer, Cancelled: e.Status == "cancelled"}
-	if e.AllDay { // a day, not a moment: midnight where the user is
+	if e.AllDay {
 		a.Start, a.End = e.FirstDay.Start(loc), e.LastDay.Start(loc)
 	}
 	for _, p := range e.Attendees {

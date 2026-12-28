@@ -71,7 +71,7 @@ def calls(model, all_, prints, rng, in_room, n=40, lines=40):
             elif what == who.OWNER:
                 right, wrong = right + (k == 0), wrong + (k != 0)
             else:
-                known.setdefault(person, k)  # who the number stands for
+                known.setdefault(person, k)
                 ok = k != 0 and known[person] == k
                 right, wrong = right + ok, wrong + (not ok)
         extra += len(known) > 2

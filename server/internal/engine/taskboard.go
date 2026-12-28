@@ -10,13 +10,8 @@ import (
 	"acorn/internal/store"
 )
 
-// What is live of the background tasks, and how clients see it.
-
-// taskBoard is the live side of the tasks.
 type taskBoard struct {
-	// mu makes changes of task states one at a time. It is taken before the
-	// lock of an actor, never after it.
-	mu sync.Mutex
+	beforeActorMu sync.Mutex
 
 	liveMu sync.Mutex
 	live   map[string]*taskLive
@@ -25,11 +20,11 @@ type taskBoard struct {
 type taskLive struct {
 	activity string
 	steps    int
-	approval string             // the pending approval request
-	stopBy   string             // who asked to stop it
-	retry    bool               // started again by hand (not after a restart)
-	late     *input             // an answer of the user that came after the task ended
-	cancel   context.CancelFunc // ends a command
+	approval string
+	stopBy   string
+	retry    bool
+	late     *input
+	cancel   context.CancelFunc
 	lastPub  time.Time
 	pubTimer bool
 }
@@ -67,7 +62,6 @@ func (b *taskBoard) peek(id string) (taskLive, bool) {
 	return taskLive{}, false
 }
 
-// decorateTask fills in the live fields.
 func (e *Engine) decorateTask(t domain.Task) domain.Task {
 	if t.State != domain.TaskRunning {
 		return t
@@ -87,7 +81,6 @@ func (e *Engine) decorateTask(t domain.Task) domain.Task {
 	return t
 }
 
-// Task returns a task with its live state.
 func (e *Engine) Task(ctx context.Context, id string) (domain.Task, error) {
 	t, err := e.Store.Task(ctx, id)
 	if err != nil {
@@ -96,7 +89,6 @@ func (e *Engine) Task(ctx context.Context, id string) (domain.Task, error) {
 	return e.decorateTask(t), nil
 }
 
-// Tasks lists tasks with their live state.
 func (e *Engine) Tasks(ctx context.Context, f store.TaskFilter) ([]domain.Task, error) {
 	ts, err := e.Store.Tasks(ctx, f)
 	for i := range ts {
@@ -109,7 +101,6 @@ func (e *Engine) publishTask(t domain.Task) {
 	e.Bus.Publish(events.TypeTaskUpdated, e.decorateTask(t))
 }
 
-// taskStep notes what a task does now.
 func (e *Engine) taskStep(taskID, activity string, isNew bool) {
 	e.tasks.with(taskID, func(l *taskLive) {
 		if activity = oneLine(activity); activity != "" {
@@ -124,8 +115,6 @@ func (e *Engine) taskStep(taskID, activity string, isNew bool) {
 
 const taskPubEvery = 500 * time.Millisecond
 
-// taskChanged tells the clients that something live changed, at most twice a
-// second for one task.
 func (e *Engine) taskChanged(taskID string) {
 	wait := time.Duration(-1)
 	e.tasks.with(taskID, func(l *taskLive) {
@@ -142,22 +131,23 @@ func (e *Engine) taskChanged(taskID string) {
 	}
 	time.AfterFunc(wait, func() {
 		if _, ok := e.tasks.peek(taskID); !ok {
-			return // it ended; its final state is out already
+			return
 		}
 		e.tasks.with(taskID, func(l *taskLive) { l.pubTimer, l.lastPub = false, time.Now() })
-		// An ended task can start again at this moment, and the answer of the user
-		// that it starts with is in its live state.
-		e.tasks.mu.Lock()
-		defer e.tasks.mu.Unlock()
-		if t, err := e.Store.Task(context.Background(), taskID); err == nil && !t.Ended() {
-			e.publishTask(t)
-		} else {
-			e.tasks.drop(taskID)
-		}
+		e.tasks.beforeActorMu.Lock()
+		defer e.tasks.beforeActorMu.Unlock()
+		e.publishOrDropLocked(taskID)
 	})
 }
 
-// taskApproval notes that a task waits for the user, or no longer does.
+func (e *Engine) publishOrDropLocked(taskID string) {
+	if t, err := e.Store.Task(context.Background(), taskID); err == nil && !t.Ended() {
+		e.publishTask(t)
+	} else {
+		e.tasks.drop(taskID)
+	}
+}
+
 func (e *Engine) taskApproval(taskID string, r domain.ApprovalRequest) {
 	e.tasks.with(taskID, func(l *taskLive) {
 		if r.State == domain.ApprovalPending {
@@ -167,5 +157,5 @@ func (e *Engine) taskApproval(taskID string, r domain.ApprovalRequest) {
 		}
 	})
 	e.taskChanged(taskID)
-	go e.dispatchTasks() // a waiting task leaves its place to the next one
+	go e.dispatchTasks()
 }

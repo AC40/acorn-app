@@ -6,18 +6,15 @@ import LiveKit
 import os
 
 extension PhoneCall {
-    /// The calls of this iPhone. One for the app: CallKit wants one provider.
     public static let system = PhoneCall(system: SystemCalls(), sound: RoomSound())
 }
 
-/// CallKit. It shows the call and says when its sound may run.
 @MainActor
 final class SystemCalls: NSObject, PhoneCallSystem, @preconcurrency CXProviderDelegate, @preconcurrency CXCallObserverDelegate {
     var onEvent: ((PhoneCallEvent) -> Void)?
     private let provider: CXProvider
     private let controller = CXCallController()
     private let log = Logger(subsystem: "app.acorn", category: "phone-call")
-    /// The call that counts now. An event of an older one is not passed on.
     private var current: UUID?
 
     override init() {
@@ -26,7 +23,6 @@ final class SystemCalls: NSObject, PhoneCallSystem, @preconcurrency CXProviderDe
         c.maximumCallGroups = 1
         c.maximumCallsPerCallGroup = 1
         c.supportsVideo = false
-        // Nobody can call back a bot from the Phone app.
         c.includesCallsInRecents = false
         provider = CXProvider(configuration: c)
         super.init()
@@ -58,7 +54,6 @@ final class SystemCalls: NSObject, PhoneCallSystem, @preconcurrency CXProviderDe
     func end(_ id: UUID) {
         if current == id { current = nil }
         ask(CXEndCallAction(call: id)) { [provider] in
-            // The system must not keep a call that is over.
             provider.reportCall(with: id, endedAt: nil, reason: .remoteEnded)
         }
     }
@@ -93,8 +88,6 @@ final class SystemCalls: NSObject, PhoneCallSystem, @preconcurrency CXProviderDe
         if action.callUUID == current { onEvent?(e) }
     }
 
-    // MARK: From the system
-
     func providerDidReset(_ provider: CXProvider) {
         current = nil
         onEvent?(.ended)
@@ -118,8 +111,6 @@ final class SystemCalls: NSObject, PhoneCallSystem, @preconcurrency CXProviderDe
     }
 }
 
-/// LiveKit's sound during a phone call, as its README says for CallKit: it
-/// leaves the audio session alone and runs only while the system allows it.
 @MainActor
 final class RoomSound: PhoneCallSound {
     private var isLeft = false
@@ -144,14 +135,11 @@ final class RoomSound: PhoneCallSound {
         try AudioManager.shared.setEngineAvailability(.default)
     }
 
-    /// It stays off until the next call: the old room may still be closing,
-    /// and must not take the sound back from the system.
     func turnOff() {
         guard isLeft else { return }
         try? AudioManager.shared.setEngineAvailability(.none)
     }
 
-    /// The same settings as LiveKit's own. The system turns the session on.
     static func configure() throws {
         let c: AudioSessionConfiguration = AudioManager.shared.isSpeakerOutputPreferred ? .playAndRecordSpeaker : .playAndRecordReceiver
         try AVAudioSession.sharedInstance().setCategory(c.category, mode: c.mode, options: c.categoryOptions)

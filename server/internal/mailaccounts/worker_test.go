@@ -11,8 +11,6 @@ import (
 	"acorn/internal/mailbox/mailtest"
 )
 
-// The first copy of a large folder takes minutes. What is there already can
-// be used in the meantime.
 func TestMailIsUsableDuringTheFirstCopy(t *testing.T) {
 	d := newDesk(t)
 	u := d.mail.User("me@home.test", "pw")
@@ -28,7 +26,7 @@ func TestMailIsUsableDuringTheFirstCopy(t *testing.T) {
 	}
 	<-g.held
 	g.free <- struct{}{}
-	<-g.held // the second part waits, the first one is there
+	<-g.held
 	id := d.id("Report 199")
 	out := g.during(func() string {
 		return text(d.callAs(d.ada, "mailbox_mark", map[string]any{"ids": []string{id}, "read": true}))
@@ -45,8 +43,6 @@ func TestMailIsUsableDuringTheFirstCopy(t *testing.T) {
 	}
 }
 
-// A mail that a search brought from a folder before the copy came to it keeps
-// its id.
 func TestOlderMailStaysFoundDuringTheFirstCopy(t *testing.T) {
 	d := newDesk(t)
 	u := d.mail.User("me@home.test", "pw")
@@ -74,8 +70,6 @@ func TestOlderMailStaysFoundDuringTheFirstCopy(t *testing.T) {
 	contains(t, d.ok("mailbox_search", map[string]any{"subject": "Contract"}), "Contract")
 }
 
-// A call writes its result into variables of the caller, so it must not
-// return while the work goes on.
 func TestACallWaitsForWhatItBegan(t *testing.T) {
 	d := newDesk(t)
 	_, a := d.add("me@home.test", d.ada.ID)
@@ -96,7 +90,6 @@ func TestACallWaitsForWhatItBegan(t *testing.T) {
 	}); err != nil || !done {
 		t.Fatalf("done %v, err %v", done, err)
 	}
-	// What has not begun is given up, and never begins.
 	hold, on := make(chan struct{}), make(chan struct{})
 	go func() {
 		_ = d.s.with(d.ctx, a.ID, func(*mailbox.Conn) error { close(on); <-hold; return nil })
@@ -113,8 +106,6 @@ func TestACallWaitsForWhatItBegan(t *testing.T) {
 	}
 }
 
-// A trigger that asks while an account is being deleted must not bring its
-// connection back.
 func TestDeletedAccountStaysDisconnected(t *testing.T) {
 	d := newDesk(t)
 	_, a := d.add("me@home.test", d.ada.ID)

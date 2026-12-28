@@ -10,7 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Link is an address of a call.
 type Link struct {
 	Platform string
 	URL      string
@@ -20,10 +19,8 @@ var linkInText = regexp.MustCompile(`https?://[^\s<>"'\\)\]}]+`)
 
 var meetCode = regexp.MustCompile(`^/(?:[a-z]{3}-[a-z]{4}-[a-z]{3}|lookup/[A-Za-z0-9_-]+)/?$`)
 
-// spokenCode is the part of a Google Meet address that people pass on alone.
 var spokenCode = regexp.MustCompile(`^/[a-z]{3}-[a-z]{4}-[a-z]{3}`)
 
-// ParseLink reads one address. ok is false when it is not a call.
 func ParseLink(raw string) (Link, bool) {
 	raw = strings.TrimRight(strings.TrimSpace(raw), ".,;:!?")
 	if !strings.Contains(raw, "://") {
@@ -70,7 +67,6 @@ func ParseLink(raw string) (Link, bool) {
 	return Link{}, false
 }
 
-// unwrap gives back the address inside a "safe link" of a mail filter.
 func unwrap(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -90,7 +86,6 @@ func unwrap(raw string) string {
 	return raw
 }
 
-// linksIn lists the calls that a text links to.
 func linksIn(text string) (out []Link) {
 	for _, raw := range linkInText.FindAllString(strings.ReplaceAll(text, "&amp;", "&"), 60) {
 		if l, ok := ParseLink(unwrap(raw)); ok {
@@ -100,8 +95,6 @@ func linksIn(text string) (out []Link) {
 	return out
 }
 
-// FindLink finds the first call in texts, for example in the parts of a
-// calendar entry. A call that a bot can join comes before one it cannot.
 func FindLink(texts ...string) (Link, bool) {
 	var all []Link
 	for _, t := range texts {
@@ -113,8 +106,6 @@ func FindLink(texts ...string) (Link, bool) {
 	return all[max(0, slices.IndexFunc(all, func(l Link) bool { return joinable(l.Platform) }))], true
 }
 
-// linkOf reads what somebody gave as a link: a text around it, or an address
-// without "https://".
 func linkOf(text string) (Link, bool) {
 	if l, ok := FindLink(text); ok {
 		return l, true
@@ -122,7 +113,6 @@ func linkOf(text string) (Link, bool) {
 	return ParseLink(text)
 }
 
-// joinable reports whether a bot can get into calls of a platform at all.
 func joinable(platform string) bool {
 	switch platform {
 	case domain.PlatformMeet, domain.PlatformTeams, domain.PlatformZoom, domain.PlatformWebex:
@@ -131,7 +121,6 @@ func joinable(platform string) bool {
 	return false
 }
 
-// PlatformName is the name for people.
 func PlatformName(p string) string {
 	switch p {
 	case domain.PlatformMeet:
@@ -148,7 +137,6 @@ func PlatformName(p string) string {
 	return "a call"
 }
 
-// defaultTitle is the name of a call that has none.
 func defaultTitle(platform string) string {
 	if platform == domain.PlatformOther {
 		return "Call"

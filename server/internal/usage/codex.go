@@ -18,26 +18,21 @@ import (
 	"acorn/internal/domain"
 )
 
-// CodexUsageURL is the ChatGPT endpoint Codex reads its rate limits from.
 const CodexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
 
-// CodexReader reads the rate limits of the ChatGPT plan Codex is signed in
-// with. With Bin (the codex CLI) it asks `codex app-server`, which renews
-// the sign-in itself; without it, it calls the usage endpoint with the
-// stored token (read only).
 type CodexReader struct {
-	Home    string   // agent HOME with .codex/auth.json
-	Bin     string   // codex CLI; "" = use HTTP
-	Env     []string // of the CLI, without HOME
-	URL     string   // default CodexUsageURL
+	Home    string
+	Bin     string
+	Env     []string
+	URL     string
 	Client  *http.Client
-	Version string // of Acorn, told to the CLI
+	Version string
 }
 
 type codexWindow struct {
 	UsedPercent        float64 `json:"usedPercent"`
 	WindowDurationMins *int    `json:"windowDurationMins"`
-	ResetsAt           *int64  `json:"resetsAt"` // unix seconds
+	ResetsAt           *int64  `json:"resetsAt"`
 }
 
 type codexSnapshot struct {
@@ -51,7 +46,6 @@ type codexSnapshot struct {
 	} `json:"credits"`
 }
 
-// Read implements Source.Read.
 func (c *CodexReader) Read(ctx context.Context) (Limits, error) {
 	auth, err := os.ReadFile(filepath.Join(c.Home, ".codex", "auth.json"))
 	if err != nil {
@@ -116,7 +110,6 @@ func codexLimits(s codexSnapshot) Limits {
 	return l
 }
 
-// windowLabel names a window by its length.
 func windowLabel(id string, mins int) (label, kind string) {
 	switch {
 	case mins > 0 && mins <= 24*60:
@@ -132,8 +125,6 @@ func windowLabel(id string, mins int) (label, kind string) {
 	return "Long window", "other"
 }
 
-// appServer asks `codex app-server` over stdio (JSON-RPC, one message per
-// line): initialize, then account/rateLimits/read.
 func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 	cmd := exec.CommandContext(ctx, c.Bin, "app-server")
 	cmd.Env = append(slices.Clip(c.Env), "HOME="+c.Home)
@@ -177,7 +168,7 @@ func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 			} `json:"error"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) != nil || m.ID == nil || m.Method != "" {
-			continue // notifications and requests from the server
+			continue
 		}
 		if m.Error != nil {
 			msg := strings.ToLower(m.Error.Message)
@@ -210,7 +201,6 @@ func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 	return codexSnapshot{}, &ReadError{Msg: "Codex stopped before it reported the limits.", HintText: "Try again in a few minutes.", Cause: sc.Err()}
 }
 
-// http reads the usage endpoint directly.
 func (c *CodexReader) http(ctx context.Context, token, account string) (codexSnapshot, error) {
 	url := c.URL
 	if url == "" {

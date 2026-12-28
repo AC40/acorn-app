@@ -2,7 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// Menu bar: what waits for you, what runs, and the way to a quick message.
 public struct MenuBarContent: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
@@ -74,7 +73,6 @@ public struct MenuBarContent: View {
             NSApp.activate()
             openWindow(id: "main")
         }
-        // No field here: the panel it opens shows the answer too.
         Button { QuickMessageCenter.shared.open(app) } label: {
             HStack(spacing: 8) {
                 Image(systemName: AppAction.quickMessage.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.accent)
@@ -95,7 +93,6 @@ public struct MenuBarContent: View {
     private var quickKey: QuickKey { QuickMessageCenter.shared.key }
 }
 
-/// The menu bar icon: the acorn, with a dot when something needs you.
 public struct MenuBarLabel: View {
     @Environment(AppModel.self) private var app
     public init() {}

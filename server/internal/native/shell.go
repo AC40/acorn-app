@@ -12,8 +12,6 @@ import (
 	"acorn/internal/acp"
 )
 
-// cutBuffer keeps the head and the tail of what a command writes, as clip
-// does, without ever holding all of it.
 type cutBuffer struct {
 	mu   sync.Mutex
 	head []byte
@@ -56,7 +54,6 @@ func (b *cutBuffer) String() string {
 	return string(b.head) + fmt.Sprintf("\n\n[… %d characters cut …]\n\n", b.n-maxToolOutput) + string(tail)
 }
 
-// shell runs a command line until it ends, the time is over or ctx is done.
 func (b builtins) shell(ctx context.Context, command string, timeout time.Duration) toolResult {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -79,5 +76,5 @@ func (b builtins) shell(ctx context.Context, command string, timeout time.Durati
 	case errors.As(err, &exit):
 		return failed(fmt.Sprintf("%s\n[exit code %d]", text, exit.ExitCode()))
 	}
-	return failure(err) // it did not start
+	return failure(err)
 }

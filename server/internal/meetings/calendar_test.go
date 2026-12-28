@@ -44,7 +44,6 @@ func TestTheCalendar(t *testing.T) {
 	ev := up[0]["id"].(string)
 	r.call("PUT", "/api/meetings/upcoming/"+ev, map[string]any{"plan": "send"}, 200)
 
-	// Another device has other ids, and then the call is moved to now.
 	same := r.date("other-device", "Weekly", 2*time.Hour, "Anna", "Me")
 	same.Start, _ = time.Parse(time.RFC3339, up[0]["start"].(string))
 	set(same)
@@ -69,7 +68,6 @@ func TestTheCalendar(t *testing.T) {
 		t.Fatal("a second bot:", n)
 	}
 
-	// The device is away: the copy stays, with the reason.
 	r.mu.Lock()
 	r.dateErr = errors.New("The Mac is asleep.")
 	r.mu.Unlock()
@@ -80,8 +78,6 @@ func TestTheCalendar(t *testing.T) {
 	}
 }
 
-// A calendar account is read by the server: a call in it is there once when
-// the Mac shows it too, and stays when the Mac sleeps from the start.
 func TestCalendarAccounts(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -106,7 +102,6 @@ func TestCalendarAccounts(t *testing.T) {
 	if up := r.upcoming(); len(up) != 1 || src["kind"] != "account" || src["name"] != "Fastmail" || src["readAt"] == nil {
 		t.Fatal(got)
 	}
-	// The account goes, and with it what only it had.
 	r.mu.Lock()
 	r.accounts, r.dateErr = nil, nil
 	r.mu.Unlock()
@@ -116,8 +111,6 @@ func TestCalendarAccounts(t *testing.T) {
 	}
 }
 
-// Accounts that cannot be listed are not accounts that are gone: their calls
-// stay, with what the user chose for them.
 func TestAccountsThatCannotBeListedKeepTheirCalls(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -230,7 +223,6 @@ func TestAnAddressThatDoesNotAnswerIsSaidPlainly(t *testing.T) {
 	}
 }
 
-// An address, or one it leads to, may name the metadata service of a cloud.
 func TestAFeedReadsNothingOfTheHost(t *testing.T) {
 	t.Parallel()
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -295,14 +287,13 @@ func TestTheCopyOfTheCalendar(t *testing.T) {
 	}
 }
 
-// One failed try is told once, and the user can ask for another.
 func TestABotThatCouldNotBeSentIsNotSentAgain(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	r.stop() // its own look at the calendar would come in between
+	r.stop()
 	ctx := context.Background()
 	d := r.date("z", "Zoom", 20*time.Second, "Anna", "Ben")
-	d.Notes = "https://us02web.zoom.us/j/123456" // without keys
+	d.Notes = "https://us02web.zoom.us/j/123456"
 	r.mu.Lock()
 	r.dates = []appevents.Appointment{d}
 	r.mu.Unlock()
@@ -323,7 +314,7 @@ func TestABotThatCouldNotBeSentIsNotSentAgain(t *testing.T) {
 func TestACallNamesNoMeetingThatCouldNotBeStored(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	r.stop() // its own look at the calendar would come in between
+	r.stop()
 	ctx := context.Background()
 	r.mu.Lock()
 	r.dates = []appevents.Appointment{r.date("a", "Team", 20*time.Second, "Anna", "Ben")}
@@ -337,11 +328,10 @@ func TestACallNamesNoMeetingThatCouldNotBeStored(t *testing.T) {
 	}
 }
 
-// Version 0.3.0 wrote "-" for a bot that could not be sent.
 func TestAFailedTryOfAnOlderVersion(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	r.stop() // a reading of the calendars would replace the copy
+	r.stop()
 	ctx := context.Background()
 	if err := r.st.SetSetting(ctx, keyUpcoming, `{"calls":[{"id":"a","plan":"send","meetingId":"-"}]}`); err != nil {
 		t.Fatal(err)

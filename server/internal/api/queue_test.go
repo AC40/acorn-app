@@ -25,7 +25,6 @@ func (h *harness) waitIdle(botID string) {
 	h.waitStatus(botID, func(st domain.BotStatus) bool { return st.State == domain.StateIdle && st.CurrentTurnID == nil })
 }
 
-// waitPrompts waits until the brains got n prompts in all.
 func (h *harness) waitPrompts(n int) {
 	h.t.Helper()
 	h.until("the prompts", func() bool {
@@ -58,7 +57,6 @@ func TestQueueOverHTTP(t *testing.T) {
 		t.Fatalf("queue %v", st.Queue)
 	}
 
-	// Edit.
 	var edited domain.Item
 	h.do("PATCH", base+"/queue/"+y.ID, map[string]any{"text": "Y2"}, 200, &edited)
 	if domain.Deref(edited.Text) != "Y2" || edited.Status != domain.ItemQueued {
@@ -66,14 +64,12 @@ func TestQueueOverHTTP(t *testing.T) {
 	}
 	h.do("PATCH", base+"/queue/"+y.ID, map[string]any{"text": ""}, 400, nil)
 
-	// Reorder.
 	var order struct{ Queue []string }
 	h.do("PUT", base+"/queue", map[string]any{"itemIds": []string{z.ID, y.ID}}, 200, &order)
 	if !slices.Equal(order.Queue, []string{z.ID, y.ID, x.ID}) {
 		t.Fatalf("order %v", order.Queue)
 	}
 
-	// Steer Y into the running turn.
 	var steer struct {
 		Outcome string
 		Item    domain.Item
@@ -82,7 +78,6 @@ func TestQueueOverHTTP(t *testing.T) {
 	if steer.Outcome != "steered" || steer.Item.Status != domain.ItemDone || steer.Item.TurnID == nil {
 		t.Fatalf("steer %+v", steer)
 	}
-	// Too late to edit or steer it again.
 	var e apiErr
 	h.do("PATCH", base+"/queue/"+y.ID, map[string]any{"text": "Y3"}, 409, &e)
 	if e.Error.Code != "not_queued" || e.Error.Message != "Too late to change this message." {
@@ -90,11 +85,9 @@ func TestQueueOverHTTP(t *testing.T) {
 	}
 	h.do("POST", base+"/queue/"+y.ID+"/steer", nil, 409, nil)
 
-	// The steered turn ends; Z runs (it waits for a steer); send X now.
 	h.waitStatus(b.ID, func(st domain.BotStatus) bool {
 		return slices.Equal(st.Queue, []string{x.ID}) && st.CurrentTurnID != nil
 	})
-	// Z's prompt has reached the brain, so the stop is not lost before it.
 	h.waitPrompts(2)
 	var now struct{ Stopped bool }
 	h.do("POST", base+"/queue/"+x.ID+"/send-now", nil, 200, &now)
@@ -120,7 +113,7 @@ func TestDeliverSteerOnNewMessage(t *testing.T) {
 	base := "/api/threads/" + b.ThreadID
 	h.do("POST", base+"/messages", map[string]any{"text": "task"}, 201, nil)
 	h.waitStatus(b.ID, func(st domain.BotStatus) bool { return st.CanSteer })
-	h.waitPrompts(1) // before that, the message waits in the queue
+	h.waitPrompts(1)
 	var it domain.Item
 	h.do("POST", base+"/messages", map[string]any{"text": "faster", "deliver": "steer"}, 201, &it)
 	if it.Status != domain.ItemDone || it.TurnID == nil {

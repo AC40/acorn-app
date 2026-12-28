@@ -2,7 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// Every shortcut on one page (⌘/). Click a shortcut to change it.
 struct ShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -14,23 +13,15 @@ struct ShortcutsSheet: View {
     }
 }
 
-/// The list of shortcuts, where a click on a key changes it. On the ⌘/
-/// page (two columns) and in Settings › Shortcuts (one column, with a search
-/// and a choice of the group in the toolbar).
 struct ShortcutsEditor: View {
     var twoColumns: Bool
     @AppStorage(CustomShortcuts.key) private var custom = CustomShortcuts()
-    /// The action whose new key is being typed.
     @State private var recording: AppAction?
-    /// What the last key press did, under the action's row.
     @State private var message: (action: AppAction, text: String)?
     @State private var recorder = KeyRecorder()
     @State private var query = ""
-    /// The title of the only group to show.
     @State private var onlyGroup: String?
 
-    /// Shortcuts that are not in the action list: they belong to a field or
-    /// a picker. They cannot be changed.
     static func fixed(_ send: SendKey) -> [(group: String, rows: [(keys: String, title: String)])] {
         [
             (String(localized: "Message"), [(send.keys, String(localized: "Send")), (send.newLineKeys, String(localized: "New line")), ("⇥", String(localized: "Use the suggested message")), (String(localized: "esc esc"), String(localized: "Stop the bot")),
@@ -50,7 +41,6 @@ struct ShortcutsEditor: View {
         var id: String { title }
     }
 
-    /// The shortcuts in the order of the menus, then the ones of fields and pickers.
     private var groups: [Group] {
         let fixed = Self.fixed(sendKey), titles = AppMenu.allCases.map(\.title)
         return AppMenu.allCases.map { m in
@@ -58,7 +48,6 @@ struct ShortcutsEditor: View {
         } + fixed.filter { !titles.contains($0.group) }.map { Group(title: $0.group, fixed: $0.rows) }
     }
 
-    /// What the search and the choice of a group leave. The keys count too: "⌘K".
     private var shown: [Group] {
         let q = query.trimmingCharacters(in: .whitespaces)
         return groups.filter { onlyGroup == nil || $0.title == onlyGroup }.compactMap { g in
@@ -202,7 +191,7 @@ struct ShortcutsEditor: View {
             case .remove: set(nil, for: action); stopRecording()
             case .combo(let combo):
                 if let problem = CustomShortcuts.problem(with: combo) {
-                    message = (action, problem)   // keep listening for a better key
+                    message = (action, problem)
                 } else {
                     set(combo, for: action)
                     stopRecording()
@@ -216,7 +205,6 @@ struct ShortcutsEditor: View {
         recording = nil
     }
 
-    /// Saves a key (or no key, or the default) and says which action lost it.
     private func set(_ combo: KeyCombo?, reset: Bool = false, for action: AppAction) {
         var next = custom
         let lost = reset ? next.reset(action) : next.set(combo, for: action)
@@ -229,13 +217,10 @@ struct ShortcutsEditor: View {
     }
 }
 
-/// Listens for the next key press while a shortcut is being changed. The key
-/// goes nowhere else: not to the menus, not to the sheet's buttons.
 @MainActor
 final class KeyRecorder {
     enum Press { case combo(KeyCombo), remove, cancel }
     private var monitor: Any?
-    /// The place of the last key on the keyboard.
     private(set) var keyCode: UInt16 = 0
 
     func start(_ handler: @escaping @MainActor (Press) -> Void) {
@@ -256,12 +241,11 @@ final class KeyRecorder {
 
     static func press(_ event: NSEvent) -> Press {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if flags.isEmpty, event.keyCode == 53 { return .cancel }                      // esc
-        if flags.isEmpty, event.keyCode == 51 || event.keyCode == 117 { return .remove } // ⌫ and ⌦
+        if flags.isEmpty, event.keyCode == 53 { return .cancel }
+        if flags.isEmpty, event.keyCode == 51 || event.keyCode == 117 { return .remove }
         if let combo = MacShortcuts.combo(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, flags: flags) {
             return .combo(combo)
         }
-        // No ⌘ or ⌃: give it back as a combination so the sheet can say why it cannot be used.
         return .combo(KeyCombo((event.charactersIgnoringModifiers ?? "").lowercased(), []))
     }
 }

@@ -20,33 +20,25 @@ import (
 	"acorn/internal/domain"
 )
 
-// Limits of one skill folder that comes from outside.
 const (
 	MaxFiles     = 300
 	MaxFileSize  = 5 << 20
 	MaxTotalSize = 12 << 20
 	maxPathLen   = 240
-	// maxShown is the longest text a client gets to read.
-	maxShown = 512 << 10
+	maxShown     = 512 << 10
 )
 
-// File is one file of a skill folder.
 type File struct {
-	Path string `json:"path"` // relative to the folder, with slashes
-	Size int    `json:"size"`
-	// Program: it can be run (its executable bit, its ending or its first bytes say so).
-	Program bool `json:"program"`
-	// Text: a client can show it.
-	Text bool `json:"text"`
-	// Change is "added", "changed" or "removed" against the installed skill
-	// ("" = the same, or there is none).
-	Change string `json:"change,omitempty"`
+	Path    string `json:"path"`
+	Size    int    `json:"size"`
+	Program bool   `json:"program"`
+	Text    bool   `json:"text"`
+	Change  string `json:"change,omitempty"`
 
 	Executable bool   `json:"-"`
 	Data       []byte `json:"-"`
 }
 
-// Changes of a file.
 const (
 	FileAdded   = "added"
 	FileChanged = "changed"
@@ -75,16 +67,11 @@ func isProgram(name string, data []byte) bool {
 
 func isText(b []byte) bool { return utf8.Valid(b) && !bytes.ContainsRune(b, 0) }
 
-// IsText says whether the content is text, however long it is.
 func (f File) IsText() bool { return isText(f.Data) }
 
-// Bundle is a whole skill folder in memory: SKILL.md and what lies next to it.
 type Bundle struct {
 	Meta
-	Files []File
-	// Skipped is what an installed folder holds beside that: links, .git, and
-	// files over the limits. They have no data. A path that ends with a slash
-	// is a whole folder.
+	Files   []File
 	Skipped []File
 }
 
@@ -92,7 +79,6 @@ func inOrder(files []File) []File {
 	return slices.SortedFunc(slices.Values(files), func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 }
 
-// NewBundle checks the files of a folder. The paths must be clean (CleanPath).
 func NewBundle(files []File) (Bundle, error) {
 	files = inOrder(files)
 	if len(files) > MaxFiles {
@@ -105,7 +91,6 @@ func NewBundle(files []File) (Bundle, error) {
 		if p, ok := CleanPath(f.Path); !ok || p != f.Path {
 			return Bundle{}, invalid("the file name %q is not allowed", f.Path)
 		}
-		// On a Mac "A.md" and "a.md" are one file: what was shown must be what is installed.
 		low := strings.ToLower(f.Path)
 		if seen[low] {
 			return Bundle{}, invalid("the folder has two files named %s", f.Path)
@@ -127,7 +112,6 @@ func NewBundle(files []File) (Bundle, error) {
 	return b, nil
 }
 
-// File returns the file at a path, or nil.
 func (b Bundle) File(name string) *File {
 	for i := range b.Files {
 		if b.Files[i].Path == name {
@@ -137,7 +121,6 @@ func (b Bundle) File(name string) *File {
 	return nil
 }
 
-// Hash changes when any file, its place or its executable bit changes.
 func (b Bundle) Hash() string {
 	h := sha256.New()
 	for _, f := range b.Files {
@@ -147,14 +130,12 @@ func (b Bundle) Hash() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// CleanPath takes a path from an archive. ok is false when it could lead out
-// of the folder or shows as something else than it is.
 func CleanPath(p string) (string, bool) {
 	if p == "" || len(p) > maxPathLen || strings.ContainsAny(p, "\\:") || strings.HasPrefix(p, "/") || !utf8.ValidString(p) {
 		return "", false
 	}
 	for _, r := range p {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) { // also marks that turn the direction of writing
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return "", false
 		}
 	}
@@ -167,27 +148,20 @@ func CleanPath(p string) (string, bool) {
 
 const gitFolder = ".git"
 
-// litter is what a Mac leaves in folders. Nobody misses it.
 func litter(p string) bool {
 	return slices.ContainsFunc(strings.Split(p, "/"), func(part string) bool {
 		return part == "__MACOSX" || part == ".DS_Store" || strings.HasPrefix(part, "._")
 	})
 }
 
-// junk is what nobody wants to install.
 func junk(p string) bool { return litter(p) || slices.Contains(strings.Split(p, "/"), gitFolder) }
 
-// Origin is where an imported skill came from.
 type Origin struct {
-	// URL is the address it can be fetched from again.
-	URL string `json:"url"`
-	// Commit is the Git commit it was taken from, when known.
+	URL    string `json:"url"`
 	Commit string `json:"commit,omitempty"`
-	// Hash is the content as it was installed.
-	Hash string `json:"hash"`
+	Hash   string `json:"hash"`
 }
 
-// Bundle reads an installed skill with all its files.
 func (l *Library) Bundle(_ context.Context, name string) (Bundle, error) {
 	files, skipped, err := l.readFolder(name)
 	if err != nil {
@@ -198,9 +172,6 @@ func (l *Library) Bundle(_ context.Context, name string) (Bundle, error) {
 	return b, err
 }
 
-// readFolder reads the folder of a skill, whether its SKILL.md is valid or
-// not. Links and files over the limits are only there when somebody put them
-// by hand; they are named but not read.
 func (l *Library) readFolder(name string) (files, skipped []File, err error) {
 	if !ValidName(name) {
 		return nil, nil, ErrNotFound
@@ -208,7 +179,7 @@ func (l *Library) readFolder(name string) (files, skipped []File, err error) {
 	root := filepath.Join(l.dir, name)
 	total := 0
 	skip := func(rel string, size int64) {
-		if len(skipped) >= MaxFiles { // so many that only the folder in the skill is named
+		if len(skipped) >= MaxFiles {
 			top, _, below := strings.Cut(rel, "/")
 			if below {
 				rel, size = top+"/", 0
@@ -264,9 +235,6 @@ func (l *Library) readFolder(name string) (files, skipped []File, err error) {
 	return files, skipped, err
 }
 
-// installed returns what is in the folder of a name; nil when there is none.
-// A folder counts also when its SKILL.md is not valid: it is in the way of
-// another skill, and an import can repair it.
 func (l *Library) installed(name string) (*Bundle, error) {
 	files, skipped, err := l.readFolder(name)
 	if errors.Is(err, ErrNotFound) {
@@ -278,7 +246,6 @@ func (l *Library) installed(name string) (*Bundle, error) {
 	return &Bundle{Files: inOrder(files), Skipped: skipped}, nil
 }
 
-// taken says whether a name has a folder already.
 func (l *Library) taken(name string) (bool, error) {
 	_, err := os.Lstat(filepath.Join(l.dir, name))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -287,9 +254,7 @@ func (l *Library) taken(name string) (bool, error) {
 	return err == nil, err
 }
 
-// install writes a whole folder in the place of the one that is there, with
-// all its files. Callers hold mu.
-func (l *Library) install(b Bundle, origin *Origin) (Skill, error) {
+func (l *Library) installLocked(b Bundle, origin *Origin) (Skill, error) {
 	folder := filepath.Join(l.dir, b.Name)
 	exists, err := l.taken(b.Name)
 	if err != nil {
@@ -302,7 +267,6 @@ func (l *Library) install(b Bundle, origin *Origin) (Skill, error) {
 	if err := os.MkdirAll(l.dir, 0o755); err != nil {
 		return Skill{}, err
 	}
-	// Names with a dot are no skills, so nobody sees a half written folder.
 	tmp, err := os.MkdirTemp(l.dir, ".new-*")
 	if err != nil {
 		return Skill{}, err
@@ -320,7 +284,7 @@ func (l *Library) install(b Bundle, origin *Origin) (Skill, error) {
 		if err := os.WriteFile(to, f.Data, mode); err != nil {
 			return Skill{}, err
 		}
-		if err := os.Chmod(to, mode); err != nil { // whatever the umask is
+		if err := os.Chmod(to, mode); err != nil {
 			return Skill{}, err
 		}
 	}
@@ -339,8 +303,6 @@ func (l *Library) install(b Bundle, origin *Origin) (Skill, error) {
 		}
 		return Skill{}, err
 	}
-	// Only when the new one is in its place. A folder without the right to write
-	// can stay behind; the skill is installed all the same.
 	if err := os.RemoveAll(old); err != nil {
 		slog.Warn("skills: remove the old folder", "skill", b.Name, "err", err)
 	}

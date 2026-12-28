@@ -5,17 +5,13 @@ import Testing
 
 @Suite("Addresses of a server")
 struct ServerRouteTests {
-    /// Who answers at an address.
     enum Machine: Sendable {
         case mine, older, provesNothing, stranger, signedOut, away, starting
-        /// Sends the question on to the real server.
         case redirects(to: URL)
         case slow(Duration)
-        /// Answers when the stream ends.
         case held(AsyncStream<Void>)
     }
 
-    /// A network of machines. It notes who was given the token.
     final class Net: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var machines: [URL: Machine]
@@ -71,7 +67,6 @@ struct ServerRouteTests {
     static let home = URL(string: "http://192.168.1.20:7777")!, tail = URL(string: "http://100.101.2.3:7777")!, web = URL(string: "https://acorn.example.com")!
     let home = Self.home, tail = Self.tail, web = Self.web
 
-    /// Where the first address answers or refuses at once, a long head start keeps the clock out of the test.
     func client(_ net: Net, _ a: ServerAddresses? = ServerAddresses(told: [Self.tail, Self.web], proves: true), headStart: Duration = .seconds(60)) -> APIClient {
         var account = ServerAccount(serverURL: home, token: "acd_test", deviceId: "dev", serverName: "Oak")
         account.addresses = a
@@ -85,13 +80,13 @@ struct ServerRouteTests {
         return t.text
     }
 
-    /// The same numbers as in server/internal/api/requests_test.go.
-    @Test func bothSidesMakeTheSameProof() {
-        let right = "Hb8PHT1ZSHXQE/9pTxNq7Zl4y5f5MRb6oawUqH7CeS4="
-        #expect(ServerRoute.isProof(right, token: "acd_test", nonce: "AAAA"))
-        #expect(!ServerRoute.isProof(right, token: "acd_test", nonce: "AAAB"))
-        #expect(!ServerRoute.isProof(right, token: "acd_tesu", nonce: "AAAA"))
-        #expect(!ServerRoute.isProof("", token: "acd_test", nonce: "AAAA"))
+    @Test func bothSidesMakeTheSameProof() throws {
+        let shared = try ContractTests.file("server-proof")
+        let token = try #require(shared["token"]?.stringValue), nonce = try #require(shared["nonce"]?.stringValue), right = try #require(shared["proof"]?.stringValue)
+        #expect(ServerRoute.isProof(right, token: token, nonce: nonce))
+        #expect(!ServerRoute.isProof(right, token: token, nonce: "AAAB"))
+        #expect(!ServerRoute.isProof(right, token: "acd_tesu", nonce: nonce))
+        #expect(!ServerRoute.isProof("", token: token, nonce: nonce))
     }
 
     @Test func theTokenNeverGoesToAStranger() async throws {
@@ -102,7 +97,6 @@ struct ServerRouteTests {
             #expect(net.told == [web])
             #expect(api.route?.current == web)
         }
-        // Nobody else is there: then nobody gets it.
         for stranger in [Machine.stranger, .provesNothing, .redirects(to: web)] {
             let net = Net([home: stranger])
             await #expect(throws: ServerRoute.stranger) { try await ask(client(net)) }
@@ -115,7 +109,6 @@ struct ServerRouteTests {
         let api = client(net, headStart: .milliseconds(60))
         async let a = ask(api), b = ask(api), c = ask(api)
         #expect(try await [a, b, c] == ["mine", "mine", "mine"])
-        // One search for all three, and none for the next request.
         _ = try await ask(api)
         #expect(net.questions.sorted { $0.absoluteString < $1.absoluteString } == [tail, home, web])
         #expect(net.told == [web])
@@ -131,20 +124,17 @@ struct ServerRouteTests {
         let net = Net([home: .mine, web: .mine])
         let api = client(net)
         _ = try await ask(api)
-        // In another network somebody else has the address of home.
         net.set([home: .stranger, web: .mine])
         api.route?.forget()
         #expect(try await ask(api) == "mine")
         #expect(api.route?.current == web && net.questions.first == home)
         #expect(net.told == [home, web])
-        // No answer any more: the request fails, the next one finds the way.
         net.set([home: .mine])
         await #expect(throws: AcornError.self) { try await ask(api) }
         #expect(try await ask(api) == "mine")
         #expect(api.route?.current == home)
     }
 
-    /// The user takes an address away while the app is still looking there.
     @Test func aRemovedAddressIsNotFoundAnyMore() async throws {
         let (gate, open) = AsyncStream<Void>.makeStream()
         let net = Net([home: .held(gate), tail: .mine])
@@ -157,14 +147,12 @@ struct ServerRouteTests {
         #expect(net.told == [tail])
     }
 
-    /// Pairing went to this address, so the token may go there before the first proof.
     @Test func beforeTheFirstProofThePairedAddressIsUsed() async throws {
         let net = Net([home: .provesNothing])
         #expect(try await ask(client(net, nil)) == "unproven")
         #expect(net.questions.isEmpty)
     }
 
-    /// It has proven itself before, so it still gets no token.
     @Test func aServerThatCannotProveItselfSaysWhatToDo() async {
         let net = Net([home: .older])
         await #expect(throws: AcornError.olderServer) { try await ask(client(net)) }
@@ -179,7 +167,6 @@ struct ServerRouteTests {
     @Test func requestsMoveWithTheirPathAndQuery() throws {
         let r = URLRequest(url: URL(string: "http://a:7777/api/x%20y?q=1%2B2")!)
         #expect(try APIClient.moved(r, from: URL(string: "http://a:7777")!, to: URL(string: "https://b.example/acorn/")!).url?.absoluteString == "https://b.example/acorn/api/x%20y?q=1%2B2")
-        // It carries the token, so it goes to nobody else.
         #expect(throws: AcornError.self) { try APIClient.moved(r, from: URL(string: "http://c:7777")!, to: web) }
     }
 

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -36,7 +37,6 @@ func TestNewer(t *testing.T) {
 	}
 }
 
-// fakeRelease serves a release that key signed. Its files can be changed.
 func fakeRelease(t *testing.T, key ed25519.PrivateKey, version string) (string, map[string]string) {
 	files := map[string]string{"VERSION": version + "\n", Program(): "#!/bin/sh\necho acorn " + version + "\n"}
 	sums := ""
@@ -100,8 +100,6 @@ func TestDownloadChecksTheProgram(t *testing.T) {
 	}
 }
 
-// A release has the program also as .gz. That one is used when it is there;
-// the checksum of the plain program still decides.
 func TestDownloadPrefersTheCompressedProgram(t *testing.T) {
 	pack := func(s string) string {
 		var b bytes.Buffer
@@ -117,7 +115,7 @@ func TestDownloadPrefersTheCompressedProgram(t *testing.T) {
 	files["SHA256SUMS"] += fmt.Sprintf("%x  %s.gz\n", sha256.Sum256([]byte(packed)), Program())
 	plain, _ := Sign(key, []byte(files["SHA256SUMS"]))
 	files["SHA256SUMS.sig"] = string(plain)
-	delete(files, Program()) // asking for it fails
+	delete(files, Program())
 	exe := filepath.Join(t.TempDir(), "acorn")
 
 	r, err := From(url, pub).Latest(context.Background(), false)
@@ -144,7 +142,6 @@ func TestDownloadPrefersTheCompressedProgram(t *testing.T) {
 	}
 }
 
-// The signature covers the program, but the server knows that only at the end.
 func TestADownloadHasAnEnd(t *testing.T) {
 	key, pub := newKey(t)
 	url, _ := fakeRelease(t, key, "0.2.0")
@@ -163,7 +160,7 @@ func TestADownloadHasAnEnd(t *testing.T) {
 	}))
 	defer endless.Close()
 	r.from.URL = endless.URL
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // only a download without a limit gets there
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	exe := filepath.Join(t.TempDir(), "acorn")
 	if _, err := r.Download(ctx, exe); err == nil || !strings.Contains(err.Error(), "too large") {
@@ -255,7 +252,6 @@ func TestCheckNeedsBothSignatures(t *testing.T) {
 	}
 }
 
-// The scripts and the Mac app cannot read the list in this package.
 func TestAllHaveTheSameKeys(t *testing.T) {
 	read := func(path string) string {
 		b, err := os.ReadFile("../../../" + path)
@@ -284,7 +280,6 @@ func TestAllHaveTheSameKeys(t *testing.T) {
 	}
 }
 
-// The installers' own check, with both programs that can do it.
 func TestTheInstallersCheck(t *testing.T) {
 	script, err := os.ReadFile("../../../deploy/install.sh")
 	if err != nil {
@@ -297,7 +292,6 @@ func TestTheInstallersCheck(t *testing.T) {
 	for _, with := range []string{"openssl", "ssh"} {
 		t.Run(with, func(t *testing.T) {
 			_, files := fakeRelease(t, key, "0.2.0")
-			// has: the version that is installed. The answer is "" or why it was refused.
 			check := func(own, has string) string {
 				url := serve(t, maps.Clone(files))
 				hide := "openssl() { return 1; }\n"
@@ -394,4 +388,40 @@ func TestNightlyVersions(t *testing.T) {
 	_, plain := fakeRelease(t, key, "0.9.0")
 	put("nightly", plain, head...)
 	want("a release in the place of the nightly versions", "0.4.4", true)
+}
+
+func TestTheAppsShipNoFixtures(t *testing.T) {
+	read := func(path string) string {
+		b, err := os.ReadFile("../../../apple/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	target := regexp.MustCompile(`(?m)^  [\w-]+:$`)
+	tests := 0
+	for _, path := range []string{"project.yml", "project-ios-extensions.yml"} {
+		for _, part := range target.Split(read(path), -1) {
+			if !strings.Contains(part, "Fixtures") {
+				continue
+			}
+			tests++
+			if !strings.Contains(part, "type: bundle.unit-test") && !strings.Contains(part, "type: bundle.ui-testing") {
+				t.Errorf("%s: a target that is no test uses the fixtures, whose app lock opens without asking:\n%s", path, part)
+			}
+		}
+	}
+	shipped := 0
+	for _, part := range strings.Split(read("AcornKit/Package.swift"), "\n        .") {
+		if !strings.HasPrefix(part, "target(") || !regexp.MustCompile(`name: "Acorn(Kit|UI|Apple)"`).MatchString(part) {
+			continue
+		}
+		shipped++
+		if strings.Contains(part, "Fixtures") {
+			t.Errorf("Package.swift: a library of the apps uses the fixtures:\n%s", part)
+		}
+	}
+	if tests == 0 || shipped != 3 {
+		t.Errorf("found %d test targets with fixtures and %d libraries", tests, shipped)
+	}
 }

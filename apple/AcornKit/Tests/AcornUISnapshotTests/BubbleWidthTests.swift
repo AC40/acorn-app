@@ -4,7 +4,6 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// A short message sits in a short bubble.
 @MainActor @Suite struct BubbleWidthTests {
     private func content(_ text: String) -> ProseContent {
         ProseContent(body: .blocks(MarkdownCache.shared.blocks(for: text)), size: 15, color: .black)

@@ -1,10 +1,5 @@
 import Foundation
 
-// Who may use what. Everything a bot can be allowed to use is an `AccessItem`,
-// and every screen asks and changes it here: the page of a bot, the page of a
-// connection, and Settings › Access show the same switch from two sides.
-
-/// What a bot may do without any connection.
 public enum BotAbility: String, CaseIterable, Hashable, Sendable {
     case shell, network, messageBots, manageBots, computer
 
@@ -22,7 +17,6 @@ public enum BotAbility: String, CaseIterable, Hashable, Sendable {
 public enum AccessItem: Hashable, Sendable, Identifiable {
     case ability(BotAbility)
     case mail(String)
-    /// A calendar account on the server.
     case calendars(String)
     case apple(AppleKind)
     case connection(String)
@@ -39,7 +33,6 @@ public enum AccessItem: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// It can be open to all bots, also the ones that come later.
     public var canBeForAll: Bool {
         switch self {
         case .connection, .secret: true
@@ -48,7 +41,6 @@ public enum AccessItem: Hashable, Sendable, Identifiable {
     }
 }
 
-/// Body and answer of `PUT /api/access`.
 public struct AccessInput: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable { case connection, secret }
     public var kind: Kind
@@ -67,7 +59,6 @@ extension APIClient {
     public func setAccess(_ input: AccessInput) async throws -> AccessResult { try await request(.put, "/api/access", body: input) }
 }
 
-/// The two lists of a connection or a secret, read as the server reads them.
 enum AccessRule {
     static func connection(_ c: Connection, _ bot: Bot) -> Bool {
         bot.connectionIds.contains(c.id) || (c.botIds?.contains(bot.id) ?? true)
@@ -90,9 +81,12 @@ extension AcornStore {
         }
     }
 
+    public func secretIdsAllowedNow(for bot: Bot) -> [String] { secrets.map(\.id).filter { allows(.secret($0), bot) } }
+
+    public func savedBotIds(ofSecret id: String) -> [String]? { secrets.first { $0.id == id }?.botIds }
+
     public func bots(with item: AccessItem) -> [Bot] { bots.filter { allows(item, $0) } }
 
-    /// Open to every bot, also the ones that come later.
     public func isForAll(_ item: AccessItem) -> Bool {
         switch item {
         case .connection(let id): connections.first { $0.id == id }.map { $0.botIds == nil } ?? false
@@ -103,21 +97,16 @@ extension AcornStore {
 
     public enum Share: Sendable { case all, some, none }
 
-    /// How many of the bots of today may use a thing.
     public func share(of item: AccessItem) -> Share {
         let n = bots(with: item).count
         return n == 0 && !isForAll(item) ? .none : n == bots.count ? .all : .some
     }
 
-    /// Lets one bot use a thing, or takes it away. `bot` nil: all bots at once,
-    /// for connections and secrets also the ones that come later.
     public func setAccess(_ item: AccessItem, bot: Bot?, on: Bool) async throws {
-        try await afterOtherAccess { [self] in try await changeAccess(item, bot: bot, on: on) }
+        try await serializingAccessChanges { [self] in try await changeAccess(item, bot: bot, on: on) }
     }
 
-    /// One change after the other: each sends a whole list, so two quick
-    /// clicks would undo each other.
-    func afterOtherAccess(_ change: @escaping @MainActor () async throws -> Void) async throws {
+    func serializingAccessChanges(_ change: @escaping @MainActor () async throws -> Void) async throws {
         let before = accessChange
         let mine = Task {
             _ = try? await before?.value

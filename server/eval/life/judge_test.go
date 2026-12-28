@@ -8,12 +8,6 @@ import (
 	"acorn/eval/month"
 )
 
-// TestJudgeAgainstHand measures the error rate of a model judge against
-// verdicts that were labelled by hand. It asks a model, so it runs on demand:
-//
-//	JUDGE=sonnet go test ./eval/life -run TestJudgeAgainstHand -v
-//
-// Run it when the judge's model or one of its prompts changes.
 func TestJudgeAgainstHand(t *testing.T) {
 	raw, err := os.ReadFile("testdata/judged.json")
 	if err != nil {
@@ -56,7 +50,6 @@ func TestJudgeAgainstHand(t *testing.T) {
 			continue
 		}
 		wrong++
-		// What counts for the main number is right or not.
 		if (got[i] == Right) != (v.Hand == Right) || v.Asked == "note" {
 			score++
 		}

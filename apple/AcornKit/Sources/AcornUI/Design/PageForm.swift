@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// A form that shows more than it asks: its sections look like the groups of
-/// the settings pages (`SettingsGroup`). For the Mac; the iPhone keeps the
-/// system's list. A form with fields to fill in stays `.grouped`, which sets
-/// their labels and controls in columns.
 struct PageFormStyle: FormStyle {
     func makeBody(configuration: Configuration) -> some View {
         #if os(macOS)

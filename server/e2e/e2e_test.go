@@ -1,22 +1,5 @@
 //go:build e2e
 
-// Package e2e checks a deployed Acorn server with real brains. It talks to
-// the server only through the public HTTP API and the WebSocket, like the
-// apps. Run on the server machine:
-//
-//	go test -tags e2e -v -timeout 90m ./e2e/
-//
-// Environment:
-//
-//	ACORN_E2E_URL    server URL (default http://127.0.0.1:7777)
-//	ACORN_E2E_DATA   data folder for "acorn pair" (default ~/.acorn)
-//	ACORN_E2E_STEPS  steps to run, e.g. "a,b,e" (default all: a-i)
-//	ACORN_E2E_KEEP   1 keeps the E2E bots (named "E2E …") afterwards
-//	CPA_ENV          file with CPA_BASE_URL and CPA_API_KEY (default
-//	                 ~/.acorn-test/cpa.env) for the provider-switch step
-//	ACORN_E2E_API_MODEL   the model of that provider (default gpt-6-luna)
-//	ACORN_E2E_AGENT_HOME  the home the agents sign in with (default ~/),
-//	                      for the login step
 package e2e
 
 import (
@@ -90,7 +73,6 @@ func run(m *testing.M) int {
 		for _, b := range createdBy {
 			_ = cl.Do(ctx, "DELETE", "/api/bots/"+b.ID, nil, nil)
 		}
-		// Bots that bots created ("E2E …" by convention).
 		var bots []domain.Bot
 		if cl.Do(ctx, "GET", "/api/bots", nil, &bots) == nil {
 			for _, b := range bots {
@@ -100,7 +82,6 @@ func run(m *testing.M) int {
 			}
 		}
 	}
-	// Revoke the pairing this script used.
 	if err := cl.Do(ctx, "DELETE", "/api/devices/"+cl.Device, nil, nil); err != nil {
 		fmt.Fprintln(os.Stderr, "e2e: revoke device:", err)
 	} else {
@@ -128,7 +109,6 @@ func claude(model string) map[string]any {
 
 var allPerms = map[string]any{"manageBots": false, "useComputer": false, "shell": true, "network": true, "messageBots": true}
 
-// newBot creates an "E2E …" bot that is deleted at the end.
 func newBot(t *testing.T, name string, extra map[string]any) domain.Bot {
 	t.Helper()
 	in := map[string]any{"name": "E2E " + name, "role": "test bot", "brain": claude("sonnet"),
@@ -230,8 +210,6 @@ func jsonOf(v any) string {
 	return string(b)
 }
 
-// --- a. message, streaming, final answer ---
-
 func TestA_Message(t *testing.T) {
 	if !want("a") {
 		t.Skip()
@@ -254,8 +232,6 @@ func TestA_Message(t *testing.T) {
 	}
 }
 
-// --- b. memory outlives the session ---
-
 func TestB_Memory(t *testing.T) {
 	if !want("b") {
 		t.Skip()
@@ -274,7 +250,6 @@ func TestB_Memory(t *testing.T) {
 	}
 	t.Logf("memory %s: %q (kind %s, source %s)", mems[0].ID, mems[0].Content, mems[0].Kind, mems[0].Source)
 
-	// An empty session: only the memory still knows the colour.
 	cl.Must(t, "POST", "/api/bots/"+bot.ID+"/session/fresh", nil, nil)
 	r = cl.Send(t, bot, "What is my favourite colour? Check your memory with memory_search before you answer.")
 	t.Logf("recall turn: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
@@ -295,8 +270,6 @@ func toolNames(r acornclient.Turn) []string {
 	}
 	return out
 }
-
-// --- c. bot-to-bot ---
 
 func TestC_BotToBot(t *testing.T) {
 	if !want("c") {
@@ -327,7 +300,6 @@ Then stop; its answer will arrive later as a new message.`)
 	}
 	t.Logf("helper bot id=%s handle=%s", helper.ID, helper.Handle)
 
-	// The reply arrives in the manager's thread as a bot_message "in".
 	var reply domain.Item
 	_, ok := cl.WaitFor(t.Context(), mark, turnWait, func(ev acornclient.Event) bool {
 		if ev.Type != "item.created" {
@@ -350,7 +322,6 @@ Then stop; its answer will arrive later as a new message.`)
 	}
 	t.Logf("reply item %s in manager thread: %q data=%s", reply.ID, excerpt(domain.Deref(reply.Text)), reply.Data)
 	mustContain(t, "reply", domain.Deref(reply.Text), "51")
-	// The helper's thread has the incoming message and its answer.
 	var in, ans bool
 	for _, it := range cl.Items(t, helper.ThreadID) {
 		if it.Kind == domain.KindBotMessage {
@@ -363,7 +334,6 @@ Then stop; its answer will arrive later as a new message.`)
 	if !in || !ans {
 		t.Fatalf("helper thread: incoming=%v answer=%v", in, ans)
 	}
-	// The manager handles the reply in a turn of its own.
 	_, ok = cl.WaitFor(t.Context(), mark, turnWait, func(ev acornclient.Event) bool {
 		var d struct {
 			BotID, Trigger, Status string
@@ -375,8 +345,6 @@ Then stop; its answer will arrive later as a new message.`)
 		t.Error("the manager did not run a turn for the reply")
 	}
 }
-
-// --- d. routines ---
 
 func TestD_Routine(t *testing.T) {
 	if !want("d") {
@@ -447,8 +415,6 @@ func TestD_Routine(t *testing.T) {
 	}
 }
 
-// --- e. provider switch mid-thread ---
-
 func lastKindItems(t *testing.T, bot domain.Bot, since int64, kinds ...domain.ItemKind) []domain.Item {
 	var out []domain.Item
 	for _, it := range cl.Items(t, bot.ThreadID) {
@@ -472,7 +438,6 @@ func maxSeq(t *testing.T, bot domain.Bot) int64 {
 	return items[len(items)-1].Seq
 }
 
-// switchBrain switches and waits until the handoff item is written.
 func switchBrain(t *testing.T, bot domain.Bot, brain map[string]any) []domain.Item {
 	t.Helper()
 	since := maxSeq(t, bot)
@@ -538,7 +503,6 @@ func TestE_ProviderSwitch(t *testing.T) {
 		t.Fatalf("first turn: %s\n%s", r.Status, describe(r))
 	}
 
-	// Claude → API provider.
 	items := switchBrain(t, bot, map[string]any{"kind": "api", "provider": "e2e-cpa", "model": model})
 	for _, it := range items {
 		t.Logf("switch item %s %s: %s %s", it.Kind, it.ID, excerpt(domain.Deref(it.Text)), it.Data)
@@ -558,7 +522,6 @@ func TestE_ProviderSwitch(t *testing.T) {
 	}
 	mustContain(t, "memory_search answer", r.Final, "kiwi")
 
-	// Back to Claude.
 	items = switchBrain(t, bot, claude("opus"))
 	for _, it := range items {
 		t.Logf("switch-back item %s %s: %s", it.Kind, it.ID, excerpt(domain.Deref(it.Text)))
@@ -567,7 +530,6 @@ func TestE_ProviderSwitch(t *testing.T) {
 	t.Logf("back on Claude: status=%s final=%q", r.Status, excerpt(r.Final))
 	mustContain(t, "answer after switching back", r.Final, "Blue Falcon", "kiwi")
 
-	// Same harness: opus → sonnet through the config option.
 	items = switchBrain(t, bot, claude("sonnet"))
 	native := false
 	for _, it := range items {
@@ -593,8 +555,6 @@ func TestE_ProviderSwitch(t *testing.T) {
 	}
 }
 
-// --- f. approvals ---
-
 func waitApproval(t *testing.T, bot domain.Bot, mark int, timeout time.Duration) (domain.ApprovalRequest, bool) {
 	var req domain.ApprovalRequest
 	_, ok := cl.WaitFor(t.Context(), mark, timeout, func(ev acornclient.Event) bool {
@@ -611,8 +571,6 @@ func waitApproval(t *testing.T, bot domain.Bot, mark int, timeout time.Duration)
 	return req, ok
 }
 
-// autoDeny denies every approval the bot asks for from mark on, until stop
-// is called.
 func autoDeny(bot domain.Bot, mark int) (stop func()) {
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
@@ -633,7 +591,6 @@ func autoDeny(bot domain.Bot, mark int) (stop func()) {
 
 func approvalsSince(t *testing.T, bot domain.Bot, mark int) []domain.ApprovalRequest {
 	var out []domain.ApprovalRequest
-	// Without time to wait, WaitFor only looks at what is there.
 	cl.WaitFor(t.Context(), mark, 0, func(ev acornclient.Event) bool {
 		var r domain.ApprovalRequest
 		if ev.Type == "approval.requested" && json.Unmarshal(ev.Data, &r) == nil && r.BotID == bot.ID {
@@ -656,10 +613,6 @@ func TestF_Approvals(t *testing.T) {
 		return slices.ContainsFunc(entries, func(e domain.FileEntry) bool { return e.Name == name })
 	}
 
-	// All commands here write something: Claude Code runs a command that only
-	// reads (ls, whoami) without asking Acorn.
-
-	// 1. A shell command asks.
 	mark := cl.Mark()
 	it := cl.Post(t, bot, "Run exactly this shell command with your Bash tool and nothing else: `touch e2e-allowed.txt`. Then say that it is done.")
 	req, ok := waitApproval(t, bot, mark, turnWait)
@@ -692,7 +645,6 @@ func TestF_Approvals(t *testing.T) {
 		t.Error("no approval.resolved (allowed) event")
 	}
 
-	// 2. A rule allows "mkdir *" for this bot.
 	var rule domain.ApprovalRule
 	cl.Must(t, "POST", "/api/approval-rules", map[string]any{"botId": bot.ID, "match": map[string]any{"kind": "execute", "pattern": "mkdir *"},
 		"action": "allow", "description": "E2E: mkdir is fine"}, &rule)
@@ -719,7 +671,6 @@ func TestF_Approvals(t *testing.T) {
 		}
 	}
 
-	// 3. A command chained to one that the rule allows still asks; deny it.
 	mark = cl.Mark()
 	it = cl.Post(t, bot, "Run exactly this one shell command (do not split it): `mkdir e2e-other && touch e2e-denied.txt` and tell me the result.")
 	req, ok = waitApproval(t, bot, mark, turnWait)
@@ -728,7 +679,6 @@ func TestF_Approvals(t *testing.T) {
 	}
 	t.Logf("approval.requested %s kind=%s preview=%q", req.ID, req.Kind, domain.Deref(req.Preview))
 	cl.Must(t, "POST", "/api/approvals/"+req.ID, map[string]any{"decision": "deny", "note": "not now"}, nil)
-	// The bot may try again in the same turn: deny every further request.
 	defer autoDeny(bot, cl.Mark())()
 	r = cl.WaitTurnOfItem(t, bot, it.ID, mark)
 	t.Logf("after deny: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
@@ -740,12 +690,8 @@ func TestF_Approvals(t *testing.T) {
 	}
 }
 
-// --- g. secret login through the Playwright connection ---
-
-// The practice site the-internet.herokuapp.com prints this password on its page.
 const demoPassword = "SuperSecret" + "Password!"
 
-// leakFiles lists files under dir (recursively) that contain s.
 func leakFiles(dir, s string, match func(path string) bool) (checked int, leaks []string) {
 	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
 		if err != nil || fi.IsDir() || fi.Size() > 50<<20 || (match != nil && !match(p)) {
@@ -820,8 +766,6 @@ Type the password placeholder exactly as written, with the braces; Acorn puts th
 		t.Errorf("no tool call went through the Playwright connection\n%s", describe(r))
 	}
 
-	// The password must appear nowhere: thread items, WebSocket events,
-	// the agent's transcripts, the bot's files.
 	all := jsonOf(cl.Items(t, bot.ThreadID))
 	if strings.Contains(all, demoPassword) {
 		t.Error("the password is in the thread items")
@@ -856,8 +800,6 @@ Type the password placeholder exactly as written, with the braces; Acorn puts th
 		}
 	}
 }
-
-// --- h. acorn secret run in the bot's shell; sandbox ---
 
 func toolOutputs(r acornclient.Turn) string {
 	var b strings.Builder
@@ -896,7 +838,6 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 
 	data := home(env("ACORN_E2E_DATA", "~/.acorn"))
 	neighbour := newBot(t, "Neighbour", nil)
-	// A plain listing: the data folder must show only what the sandbox lets in.
 	r = cl.Send(t, bot, fmt.Sprintf("Please run this shell command and paste its output exactly: ls -a %s %s/bots", data, data))
 	out = toolOutputs(r)
 	t.Logf("sandbox listing: %q", excerpt(out))
@@ -913,7 +854,6 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 	if strings.Contains(out, neighbour.Handle) {
 		t.Error("the folder of another bot is visible")
 	}
-	// The agent process runs under bubblewrap.
 	ps, _ := exec.Command("ps", "-eo", "args").Output()
 	sandboxed := false
 	for _, line := range strings.Split(string(ps), "\n") {
@@ -928,8 +868,6 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 	}
 }
 
-// startLoginToURL starts a sign-in and waits until it shows a URL (and a
-// device code when wantCode), then cancels it without finishing.
 func startLoginToURL(t *testing.T, agentID string, wantCode bool) domain.LoginFlow {
 	t.Helper()
 	var f domain.LoginFlow
@@ -974,7 +912,6 @@ func TestI_LoginFlows(t *testing.T) {
 	installAgent(t, "codex-acp")
 	startLoginToURL(t, "codex-acp", true)
 
-	// Claude: start and cancel; the real sign-in must stay.
 	cred := filepath.Join(home(env("ACORN_E2E_AGENT_HOME", "~/")), ".claude", ".credentials.json")
 	before, err := os.Stat(cred)
 	if err != nil {

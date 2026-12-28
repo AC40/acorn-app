@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings › Connections: the calendars that the server reads by itself.
 struct CalendarAccountsGroup: View {
     var open: (CalendarAccount?) -> Void
     @Environment(AcornStore.self) private var store
@@ -18,7 +17,6 @@ struct CalendarAccountsGroup: View {
     }
 }
 
-/// Adds a calendar account, or changes one. The server signs in before it saves.
 struct CalendarAccountSheet: View {
     var account: CalendarAccount?
 
@@ -36,16 +34,12 @@ struct CalendarAccountSheet: View {
     @State private var checking = false
     @State private var confirmsRemove = false
     @State private var error: AcornError?
-    /// Why the list of services could not be read.
     @State private var loadError: AcornError?
 
-    /// The account as it is now: its state goes on changing under the sheet.
     private var current: CalendarAccount? { account.map { a in store.calendarAccounts?.account(a.id) ?? a } }
     private var isNew: Bool { account == nil }
     private var providers: [CalendarProvider] { store.calendarAccounts?.providers ?? [] }
     private var provider: CalendarProvider? { providers.first { $0.id == (current?.provider ?? providerId) } }
-    /// iCloud and Fastmail have one address for everybody, and the user signs
-    /// in there with an email address.
     private var asksServer: Bool { provider?.server.isEmpty != false }
 
     var body: some View {
@@ -180,8 +174,6 @@ struct CalendarAccountSheet: View {
         }
     }
 
-    // MARK: Work
-
     private func load() async {
         loadError = nil
         do { try await store.loadCalendars() } catch {
@@ -194,18 +186,20 @@ struct CalendarAccountSheet: View {
         (server, user, name, defaultCalendar, chosen) = (a.server, a.user, a.name, a.defaultCalendar, a.botIds)
     }
 
-    /// Only what the user changed: a new sign-in is tried before it is saved.
-    private var input: CalendarAccountInput {
-        let bots = store.bots.map(\.id).filter(chosen.contains)
-        guard let a = current else {
-            return CalendarAccountInput(provider: providerId, server: asksServer ? server.trimmed : nil, user: user.trimmed, password: password.trimmed, botIds: bots)
-        }
+    private var input: CalendarAccountInput { current.map { changedFieldsOnly(from: $0) } ?? newAccountInput }
+    private var chosenBots: [String] { store.bots.map(\.id).filter(chosen.contains) }
+
+    private var newAccountInput: CalendarAccountInput {
+        CalendarAccountInput(provider: providerId, server: asksServer ? server.trimmed : nil, user: user.trimmed, password: password.trimmed, botIds: chosenBots)
+    }
+
+    private func changedFieldsOnly(from a: CalendarAccount) -> CalendarAccountInput {
         var i = CalendarAccountInput()
         if asksServer, server.trimmed != a.server { i.server = server.trimmed }
         if user.trimmed != a.user { i.user = user.trimmed }
         if !password.trimmed.isEmpty { i.password = password.trimmed }
         if !name.trimmed.isEmpty, name.trimmed != a.name { i.name = name.trimmed }
-        if Set(chosen) != Set(a.botIds) { i.botIds = bots }
+        if Set(chosen) != Set(a.botIds) { i.botIds = chosenBots }
         if defaultCalendar != a.defaultCalendar { i.defaultCalendar = defaultCalendar }
         return i
     }

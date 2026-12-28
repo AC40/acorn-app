@@ -15,7 +15,6 @@ import (
 	"testing/iotest"
 )
 
-// A tar file is only whole when each file has the size in its header.
 func TestFileThatChangesWhileItIsSaved(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

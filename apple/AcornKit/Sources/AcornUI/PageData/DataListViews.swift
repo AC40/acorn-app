@@ -1,7 +1,6 @@
 import AcornKit
 import SwiftUI
 
-/// One line for each row, with its checkbox in front if it has one.
 struct DataListView: View {
     var table: PageTableStore
     var ref: DataViewRef
@@ -59,7 +58,6 @@ struct DataListRow: View {
     var row: PageDataRow
     var columns: [PageColumn]
     var hidden: String?
-    /// Before the details, e.g. the time in the list of a day.
     var lead: String?
     @Environment(PageDataContext.self) private var context
 
@@ -101,7 +99,6 @@ struct DataListRow: View {
     }
 }
 
-/// A month with the rows on their days. A row moves to another day by dragging.
 struct DataCalendarView: View {
     var table: PageTableStore
     var plan: DataViewPlan
@@ -114,7 +111,6 @@ struct DataCalendarView: View {
     @State private var width: CGFloat = 0
 
     private var cal: Calendar { DataCells.calendar }
-    /// Chips with names need room; else dots, with the day's rows below.
     private var wide: Bool { width >= 560 }
 
     var body: some View {
@@ -132,7 +128,6 @@ struct DataCalendarView: View {
         }
     }
 
-    /// This month, or the nearest one that has something.
     private func start(_ byDay: [String: [PageDataRow]]) -> Date {
         let today = DataCells.day(.now), this = today.prefix(7)
         if byDay.isEmpty || byDay.keys.contains(where: { $0.hasPrefix(this) }) { return .now }
@@ -218,7 +213,6 @@ struct DataCalendarView: View {
         .opens { withAnimation(Motion.quick) { day = isSelected && wide ? nil : key } }
         .dropDestination(for: String.self) { items, _ in
             guard !context.readOnly, let id = RowDrag.row(items, table) else { return false }
-            // The time of day stays.
             let time = (table.row(id)?.cells[date.id]?.stringValue).map { $0.dropFirst(10) } ?? ""
             table.edit(id, [date.id: .string(key + time)])
             return true

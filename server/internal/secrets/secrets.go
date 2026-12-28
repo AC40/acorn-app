@@ -1,5 +1,3 @@
-// Package secrets owns the rules of the vault: how a secret is named, who may
-// use it, and how a bot's command gets its value.
 package secrets
 
 import (
@@ -13,21 +11,18 @@ import (
 	"acorn/internal/store"
 )
 
-// Bots tells the apps about bots whose lists changed (bots.Service).
 type Bots interface {
 	ChangeAccess(ctx context.Context, change func() error) error
 }
 
-// Service works on the vault. It keeps no state of its own.
 type Service struct {
 	Store     *store.Store
 	Bots      Bots
 	Approvals *approvals.Service
 }
 
-// Error is a refusal with words for the user or the bot.
 type Error struct {
-	Code    string // conflict | unknown_secret | secret_not_allowed | denied
+	Code    string
 	Message string
 	Hint    string
 }
@@ -40,15 +35,12 @@ func taken(name, hint string) error {
 
 var nameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-// ValidName reports whether a secret may have this name.
 func ValidName(name string) bool { return nameRe.MatchString(name) }
 
-// Create puts a new secret into the vault.
 func (s Service) Create(ctx context.Context, in domain.SecretInput) (domain.Secret, error) {
 	return s.create(ctx, in)
 }
 
-// create puts the secret on the lists of the bots in also, too.
 func (s Service) create(ctx context.Context, in domain.SecretInput, also ...string) (domain.Secret, error) {
 	if domain.Deref(in.Value) == "" {
 		return domain.Secret{}, domain.Invalid("the secret needs a value")
@@ -68,7 +60,6 @@ func (s Service) create(ctx context.Context, in domain.SecretInput, also ...stri
 	return s.Store.Secret(ctx, x.ID)
 }
 
-// Update changes what in names. An empty value leaves the value as it is.
 func (s Service) Update(ctx context.Context, id string, in domain.SecretInput) (domain.Secret, error) {
 	x, err := s.Store.Secret(ctx, id)
 	if err != nil {
@@ -128,11 +119,7 @@ func (s Service) apply(ctx context.Context, x *domain.Secret, in domain.SecretIn
 	return nil
 }
 
-// Answer ends the request of a bot for a secret: the value goes straight into
-// the vault. It is never part of the request, its card, an event or a log.
-// With allBots every bot may use a new secret, else only the one that asked.
 func (s Service) Answer(ctx context.Context, requestID, value string, allBots bool, by string) (domain.ApprovalRequest, error) {
-	// A copied value often ends with a line break, which no field shows.
 	value = strings.Trim(value, "\r\n")
 	if strings.TrimSpace(value) == "" {
 		return domain.ApprovalRequest{}, domain.Invalid("the secret needs a value")
@@ -146,8 +133,6 @@ func (s Service) Answer(ctx context.Context, requestID, value string, allBots bo
 		old, err := s.Store.Secret(ctx, ask.Name)
 		if err == nil {
 			if !ask.Replaces || !domain.SecretAllowed(old, bot) {
-				// It was made or closed to this bot after the bot asked. The card
-				// did not say that a value gets replaced, so it is not.
 				return taken(ask.Name, "Change it, or let "+bot.Name+" use it, in Settings › Secrets. Then answer this card with “Not now”.")
 			}
 			old.UpdatedAt = domain.Now()
@@ -165,7 +150,6 @@ func (s Service) Answer(ctx context.Context, requestID, value string, allBots bo
 	})
 }
 
-// For lists the secrets a bot may use.
 func (s Service) For(ctx context.Context, bot domain.Bot) ([]domain.Secret, error) {
 	all, err := s.Store.Secrets(ctx)
 	out := []domain.Secret{}
@@ -177,16 +161,14 @@ func (s Service) For(ctx context.Context, bot domain.Bot) ([]domain.Secret, erro
 	return out, err
 }
 
-// Use is a command of a bot that wants the values of secrets.
 type Use struct {
-	domain.Session // the one the command runs in
-	TurnID         string
-	ThreadID       string // "" = the thread of the turn
-	Names          []string
-	Command        string
+	domain.Session
+	TurnID   string
+	ThreadID string
+	Names    []string
+	Command  string
 }
 
-// Resolve gives the values by name, after the user or a rule allowed it.
 func (s Service) Resolve(ctx context.Context, u Use) (map[string]string, error) {
 	if len(u.Names) == 0 {
 		return nil, domain.Invalid("names is empty")

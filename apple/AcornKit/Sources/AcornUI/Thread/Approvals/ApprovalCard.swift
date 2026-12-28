@@ -1,16 +1,9 @@
 import SwiftUI
 
-/// A request that waits for the user: a permission, a question from
-/// `ask_user`, or a secret a bot needs. Used in the thread, in the Inbox and
-/// in the menu bar.
-///
-/// One sentence says what the bot wants, its own words say why, and only
-/// what matters for a yes or no follows. The rest is one click away.
 public struct ApprovalCard: View {
     public var request: ApprovalRequest
     public var compactWhenDone: Bool
     public var showsBot: Bool
-    /// Inside a stack: no box and no headline, the row above has both.
     var embedded = false
     var onDecided: () -> Void = {}
 
@@ -46,7 +39,6 @@ public struct ApprovalCard: View {
         self.onDecided = onDecided
     }
 
-    /// The live state (the inbox list drops decided requests).
     private var displayed: ApprovalRequest {
         var req = store.approvals.first { $0.id == request.id } ?? request
         if let s = decidedLocally, req.state == .pending { req.state = s }
@@ -56,8 +48,6 @@ public struct ApprovalCard: View {
     public var body: some View {
         let req = displayed
         if compactWhenDone {
-            // The card turns into one line as soon as the store sends the answer
-            // (`AcornStore.decide`). The stack makes that one change to animate.
             ZStack(alignment: .topLeading) { card(req) }
                 .animation(Motion.standard, value: req.state)
         } else {
@@ -89,12 +79,13 @@ public struct ApprovalCard: View {
         req.isQuestion ? AcornColor.sky : req.isSecretRequest ? AcornColor.plum : AcornColor.amber
     }
 
-    /// Not while a rule is chosen: "Allow and Remember" sends the mail as the bot wrote it.
     static func canEditEmail(_ req: ApprovalRequest, busy: Bool, panel: Panel) -> Bool {
         req.state == .pending && !busy && panel != .always
     }
 
-    // MARK: What it says
+    static func canMakeRule(_ req: ApprovalRequest, changed: Bool, maySetUp: Bool) -> Bool {
+        !req.ruleChoices.isEmpty && !changed && maySetUp
+    }
 
     private func headline(_ req: ApprovalRequest) -> some View {
         HStack(alignment: .top, spacing: 10) {
@@ -154,7 +145,6 @@ public struct ApprovalCard: View {
         }
     }
 
-    /// Why Acorn asks, the raw input, and how long the card stays.
     private func footer(_ req: ApprovalRequest) -> some View {
         FlowLayout(spacing: 10) {
             ApprovalExpiryLabel(request: req)
@@ -171,15 +161,12 @@ public struct ApprovalCard: View {
         .foregroundStyle(AcornColor.inkTertiary)
     }
 
-    // MARK: Yes and no
-
     @ViewBuilder private func permissionActions(_ req: ApprovalRequest) -> some View {
         switch panel {
         case .none:
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { buttons(req); Spacer(minLength: 0) }
                 HStack(spacing: 4) { buttons(req); Spacer(minLength: 0) }
-                // Small phones and large text: yes on one line, no below it.
                 FlowLayout(spacing: 8) { buttons(req) }
             }
             if email == nil, store.maySetUp { RuleSuggestionLine(request: req) { open(.always) } }
@@ -212,9 +199,7 @@ public struct ApprovalCard: View {
         .buttonStyle(.acornPrimary(small: true))
         .keyboardShortcut(keys.shortcut(.approve, for: req.id))
         .help(keys.hint(req.site == nil ? String(localized: "Allow once") : String(localized: "Adds it to the websites of this bot"), .approve, for: req.id))
-        // The changed mail is for this one time: a rule is about the
-        // recipients the bot asked for.
-        if !req.ruleChoices.isEmpty && !changed && store.maySetUp {
+        if Self.canMakeRule(req, changed: changed, maySetUp: store.maySetUp) {
             Button("Always Allow…") { open(.always) }
                 .buttonStyle(.acornSecondary(small: true))
                 .keyboardShortcut(keys.shortcut(.allowAlways, for: req.id))
@@ -259,8 +244,6 @@ public struct ApprovalCard: View {
     }
     private func close() { Motion.toggle(opening: false) { panel = .none } }
 
-    // MARK: Sending
-
     private func send(_ req: ApprovalRequest, _ body: ApprovalDecisionRequest) {
         run(body.decision == ApprovalDecision.deny.rawValue ? .denied : .allowed) { try await store.decide(req, with: body) }
     }
@@ -281,7 +264,6 @@ public struct ApprovalCard: View {
                 if state == .denied { Haptics.warning() } else { Haptics.success() }
             } catch {
                 let e = AcornError.from(error)
-                // The user closed the question of Face ID: the card is as it was.
                 if e.code != "cancelled" {
                     self.error = e
                     Haptics.error()
@@ -292,12 +274,9 @@ public struct ApprovalCard: View {
     }
 }
 
-/// What is left of a card in the thread: one line. An ended card can be
-/// given back to the bot from here.
 struct ResolvedApprovalRow: View {
     var request: ApprovalRequest
     @Environment(AcornStore.self) private var store
-    /// The server does not have the answer yet, and that takes long.
     private var isOnItsWay: Bool { store.unconfirmedAnswers.contains(request.id) }
     @State private var asking = false
     @State private var asked = false
@@ -309,8 +288,6 @@ struct ResolvedApprovalRow: View {
         let title = ToolTitle.approvalTitle(req.title, server: req.server, tool: req.tool)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                // Done and allowed: a quiet line in the bot's turn, like
-                // "Thought for 6s". Denied, expired, cancelled: kept visible.
                 HStack(spacing: 6) {
                     if ok {
                         Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(AcornColor.moss)

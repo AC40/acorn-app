@@ -1,14 +1,10 @@
 import Foundation
 
-/// What a rule would have matched in the last days (`POST /api/approval-rules/preview`).
 public struct RulePreview: Codable, Hashable, Sendable {
     @Lenient public var days: Int
     @Lenient public var matched: Int
-    /// The newest of them.
     @Lenient public var requests: [PastRequest]
-    /// Requests that were too long to be kept in full: nobody can say.
     @Lenient public var unclear: Int
-    /// The rule also covers reading or searching, which Acorn does not list.
     @Lenient public var unlisted: Bool
 
     public var headline: String {
@@ -19,7 +15,6 @@ public struct RulePreview: Codable, Hashable, Sendable {
         }
     }
 
-    /// What the number leaves out; nil when it leaves out nothing.
     public var gaps: String? {
         var parts: [String] = []
         if unclear > 0 {
@@ -39,14 +34,11 @@ public struct PastRequest: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var summary: String
     public var preview: String?
     @Lenient public var state: ApprovalState
-    /// There was a card for it.
     @Lenient public var asked: Bool
 
-    /// The command, the address or the file; else the sentence.
     public var what: String { preview?.nonEmptyLine ?? (summary.isEmpty ? title : summary) }
     public var isCommand: Bool { kind == "execute" && preview?.nonEmptyLine != nil }
 
-    /// "Asked you · allowed".
     public var outcome: String {
         let end: String = switch state {
         case .allowed: String(localized: "allowed")

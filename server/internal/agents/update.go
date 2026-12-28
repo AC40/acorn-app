@@ -17,40 +17,23 @@ import (
 	"acorn/internal/runtime"
 )
 
-// Updates of installed agents.
-//
-// Each version lies in a folder of its own (<dataDir>/<id>/v-<version>). An
-// update installs the new one beside the old one, starts it once to see that
-// it answers, and only then points the manifest to it. So a bot that is at
-// work goes on with the files it started from, and an update that fails
-// changes nothing. A folder goes away when nobody runs from it any more.
-
 const (
-	versionPrefix = "v-"
-	oldPrefix     = "old-"
-	// A release can be taken back. One that is installed without a question
-	// must have been the newest for a day.
-	autoUpdateWait = 24 * time.Hour
-	// autoUpdateTries is how often a release that does not install is tried.
+	versionPrefix   = "v-"
+	oldPrefix       = "old-"
+	autoUpdateWait  = 24 * time.Hour
 	autoUpdateTries = 2
-	// checkStart bounds the first start of a new version.
-	checkStart = 90 * time.Second
+	checkStart      = 90 * time.Second
 )
 
-// Files that earlier versions of Acorn installed straight into the agent's
-// folder, by the first part of the command's path.
 var flatInstalls = map[string][]string{
 	"node_modules": {"node_modules", "package.json", "package-lock.json"},
 	"bin":          {"bin", "uv-tools"},
 }
 
-// updatable says whether the registry has a newer version than the installed one.
 func updatable(in *install, a registryAgent) bool {
 	return newerVersion(a.Version, in.Version)
 }
 
-// newerVersion compares two versions as semantic versioning does. Versions
-// that are no numbers are newer when they are different.
 func newerVersion(a, b string) bool {
 	if a == "" || a == b {
 		return false
@@ -88,7 +71,6 @@ func parseVersion(v string) (nums []int, pre string, ok bool) {
 	return nums, pre, true
 }
 
-// comparePre orders what follows the "-": nothing is the finished release.
 func comparePre(a, b string) int {
 	switch {
 	case a == b:
@@ -113,9 +95,6 @@ func comparePre(a, b string) int {
 	})
 }
 
-// --- folders ---
-
-// use returns the installed version and keeps its files until release is called.
 func (s *Service) use(id string) (in *install, release func(), ok bool) {
 	s.useMu.Lock()
 	defer s.useMu.Unlock()
@@ -138,14 +117,12 @@ func (s *Service) holdLocked(id, dir string) func() {
 			}
 			s.useMu.Unlock()
 			if last {
-				// Beside: a bot may wait for release to return.
-				s.background(func(context.Context) { s.prune(id) })
+				s.pruneInBackground(id)
 			}
 		})
 	}
 }
 
-// newVersionDir names a free folder for a version and holds it.
 func (s *Service) newVersionDir(a registryAgent) (string, func()) {
 	s.useMu.Lock()
 	defer s.useMu.Unlock()
@@ -160,8 +137,6 @@ func (s *Service) newVersionDir(a registryAgent) (string, func()) {
 	return dir, s.holdLocked(a.ID, dir)
 }
 
-// topOf is the entry of the agent's folder that holds an install ("" when it
-// lies elsewhere).
 func (s *Service) topOf(in *install) string {
 	rel, err := filepath.Rel(s.agentDir(in.ID), in.Command)
 	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
@@ -171,26 +146,34 @@ func (s *Service) topOf(in *install) string {
 	return top
 }
 
-// prune removes the versions of an agent that nobody uses. They get another
-// name first, so that no new session starts from a folder that is going away.
+func (s *Service) pruneInBackground(id string) {
+	s.background(func(context.Context) { s.prune(id) })
+}
+
 func (s *Service) prune(id string) {
-	dir := s.agentDir(id)
 	s.useMu.Lock()
+	retired := s.retireUnusedLocked(id)
+	s.useMu.Unlock()
+	for _, dir := range retired {
+		_ = os.RemoveAll(dir)
+	}
+}
+
+func (s *Service) retireUnusedLocked(id string) (retired []string) {
+	dir := s.agentDir(id)
 	in, ok := s.readInstall(id)
 	keep := ""
 	if ok {
 		keep = s.topOf(in)
 	}
 	if keep == "" {
-		s.useMu.Unlock()
-		return // nothing says which version is the one to keep
+		return nil
 	}
 	entries, _ := os.ReadDir(dir)
-	var gone []string
 	for _, e := range entries {
 		n := e.Name()
 		if strings.HasPrefix(n, oldPrefix) {
-			gone = append(gone, filepath.Join(dir, n))
+			retired = append(retired, filepath.Join(dir, n))
 			continue
 		}
 		top := n
@@ -208,19 +191,12 @@ func (s *Service) prune(id string) {
 		}
 		old := filepath.Join(dir, oldPrefix+strconv.FormatInt(time.Now().UnixNano(), 36)+"-"+n)
 		if os.Rename(filepath.Join(dir, n), old) == nil {
-			gone = append(gone, old)
+			retired = append(retired, old)
 		}
 	}
-	s.useMu.Unlock()
-	for _, g := range gone {
-		_ = os.RemoveAll(g)
-	}
+	return retired
 }
 
-// --- update ---
-
-// InstalledVersion names what the next session of an agent runs on. It
-// changes with every update, so that a live session can be opened again.
 func (s *Service) InstalledVersion(id string) string {
 	in, ok := s.readInstall(id)
 	if !ok {
@@ -229,8 +205,6 @@ func (s *Service) InstalledVersion(id string) string {
 	return in.Version + " " + in.Command
 }
 
-// Update installs the newest version of an installed agent in the background
-// and returns at once (updating=true).
 func (s *Service) Update(ctx context.Context, id string) error {
 	a, started, err := s.startUpdate(ctx, id)
 	if err != nil || !started {
@@ -241,7 +215,6 @@ func (s *Service) Update(ctx context.Context, id string) error {
 	return nil
 }
 
-// updateWait is Update that waits for the end.
 func (s *Service) updateWait(ctx context.Context, id string) error {
 	a, started, err := s.startUpdate(ctx, id)
 	if err != nil || !started {
@@ -294,14 +267,12 @@ func (s *Service) update(ctx context.Context, a registryAgent) error {
 		s.cfg.OnUpdated(a.ID)
 	}
 	s.notify(a.ID)
-	// The new version may have other models.
 	pctx, cancel := context.WithTimeout(ctx, s.cfg.ProbeTimeout)
 	defer cancel()
 	_, _ = s.probe(pctx, a.ID)
 	return nil
 }
 
-// starts checks that a new version starts and speaks ACP. It needs no sign-in.
 func (s *Service) starts(ctx context.Context, in *install) error {
 	ctx, cancel := context.WithTimeout(ctx, checkStart)
 	defer cancel()
@@ -312,7 +283,6 @@ func (s *Service) starts(ctx context.Context, in *install) error {
 	return a.Close()
 }
 
-// CheckUpdates asks the registry for new versions now.
 func (s *Service) CheckUpdates(ctx context.Context) ([]domain.AgentInfo, error) {
 	if err := s.reg.refresh(ctx); err != nil {
 		return nil, &runtime.Problem{Code: "registry_unreachable", Message: "The list of agents could not be loaded.",
@@ -322,7 +292,6 @@ func (s *Service) CheckUpdates(ctx context.Context) ([]domain.AgentInfo, error) 
 	return s.List(ctx), nil
 }
 
-// announce tells the apps of updates they have not heard of.
 func (s *Service) announce(ctx context.Context) {
 	for _, id := range s.installed() {
 		a, ok := s.find(ctx, id)
@@ -340,9 +309,6 @@ func (s *Service) announce(ctx context.Context) {
 	}
 }
 
-// --- without being asked ---
-
-// waitingRelease is a newer version that waits for its day.
 type waitingRelease struct {
 	Version string    `json:"version"`
 	Due     time.Time `json:"due"`
@@ -351,13 +317,11 @@ type waitingRelease struct {
 
 func (s *Service) releasesPath() string { return filepath.Join(s.cfg.DataDir, "updates.json") }
 
-// RunUpdates looks for new versions and, when the user wants it, installs
-// them. It also removes versions that a stop of the server left behind.
 func (s *Service) RunUpdates(ctx context.Context) {
 	for _, id := range s.installed() {
 		s.prune(id)
 	}
-	wait := 5 * time.Minute // the start of the server is busy enough
+	wait := 5 * time.Minute
 	for {
 		select {
 		case <-ctx.Done():
@@ -369,7 +333,6 @@ func (s *Service) RunUpdates(ctx context.Context) {
 	}
 }
 
-// updateDue is one round of RunUpdates.
 func (s *Service) updateDue(ctx context.Context, now time.Time) {
 	s.announce(ctx)
 	waiting := map[string]waitingRelease{}
@@ -392,7 +355,6 @@ func (s *Service) updateDue(ctx context.Context, now time.Time) {
 		}
 		w := waiting[id]
 		if w.Version != a.Version {
-			// The day starts again with every other version.
 			w = waitingRelease{Version: a.Version, Due: now.Add(autoUpdateWait)}
 			waiting[id] = w
 		}

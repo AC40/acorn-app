@@ -40,7 +40,6 @@ struct RecentCacheTests {
     }
 
     #if os(macOS)
-    /// One long answer must not cost the chats that were open before their texts.
     @Test func aTextThatIsBeingWrittenPushesNothingOut() {
         func content(_ s: String) -> ProseContent { ProseContent(body: .code(s, language: nil)) }
         let opened = content("A message of another chat \(UUID())"), kept = ProseMade.of(opened)

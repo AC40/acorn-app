@@ -17,7 +17,6 @@ struct ProseTextTests {
         #expect(parts.count == 3)
         if case .prose(let b) = parts[0] { #expect(b.count == 3) } else { Issue.record("no prose first") }
         if case .block(.code) = parts[1] {} else { Issue.record("no code") }
-        // A list with code in an item keeps its own layout.
         let mixed = MarkdownParser.parse("- a\n  ```\n  x\n  ```").contains { !$0.isProse }
         #expect(mixed)
     }
@@ -48,7 +47,6 @@ struct ProseTextTests {
         let to = NSMaxRange(all.range(of: "alpha"))
         view.setSelectedRange(NSRange(location: 6, length: to - 6))
         #expect(picks == ["one.\n1. alpha"])
-        // More text from the bot below keeps the selection.
         view.show(ProseContent(body: .blocks(MarkdownParser.parse("First one.\n\n1. alpha\n2. beta and more"))))
         #expect(view.selectedRange().length == to - 6)
         view.clearSelection()
@@ -63,8 +61,6 @@ struct ProseTextTests {
         #expect(view.size(width: 600) == wide)
     }
 
-    /// The selectable text takes the same room as the plain rendering, so a
-    /// thread keeps its spacing.
     @Test(arguments: [
         "One short line",
         String(repeating: "Some words that wrap. ", count: 30),

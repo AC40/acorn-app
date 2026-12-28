@@ -2,11 +2,6 @@ import Foundation
 import Observation
 
 extension AcornStore {
-    // MARK: Client computer
-
-    /// What bots may do on this device. A change goes to the server at once on
-    /// the live connection; every new connection starts with it (`onConnected`),
-    /// so nothing is lost while there is none.
     public func setComputerCapabilities(_ caps: ComputerCapabilities) {
         guard caps != computerCapabilities else { return }
         computerCapabilities = caps
@@ -41,7 +36,6 @@ extension AcornStore {
         }
     }
 
-    /// Stops every running computer action (the overlay's Stop button).
     public func stopAllComputerActions() {
         for t in computerTasks.values { t.cancel() }
     }
@@ -51,8 +45,6 @@ extension AcornStore {
         computerThreads[thread] = (req.botId, Date())
     }
 
-    /// Stop: ends the actions and the work they belong to, which can be in a
-    /// group, a side chat or a task, not only in the bot's own chat.
     public func stopComputerUse(by botIds: Set<String>, now: Date = Date()) async {
         stopAllComputerActions()
         let threads = computerThreads.filter { thread, use in
@@ -66,21 +58,16 @@ extension AcornStore {
         }
     }
 
-    // MARK: Apple data
-
     func connectAppleHost() {
         appleHost?.onChange = { [weak self] in self?.sendAppleReport() }
         sendAppleReport()
     }
 
-    /// Tells the server what this device offers now.
     func sendAppleReport() {
         guard let appleHost else { return }
         stream?.send(.appleStatus(appleHost.report))
     }
 
-    /// Allowed without "Let bots use this Mac": the switches of Apple data
-    /// are their own, and the host checks them.
     func handleAppleRequest(_ req: ComputerRequest) {
         guard let appleHost else {
             stream?.send(.computerResponse(ComputerResponse(requestId: req.requestId, ok: false, result: nil, error: "This app does not offer Apple data.", code: "unknown_action")))
@@ -103,8 +90,6 @@ extension AcornStore {
 
     public func refreshApple() async { await refresh({ try await self.api.apple() }) { self.apple = $0 } }
 
-    /// Sets the kinds a bot may use. Shows the change at once and takes it
-    /// back when the server refuses.
     public func setAppleKinds(_ kinds: Set<AppleKind>, bot botId: String) async throws {
         let before = apple
         let list = AppleKind.allCases.filter(kinds.contains).map(\.rawValue)

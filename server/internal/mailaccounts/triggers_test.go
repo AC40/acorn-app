@@ -10,9 +10,6 @@ import (
 	"acorn/internal/mailbox/mailtest"
 )
 
-// A trigger reads the folder at the server, the run that it starts reads the
-// copy. The other folders are copied every few minutes only, so the mail that
-// the user has just sent must get there with the trigger.
 func TestTheRunFindsTheMailThatStartedIt(t *testing.T) {
 	d := newDesk(t)
 	u, a := d.add("me@home.test", d.ada.ID)

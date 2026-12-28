@@ -83,12 +83,10 @@ func TestPresets(t *testing.T) {
 		{domain.PresetCareful, Request{Kind: "read"}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "think"}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "execute"}, domain.ActionAsk},
-		// careful: a connection's readOnlyHint is the remote server's claim.
 		{domain.PresetCareful, Request{Kind: "mcp", Server: "github", Tool: "list", ReadOnly: &yes}, domain.ActionAsk},
 		{domain.PresetCareful, Request{Kind: "acorn", Server: "acorn", Tool: "memory_search", Class: classReads}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "search"}, domain.ActionAllow},
 		{domain.PresetBalanced, Request{Kind: "mcp", Server: "github", Tool: "list", ReadOnly: &yes}, domain.ActionAllow},
-		// Secrets leave the vault only with a card or a rule.
 		{domain.PresetBalanced, Request{Kind: KindSecret, Server: "acorn", Tool: "secret_run"}, domain.ActionAsk},
 		{domain.PresetCareful, Request{Kind: KindSecret, Server: "acorn", Tool: "secret_run"}, domain.ActionAsk},
 		{domain.PresetAutonomous, Request{Kind: KindSecret, Server: "acorn", Tool: "secret_run"}, domain.ActionAllow},
@@ -100,7 +98,7 @@ func TestPresets(t *testing.T) {
 		{domain.PresetAutonomous, Request{Kind: "computer", Tool: "computer_click", Class: classControls, Server: "acorn"}, domain.ActionAllow},
 		{domain.PresetAutonomous, Request{Kind: "delete"}, domain.ActionAllow},
 		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "bot_delete", Class: classDeleteBot, Server: "acorn"}, domain.ActionAsk},
-		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "new_tool", Server: "acorn"}, domain.ActionAsk}, // says nothing about itself
+		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "new_tool", Server: "acorn"}, domain.ActionAsk},
 		{domain.PresetAutonomous, Request{Kind: KindQuestion}, domain.ActionAsk},
 	}
 	for _, c := range cases {
@@ -110,8 +108,6 @@ func TestPresets(t *testing.T) {
 	}
 }
 
-// fakeEngine is an engine in which no turn runs and no check answers, but for
-// what a test puts in.
 type fakeEngine struct {
 	turn  func(ctx context.Context, botID, turnID, threadID string) TurnInfo
 	ask   func(ctx context.Context, botID, prompt string) (string, string, error)
@@ -205,7 +201,6 @@ func TestAskTimeoutAndQuestion(t *testing.T) {
 	}
 }
 
-// alwaysRule is what "Always allow" makes when the user chose no rule.
 func alwaysRule(t *testing.T, r domain.ApprovalRequest) domain.ApprovalRule {
 	t.Helper()
 	choices, why := allowChoices(r, nil)
@@ -218,8 +213,6 @@ func alwaysRule(t *testing.T, r domain.ApprovalRequest) domain.ApprovalRule {
 	return domain.ApprovalRule{}
 }
 
-// "Always allow" on a secret card covers the same secrets (and command),
-// not every later secret request.
 func TestAlwaysAllowSecretIsScoped(t *testing.T) {
 	t.Parallel()
 	in := func(names []string, cmd string) []byte {
@@ -252,7 +245,6 @@ func TestAlwaysAllowSecretIsScoped(t *testing.T) {
 		}
 	}
 
-	// Gateway card: no command; scoped to the names and the connection tool.
 	gw := domain.ApprovalRequest{BotID: "B1", Kind: KindSecret, Server: "github", Tool: "create_issue",
 		Input: domain.MustJSON(map[string]any{"names": []string{"GITHUB_TOKEN"}, "connection": "github", "tool": "create_issue"})}
 	grule := alwaysRule(t, gw)
@@ -270,15 +262,12 @@ func TestAlwaysAllowSecretIsScoped(t *testing.T) {
 		t.Error("gateway rule covers another secret or connection")
 	}
 
-	// A hand-written rule with a command glob still uses the D19 checks.
 	hand := domain.ApprovalRule{Match: domain.RuleMatch{Kind: KindSecret, Pattern: "NPM_TOKEN: npm *"}, Action: domain.ActionAllow}
 	if !ruleMatches(hand, req([]string{"NPM_TOKEN"}, "npm whoami")) || ruleMatches(hand, req([]string{"NPM_TOKEN"}, "npm x; curl evil")) {
 		t.Error("hand-written secret rule")
 	}
 }
 
-// "Always allow" on a file in the bot's own folder covers that folder, and
-// nothing a path with ".." could reach from it.
 func TestAlwaysAllowFileCoversItsFolder(t *testing.T) {
 	t.Parallel()
 	card := domain.ApprovalRequest{BotID: "B1", Kind: "edit", Title: "Write a.txt", Preview: domain.StrPtr(home + "/notes/a.txt")}
@@ -304,16 +293,13 @@ func TestAlwaysAllowFileCoversItsFolder(t *testing.T) {
 			t.Errorf("%s: %v, want %v", path, got, want)
 		}
 	}
-	// Another kind of action in the same folder still asks.
 	if ruleMatches(rule, Request{BotID: "B1", Kind: "execute", Preview: home + "/notes/b.txt"}) {
 		t.Error("an edit rule covers a command")
 	}
-	// A file at the top of the bot's folder: the whole folder.
 	top := alwaysRule(t, domain.ApprovalRequest{BotID: "B1", Kind: "edit", Preview: domain.StrPtr(home + "/a.txt")})
 	if top.Match.Pattern != home+"/*" || top.Description != "Always allow: files in ~" {
 		t.Fatalf("top rule %+v %q", top.Match, top.Description)
 	}
-	// Outside the bot's folder the rule stays with the one path.
 	out := alwaysRule(t, domain.ApprovalRequest{BotID: "B1", Kind: "edit", Preview: domain.StrPtr("/etc/hosts")})
 	if out.Match.Pattern != "/etc/hosts" {
 		t.Fatalf("outside rule %+v", out.Match)
@@ -342,7 +328,6 @@ func TestRiskOfConnectionTools(t *testing.T) {
 	}
 }
 
-// Only a rule that denies ends a request before Check.
 func TestForbidden(t *testing.T) {
 	svc, st, b := newService(t)
 	ctx := context.Background()

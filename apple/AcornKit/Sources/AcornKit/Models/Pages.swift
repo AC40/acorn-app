@@ -1,10 +1,6 @@
 import Foundation
 
-// MARK: - Files a bot sent
-
-/// Where a file a bot sent came from.
 public struct FileSource: Codable, Hashable, Sendable {
-    /// "bot:<id>" or "shared", as in the files API.
     @Lenient public var root: String
     @Lenient public var path: String
 
@@ -19,14 +15,12 @@ public struct FileSource: Codable, Hashable, Sendable {
         return nil
     }
 
-    /// The folder the file is in ("/" for the top).
     public var folder: String {
         let parent = (path as NSString).deletingLastPathComponent
         return parent.isEmpty ? "/" : parent
     }
 }
 
-/// A file a bot sent into the thread: a copy taken when it was sent.
 public struct SentFile: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -46,20 +40,16 @@ public struct SentFile: Codable, Hashable, Identifiable, Sendable {
 
     public var attachment: AttachmentRef { AttachmentRef(id: id, name: name, mimeType: mimeType, size: size, url: url) }
 
-    /// Shown as a picture in the thread (formats the system draws).
     public var isImage: Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         return mimeType.hasPrefix("image/") && !["svg", "tif", "tiff", "psd"].contains(ext) && mimeType != "image/svg+xml"
     }
 }
 
-/// `data` of a `files` item.
 public struct FilesData: Codable, Hashable, Sendable {
     @Lenient public var files: [SentFile]
     public init(files: [SentFile]) { self.files = files }
 }
-
-// MARK: - Pages
 
 public enum PageFormat: String, OpenEnum {
     case markdown, html
@@ -69,8 +59,6 @@ public enum PageFormat: String, OpenEnum {
     public var fileExtension: String { self == .html ? "html" : "md" }
 }
 
-/// A document a bot keeps up to date (`GET /api/pages`). `content` is only
-/// in `GET /api/pages/{id}`.
 public struct Page: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var botId: String
@@ -82,7 +70,6 @@ public struct Page: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var size: Int
     public var createdAt: Date
     public var updatedAt: Date
-    /// "bot", "user" (a restore) or "data" (a table of the page changed).
     @Lenient public var updatedBy: String
     public var content: String?
 
@@ -102,7 +89,6 @@ public struct Page: Codable, Hashable, Identifiable, Sendable {
         self.content = content
     }
 
-    /// Without the content, as lists and events carry it.
     public var summary: Page {
         var p = self
         p.content = nil
@@ -110,14 +96,12 @@ public struct Page: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// One kept version of a page (`GET /api/pages/{id}/versions`).
 public struct PageVersion: Codable, Hashable, Identifiable, Sendable {
     public var pageId: String
     public var version: Int
     @Lenient public var title: String
     @Lenient public var format: PageFormat
     @Lenient public var size: Int
-    /// "write", "update" or "restore".
     @Lenient public var source: String
     public var restoredFrom: Int?
     public var createdAt: Date
@@ -138,14 +122,12 @@ public struct PageVersion: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// `data` of a `page` item: a snapshot of the page when the turn changed it.
 public struct PageCardData: Codable, Hashable, Sendable {
     public var pageId: String
     @Lenient public var name: String
     @Lenient public var title: String
     @Lenient public var format: PageFormat
     @Lenient public var version: Int
-    /// "created" or "updated".
     @Lenient public var action: String
     @Lenient public var excerpt: String
 
@@ -160,21 +142,12 @@ public struct PageCardData: Codable, Hashable, Sendable {
     }
 }
 
-/// `page.deleted`.
 public struct PageDeletedEvent: Codable, Hashable, Sendable {
     public var id: String
     public var botId: String?
 }
 
-// MARK: - The HTML sandbox
-
-/// How an HTML page is shown: its scripts run, but only inside the page.
-/// No network, no cookies or storage that outlive the view. Its one way to
-/// the app is `PageBridge`. The web views on Mac and iPhone apply these rules.
 public enum PageSandbox {
-    /// The Content-Security-Policy put into every HTML page: inline scripts
-    /// and styles, pictures, fonts and media only from `data:` and `blob:`,
-    /// nothing fetched, no frames, no forms that send anywhere.
     public static let csp = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; "
         + "img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; "
         + "child-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
@@ -189,20 +162,11 @@ public enum PageSandbox {
     static let meta = #"<meta http-equiv="Content-Security-Policy" content="\#(csp)">"#
         + #"<meta name="viewport" content="width=device-width, initial-scale=1">"#
 
-    /// The page with the policy as the first thing in its head, so it
-    /// applies before any script or style of the page.
     public static func wrap(_ html: String) -> String { insertInHead(html, meta) }
 
-    /// For a phone: a picture wider than the screen
-    /// becomes as narrow as the screen, and long words break, so the text
-    /// wraps. The page's own rules win. See also `narrowTables`.
     public static let narrowStyle = "<style>body{overflow-wrap:break-word}img,video,canvas,svg[viewBox]{max-width:100%}"
         + "img,video,canvas{height:auto}pre{white-space:pre-wrap}</style>"
 
-    /// Run when the page is there: a table that is too wide (a width of its
-    /// own, a long address in a cell) takes the width of the page and breaks
-    /// its words, if it then fits. One with many columns stays as it is, and
-    /// the page scrolls to the side.
     public static let narrowTables = """
     for (const t of document.querySelectorAll('table')) {
       const wide = () => t.getBoundingClientRect().right > Math.min(document.documentElement.clientWidth, screen.width) + 1;
@@ -216,12 +180,9 @@ public enum PageSandbox {
     }
     """
 
-    /// The page with a style of the app's before its own (the page's own rules win).
     public static func withHead(_ html: String, _ markup: String) -> String { insertInHead(html, markup) }
 
-    /// Puts markup in as the first thing of the page's head.
     static func insertInHead(_ html: String, _ meta: String) -> String {
-        // After an opening <head> or <head …> tag.
         var from = html.startIndex
         while let r = html.range(of: "<head", options: .caseInsensitive, range: from..<html.endIndex) {
             if r.upperBound < html.endIndex, html[r.upperBound] == ">" || html[r.upperBound].isWhitespace,
@@ -231,7 +192,6 @@ public enum PageSandbox {
             }
             from = r.upperBound
         }
-        // Else after <!doctype …> and <html …> at the start, in a head of its own.
         var i = html.startIndex
         for tag in ["<!doctype", "<html"] {
             let start = html[i...].firstIndex(where: { !$0.isWhitespace }) ?? html.endIndex
@@ -243,13 +203,9 @@ public enum PageSandbox {
         return String(html[..<i]) + "<head>" + meta + "</head>" + String(html[i...])
     }
 
-    /// What to do with a link or navigation in a page.
     public enum Decision: Equatable, Sendable {
-        /// The page itself (its first load, anchors within it).
         case allow
-        /// An address outside: open in the browser after the user confirms.
         case openOutside(URL)
-        /// `acorn://action?text=…`: send this text to the page's bot after the user confirms.
         case send(String)
         case block
     }
@@ -268,8 +224,6 @@ public enum PageSandbox {
         }
     }
 
-    /// The text of an `acorn://action?text=…` link (nil for other links or
-    /// an empty text). At most 2,000 characters.
     public static func actionText(_ url: URL) -> String? {
         guard url.scheme?.lowercased() == "acorn", url.host?.lowercased() == "action",
               let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "text" })?.value

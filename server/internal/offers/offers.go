@@ -1,5 +1,3 @@
-// Package offers keeps what the user looks at before they say yes to it: the
-// content of a file or of an address. What was shown is then what is saved.
 package offers
 
 import (
@@ -9,18 +7,15 @@ import (
 )
 
 const (
-	// TTL is how long an offer stays open.
-	TTL = 30 * time.Minute
-	// Most is how many are open at once: they lie in memory.
+	TTL  = 30 * time.Minute
 	Most = 3
 )
 
-// Shelf holds open offers by their id.
 type Shelf[T any] struct {
 	dropped func(T)
 
 	mu   sync.Mutex
-	open []*offer[T] // the oldest first
+	open []*offer[T]
 }
 
 type offer[T any] struct {
@@ -29,12 +24,10 @@ type offer[T any] struct {
 	end   *time.Timer
 }
 
-// New returns an empty shelf. dropped is told about each offer that leaves
-// it: the time was over, newer ones took its place, or somebody dropped it.
-// Two calls of it can run at the same time.
-func New[T any](dropped func(T)) *Shelf[T] { return &Shelf[T]{dropped: dropped} }
+func New[T any](droppedConcurrently func(T)) *Shelf[T] {
+	return &Shelf[T]{dropped: droppedConcurrently}
+}
 
-// Put opens an offer. The oldest one goes when there are too many.
 func (s *Shelf[T]) Put(id string, v T) {
 	s.mu.Lock()
 	s.open = append(s.open, &offer[T]{id, v, time.AfterFunc(TTL, func() { s.Drop(id) })})
@@ -48,7 +41,6 @@ func (s *Shelf[T]) Put(id string, v T) {
 	}
 }
 
-// Get returns an open offer.
 func (s *Shelf[T]) Get(id string) (v T, open bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,7 +50,6 @@ func (s *Shelf[T]) Get(id string) (v T, open bool) {
 	return v, false
 }
 
-// Drop closes an offer.
 func (s *Shelf[T]) Drop(id string) {
 	s.mu.Lock()
 	i := s.index(id)

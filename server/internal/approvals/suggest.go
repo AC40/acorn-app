@@ -13,34 +13,25 @@ import (
 	"acorn/internal/store"
 )
 
-// Rule suggestions: the user allowed the same thing again and again, so one
-// quiet line offers the narrow rule for it. One card shows it once; after
-// that it waits in Settings › Approvals. A no counts for good.
-
 const (
 	suggestAfter = 5
 	suggestDays  = 30
 )
 
-// suggestable reports whether Acorn may suggest a rule for this. It never does
-// for what is risky, sends or deletes something, uses a secret, acts on the
-// user's computer, or changes what bots do later. The user can still make
-// such a rule on a card.
 func suggestable(r domain.ApprovalRequest) bool {
 	req := requestOf(r)
 	if noRules(r.Kind) || !offers(r, domain.DecisionAllowAlways) || alwaysPerson(req) || r.Risk == domain.RiskHigh || r.Kind == KindDelete {
 		return false
 	}
 	for _, w := range r.Warnings {
-		if r.Kind != KindFetch || w.Kind != domain.WarnLeaves { // every page is somewhere else
+		if r.Kind != KindFetch || w.Kind != domain.WarnLeaves {
 			return false
 		}
 	}
 	d := Danger(req, nil)
-	return d == "" || d == dangerCode // its standard rule is for this very command
+	return d == "" || d == dangerCode
 }
 
-// allowedByPerson: a yes to exactly what the bot asked for.
 func allowedByPerson(r domain.ApprovalRequest) bool {
 	by := domain.Deref(r.DecidedBy)
 	return r.State == domain.ApprovalAllowed && by != "" && by != domain.DecidedByReviewer && r.OverruledBy == "" && len(r.Edits) == 0
@@ -52,8 +43,6 @@ func suggestionID(botID string, m domain.RuleMatch) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-// narrowChoice is the rule that could be suggested for a request, nil when
-// there is none or the user has already said what should happen.
 func narrowChoice(r domain.ApprovalRequest, rules []domain.ApprovalRule) *choice {
 	if !suggestable(r) || bestRule(rules, requestOf(r)) != nil {
 		return nil
@@ -66,8 +55,6 @@ func narrowChoice(r domain.ApprovalRequest, rules []domain.ApprovalRule) *choice
 	return &choices[i]
 }
 
-// suggestionOf suggests the rule c for a bot when what the bot asked in the
-// last 30 days speaks for it, else nil.
 func suggestionOf(botID string, c choice, past []domain.ApprovalRequest) *domain.RuleSuggestion {
 	rule, count := c.rule(&botID, domain.ActionAllow, nil), 0
 	for _, p := range past {
@@ -94,16 +81,13 @@ func (s *Service) pastRequests(ctx context.Context, botID string) ([]domain.Appr
 	return out, err
 }
 
-// offerRule puts a suggestion on a new card, once for each rule. Not when the
-// bot has read text of others or the safety check has doubts: then the user
-// should look at the request and at nothing else.
 func (s *Service) offerRule(ctx context.Context, r *domain.ApprovalRequest) {
 	if !suggestable(*r) || len(r.Outside) > 0 || r.Review != nil {
 		return
 	}
 	g, err := s.offerFor(ctx, *r)
 	if err != nil {
-		s.log.Warn("approvals: suggest a rule", "err", err) // the card is good without it
+		s.log.Warn("approvals: suggest a rule", "err", err)
 	}
 	r.Suggestion = g
 }
@@ -131,14 +115,12 @@ func (s *Service) offerFor(ctx context.Context, r domain.ApprovalRequest) (*doma
 	return g, nil
 }
 
-// RuleSuggestions are all that wait for an answer, the latest request first.
 func (s *Service) RuleSuggestions(ctx context.Context) ([]domain.RuleSuggestion, error) {
 	out := []domain.RuleSuggestion{}
 	past, err := s.pastRequests(ctx, "")
 	if err != nil {
 		return out, err
 	}
-	// Each rule is weighed once, however often its action was allowed.
 	seen, err := s.store.DeclinedSuggestions(ctx)
 	if err != nil {
 		return out, err
@@ -165,7 +147,7 @@ func (s *Service) RuleSuggestions(ctx context.Context) ([]domain.RuleSuggestion,
 			return out, err
 		}
 		if err != nil || action != domain.ActionAsk {
-			continue // the bot is gone, or its settings allow it by now
+			continue
 		}
 		seen[suggestionID(r.BotID, c.Match)] = true
 		if g := suggestionOf(r.BotID, *c, past); g != nil {
@@ -175,8 +157,6 @@ func (s *Service) RuleSuggestions(ctx context.Context) ([]domain.RuleSuggestion,
 	return out, nil
 }
 
-// AnswerSuggestion makes the suggested rule, or remembers the no. The rule
-// comes from the stored requests, never from the client.
 func (s *Service) AnswerSuggestion(ctx context.Context, id string, accept bool) (*domain.ApprovalRule, error) {
 	if !accept {
 		bot, err := s.store.SuggestionBot(ctx, id)
@@ -185,7 +165,7 @@ func (s *Service) AnswerSuggestion(ctx context.Context, id string, accept bool) 
 		}
 		if !errors.Is(err, store.ErrNotFound) {
 			return nil, err
-		} // no card has offered it, so the list has to know it
+		}
 	}
 	open, err := s.RuleSuggestions(ctx)
 	if err != nil {
@@ -204,7 +184,6 @@ func (s *Service) AnswerSuggestion(ctx context.Context, id string, accept bool) 
 	return nil, store.ErrNotFound
 }
 
-// ruleDeleted: whoever deletes an allow rule does not want it suggested again.
 func (s *Service) ruleDeleted(ctx context.Context, r domain.ApprovalRule) {
 	if r.BotID != nil && r.Action == domain.ActionAllow {
 		if err := s.store.DeclineSuggestion(ctx, suggestionID(*r.BotID, r.Match), *r.BotID, s.clock()); err != nil {

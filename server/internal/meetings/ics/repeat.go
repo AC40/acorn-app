@@ -8,18 +8,16 @@ import (
 )
 
 type weekdayRule struct {
-	n   int // 0 = every, 1 = first, -1 = last
+	n   int
 	day time.Weekday
 }
 
 var weekdays = map[string]time.Weekday{"SU": 0, "MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6}
 
-// rule is an RRULE. Parts that calendars of people do not use (BYHOUR and
-// SECONDLY to HOURLY) are not read.
 type rule struct {
 	freq            string
-	interval, count int       // count 0 = no end by number
-	last            time.Time // UNTIL
+	interval, count int
+	last            time.Time
 	byDay           []weekdayRule
 	byMonthDay      []int
 	byMonth         []int
@@ -75,8 +73,6 @@ func parseRule(text string, loc *time.Location) rule {
 		}
 	}
 	if unknownDays {
-		// Without the week, "Monday of week 20" would be every Monday. The date
-		// of the first one in each year is close.
 		r.byDay, r.byMonthDay = nil, nil
 	}
 	return r
@@ -91,8 +87,6 @@ func numbers(v string) (out []int) {
 	return out
 }
 
-// repeat writes a rule out: all starts in [from, until). The clock time stays
-// the same when the clocks change.
 func repeat(start time.Time, text string, from, until time.Time) []time.Time {
 	r := parseRule(text, start.Location())
 	switch r.freq {
@@ -125,8 +119,6 @@ func repeat(start time.Time, text string, from, until time.Time) []time.Time {
 	return out
 }
 
-// period returns the k-th day, week, month or year after the one of start: when
-// it begins, and its dates that the rule names.
 func (r rule) period(start time.Time, k int) (begin time.Time, dates []time.Time) {
 	y, m, d := start.Date()
 	h, mi, s := start.Clock()
@@ -171,7 +163,7 @@ func (r rule) period(start time.Time, k int) (begin time.Time, dates []time.Time
 			for m := time.January; m <= time.December; m++ {
 				month(y, m)
 			}
-		case len(r.byDay) > 0: // "20MO" counts from the start of the year
+		case len(r.byDay) > 0:
 			days := time.Date(y, 12, 31, 0, 0, 0, 0, time.UTC).YearDay()
 			for x := 1; x <= days; x++ {
 				if t := at(y, 1, x); r.names(t.Weekday(), x, days) {
@@ -193,16 +185,12 @@ func (r rule) weekday(d time.Weekday) bool {
 	return len(r.byDay) == 0 || slices.ContainsFunc(r.byDay, func(w weekdayRule) bool { return w.day == d })
 }
 
-// names says whether BYDAY allows the x-th day of a stretch of days: "2MO" is
-// its second Monday, "-1FR" its last Friday.
 func (r rule) names(d time.Weekday, x, days int) bool {
 	return len(r.byDay) == 0 || slices.ContainsFunc(r.byDay, func(w weekdayRule) bool {
 		return w.day == d && (w.n == 0 || w.n == (x-1)/7+1 || -w.n == (days-x)/7+1)
 	})
 }
 
-// monthDay says whether BYMONTHDAY allows a day of a month. A rule that names no
-// day at all means the day of the first date.
 func (r rule) monthDay(x, days, first int) bool {
 	if len(r.byMonthDay) == 0 {
 		return len(r.byDay) > 0 || x == first
@@ -210,7 +198,6 @@ func (r rule) monthDay(x, days, first int) bool {
 	return slices.Contains(r.byMonthDay, x) || slices.Contains(r.byMonthDay, x-days-1)
 }
 
-// picked applies BYSETPOS to the dates of one period.
 func (r rule) picked(dates []time.Time) []time.Time {
 	if len(r.bySetPos) == 0 {
 		return dates

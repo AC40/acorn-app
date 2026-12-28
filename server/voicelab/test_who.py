@@ -29,7 +29,6 @@ from livekit.agents import StopResponse, llm  # noqa: E402
 from talk import Talker  # noqa: E402
 from test_agent import FakeModel, an_agent  # noqa: E402
 
-# Made-up voices: the pitch of a tone says whose voice it is.
 OWNER, ANNA, BEN = 200, 500, 900
 SPACE = {OWNER: 0, ANNA: 1, BEN: 2}
 
@@ -42,7 +41,7 @@ def tone(pitch, seconds):
 class Model:
     """Hears the pitch: each one is a voice unlike the others."""
 
-    free = threading.Event()  # it is at work until this is set
+    free = threading.Event()
     fails = False
 
     def __init__(self, path=""):
@@ -81,7 +80,7 @@ class JudgeTest(unittest.TestCase):
     def test_each_person_has_one_number(self):
         p = who.People([1, 0, 0, 0])
         a, b = np.eye(4, dtype=np.float32)[1:3]
-        self.assertEqual(p.who(a, 1.0), (who.OTHER, 0))  # too short to count a person
+        self.assertEqual(p.who(a, 1.0), (who.OTHER, 0))
         self.assertEqual(p.who(a, 3.0), (who.OTHER, 1))
         self.assertEqual(p.who(b, 3.0), (who.OTHER, 2))
         self.assertEqual(p.who(a, 1.0), (who.OTHER, 1))
@@ -100,7 +99,7 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
         Call(self.l.session, self.l, self.l.status, None, {})
 
         async def answer(text, turn):
-            self.got.append((text, json.loads(json.dumps(turn.strange))))  # as it goes to the server
+            self.got.append((text, json.loads(json.dumps(turn.strange))))
             return self.l.asks.open
 
         self.l.asks = SimpleNamespace(open=False, reading_back=False, waiting=False, answer=answer, user_started=lambda: None)
@@ -157,12 +156,12 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
         self.quiet()
         Model.free.clear()
         turn = await self.turn(ANNA, "And eggs.", settle=False)
-        self.assertFalse(turn.known)  # nobody waited for it
+        self.assertFalse(turn.known)
         self.assertNotIn("another person", self.notes())
         Model.free.set()
         await asyncio.wait([turn.work])
         self.assertIn('another person (1): "And eggs."', self.notes())
-        self.assertEqual(turn.parts, [])  # the sound is gone
+        self.assertEqual(turn.parts, [])
 
     async def test_the_model_knows_when_another_person_talks_to_it(self):
         ctx = llm.ChatContext.empty()
@@ -173,13 +172,13 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
             pass
         out = [m.text_content for m in self.model.asked[0].items]
         self.assertEqual(out, ["Hello.", "[another person (1) speaks] Hello from me too."])
-        self.assertEqual(ctx.items[1].text_content, "Hello from me too.")  # the call itself keeps the words
+        self.assertEqual(ctx.items[1].text_content, "Hello from me too.")
 
     async def test_a_strange_yes_is_told_to_the_server(self):
         self.l.asks.open = True
         await self.turn(ANNA, "Yes.", settle=False)
         await self.turn(OWNER, "Yes.", settle=False)
-        await self.turn(ANNA, "Yes.", seconds=0.4, settle=False)  # too short to judge: as without a print
+        await self.turn(ANNA, "Yes.", seconds=0.4, settle=False)
         self.assertEqual(self.got, [("Yes.", True), ("Yes.", False), ("Yes.", False)])
 
     async def test_an_answer_to_a_request_waits_for_the_voice(self):
@@ -223,13 +222,12 @@ class CallTest(unittest.IsolatedAsyncioTestCase):
                 w.hear(f)
             w.ended()
         await asyncio.wait([w.turn.work])
-        self.assertEqual(w.turn.name, "another person (1)")  # 0.9 s alone would not count a person
-
+        self.assertEqual(w.turn.name, "another person (1)")
 
 class TeachTest(unittest.TestCase):
     def setUp(self):
         self.real = who.Model, who.speech
-        who.Model, who.speech = Model, lambda x: len(x) / who.RATE  # a tone is no speech
+        who.Model, who.speech = Model, lambda x: len(x) / who.RATE
         Model.fails = False
         Model.free.set()
 

@@ -1,0 +1,27 @@
+{
+ "approvalKindWithALastingYes": "site",
+ "kindsThatCanBeQuiet": [
+  "assistant_message",
+  "routine_notice"
+ ],
+ "maxAudioPiece": 8388608,
+ "maxQuote": 4000,
+ "maxQuotes": 20,
+ "teachVoiceSeconds": 300,
+ "toolsWithALastingYes": [
+  "secret_keep",
+  "routine_watch_command",
+  "routine_event"
+ ],
+ "unreadKinds": [
+  "assistant_message",
+  "bot_message",
+  "approval",
+  "error",
+  "files",
+  "sign_in",
+  "routine_notice",
+  "routine_suggestion"
+ ],
+ "waitingForAnswer": "Waiting for your answer"
+}

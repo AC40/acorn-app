@@ -1,11 +1,6 @@
 import Foundation
 
-// The server can only test a place that it has stored. So a new place takes
-// the seat of the one that works before anybody knows whether it works too.
-// When it does not, the old one has to go back.
-
 extension OffsiteStatus {
-    /// The place alone, as a change that brings it back.
     var placePatch: OffsitePatch {
         var p = OffsitePatch()
         (p.kind, p.folder) = (kind, folder)
@@ -14,30 +9,23 @@ extension OffsiteStatus {
         return p
     }
 
-    /// The server keeps a saved sign-in only with the place it was typed in for.
     func keepsLogin(with p: OffsitePatch) -> Bool {
         (p.kind ?? kind) == kind && (p.host ?? host) == host && (p.port ?? port) == port && (p.user ?? user) == user
             && (p.accessKey ?? accessKey) == accessKey && Self.address(p.endpoint ?? endpoint) == endpoint
     }
 
-    /// The change costs the sign-in of a place that is in use: the server never
-    /// gives it out, so the user must type it in again to go back.
     func losesLogin(with p: OffsitePatch) -> Bool {
         isSetUp && hasLogin && needsLogin && !keepsLogin(with: p)
     }
 
-    /// The other way in is a key, and that one stays on the server.
     var needsLogin: Bool { kind == .s3 || signIn == .password }
 
-    /// As the server writes the address of a storage.
     private static func address(_ typed: String) -> String {
         var a = Substring(typed)
         while a.hasSuffix("/") { a.removeLast() }
         return a.isEmpty || a.contains("://") ? String(a) : "https://" + a
     }
 
-    /// What makes a key on the server. It works without a place, and a
-    /// place over SFTP stays as it is.
     var keyPatch: OffsitePatch {
         var p = OffsitePatch(on: kind == .sftp ? nil : false)
         p.kind = .sftp
@@ -47,8 +35,6 @@ extension OffsiteStatus {
 }
 
 extension AcornStore {
-    /// Stores the place, tries it and turns the copies on. `password` locks
-    /// the copies from now on; nil keeps the one there is.
     func moveOffsite(from old: OffsiteStatus, to place: OffsitePatch, password: String?) async throws {
         var isStored = false
         do {
@@ -64,16 +50,12 @@ extension AcornStore {
         }
     }
 
-    /// Makes the key of this server for SFTP. A place that is in use stays;
-    /// else the form is stored, so that it is still there when the user comes
-    /// back from the other server.
     func makeOffsiteKey(from old: OffsiteStatus, form: OffsitePatch) async throws {
         guard old.isSetUp else { return setBackups(try await api.saveOffsite(form)) }
         do { setBackups(try await api.saveOffsite(old.keyPatch)) } catch { throw await goBack(to: old, after: error) }
         if let note = await putBack(old) { throw AcornError(code: "offsite_off", message: note) }
     }
 
-    /// Brings the old place back. The error also says what the user has to do for it.
     private func goBack(to old: OffsiteStatus, after error: any Error, hasNewLogin: Bool = false) async -> AcornError {
         var failure = AcornError.from(error)
         let note = await putBack(old)
@@ -82,10 +64,8 @@ extension AcornStore {
         return failure
     }
 
-    /// Brings the old place back, and says what is missing there.
     private func putBack(_ old: OffsiteStatus) async -> String? {
         do {
-            // The server may have refused the change, or its answer got lost.
             try await refreshBackups()
             if let now = backups?.offsite, now.placePatch != old.placePatch || now.on != old.on {
                 var back = old.placePatch

@@ -20,37 +20,26 @@ import (
 	"acorn/internal/usertz"
 )
 
-// A bot from elsewhere: the export of a Hermes agent or its repository, a page
-// of the Grok marketplace, or what a bot said about itself when the user asked
-// it. Each becomes the same contents as a bot file, so the user sees it in
-// the same review and it gets nothing that they did not turn on.
-
-// Kinds of where a bot comes from.
 const (
-	SourceAcorn  = "acorn"  // a bot file
-	SourceHermes = "hermes" // the export of a Hermes agent, or its repository
-	SourceGrok   = "grok"   // a page of the Grok marketplace
-	SourceAnswer = "answer" // what a bot said about itself
+	SourceAcorn  = "acorn"
+	SourceHermes = "hermes"
+	SourceGrok   = "grok"
+	SourceAnswer = "answer"
 )
 
-// Source says where a bot comes from.
 type Source struct {
-	Kind string `json:"kind"`
-	// URL is the page or repository it was read from, when there is one.
-	URL string `json:"url,omitempty"`
-	// Author is who made it, when the source names somebody.
+	Kind   string `json:"kind"`
+	URL    string `json:"url,omitempty"`
 	Author string `json:"author,omitempty"`
 }
 
 const (
-	maxAnswer = 2 << 20 // a pasted text
-	maxPage   = 4 << 20 // a page of a marketplace
+	maxAnswer = 2 << 20
+	maxPage   = 4 << 20
 )
 
-// errNoBot: a text holds nothing that Acorn can read as a bot.
 var errNoBot = errors.New("no bot in the text")
 
-// read tells the kinds of files apart by their first bytes.
 func read(ctx context.Context, data []byte) (contents, error) {
 	switch {
 	case bytes.HasPrefix(data, []byte{0x1f, 0x8b}):
@@ -65,7 +54,6 @@ func read(ctx context.Context, data []byte) (contents, error) {
 	return contents{}, invalid("this is not a bot file")
 }
 
-// OfferText reads what a bot said about itself. Nothing is saved.
 func (s *Service) OfferText(ctx context.Context, text string) (Import, error) {
 	if len(text) > maxAnswer {
 		return Import{}, invalid("the text is larger than %d MB", maxAnswer>>20)
@@ -80,8 +68,6 @@ func (s *Service) OfferText(ctx context.Context, text string) (Import, error) {
 	return s.offer(ctx, c)
 }
 
-// OfferLink reads a bot from an address: a page of the Grok marketplace, or
-// the repository of a Hermes agent on GitHub. Nothing is saved.
 func (s *Service) OfferLink(ctx context.Context, raw string) (Import, error) {
 	u, err := address(raw)
 	if err != nil {
@@ -102,7 +88,6 @@ func (s *Service) OfferLink(ctx context.Context, raw string) (Import, error) {
 	return s.offer(ctx, c)
 }
 
-// address reads an address that a person typed. It must be https.
 func address(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -122,13 +107,10 @@ func address(raw string) (*url.URL, error) {
 }
 
 var (
-	grokSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
-	// The id of a shared bot: letters, digits, - and _.
+	grokSlug    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	grokShareID = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
 )
 
-// grokBot reads a bot of Grok: its page in the marketplace, or the page that
-// the link of a shared bot leads to (x.ai/bot/<id>, grok.com/product/bot/<id>).
 func (s *Service) grokBot(ctx context.Context, u *url.URL) (contents, error) {
 	p := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if id, ok := grokShare(u, p); ok {
@@ -156,7 +138,6 @@ func (s *Service) grokBot(ctx context.Context, u *url.URL) (contents, error) {
 	return fromGrok(page, link)
 }
 
-// grokShare is the id in the address of a shared bot.
 func grokShare(u *url.URL, p []string) (string, bool) {
 	var id string
 	switch host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."); {
@@ -175,7 +156,6 @@ func (s *Service) hermesRepository(ctx context.Context, u *url.URL) (contents, e
 	}
 	owner, repo, ref, folder := p[0], strings.TrimSuffix(p[1], ".git"), "HEAD", ""
 	if len(p) > 3 {
-		// A branch with a slash in its name is read as a branch and a folder.
 		ref, folder = p[3], strings.Join(p[4:], "/")
 	}
 	data, err := s.download(ctx, "https://codeload.github.com/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+"/tar.gz/"+url.PathEscape(ref), skills.MaxArchive)
@@ -194,7 +174,6 @@ func (s *Service) hermesRepository(ctx context.Context, u *url.URL) (contents, e
 
 var errMissing = fmt.Errorf("%w: there is nothing at this address", ErrInvalid)
 
-// download returns what is at a link, at most limit bytes.
 func (s *Service) download(ctx context.Context, link string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
@@ -229,13 +208,10 @@ func (s *Service) download(ctx context.Context, link string, limit int64) ([]byt
 	return b, nil
 }
 
-// zone is the name of the user's time zone, for a schedule that names none.
 func (s *Service) zone(ctx context.Context) string {
 	return usertz.Label(usertz.Location(ctx, s.deps.Store))
 }
 
-// atLocalTime gives the schedules that name no time zone the one of the
-// user: where the bot comes from they ran by the clock on the wall.
 func atLocalTime(list []routine, zone string) {
 	for _, r := range list {
 		for _, t := range r.Triggers {
@@ -246,27 +222,20 @@ func atLocalTime(list []routine, zone string) {
 	}
 }
 
-// --- parts that several sources share ---
-
-// atCron is a start by the clock.
 func atCron(expr, zone string) trigger {
 	return trigger{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleCron, Cron: strings.Join(strings.Fields(expr), " "), Timezone: strings.TrimSpace(zone)}}
 }
 
-// every is a start again and again.
 func every(minutes int64) trigger {
 	return trigger{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: minutes * 60}}
 }
 
-// skillFile is one file of a skill that a source brings.
 type skillFile struct {
-	path       string // below the folder of skills, with slashes
+	path       string
 	data       []byte
 	executable bool
 }
 
-// foundSkills reads skill folders with the rules for skills of a stranger.
-// A problem is a note: the bot can come without them.
 func foundSkills(ctx context.Context, files []skillFile, leaveOut func(name string) bool) (*skills.Found, []string) {
 	if len(files) == 0 {
 		return nil, nil
@@ -305,7 +274,6 @@ func foundSkills(ctx context.Context, files []skillFile, leaveOut func(name stri
 	return &found, notes
 }
 
-// oneLine is a text without line breaks, at most so many characters.
 func oneLine(s string, most int) string {
 	return domain.Truncate(strings.Join(strings.Fields(s), " "), most)
 }

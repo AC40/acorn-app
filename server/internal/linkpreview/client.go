@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// Client is an HTTP client for addresses that somebody typed or a file
-// brought, for work that takes longer than a preview (a skill folder). It
-// goes only to the public internet, also after a redirect, and an address with
-// https never leads to one without: somebody on the way could change the answer.
 func Client(timeout time.Duration) *http.Client {
 	g := &guard{allow: allowAddr, ports: map[string]bool{"80": true, "443": true}}
 	c := g.client()
@@ -29,7 +25,6 @@ func Client(timeout time.Duration) *http.Client {
 
 var errNotHTTPS = errors.New("linkpreview: it leads to an address without https")
 
-// checked looks at the first address too; CheckRedirect sees only the later ones.
 type checked struct {
 	g  *guard
 	rt http.RoundTripper

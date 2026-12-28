@@ -15,8 +15,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Who reads along while a bot works: in its own chat nobody, in a group the
-// members, and for another bot that one and everybody behind it.
 func TestReaders(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -49,7 +47,7 @@ func TestReaders(t *testing.T) {
 		mu.Unlock()
 		call := tools.Call{Session: domain.ChatSession(id)}
 		switch {
-		case name == "ada" && strings.Contains(in, "relay"): // the user asked in the chat
+		case name == "ada" && strings.Contains(in, "relay"):
 			look(ctx, "chat", call)
 			_, _ = eng.SendBotMessage(tools.WithCall(ctx, call), id, "bob", "first question", true)
 		case name == "bob" && strings.Contains(in, "first question"):
@@ -78,7 +76,6 @@ func TestReaders(t *testing.T) {
 	g := e.group(bots["ada"], bots["dan"])
 	look(e.ctx, "group", tools.Call{Session: domain.GroupSession(bots["ada"].ID, g.ID)})
 	look(e.ctx, "gone group", tools.Call{Session: domain.GroupSession(bots["ada"].ID, "none")})
-	// When nobody knows who reads along, a message to another bot stays here.
 	lost := tools.WithCall(e.ctx, tools.Call{Session: domain.GroupSession(bots["ada"].ID, "none")})
 	if _, err := eng.SendBotMessage(lost, bots["ada"].ID, "dan", "from a lost group", false); err == nil || !strings.Contains(err.Error(), "not sent") {
 		t.Errorf("a message from a group that is not there: %v", err)
@@ -128,8 +125,6 @@ func TestReadersOfATask(t *testing.T) {
 	}
 }
 
-// Who waits for an answer stands in the message of the bot that asked. When
-// that cannot be read, nobody may take the conversation for a private one.
 func TestReadersThatCannotBeReadAreNoEmptyCircle(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

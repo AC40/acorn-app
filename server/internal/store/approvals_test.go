@@ -18,24 +18,22 @@ func newRequest(t *testing.T, s *Store, id string, state domain.ApprovalState) d
 	return r
 }
 
-// A rule without conditions matches every request, so an allow rule must not
-// lose its conditions when they cannot be read.
 func TestDamagedRuleIsAnError(t *testing.T) {
 	ctx := context.Background()
-	for _, match := range []string{`{"kind":"fet`, ``} {
+	for _, damage := range []string{`match = '{"kind":"fet'`, `match = ''`, `ends = '{"at":"2026-'`, `ends = ''`} {
 		s := openTest(t)
 		r := domain.ApprovalRule{ID: "r1", Match: domain.RuleMatch{Kind: "fetch"}, Action: domain.ActionAllow, CreatedAt: domain.Now()}
 		if err := s.CreateRule(ctx, r); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.db.ExecContext(ctx, `UPDATE approval_rules SET match = ?`, match); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE approval_rules SET `+damage); err != nil {
 			t.Fatal(err)
 		}
 		if l, err := s.Rules(ctx); err == nil {
-			t.Fatalf("match %q was read as %+v", match, l)
+			t.Fatalf("a rule with %s was read as %+v", damage, l)
 		}
 		if _, err := s.Rule(ctx, "r1"); err == nil || errors.Is(err, ErrNotFound) {
-			t.Fatalf("match %q: %v", match, err)
+			t.Fatalf("%s: %v", damage, err)
 		}
 	}
 }
@@ -79,9 +77,6 @@ func TestExpireStaleApprovalsEndsAllThatWait(t *testing.T) {
 	}
 }
 
-// Cards that an older Acorn stored have their details in another order or
-// with fields this one does not know. They can be answered all the same, and
-// only once.
 func TestCardsOfAnOlderAcornCanChangeOnce(t *testing.T) {
 	ctx := context.Background()
 	at := domain.Now()
@@ -90,7 +85,7 @@ func TestCardsOfAnOlderAcornCanChangeOnce(t *testing.T) {
 		state domain.ApprovalState
 		do    func(s *Store) (domain.ApprovalRequest, error)
 		ok    func(r domain.ApprovalRequest) bool
-		wrong domain.ApprovalState // a state in which it is refused
+		wrong domain.ApprovalState
 		again bool
 	}{
 		"overrule": {domain.ApprovalDenied, func(s *Store) (domain.ApprovalRequest, error) { return s.Overrule(ctx, "a", "Mac", at) },

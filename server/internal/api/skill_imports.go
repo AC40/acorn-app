@@ -8,9 +8,6 @@ import (
 	"acorn/internal/skills"
 )
 
-// Skills with all their files, from a repository, an address or a zip: first
-// a look at what is in it, then the user's choice is installed.
-
 func (s *Server) openSkillImport(w http.ResponseWriter, r *http.Request) error {
 	var found skills.Found
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct == "application/zip" {

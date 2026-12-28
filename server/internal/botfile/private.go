@@ -10,7 +10,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// Kinds of private things in a text.
 const (
 	KindSecret  = "secret"
 	KindMail    = "mail"
@@ -19,15 +18,12 @@ const (
 	KindServer  = "server"
 )
 
-// rule finds one kind of private thing. The last group of re is the thing.
 type rule struct {
 	kind string
 	re   *regexp.Regexp
-	is   func(string) bool // nil = always
+	is   func(string) bool
 }
 
-// keyShapes are secrets that are known by their form; they are never an
-// accident, so they are looked for in the files of skills too.
 var keyShapes = []rule{
 	{KindSecret, regexp.MustCompile(`(-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(?:-----END [A-Z ]*PRIVATE KEY-----|\z))`), nil},
 	{KindSecret, regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[abeprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|lin_api_\w{20,}|(?:sk|rk|pk)_live_\w{16,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,})`), nil},
@@ -57,8 +53,6 @@ func digits(s string) int {
 	return n
 }
 
-// looksRandom tells "hunter2" from "stored in the vault". A reference to a
-// stored secret is what the text should have.
 func looksRandom(s string) bool {
 	if strings.HasPrefix(s, "{{") || strings.HasPrefix(s, "$") || strings.HasPrefix(s, "[") || strings.HasPrefix(s, "<") {
 		return false
@@ -67,19 +61,16 @@ func looksRandom(s string) bool {
 	return len(s) >= 4 && strings.ContainsFunc(s, func(r rune) bool { return unicode.IsDigit(r) || strings.ContainsRune("!#$%&*?@^~+", r) })
 }
 
-// mixed: letters and digits in no order a word or a name has.
 func mixed(s string) bool {
 	return digits(s) >= 4 && strings.ContainsFunc(s, unicode.IsLetter) && strings.Count(s, "-") < 6
 }
 
-// placeholders stand where something was taken out.
 var placeholders = map[string]string{
 	KindSecret: "[secret]", KindMail: "[mail address]", KindPhone: "[phone number]", KindAddress: "[address]", KindServer: "[server address]",
 }
 
 type hit struct{ kind, text string }
 
-// inspect returns the text without what the rules find, and what that is.
 func inspect(text string, rules []rule) (string, []hit) {
 	var hits []hit
 	for _, r := range rules {
@@ -102,7 +93,6 @@ func inspect(text string, rules []rule) (string, []hit) {
 	return text, hits
 }
 
-// shown is a hit as it may be sent to a client: a secret only by its start.
 func (h hit) shown() string {
 	s := strings.Join(strings.Fields(h.text), " ")
 	if h.kind == KindSecret {
@@ -114,7 +104,6 @@ func (h hit) shown() string {
 	return domain.Truncate(s, 80)
 }
 
-// lineEnds are the other ways to end a line. They show.
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\u2028", "\n", "\u2029", "\n")
 
 // visible takes characters out of a text that do not show: with them a file
@@ -132,7 +121,6 @@ func visible(s string) (string, bool) {
 	return out, out != s
 }
 
-// HoldsSecret says whether a text looks like it has a password or a key in it.
 func HoldsSecret(text string) bool {
 	_, hits := inspect(text, privateRules)
 	return slices.ContainsFunc(hits, func(h hit) bool { return h.kind == KindSecret })

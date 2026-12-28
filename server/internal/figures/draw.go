@@ -17,26 +17,20 @@ import (
 var system string
 
 const (
-	// MaxIdea is the most characters of a wish.
 	MaxIdea = 300
 	wanted  = 3
 )
 
-// ErrNone: the brain answered, but with nothing that can be shown.
 var ErrNone = errors.New("the brain drew nothing that looks right")
 
-// Ask puts one question to a brain.
 type Ask func(ctx context.Context, system, prompt string) (string, error)
 
-// Wish is what the user wants to see.
 type Wish struct {
-	Idea string
-	// From is a shape to change, and Change what shall be different.
+	Idea   string
 	From   *domain.AvatarFigure
 	Change string
 }
 
-// sketch is a figure as the brain writes it: the tiles by name.
 type sketch struct {
 	Name  string `json:"name"`
 	Tiles map[string]struct {
@@ -50,8 +44,6 @@ type sketch struct {
 	Life    []domain.AvatarMove `json:"life"`
 }
 
-// Draw returns up to three shapes for the wish, all without faults. When there
-// is none, the brain gets one more try and hears what was wrong.
 func Draw(ctx context.Context, ask Ask, w Wish) ([]domain.AvatarFigure, error) {
 	prompt := w.prompt()
 	answer, err := ask(ctx, system, prompt)
@@ -95,8 +87,6 @@ func (w Wish) prompt() string {
 		idea, now, where.String(), change, wanted)
 }
 
-// read takes the figures out of an answer: those that can be used, and what is
-// wrong with the others.
 func read(answer, idea string) (good []domain.AvatarFigure, faults []string) {
 	list := candidates(answer)
 	if len(list) == 0 {
@@ -125,8 +115,6 @@ func read(answer, idea string) (good []domain.AvatarFigure, faults []string) {
 	return good, faults
 }
 
-// candidates cuts an answer into the JSON of its figures. One slip, such as a
-// brace too many after the tiles, must not cost the others.
 func candidates(answer string) (out []json.RawMessage) {
 	var whole struct {
 		Candidates []json.RawMessage `json:"candidates"`
@@ -145,7 +133,6 @@ func candidates(answer string) (out []json.RawMessage) {
 			end = starts[i+1][0]
 		}
 		part := braceTooMany.ReplaceAllString(answer[at[0]:end], `}},"order"`)
-		// Reads one value and leaves what follows it.
 		var one json.RawMessage
 		if json.NewDecoder(strings.NewReader(part)).Decode(&one) == nil {
 			out = append(out, one)
@@ -176,7 +163,6 @@ func (s sketch) figure(idea string) (domain.AvatarFigure, error) {
 	return f, f.Check()
 }
 
-// gentle makes motions small. A shape is not lost over a wild one.
 func gentle(moves []domain.AvatarMove, far, turn, speed float64) (out []domain.AvatarMove) {
 	within := func(v, most float64) float64 { return fine(max(-most, min(most, v))) }
 	for _, m := range moves {
@@ -194,5 +180,4 @@ func gentle(moves []domain.AvatarMove, far, turn, speed float64) (out []domain.A
 	return out
 }
 
-// fine rounds to what can be seen.
 func fine(v float64) float64 { return math.Round(v*1000) / 1000 }

@@ -93,7 +93,6 @@ struct DecodingTests {
     }
 }
 
-/// The answers are those of the real server (Tests/Contract), each with one thing changed.
 @Suite("What cannot be read")
 struct UnreadTests {
     private func answer(_ route: String) throws -> JSONValue { try #require(ContractTests.file("answers")[route]) }
@@ -138,7 +137,6 @@ struct UnreadTests {
         #expect(UnreadParts.list.contains("BotStatus.state: unknown word"))
     }
 
-    /// The keys of a dictionary can be words of the user.
     @Test func aDictionaryKeepsItsGoodEntries() throws {
         struct Probe: Decodable { @Lenient var times: [String: Date] }
         let p = try read(Probe.self, ["times": ["Grandma": "soon", "Kita": "2026-12-18T09:00:00Z"]])
@@ -168,7 +166,6 @@ struct UnreadTests {
         }
         #expect(try await ask(.array([["name": "No id"]] + bots)).count == bots.count)
         #expect(try await ask([]).isEmpty)
-        // Neither is "you have no bots".
         for body in [[["name": "No id"], 7], ["error": []]] as [JSONValue] {
             #expect(await #expect(throws: AcornError.self) { try await ask(body) }?.code == "bad_response")
         }

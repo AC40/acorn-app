@@ -1,16 +1,11 @@
 import Foundation
 
-/// The avatar: a tangram of seven tiles in shades of three `colors` (hex strings:
-/// middle, dark, light).
 public struct Avatar: Codable, Hashable, Sendable {
     public var emoji: String?
     @Lenient public var colors: [String]
     @Lenient public var seed: Int
-    /// Which figure the tiles form. Nil for bots from before there were shapes: `seed` picks one.
     public var shape: String?
-    /// A shape of the user's own. It goes before `shape`.
     @Lenient public var ownShape: AvatarFigure?
-    /// A small square JPEG. It goes before both while the bot rests.
     @Lenient public var picture: Data?
 
     private enum CodingKeys: String, CodingKey {
@@ -27,11 +22,9 @@ public struct Avatar: Codable, Hashable, Sendable {
         self.picture = picture
     }
 
-    /// The user made it: no shape from the list.
     public var isOwn: Bool { ownShape != nil || picture != nil }
 }
 
-/// A shape made of the seven tiles, drawn by a brain.
 public struct AvatarFigure: Codable, Hashable, Sendable {
     public struct Tile: Codable, Hashable, Sendable {
         public var x, y, angle: Double
@@ -50,25 +43,19 @@ public struct AvatarFigure: Codable, Hashable, Sendable {
     }
 
     @Lenient public var name: String
-    /// a, b, c, d, e, square, slant.
     public var tiles: [Tile]
-    /// Back to front.
     public var order: [String]
     public var eyes: [Eye]
     public var eyeSize: Double
-    /// What moves while the bot speaks, and at rest.
     public var talk, life: [Move]?
 }
 
 extension APIClient {
-    /// Who draws a shape: the brain of a bot, or one for a bot that is not made yet.
     public enum ShapeMaker: Hashable, Sendable {
         case bot(String)
         case brain(Brain)
     }
 
-    /// One to three shapes for an idea; with `from`, that shape with a change.
-    /// Saves nothing.
     public func drawShapes(_ idea: String, by maker: ShapeMaker, from: AvatarFigure? = nil, change: String? = nil) async throws -> [AvatarFigure] {
         struct Body: Encodable { var idea: String; var botId: String?; var brain: Brain?; var from: AvatarFigure?; var change: String? }
         struct Answer: Decodable { @Lenient var shapes: [AvatarFigure] }
@@ -87,8 +74,6 @@ public enum BrainKind: String, OpenEnum {
     public static var unknownValue: Self { .unknown }
 }
 
-/// What thinks for a bot: an ACP agent or an API-key provider, plus a model
-/// and options such as effort.
 public struct Brain: Codable, Hashable, Sendable {
     public var kind: BrainKind
     public var agentId: String?
@@ -112,10 +97,8 @@ public struct Brain: Codable, Hashable, Sendable {
         Brain(kind: .api, provider: provider, model: model, options: options)
     }
 
-    /// The agent id or provider id.
     public var sourceId: String? { kind == .acp ? agentId : provider }
 
-    /// True when both name the same agent or provider (a model change only).
     public func sameSource(as other: Brain) -> Bool { kind == other.kind && sourceId == other.sourceId }
 }
 
@@ -125,9 +108,7 @@ public struct BotPermissions: Codable, Hashable, Sendable {
     @Lenient public var shell: Bool
     @Lenient public var network: Bool
     @Lenient public var messageBots: Bool
-    /// nil on an older server. `network` follows it.
     public var internet: InternetAccess?
-    /// The websites for `.sites`, with their subdomains.
     public var sites: [String]?
 
     public init(manageBots: Bool = false, useComputer: Bool = false, shell: Bool = true, network: Bool = true, messageBots: Bool = true) {
@@ -150,36 +131,25 @@ public enum BotState: String, OpenEnum {
     case offline, error
     public static var unknownValue: Self { .idle }
 
-    /// The bot is busy with a turn.
     public var isBusy: Bool { self == .thinking || self == .working || self == .waitingApproval }
 }
 
-/// What a busy bot does right now, for its avatar.
 public enum BotDoing: String, OpenEnum {
     case reading, writing, computer, unknown
     public static var unknownValue: Self { .unknown }
 }
 
 public struct BotStatus: Codable, Hashable, Sendable {
-    /// `detail` while the bot waits for the answer to a question, not for an approval.
-    /// The word of the server, in English.
     public static let asksDetail = "Waiting for your answer"
     public var state: BotState
     public var detail: String?
-    /// Nil while it thinks, for other tools, and from an older server.
     public var doing: BotDoing?
     @Lenient public var queueLength: Int
     public var currentTurnId: String?
-    /// Items of the waiting inputs, in the order they will run.
     @Lenient public var queue: [String]
-    /// The running turn takes a queued message without stopping.
     @Lenient public var canSteer: Bool
-    /// Routine runs that work next to the chat.
     @Lenient public var beside: [BesideRun]
-    /// Turns in which it talks with the user while the one of
-    /// `currentTurnId` goes on.
     @Lenient public var answers: [AnswerNow]
-    /// A message sent now is answered at once, although the bot works.
     @Lenient public var free: Bool
 
     public init(state: BotState, detail: String? = nil, queueLength: Int = 0, currentTurnId: String? = nil,
@@ -198,7 +168,6 @@ public struct BotStatus: Codable, Hashable, Sendable {
     }
 }
 
-/// An answer the bot gives beside its work (`BotStatus.answers`).
 public struct AnswerNow: Codable, Hashable, Sendable {
     public var turnId: String
     public var state: BotState
@@ -212,7 +181,6 @@ public struct AnswerNow: Codable, Hashable, Sendable {
         self.doing = doing
     }
 
-    /// The same as the status of a bot that does nothing else.
     public var status: BotStatus { BotStatus(state: state, detail: detail, currentTurnId: turnId, doing: doing) }
 }
 
@@ -227,30 +195,22 @@ public struct Bot: Codable, Hashable, Identifiable, Sendable, ChatRow {
     public var permissions: BotPermissions
     @Lenient public var approvalPreset: ApprovalPreset
     @Lenient public var connectionIds: [String]
-    /// nil = the bot may use all secrets.
     public var secretIds: [String]?
     public var status: BotStatus
     public var threadId: String
     public var createdAt: Date
     public var updatedAt: Date
     @Lenient public var unreadCount: Int
-    /// How far the thread was read (an item's `seq`). Nil from an older server.
     public var lastReadSeq: Int?
     public var lastItemPreview: String?
     public var lastActivityAt: Date?
-    /// Who takes over when the brain cannot work; nil = the server's default.
     public var fallback: BrainFallback?
-    /// Set while another brain stands in.
     public var fallbackNow: FallbackNow?
-    /// How full the session is; nil when the brain does not say.
     public var context: BotContext?
-    /// Its own voice; nil = the one in Settings › Voice.
     public var voice: BotVoice?
-    /// Its own limits; nil = the ones for all bots.
     public var limits: BotLimits?
 }
 
-/// `POST /api/bots` body, and the base of partial updates.
 public struct BotInput: Codable, Hashable, Sendable {
     public var name: String
     public var handle: String?
@@ -279,8 +239,6 @@ public struct BotInput: Codable, Hashable, Sendable {
     }
 }
 
-/// `PATCH /api/bots/{id}`: only set fields are sent. `secretIds` uses
-/// `.some(nil)` to send an explicit null (= all secrets).
 public struct BotPatch: Encodable, Sendable {
     public var name: String?
     public var role: String?
@@ -291,9 +249,7 @@ public struct BotPatch: Encodable, Sendable {
     public var connectionIds: [String]?
     public var secretIds: [String]??
     public var fallback: BrainFallback?
-    /// `.some(nil)`: back to the voice in Settings.
     public var voice: BotVoice??
-    /// Replaces the own limits; an empty one goes back to the ones for all.
     public var limits: BotLimits?
 
     public init(name: String? = nil, role: String? = nil, avatar: Avatar? = nil, instructions: String? = nil, permissions: BotPermissions? = nil,

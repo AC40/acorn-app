@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension SideChat {
-    /// Without the status: a row must not be drawn again while the bot works.
     var forRows: SideChat {
         var s = self
         s.status = BotStatus(state: .idle)
@@ -9,14 +8,12 @@ extension SideChat {
     }
 }
 
-/// What the window's side panel shows in place of the details.
 public enum PanelContent: Hashable, Sendable {
     case task(String), side(String)
 }
 
 struct PanelView: View {
     var content: PanelContent
-    /// In place of the chat: "Back" instead of a close button.
     var takesPage = false
 
     var body: some View {
@@ -34,15 +31,12 @@ struct PanelView: View {
     }
 }
 
-/// A question beside the chat: it knows what the chat knows, disturbs
-/// nothing, and leaves nothing there unless the user moves it.
 struct SidePanel: View {
     var botId: String
     var takesPage = false
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
 
-    /// The sheet of the iPhone has a title bar of its own.
     private var hasHeader: Bool {
         #if os(macOS)
         true
@@ -59,8 +53,6 @@ struct SidePanel: View {
                 SideHeader(side: side, takesPage: takesPage) { app.panel = nil }
                 RowDivider(inset: 0)
                 }
-                // The bot's id, not the thread's: the view stays the same
-                // when the first question turns the draft into a real thread.
                 ThreadView(side: side, standIn: store.standIn(for: side)).id(botId)
             }
             .background(AcornColor.canvas)
@@ -71,7 +63,6 @@ struct SidePanel: View {
     }
 }
 
-/// Title, what the bot is doing, and what can be done with the question.
 struct SideHeader: View {
     var side: SideChat
     var takesPage: Bool
@@ -147,7 +138,6 @@ struct SideMenuItems: View {
     }
 }
 
-/// The top of a side chat.
 struct SideIntro: View {
     var side: SideChat
     @Environment(AcornStore.self) private var store
@@ -169,7 +159,6 @@ struct SideIntro: View {
     }
 }
 
-/// Above a message that came into the chat from a side question.
 struct SideCaption: View {
     var body: some View {
         Label("Asked on the side", systemImage: AppAction.sideQuestion.symbol)
@@ -177,7 +166,6 @@ struct SideCaption: View {
     }
 }
 
-/// The side question as a sheet: on the iPhone, and in a chat's own window.
 struct SideSheet: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -185,7 +173,6 @@ struct SideSheet: ViewModifier {
     private struct Shown: Identifiable { var id: String }
     private var shown: Shown? { if case .side(let botId)? = app.panel { Shown(id: botId) } else { nil } }
 
-    /// An iPad with room shows the question beside the chat.
     private var isBeside: Bool {
         #if os(macOS)
         false

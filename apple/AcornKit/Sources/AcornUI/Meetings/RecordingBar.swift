@@ -1,11 +1,6 @@
 import AcornKit
 import SwiftUI
 
-// What this device records, and what is on its way to the server: a thin bar
-// that stays in every screen, and the rows on the Meetings page.
-
-/// The bar over the page. It shows one thing: the recording, else what needs
-/// the user, else what is being sent, else the sound that plays.
 struct MeetingStrips: View {
     @Environment(AppModel.self) private var app
 
@@ -52,7 +47,6 @@ struct MeetingStrips: View {
             if let job = desk.current { self = .recording(job); return }
             if let call = desk.recorder?.call, app.windowChat == nil { self = .call(call); return }
             if let e = desk.problem, app.meetingSheet != .record { self = .problem(e); return }
-            // The Meetings page has rows for these.
             if !onPage {
                 if let j = desk.visible.first(where: { $0.phase == .unfinished }) { self = .unfinished(j); return }
                 for j in desk.visible { if case .failed(let e) = j.phase { self = .failed(j, e); return } }
@@ -163,14 +157,12 @@ private struct MeetingStrip: View {
     }
 }
 
-/// What happens with a recording that reached the server.
 struct SentWords: Hashable {
     var text = String(localized: "The server writes it down now.")
     var isGood = true
     var needsKey = false
 
     init(_ m: Meeting?, setup: MeetingSetup?) {
-        // Without a key the words that this device heard are the transcript.
         if let p = m?.transcript.problem, m?.transcript.state == .failed {
             isGood = false
             needsKey = p.code == "voice_needs_key"
@@ -183,7 +175,6 @@ struct SentWords: Hashable {
     }
 }
 
-/// The recording itself: state, time, how loud it is, and the buttons.
 private struct RecordingLine: View {
     var job: RecordingJob
     @Environment(AppModel.self) private var app
@@ -238,7 +229,6 @@ private struct RecordingLine: View {
     }
 }
 
-/// Pause and stop, in the bar and on the meeting's page.
 struct RecordingControls: View {
     var desk: RecordingDesk
 
@@ -261,8 +251,6 @@ struct RecordingControls: View {
     }
 }
 
-// MARK: - Recordings on their way
-
 enum JobWords {
     static func unfinished(_ j: RecordingJob) -> String {
         let when = "\(j.startedAt.dayName) \(j.startedAt.formatted(date: .omitted, time: .shortened))"
@@ -282,7 +270,6 @@ extension RecordingJob.Record {
     var shownTitle: String { title.isEmpty ? (source == .room ? String(localized: "Talk") : source == .file ? String(localized: "Audio file") : app.map { String(localized: "\($0) call") } ?? String(localized: "Call")) : title }
 }
 
-/// Save, send again, or throw away.
 struct JobButtons: View {
     var job: RecordingJob
     @Environment(AppModel.self) private var app
@@ -305,7 +292,6 @@ struct JobButtons: View {
     }
 }
 
-/// The recordings of this device that the server does not have yet.
 struct JobRows: View {
     @Environment(AppModel.self) private var app
 
@@ -373,10 +359,7 @@ private struct JobRow: View {
     }
 }
 
-// MARK: - iPhone: over all tabs
-
 extension View {
-    /// The bar at the top of the window, above every tab and page.
     @ViewBuilder func recordingStrip() -> some View {
         #if os(iOS)
         VStack(spacing: 0) {
@@ -390,10 +373,7 @@ extension View {
     }
 }
 
-// MARK: - Menu bar of the Mac
-
 #if os(macOS)
-/// A call or a recording in the menu bar window.
 struct MeetingMenuBarRows: View {
     var openMain: () -> Void
     @Environment(AppModel.self) private var app

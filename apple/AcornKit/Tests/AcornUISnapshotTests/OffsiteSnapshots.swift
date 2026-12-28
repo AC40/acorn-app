@@ -5,7 +5,6 @@ import Testing
 @testable import AcornKit
 @testable import AcornUI
 
-/// Pictures of "Copy to another place": every state, the setup and the list.
 @MainActor
 @Suite("Offsite pictures", .serialized, .pictures)
 struct OffsiteSnapshots {

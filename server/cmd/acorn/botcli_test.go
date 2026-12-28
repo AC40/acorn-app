@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// Codex runs its tool unless the hook ends with 2.
 func TestHookStopsTheToolUnlessTheServerAllowsIt(t *testing.T) {
 	const call = `{"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_use_id": "c1", "cwd": "/w"}`
 	for _, c := range []struct {

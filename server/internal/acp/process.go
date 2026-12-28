@@ -24,10 +24,9 @@ type process struct {
 	pid, ppid int
 	args      []string
 	started   time.Time
-	tree      []process // with all that it started, itself first
+	tree      []process
 }
 
-// processes lists what runs on this machine; tests replace it.
 var processes = listProcesses
 
 func findCommand(agentPID int, command string, since time.Time) (process, error) {
@@ -53,13 +52,12 @@ func findCommand(agentPID int, command string, since time.Time) (process, error)
 			if p.pid == pid {
 				continue
 			}
-			// The clocks of the two sides may differ by a little.
 			if p.started.After(since.Add(-2*time.Second)) && strings.Contains(lettersOf(shellScript(p.args)), want) {
 				if best == nil || p.started.Sub(since).Abs() < best.started.Sub(since).Abs() {
 					q := p
 					best = &q
 				}
-				continue // what it started belongs to it
+				continue
 			}
 			look(p.pid, depth+1)
 		}
@@ -84,8 +82,6 @@ func treeOf(p process, kids map[int][]process, depth int) []process {
 	return out
 }
 
-// shellScript is the script of `sh -c script …`, "" for anything else. An
-// agent's own process is never one, whatever its arguments say.
 func shellScript(args []string) string {
 	if len(args) < 3 {
 		return ""
@@ -106,8 +102,6 @@ func shellScript(args []string) string {
 	return ""
 }
 
-// lettersOf drops all but letters and digits: agents quote and wrap the
-// command in their own way.
 func lettersOf(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r > 127 {
@@ -117,7 +111,6 @@ func lettersOf(s string) string {
 	}, s)
 }
 
-// stop ends the process and all it started: politely, then for sure.
 func (p process) stop(ctx context.Context) error {
 	for _, q := range p.tree {
 		_ = syscall.Kill(q.pid, syscall.SIGTERM)
@@ -129,8 +122,6 @@ func (p process) stop(ctx context.Context) error {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// Whoever is left: also what was started meanwhile. A number that went to
-	// another process has another start time.
 	now, err := processes()
 	if err != nil {
 		return nil
@@ -140,13 +131,17 @@ func (p process) stop(ctx context.Context) error {
 		kids[q.ppid] = append(kids[q.ppid], q)
 	}
 	for _, q := range now {
-		if slices.ContainsFunc(p.tree, func(o process) bool { return o.pid == q.pid && o.started.Sub(q.started).Abs() < 2*time.Second }) {
+		if slices.ContainsFunc(p.tree, func(o process) bool { return sameProcess(o, q) }) {
 			for _, k := range treeOf(q, kids, 0) {
 				_ = syscall.Kill(k.pid, syscall.SIGKILL)
 			}
 		}
 	}
 	return nil
+}
+
+func sameProcess(a, b process) bool {
+	return a.pid == b.pid && a.started.Sub(b.started).Abs() < 2*time.Second
 }
 
 func alive(p process) bool { return syscall.Kill(p.pid, 0) == nil }
@@ -158,7 +153,6 @@ func listProcesses() ([]process, error) {
 	return psProcesses()
 }
 
-// clockTick is USER_HZ, 100 on every Linux that Go runs on.
 const clockTick = 100
 
 func procProcesses() ([]process, error) {
@@ -201,8 +195,6 @@ func procProcesses() ([]process, error) {
 	return out, nil
 }
 
-// psProcesses is for a server on a Mac. ps joins the arguments with spaces;
-// that is enough for "bash -c command".
 func psProcesses() ([]process, error) {
 	b, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,etime=,command=").Output()
 	if err != nil {
@@ -224,7 +216,6 @@ func psProcesses() ([]process, error) {
 	return out, nil
 }
 
-// elapsed reads the etime of ps: [[days-]hours:]minutes:seconds.
 func elapsed(s string) time.Duration {
 	days, rest, ok := strings.Cut(s, "-")
 	if !ok {

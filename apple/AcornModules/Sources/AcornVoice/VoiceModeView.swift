@@ -3,11 +3,6 @@ import AcornTangram
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Full-screen voice conversation with a bot.
-///
-/// Shows the bot's avatar reacting to the user's voice and the bot's speech, the live
-/// transcript, the state (listening, thinking, speaking) and the controls (mute,
-/// end, when the bot answers). On the Mac: Space to talk or to stop the answer, M to mute, Esc to end.
 public struct VoiceModeView: View {
     let session: VoiceSession
     let botName: String
@@ -17,7 +12,6 @@ public struct VoiceModeView: View {
     let own: TangramOwn?
     let autoStart: Bool
     let onEnd: () -> Void
-    /// Freezes all animation at this time (snapshots).
     let frozenTime: Double?
 
     @Environment(\.openURL) private var openURL
@@ -59,13 +53,9 @@ public struct VoiceModeView: View {
                     header
                         .frame(height: Layout.header)
                         .padding(.top, layout.top)
-                    // The avatar takes the height that is left and gives it up
-                    // first: the header, the error and the controls keep
-                    // their own height and are never pushed out of the window.
                     avatar(maxSize: layout.avatar)
                         .frame(maxHeight: .infinity)
                         .layoutPriority(-1)
-                    // Nothing to show while an error is up: no empty gap.
                     transcript
                         .frame(maxWidth: 620)
                         .frame(height: session.error == nil ? layout.transcript : 0, alignment: .top)
@@ -77,8 +67,6 @@ public struct VoiceModeView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 24)
                             .padding(.bottom, 12)
-                            // Rises 10 points. `.move(edge: .bottom)` slid it its
-                            // whole height up over the controls.
                             .transition(.opacity.combined(with: .offset(y: 10)))
                     }
                     controls
@@ -91,7 +79,6 @@ public struct VoiceModeView: View {
         }
         .ignoresSafeArea()
         .overlay(alignment: .topLeading) { deviceMenu }
-        // Level with the name: at the bottom it would sit on the error card.
         .overlay(alignment: .topTrailing) { memoButton }
         .fileImporter(isPresented: $picksMemo, allowedContentTypes: [.audio]) { result in
             if case .success(let url) = result { Task { await session.send(voiceMemo: url) } }
@@ -126,9 +113,6 @@ public struct VoiceModeView: View {
         .onChange(of: session.endedOutside) { _, ended in if ended { onEnd() } }
     }
 
-    // MARK: Parts
-
-    /// The microphone and the speaker, also while the call runs.
     private var deviceMenu: some View {
         AudioDeviceMenu(devices: session.devices) {
             CornerToolFace(systemImage: "airpods.gen3")
@@ -139,7 +123,6 @@ public struct VoiceModeView: View {
         .padding(.top, 16)
     }
 
-    /// Sends a recorded voice memo (a sound file) instead of speaking live.
     private var memoButton: some View {
         Button { picksMemo = true } label: {
             CornerToolFace(systemImage: session.isSendingMemo ? "ellipsis" : "waveform.badge.plus")
@@ -219,7 +202,6 @@ public struct VoiceModeView: View {
                 }
             case .listening:
                 if !session.partialTranscript.isEmpty {
-                    // What it only overhears stays small.
                     userLine(session.partialTranscript, dim: false, large: !atRest)
                 } else if let activity = session.statusDetail {
                     activityLine(activity)
@@ -265,7 +247,6 @@ public struct VoiceModeView: View {
             .multilineTextAlignment(.center)
     }
 
-    /// What the bot is doing (a tool), while it works on an answer.
     private func activityLine(_ activity: String) -> some View {
         Text(activity)
             .font(.system(size: 15, weight: .regular, design: .rounded))
@@ -307,7 +288,6 @@ public struct VoiceModeView: View {
         }
     }
 
-    /// When the bot answers.
     private var modeMenu: some View {
         Menu {
             Picker("When \(botName) answers", selection: Binding(get: { session.inputMode }, set: { session.setInputMode($0) })) {
@@ -329,7 +309,6 @@ public struct VoiceModeView: View {
         .help(session.inputMode.title(botName))
     }
 
-    /// Gives the avatar all the height the other parts don't need.
     struct Layout {
         static let header: CGFloat = 76
         var top: CGFloat
@@ -353,9 +332,6 @@ public struct VoiceModeView: View {
         }
     }
 
-    // MARK: Text
-
-    /// Only by name, and nobody has called: the bot hears, but it stays out of the talk.
     private var atRest: Bool {
         session.inputMode == .nameOnly && !session.inConversation && session.state == .listening
     }
@@ -423,8 +399,6 @@ public struct VoiceModeView: View {
     }
 }
 
-// MARK: - Pieces
-
 struct VoiceBackdrop: View {
     let colors: [Color]
     let frozenTime: Double?
@@ -454,7 +428,6 @@ struct VoiceBackdrop: View {
                                with: .color(colors[i % colors.count].opacity(0.16)))
                 }
             }
-            // Vignette.
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
                 Gradient(colors: [.clear, .black.opacity(0.45)]), center: center,
@@ -512,13 +485,11 @@ extension VoiceSession.InputMode {
         }
     }
 
-    /// What the keys do on the Mac; for Space see `VoiceSession.beginTalking`.
     var keyHints: String {
         self == .pushToTalk ? String(localized: "Hold Space to talk · M to mute · Esc to end") : String(localized: "Space stops the answer · M to mute · Esc to end")
     }
 }
 
-/// A small tool in a corner of the call, for a button or a menu.
 struct CornerToolFace: View {
     let systemImage: String
 
@@ -532,7 +503,6 @@ struct CornerToolFace: View {
     }
 }
 
-/// The look of a round control, for a button or a menu.
 struct RoundControlFace: View {
     let systemImage: String
     var size: CGFloat = 60
@@ -577,7 +547,6 @@ struct RoundControl: View {
 struct PressScaleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            // Felt, not seen: 0.92 visibly collapsed the button.
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(duration: 0.25), value: configuration.isPressed)
     }

@@ -1,11 +1,5 @@
 import Foundation
 
-/// Shared items on disk, in the folder of the app and its extensions.
-///
-/// An item is saved here, with its files, before the first try to send it.
-/// So neither a missing network nor a closed share sheet loses it: the app
-/// sends what is left. Each item has a folder:
-/// `Outbox/<id>/item.json` and `Outbox/<id>/<file id>`.
 public struct ShareOutbox: Sendable {
     let space: SharedSpace
 
@@ -13,23 +7,17 @@ public struct ShareOutbox: Sendable {
 
     private var folder: URL { space.root.appendingPathComponent("Outbox", isDirectory: true) }
     private var staging: URL { space.root.appendingPathComponent("Staging", isDirectory: true) }
-    /// For the bodies of uploads. Its files are never needed twice.
     var scratch: URL { space.root.appendingPathComponent("Staging/Bodies", isDirectory: true) }
 
     private func folder(of id: String) -> URL { folder.appendingPathComponent(id, isDirectory: true) }
     private func manifest(of id: String) -> URL { folder(of: id).appendingPathComponent("item.json") }
     public func url(of file: ShareFile, in id: String) -> URL { folder(of: id).appendingPathComponent(file.id) }
 
-    // MARK: Before sending
-
-    /// Files of a share sheet that is open now.
     public struct Stage: Sendable {
         public let id: String
         public let folder: URL
         public func url(of file: ShareFile) -> URL { folder.appendingPathComponent(file.id) }
 
-        /// Takes a file along. The bytes are copied (without using space
-        /// twice where the disk can do that): the other app may delete its own.
         public func add(copying url: URL, name: String? = nil, mimeType: String? = nil) throws -> ShareFile {
             let name = Self.fileName(name ?? url.lastPathComponent)
             let values = try url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
@@ -79,19 +67,14 @@ public struct ShareOutbox: Sendable {
         return s
     }
 
-    // MARK: Items
-
-    /// Keeps the item. From now on it is sent, whatever happens to this process.
     public func save(_ item: ShareItem, from stage: Stage) throws {
         do {
             try space.makeFolder(folder)
             try AcornJSON.encoder.encode(item).write(to: stage.folder.appendingPathComponent("item.json"), options: SharedSpace.writing)
-            // One step: an item is there with all its files, or not at all.
             try FileManager.default.moveItem(at: stage.folder, to: folder(of: item.id))
         } catch { throw Stage.disk(error) }
     }
 
-    /// All items, oldest first.
     public func items() -> [ShareItem] {
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return ids.compactMap(item).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
@@ -102,30 +85,27 @@ public struct ShareOutbox: Sendable {
         return try? AcornJSON.decoder.decode(ShareItem.self, from: data)
     }
 
-    /// Writes a changed item, but never brings a removed one back.
-    func update(_ item: ShareItem) {
+    func updateIfPresent(_ item: ShareItem) {
         guard FileManager.default.fileExists(atPath: manifest(of: item.id).path), let data = try? AcornJSON.encoder.encode(item) else { return }
         try? data.write(to: manifest(of: item.id), options: SharedSpace.writing)
     }
 
     public func remove(_ id: String) {
-        // The list goes first: half a folder must not be read as an item.
-        try? FileManager.default.removeItem(at: manifest(of: id))
+        unlist(id)
         try? FileManager.default.removeItem(at: folder(of: id))
     }
 
-    /// The device was paired again with the same server.
+    func unlist(_ id: String) { try? FileManager.default.removeItem(at: manifest(of: id)) }
+
     public func hand(from old: String, to new: String) {
         for var i in items() where i.accountId == old {
             i.accountId = new
-            update(i)
+            updateIfPresent(i)
         }
     }
 
-    /// The user signed out of a server: its items cannot go anywhere.
     public func removeAll(account: String) { for i in items() where i.accountId == account { remove(i.id) } }
 
-    /// Deletes what a share sheet left behind that was closed or stopped halfway.
     public func tidy(now: Date = Date(), olderThan age: TimeInterval = 86_400) {
         let fm = FileManager.default
         func old(_ url: URL) -> Bool {
@@ -142,8 +122,6 @@ public struct ShareOutbox: Sendable {
             try? fm.removeItem(at: url)
         }
     }
-
-    // MARK: Who sends
 
     /// App and share sheet may both want to send an item. The one that has
     /// its claim does. A claim is a small file whose date is renewed while
@@ -186,8 +164,6 @@ public struct ShareOutbox: Sendable {
         deinit { beat.cancel() }
     }
 
-    // MARK: Recents
-
     public var recents: ShareRecents { space.read(.recents) ?? ShareRecents() }
     public func noteUse(of chat: String) {
         var r = recents
@@ -196,16 +172,11 @@ public struct ShareOutbox: Sendable {
     }
 }
 
-/// Sends the items of the outbox.
 public struct ShareSender: Sendable {
     public enum Outcome: Hashable, Sendable {
-        /// The message's item id, to open it.
         case sent(String?)
-        /// It stays and goes out later.
         case waiting(AcornError)
-        /// The server said no; the user decides.
         case refused(AcornError)
-        /// Another process sends it now, or it is gone.
         case busy
     }
 
@@ -223,7 +194,6 @@ public struct ShareSender: Sendable {
         self.files = files
     }
 
-    /// - progress: 0…1 over all files.
     public func send(_ id: String, progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> Outcome {
         guard let claim = outbox.claim(id) else { return .busy }
         defer { claim.release() }
@@ -239,16 +209,13 @@ public struct ShareSender: Sendable {
             return .sent(sent)
         } catch {
             let e = AcornError.from(error)
-            // Stopped (the sheet was closed, the app went to sleep): not a failure.
             if e.code == "cancelled" { return .waiting(e) }
             item.problem = .init(e, isFinal: !Self.canRetry(e))
-            outbox.update(item)
+            outbox.updateIfPresent(item)
             return Self.canRetry(e) ? .waiting(e) : .refused(e)
         }
     }
 
-    /// The same try may work later: no network, a server that starts, a
-    /// device that must be paired again.
     static func canRetry(_ e: AcornError) -> Bool {
         if e.isConnectivity || e.isUnauthorized { return true }
         guard let s = e.status else { return e.code == "share_signed_out" }
@@ -259,7 +226,6 @@ public struct ShareSender: Sendable {
         let hasOldFiles = item.files.contains { $0.ref != nil }
         try await uploadFiles(of: &item, api: api, progress: progress)
         do { return try await message(item, api: api).id } catch {
-            // The server no longer has a file that was sent long ago.
             guard AcornError.from(error).status == 400, hasOldFiles else { throw error }
             for i in item.files.indices { item.files[i].ref = nil }
             try await uploadFiles(of: &item, api: api, progress: progress)
@@ -269,7 +235,6 @@ public struct ShareSender: Sendable {
 
     private func message(_ item: ShareItem, api: APIClient) async throws -> Item {
         let refs = item.files.compactMap(\.ref)
-        // The server knows a repeated message by its client id, and answers with the one it has.
         return try await api.sendMessage(thread: item.threadId, SendMessageRequest(text: item.text, attachments: refs.isEmpty ? nil : refs, clientId: item.id))
     }
 
@@ -285,14 +250,11 @@ public struct ShareSender: Sendable {
                 progress((before + share * $0) / total)
             }
             done += share
-            // Not again after a break.
-            outbox.update(item)
+            outbox.updateIfPresent(item)
         }
         progress(1)
     }
 
-    /// Sends all that waits, one after another. Stops at the first sign that
-    /// the server cannot be reached.
     @discardableResult
     public func sendWaiting() async -> [Outcome] {
         outbox.tidy()

@@ -16,43 +16,31 @@ import (
 	"acorn/internal/store"
 )
 
-// States of an account.
 const (
 	StateConnecting = "connecting"
-	StateSyncing    = "syncing" // the first copy is being made
+	StateSyncing    = "syncing"
 	StateOK         = "ok"
-	StateSignIn     = "sign_in" // the user has to do something
-	StateOffline    = "offline" // the server cannot be reached; it goes on by itself
+	StateSignIn     = "sign_in"
+	StateOffline    = "offline"
 )
 
-// Status is how an account does.
 type Status struct {
-	State   string `json:"state"`
-	Message string `json:"message,omitempty"`
-	// Code is "admin_approval" when only an administrator can help.
-	Code ErrorCode `json:"code,omitempty"`
-	// Checked is when the inbox was last known to be up to date.
+	State   string     `json:"state"`
+	Message string     `json:"message,omitempty"`
+	Code    ErrorCode  `json:"code,omitempty"`
 	Checked *time.Time `json:"checked,omitempty"`
-	// Done and Total count the mails of the first copy.
-	Done  int `json:"done,omitempty"`
-	Total int `json:"total,omitempty"`
+	Done    int        `json:"done,omitempty"`
+	Total   int        `json:"total,omitempty"`
 }
 
-// op is a call that wants the connection. The worker answers every op that it
-// took out of the channel, also when it does not run it.
 type op struct {
 	f     func(*mailbox.Conn) error
 	taken atomic.Bool
 	done  chan error
 }
 
-// take decides who has the op: the worker that begins it, or the caller that
-// gives up before.
 func (o *op) take() bool { return o.taken.CompareAndSwap(false, true) }
 
-// worker owns the connection of one account. Everything that talks to the
-// server goes through it, so that there is one connection and no two things
-// at once.
 type worker struct {
 	s      *Service
 	id     string
@@ -60,25 +48,28 @@ type worker struct {
 	cancel context.CancelFunc
 	ended  chan struct{}
 	ops    chan *op
-	poke   chan struct{} // look at all folders now
+	poke   chan struct{}
 
 	mu     sync.Mutex
 	status Status
-	shown  time.Time // when the apps last heard about the progress
+	shown  time.Time
 
-	// Only run and what it calls use these.
-	waiting []*op // they wait for the connection
+	loop loopState
+}
+
+type loopState struct {
+	waiting []*op
 	backoff backoff
 	batch   int
 	looked  bool
-	inbox   uint32 // UIDNEXT of the inbox at the last look
+	inbox   uint32
 	valid   uint32
 }
 
 func newWorker(s *Service, id string) *worker {
 	ctx, cancel := context.WithCancel(s.base)
 	return &worker{s: s, id: id, ctx: ctx, cancel: cancel, ended: make(chan struct{}), ops: make(chan *op), poke: make(chan struct{}, 1),
-		status: Status{State: StateConnecting}, backoff: backoff{timing: s.timing}, batch: s.timing.batch}
+		status: Status{State: StateConnecting}, loop: loopState{backoff: backoff{timing: s.timing}, batch: s.timing.batch}}
 }
 
 func (w *worker) state() Status {
@@ -108,9 +99,6 @@ func (w *worker) look() {
 	}
 }
 
-// do runs f in the worker. While the server cannot be reached it makes the
-// worker try again at once. f writes to variables of the caller, so do does
-// not return while f runs; what has not begun when ctx ends never begins.
 func (w *worker) do(ctx context.Context, f func(*mailbox.Conn) error) error {
 	o := &op{f: f, done: make(chan error, 1)}
 	select {
@@ -131,7 +119,6 @@ func (w *worker) do(ctx context.Context, f func(*mailbox.Conn) error) error {
 	return <-o.done
 }
 
-// serve runs an op. It returns an error only when the connection is broken.
 func (w *worker) serve(c *mailbox.Conn, o *op) error {
 	if !o.take() {
 		return nil
@@ -144,19 +131,17 @@ func (w *worker) serve(c *mailbox.Conn, o *op) error {
 	return nil
 }
 
-// answer gives an error to all who wait for the connection.
 func (w *worker) answer(err error) {
-	for _, o := range w.waiting {
+	for _, o := range w.loop.waiting {
 		o.done <- err
 	}
-	w.waiting = nil
+	w.loop.waiting = nil
 }
 
 func broken(err error) bool {
 	return errors.Is(err, mailbox.ErrUnreachable) || errors.Is(err, mailbox.ErrBusy)
 }
 
-// plainError is an error in words for people and bots.
 func plainError(err error) string {
 	switch {
 	case errors.Is(err, mailbox.ErrSignIn):
@@ -171,8 +156,6 @@ func plainError(err error) string {
 	return strings.TrimRight(s, ".") + "."
 }
 
-// run keeps the account connected until the worker is stopped or the account
-// is gone.
 func (w *worker) run() {
 	defer close(w.ended)
 	defer func() { w.answer(errGone) }()
@@ -190,7 +173,6 @@ func (w *worker) run() {
 	}
 }
 
-// session connects and stays connected. It returns why it ended.
 func (w *worker) session(acc domain.MailAccount) error {
 	in, _, err := w.s.credentials(w.ctx, acc)
 	if err != nil {
@@ -201,16 +183,16 @@ func (w *worker) session(acc domain.MailAccount) error {
 		return err
 	}
 	defer c.Close()
-	start, wasOut := w.s.Now(), w.backoff.out()
-	w.backoff.refused = 0
+	start, wasOut := w.s.Now(), w.loop.backoff.out()
+	w.loop.backoff.refused = 0
 	w.s.clearTold(w.ctx, w.id)
 	w.set(func(st *Status) { st.State, st.Message, st.Code = StateOK, "", "" })
 	if wasOut {
 		w.s.Arrived(w.id)
 	}
-	for len(w.waiting) > 0 && err == nil {
-		o := w.waiting[0]
-		w.waiting = w.waiting[1:]
+	for len(w.loop.waiting) > 0 && err == nil {
+		o := w.loop.waiting[0]
+		w.loop.waiting = w.loop.waiting[1:]
 		err = w.serve(c, o)
 	}
 	if err != nil {
@@ -219,19 +201,18 @@ func (w *worker) session(acc domain.MailAccount) error {
 		err = w.stay(c, acc)
 	}
 	if w.ctx.Err() == nil {
-		w.s.Log.Info("mail: connection ended", "account", w.id, "err", kindOf(err))
+		w.s.Log.Info("mail: connection ended", "account", w.id, "err", kindForLog(err))
 	}
 	if w.s.Now().Sub(start) > time.Minute {
-		w.backoff.fails = 0
+		w.loop.backoff.fails = 0
 	}
 	return err
 }
 
-// backoff counts what went wrong and says how long to wait.
 type backoff struct {
 	timing  timing
-	fails   int // connections that ended since the last one that lasted
-	refused int // sign-ins that the server did not take, one after the other
+	fails   int
+	refused int
 }
 
 func (b *backoff) out() bool { return b.fails > 0 || b.refused > 0 }
@@ -257,17 +238,15 @@ func (b *backoff) signInRefused(final bool) (wait time.Duration, again bool) {
 	return b.timing.slow, false
 }
 
-// next takes in why the connection ended: it tells those who wait, the apps
-// and the user, and says how long to wait before the next try.
 func (w *worker) next(acc domain.MailAccount, err error) time.Duration {
 	if errors.Is(err, mailbox.ErrSignIn) {
 		w.answer(errSignIn)
 		if acc.Auth == domain.MailAuthMicrosoft {
 			w.s.ms.dropAccess(w.ctx, w.id)
 		}
-		var ue *UserError // Microsoft gave its reason
-		wait, again := w.backoff.signInRefused(errors.As(err, &ue))
-		w.s.Log.Info("mail: sign-in refused", "account", w.id, "times", w.backoff.refused)
+		var ue *UserError
+		wait, again := w.loop.backoff.signInRefused(errors.As(err, &ue))
+		w.s.Log.Info("mail: sign-in refused", "account", w.id, "times", w.loop.backoff.refused)
 		if again {
 			w.set(func(st *Status) {
 				st.State, st.Message = StateOffline, "The mail server refused the sign-in. Acorn tries once more."
@@ -279,22 +258,20 @@ func (w *worker) next(acc domain.MailAccount, err error) time.Duration {
 		w.tell(acc, help, code)
 		return wait
 	}
-	first := w.backoff.fails == 0
+	first := w.loop.backoff.fails == 0
 	if !first || !broken(err) {
 		w.answer(err)
 	}
-	wait := w.backoff.failed()
-	if !first { // a line that breaks once is nothing to show
+	wait := w.loop.backoff.failed()
+	if !first {
 		w.set(func(st *Status) { st.State, st.Message = StateOffline, plainError(err) })
 	}
-	if len(w.waiting) > 0 {
+	if len(w.loop.waiting) > 0 {
 		return min(wait, time.Second)
 	}
 	return wait
 }
 
-// pause waits before the next try. A call or the user ends it early. It
-// returns false when the worker is stopped.
 func (w *worker) pause(wait time.Duration) bool {
 	t := time.NewTimer(wait)
 	defer t.Stop()
@@ -305,21 +282,19 @@ func (w *worker) pause(wait time.Duration) bool {
 		case <-t.C:
 			return true
 		case <-w.poke:
-			w.backoff.refused = 0 // the user asked for it
+			w.loop.backoff.refused = 0
 			return true
 		case o := <-w.ops:
-			if w.backoff.refused == 0 {
-				w.waiting = append(w.waiting, o)
+			if w.loop.backoff.refused == 0 {
+				w.loop.waiting = append(w.loop.waiting, o)
 				return true
 			}
-			o.done <- errSignIn // another try would only lock the account
+			o.done <- errSignIn
 		}
 	}
 }
 
-// kindOf describes an error for the log, without words of the server, which
-// may repeat parts of a mail.
-func kindOf(err error) string {
+func kindForLog(err error) string {
 	switch {
 	case errors.Is(err, mailbox.ErrBusy):
 		return "busy"
@@ -335,7 +310,6 @@ func kindOf(err error) string {
 	return "other"
 }
 
-// signInHelp says what the user has to do, and its code for the apps.
 func (w *worker) signInHelp(a domain.MailAccount, err error) (text string, code ErrorCode) {
 	if a.Auth == domain.MailAuthMicrosoft {
 		var ue *UserError
@@ -345,7 +319,7 @@ func (w *worker) signInHelp(a domain.MailAccount, err error) (text string, code 
 		case errors.As(err, &ue):
 			return "Microsoft does not accept the sign-in any more. Sign in again.", ""
 		}
-		msg, hint := notOpened(a.Address) // the sign-in works, the mailbox does not
+		msg, hint := notOpened(a.Address)
 		return msg + " " + hint, ""
 	}
 	if p, ok := mailbox.ByHost(a.IMAP.Host); ok && p.PasswordURL != "" {
@@ -365,8 +339,6 @@ func (w *worker) tell(a domain.MailAccount, help string, code ErrorCode) {
 	_, _ = w.s.Notify.Notify(w.ctx, "", title, a.Address+": "+help+" You find it in Settings › Connections.", nil)
 }
 
-// stay keeps the connection: it copies what is new, waits for news and runs
-// what others ask for. It returns when the connection is broken.
 func (w *worker) stay(c *mailbox.Conn, acc domain.MailAccount) error {
 	if acc.Sending == domain.MailSendingUnknown || acc.Sending == domain.MailSendingBlocked {
 		w.s.setUpSending(w.ctx, acc)
@@ -421,7 +393,6 @@ func (w *worker) stay(c *mailbox.Conn, acc domain.MailAccount) error {
 	}
 }
 
-// drain runs what waits, between two steps of the copy.
 func (w *worker) drain(c *mailbox.Conn) error {
 	for {
 		select {
@@ -437,7 +408,6 @@ func (w *worker) drain(c *mailbox.Conn) error {
 	}
 }
 
-// account reads the settings again; the user may have changed them.
 func (w *worker) account() (domain.MailAccount, error) {
 	a, err := w.s.Store.MailAccount(w.ctx, w.id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -446,7 +416,6 @@ func (w *worker) account() (domain.MailAccount, error) {
 	return a, err
 }
 
-// lookInbox checks the inbox after news.
 func (w *worker) lookInbox(c *mailbox.Conn) error {
 	st, err := c.Open("INBOX", false)
 	if err != nil {
@@ -455,9 +424,8 @@ func (w *worker) lookInbox(c *mailbox.Conn) error {
 		}
 		return err
 	}
-	// The first look counts as news: mail can have come before it.
-	fresh := !w.looked || w.valid != st.Validity || st.UIDNext > w.inbox
-	w.looked, w.valid, w.inbox = true, st.Validity, st.UIDNext
+	fresh := !w.loop.looked || w.loop.valid != st.Validity || st.UIDNext > w.loop.inbox
+	w.loop.looked, w.loop.valid, w.loop.inbox = true, st.Validity, st.UIDNext
 	now := w.s.Now()
 	a, err := w.account()
 	if err != nil {
@@ -475,9 +443,6 @@ func (w *worker) lookInbox(c *mailbox.Conn) error {
 	return nil
 }
 
-// catchUp copies what is new in one folder now. The inbox is copied when
-// something comes, the other folders only every few minutes. Before the first
-// copy is complete it does nothing: that one takes the new mail first.
 func (w *worker) catchUp(c *mailbox.Conn, folder string) error {
 	a, err := w.account()
 	if err != nil {
@@ -489,7 +454,6 @@ func (w *worker) catchUp(c *mailbox.Conn, folder string) error {
 	return w.one(c, func(f folderState) bool { return f.Name == folder })
 }
 
-// one copies what is new in the first folder that is meant, if there is one.
 func (w *worker) one(c *mailbox.Conn, meant func(folderState) bool) error {
 	l, err := w.s.copy.folders(w.ctx, w.id)
 	if err != nil {
@@ -530,7 +494,6 @@ func wanted(list []folderState) []folderState {
 	return out
 }
 
-// all looks at every folder and copies what is new.
 func (w *worker) all(c *mailbox.Conn) error {
 	a, err := w.account()
 	if err != nil {
@@ -538,7 +501,7 @@ func (w *worker) all(c *mailbox.Conn) error {
 	}
 	if !copied(a) {
 		if st := w.s.copy.state(w.ctx, w.id); st.Mails > 0 || !st.Checked.IsZero() {
-			return w.s.copy.forget(w.ctx, w.id) // no bot reads it any more
+			return w.s.copy.forget(w.ctx, w.id)
 		}
 		return nil
 	}
@@ -563,11 +526,11 @@ func (w *worker) all(c *mailbox.Conn) error {
 	for _, f := range wanted(l) {
 		err := w.folder(c, f.Name, since, progress)
 		if errors.Is(err, mailbox.ErrNoFolder) {
-			continue // it went away in the meantime
+			continue
 		}
 		var no *mailbox.StatusError
 		if errors.As(err, &no) {
-			refused++ // the next look asks again; the other folders do not wait for it
+			refused++
 			continue
 		}
 		if err != nil {
@@ -585,17 +548,13 @@ func (w *worker) all(c *mailbox.Conn) error {
 	return err
 }
 
-// maxPerFolder bounds the copy of one folder.
 const maxPerFolder = 20_000
 
-// folder brings the copy of one folder up to date, the newest mail first.
 func (w *worker) folder(c *mailbox.Conn, name string, since time.Time, progress func(n, of int)) error {
 	st, err := c.Open(name, false)
 	if err != nil {
 		return err
 	}
-	// The state as it is at this moment: a call that ran while the folder
-	// before was copied can have put mails into this one.
 	l, err := w.s.copy.folders(w.ctx, w.id)
 	if err != nil {
 		return err
@@ -613,7 +572,7 @@ func (w *worker) folder(c *mailbox.Conn, name string, since time.Time, progress 
 	now := w.s.Now()
 	flagsDue := now.Sub(f.FlagsAt) >= w.s.timing.flags
 	if st.UIDNext != 0 && f.UIDNext == st.UIDNext && f.Messages == st.Messages && f.Since.Equal(since) && !flagsDue {
-		return nil // nothing came and nothing went
+		return nil
 	}
 	crit := imap.NewSearchCriteria()
 	crit.Since = since
@@ -644,7 +603,7 @@ func (w *worker) folder(c *mailbox.Conn, name string, since time.Time, progress 
 	}
 	failed, err := w.fetch(c, f.Name, st.Validity, missing, progress)
 	if errors.Is(err, ErrMoved) {
-		return nil // the next look starts anew
+		return nil
 	}
 	if err != nil {
 		return err
@@ -660,29 +619,27 @@ func (w *worker) folder(c *mailbox.Conn, name string, since time.Time, progress 
 	return w.s.copy.saveFolder(w.ctx, w.id, f)
 }
 
-// fetch copies mails of the open folder in steps, and runs what waits between
-// two of them. failed names those that the server does not hand over.
 func (w *worker) fetch(c *mailbox.Conn, folder string, validity uint32, uids []uint32, progress func(n, of int)) (failed []uint32, err error) {
 	if progress == nil {
 		progress = func(int, int) {}
 	}
 	progress(0, len(uids))
 	for len(uids) > 0 {
-		part := uids[:min(w.batch, len(uids))]
+		part := uids[:min(w.loop.batch, len(uids))]
 		uids = uids[len(part):]
 		start := time.Now()
 		ms, bad, err := c.Messages(part)
 		if err != nil {
 			if broken(err) {
-				w.batch = max(1, w.batch/4) // the next try takes smaller steps
+				w.loop.batch = max(1, w.loop.batch/4)
 			}
 			return nil, err
 		}
 		switch d := time.Since(start); {
 		case d > 5*time.Second:
-			w.batch = max(1, w.batch/2)
+			w.loop.batch = max(1, w.loop.batch/2)
 		case d < time.Second:
-			w.batch = min(100, w.batch*2)
+			w.loop.batch = min(100, w.loop.batch*2)
 		}
 		if _, err := w.s.copy.add(w.ctx, w.id, folder, ms, time.Time{}); err != nil {
 			return nil, err
@@ -695,7 +652,7 @@ func (w *worker) fetch(c *mailbox.Conn, folder string, validity uint32, uids []u
 		if err := w.drain(c); err != nil {
 			return nil, err
 		}
-		if c.Current() != folder { // someone used the connection
+		if c.Current() != folder {
 			again, err := c.Open(folder, false)
 			if err != nil {
 				return nil, err
@@ -708,8 +665,6 @@ func (w *worker) fetch(c *mailbox.Conn, folder string, validity uint32, uids []u
 	return failed, nil
 }
 
-// refreshFlags takes over what other mail programs marked. have holds the
-// flags of the copy.
 func (w *worker) refreshFlags(c *mailbox.Conn, folder string, uids []uint32, have map[uint32]string) error {
 	if len(uids) == 0 {
 		return nil

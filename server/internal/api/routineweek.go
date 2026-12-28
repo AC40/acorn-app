@@ -7,8 +7,6 @@ import (
 	"acorn/internal/httpx"
 )
 
-// routineWeek answers when routines ran and will run in seven days. start is
-// a day of the user ("2026-12-24"); left out, it is today.
 func (s *Server) routineWeek(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	botID, err := s.botID(r.Context(), q.Get("botId"))

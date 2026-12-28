@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// listening makes a socket outside of /tmp, of which each bot has its own.
 func listening(t *testing.T, name string) string {
 	t.Helper()
 	base, err := os.UserCacheDir()
@@ -23,13 +22,12 @@ func listening(t *testing.T, name string) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	l, err := net.Listen("unix", filepath.Join(dir, name))
 	if err != nil {
-		t.Skip(err) // the path can be too long for a socket
+		t.Skip(err)
 	}
 	t.Cleanup(func() { l.Close() })
 	return filepath.Join(dir, name)
 }
 
-// Who may talk to Docker is root: its socket is not in the sandbox.
 func TestSandboxHidesContainerSockets(t *testing.T) {
 	data, sock := t.TempDir(), listening(t, "docker.sock")
 	t.Setenv("DOCKER_HOST", "unix://"+sock)
@@ -42,7 +40,6 @@ func TestSandboxHidesContainerSockets(t *testing.T) {
 	}
 }
 
-// A socket is a way out for a bot without a network, whatever its name is.
 func TestALimitedBotReachesNoSocketWithASpaceInItsName(t *testing.T) {
 	sock := listening(t, "a b  c.sock")
 	sb := usable(t, Config{DataDir: t.TempDir()})

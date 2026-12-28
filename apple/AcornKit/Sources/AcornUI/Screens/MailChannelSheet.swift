@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Add or edit an email channel on a mail account from Settings › Connections.
 struct MailChannelSheet: View {
     var channel: Channel?
-    /// Opens the form for the API of Zoho instead.
     var useZoho: () -> Void
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -19,7 +17,6 @@ struct MailChannelSheet: View {
     @State private var folder = "Acorn"
     @State private var saving = false
     @State private var error: AcornError?
-    /// Why the mail accounts could not be read.
     @State private var loadError: AcornError?
 
     private var isNew: Bool { channel == nil }
@@ -31,7 +28,6 @@ struct MailChannelSheet: View {
         return wholeFolder ? !watchFolder.trimmed.isEmpty : !EmailSetupSheet.list(botAddresses).isEmpty
     }
 
-    /// "anna+bot@example.com": most mail services deliver it to anna@example.com.
     static func suggestion(for address: String) -> String {
         guard let at = address.lastIndex(of: "@") else { return "bot@example.com" }
         return address[..<at] + "+bot" + address[at...]
@@ -64,7 +60,6 @@ struct MailChannelSheet: View {
         }
         .onAppear(perform: fill)
         .task { if store.mail == nil { await loadAccounts() } }
-        // The accounts can come after the sheet.
         .onChange(of: accounts.first?.id, initial: true) { _, first in
             if isNew, accountId.isEmpty, let first { accountId = first }
         }

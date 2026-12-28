@@ -2,7 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// The id of the Mac window scene that shows one bot or group.
 public enum ChatWindow {
     public static let id = "chat"
 
@@ -10,14 +9,11 @@ public enum ChatWindow {
 
     static func register(_ window: NSWindow, _ model: AppModel) { models.setObject(model, forKey: window) }
 
-    /// The model of a chat's window; nil for every other window.
     public static func model(for window: NSWindow?) -> AppModel? { window.flatMap { models.object(forKey: $0) } }
 
-    /// The model the menus and keys act on: that of the chat window in front, else the main one.
     static func front(_ app: AppModel) -> AppModel { model(for: NSApp.keyWindow) ?? app }
 }
 
-/// The content of a window with one bot's or group's thread.
 public struct ChatWindowContent: View {
     var chatId: String
     @Environment(AppModel.self) private var app
@@ -75,21 +71,17 @@ private struct ChatWindowBody: View {
         }
         .sheet(item: $model.editGroup) { req in GroupEditor(groupId: req.groupId).environment(store).environment(model).environment(\.macWindowSize, size) }
         .renameDialog()
-        // The title and the actions come from this window's own model.
         .publishesMenuState(model)
         .environment(model)
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)
-        // Deleted: nothing is left to show here. The undo is in the main window.
         .onChange(of: store.chat(chatId) == nil) { _, gone in if gone, store.hasLoaded { dismiss() } }
         .onChange(of: store.chat(chatId) != nil, initial: true) { _, there in
-            // The window was restored before the bots were loaded.
             if there, model.selection == nil { model.adoptWindowChat() }
         }
     }
 }
 
-/// Tells the key handler and the notifications which model this window has.
 private struct WindowRegister: NSViewRepresentable {
     var model: AppModel
 

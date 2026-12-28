@@ -1,7 +1,6 @@
 import SwiftUI
 import AcornKit
 
-/// All background tasks of all bots: the open ones first, then the ended.
 struct TasksView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app

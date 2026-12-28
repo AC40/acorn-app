@@ -1,10 +1,7 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Adds a mail account. The address is enough in most cases: the server finds
-/// the rest, tries reading and sending, and only then saves.
 struct AddMailAccountSheet: View {
-    /// Opened by a trigger that needs one account: closes when it is there.
     var added: ((MailAccount) -> Void)?
 
     @Environment(AcornStore.self) private var store
@@ -33,10 +30,8 @@ struct AddMailAccountSheet: View {
                 if let done { MailAddedPage(added: done, title: String(localized: "Added \(done.account.address)"), another: another).transition(.opacity) } else { fields.transition(.opacity) }
             }
         }
-        // Once the app ID is there, the address can go on.
         .task(id: form.address + (hasAppId ? "+" : "")) {
             guard form.hasAddress else { return lookup.clear() }
-            // Once typing stops.
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             await look()
         }
@@ -56,8 +51,6 @@ struct AddMailAccountSheet: View {
         return SheetConfirm(work.isRunning ? isMicrosoft ? String(localized: "Waiting…") : String(localized: "Checking…") : title, disabled: work.isRunning || !ready, action: save)
     }
 
-    // MARK: Form
-
     private var fields: some View {
         Form {
             MailProblem(work: work, adminUrl: lookup.found?.adminUrl) { form.sends = false; save() }
@@ -73,7 +66,6 @@ struct AddMailAccountSheet: View {
         }
         .formStyle(.grouped)
         .disabled(work.isRunning)
-        // Return in any field is the main button.
         .onSubmit { if !confirm.disabled { confirm.action() } }
     }
 
@@ -130,11 +122,8 @@ struct AddMailAccountSheet: View {
         }
     }
 
-    // MARK: Work
-
     private var chosen: [String] { store.bots.map(\.id).filter { botIds?.contains($0) ?? true } }
 
-    /// What the server knows about the address.
     private func look() async {
         let before = lookup.found
         await lookup.look(form.address.trimmed, api: store.api)
@@ -166,7 +155,6 @@ struct AddMailAccountSheet: View {
         withAnimation(Motion.page) { done = r }
     }
 
-    /// The next address: the same bots, all else empty.
     private func another() {
         withAnimation(Motion.standard) {
             done = nil
@@ -176,19 +164,16 @@ struct AddMailAccountSheet: View {
     }
 }
 
-/// Asks the server what it knows about a mail address.
 @MainActor @Observable
 final class MailAddressLookup {
     enum State {
         case idle
-        /// Holds the last answer, so that the form does not jump while typing.
         case looking(MailLookup?), found(MailLookup), failed(AcornError)
     }
 
     private(set) var state = State.idle
     private var asked = ""
 
-    /// What the form shows.
     var found: MailLookup? {
         switch state {
         case .found(let l): l
@@ -197,7 +182,6 @@ final class MailAddressLookup {
         }
     }
 
-    /// The last answer, once no new one is on the way.
     var answer: MailLookup? { if case .found(let l) = state { l } else { nil } }
 
     func clear() {

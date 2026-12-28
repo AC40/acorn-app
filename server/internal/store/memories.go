@@ -12,9 +12,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// pastMigration reads the lines in which the past of a memory was kept, "until
-// 3 Mar 2027 (says Anna): …", into fields. A line that is not written so stays
-// as a text without a day.
 const pastMigration = `
 UPDATE memories SET past = CASE past WHEN '' THEN '[]' ELSE (
 	WITH RECURSIVE lines(n, line, rest) AS (
@@ -41,9 +38,6 @@ func scanMemory(row scanner) (m domain.Memory, err error) {
 	return m, rowErr("memory", m.ID, err)
 }
 
-// pastJSON is the column of Memory.Past: [[until, said by, text], …]. The search
-// reads the column as text, so it has no names of fields, and the signs of an
-// address stay as they are.
 func pastJSON(p domain.Past) string {
 	rows := make(pastRows, len(p))
 	for i, v := range p {
@@ -54,7 +48,6 @@ func pastJSON(p domain.Past) string {
 
 type pastRows [][3]string
 
-// rawJSON is toJSON with <, > and & as they are.
 func rawJSON(v any) string {
 	var b strings.Builder
 	e := json.NewEncoder(&b)
@@ -67,8 +60,6 @@ func rawJSON(v any) string {
 
 func asPast(p *domain.Past) column {
 	return func(raw any) error {
-		// The column's default is empty text: a row that was written without
-		// a past has none.
 		if raw == "" {
 			return nil
 		}
@@ -83,12 +74,10 @@ func asPast(p *domain.Past) column {
 	}
 }
 
-// CreateMemory stores a memory.
 func (s *Store) CreateMemory(ctx context.Context, m domain.Memory) error {
 	return insertMemory(ctx, s.db, m)
 }
 
-// CreateMemories adds a list of memories, all of them or none.
 func (s *Store) CreateMemories(ctx context.Context, list []domain.Memory) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		for _, m := range list {
@@ -107,13 +96,10 @@ func insertMemory(ctx context.Context, q queryer, m domain.Memory) error {
 	return err
 }
 
-// Memory returns one memory.
 func (s *Store) Memory(ctx context.Context, id string) (domain.Memory, error) {
 	return scanMemory(s.db.QueryRowContext(ctx, `SELECT `+memoryCols+` FROM memories m WHERE m.id = ? AND m.deleted_at IS NULL`, id))
 }
 
-// UpdateMemory writes content, kind, pinned and who said it, and deletes the
-// memories that it takes the place of (they go into the bin).
 func (s *Store) UpdateMemory(ctx context.Context, m domain.Memory, instead ...string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := checkAffected(tx.ExecContext(ctx, `UPDATE memories SET content = ?, kind = ?, pinned = ?, source = ?, said_by = ?, over_id = ?, past = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
@@ -124,7 +110,6 @@ func (s *Store) UpdateMemory(ctx context.Context, m domain.Memory, instead ...st
 	})
 }
 
-// DeleteMemory marks a memory deleted, and the reports about it.
 func (s *Store) DeleteMemory(ctx context.Context, id string, reports ...string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := checkAffected(tx.ExecContext(ctx, `UPDATE memories SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, ms(domain.Now()), id)); err != nil {
@@ -143,14 +128,12 @@ func binMemories(ctx context.Context, tx *sql.Tx, ids []string) error {
 	return err
 }
 
-// MemoryFilter selects memories. BotID "" means all bots; IncludeShared adds
-// memories with no bot.
 type MemoryFilter struct {
 	BotID         string
 	IncludeShared bool
 	Kinds         []string
 	Limit         int
-	Words         []string // exact words that count besides the query
+	Words         []string
 }
 
 func (f MemoryFilter) where() (string, []any) {
@@ -170,7 +153,6 @@ func (f MemoryFilter) where() (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-// Memories lists memories, pinned first then newest first.
 func (s *Store) Memories(ctx context.Context, f MemoryFilter) ([]domain.Memory, error) {
 	where, args := f.where()
 	limit := f.Limit
@@ -182,24 +164,18 @@ func (s *Store) Memories(ctx context.Context, f MemoryFilter) ([]domain.Memory, 
 		ORDER BY m.pinned DESC, m.updated_at DESC LIMIT ?`, args...)
 }
 
-// MemoriesSince returns what was learned or changed since a time, by a bot
-// or by all ("") and not by the user's own hand, the newest first.
 func (s *Store) MemoriesSince(ctx context.Context, botID string, since time.Time, limit int) ([]domain.Memory, error) {
 	return list(ctx, s.db, scanMemory, `SELECT `+memoryCols+` FROM memories m
 		WHERE m.deleted_at IS NULL AND (?1 = '' OR m.bot_id = ?1 OR m.bot_id IS NULL) AND m.updated_at >= ?2 AND m.source NOT IN (?3, ?5)
 		ORDER BY m.updated_at DESC, m.id DESC LIMIT ?4`, botID, ms(since), domain.SourceUser, limit, domain.SourceImported)
 }
 
-// AlwaysMemories returns every core and pinned memory of a bot and every
-// shared one, in the order in which they get room in its prompt: pinned
-// first, then newest first.
 func (s *Store) AlwaysMemories(ctx context.Context, botID string) ([]domain.Memory, error) {
 	return list(ctx, s.db, scanMemory, `SELECT `+memoryCols+` FROM memories m
 		WHERE m.deleted_at IS NULL AND (m.bot_id = ? OR m.bot_id IS NULL) AND (m.pinned != 0 OR m.kind = ?)
 		ORDER BY m.pinned DESC, m.updated_at DESC, m.id DESC`, botID, domain.MemoryCore)
 }
 
-// MemoriesOver returns the newer reports of others about these memories.
 func (s *Store) MemoriesOver(ctx context.Context, ids []string) ([]domain.Memory, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -208,14 +184,12 @@ func (s *Store) MemoriesOver(ctx context.Context, ids []string) ([]domain.Memory
 		WHERE m.deleted_at IS NULL AND m.over_id`+inList+` ORDER BY m.updated_at DESC`, jsonList(ids))
 }
 
-// CountMemories counts the memories a bot can use (its own and shared ones).
 func (s *Store) CountMemories(ctx context.Context, botID string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL AND (bot_id = ? OR bot_id IS NULL)`, botID).Scan(&n)
 	return n, err
 }
 
-// SearchMemories runs a full-text search, best matches first.
 func (s *Store) SearchMemories(ctx context.Context, query string, f MemoryFilter) ([]domain.Memory, error) {
 	q := ftsQuery(query)
 	for _, w := range f.Words {
@@ -240,8 +214,6 @@ func (s *Store) SearchMemories(ctx context.Context, query string, f MemoryFilter
 		ORDER BY bm25(memories_fts, 1.0, 0.5), m.updated_at DESC LIMIT ?`, args...)
 }
 
-// ftsQuery turns free text into an FTS5 query: every word as a prefix
-// term, joined with OR, so punctuation cannot break the syntax.
 func ftsQuery(text string) string {
 	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
@@ -256,9 +228,6 @@ func ftsQuery(text string) string {
 	return strings.Join(terms, " OR ")
 }
 
-// FindMemories looks in the memories of all bots, best first: every word must
-// be there, as in the search of messages. A bot's own search is wider (any
-// word, SearchMemories), because it asks with whole sentences.
 func (s *Store) FindMemories(ctx context.Context, query string, limit int) ([]domain.Memory, error) {
 	q := MessageQuery(query)
 	if q == "" {

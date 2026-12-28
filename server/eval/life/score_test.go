@@ -3,10 +3,10 @@ package life
 import (
 	"errors"
 	"io/fs"
+	"strings"
 	"testing"
 )
 
-// Each scripted assistant must get the score that its behaviour deserves.
 func TestScriptedAssistants(t *testing.T) {
 	for _, set := range []string{"work", "held", "news"} {
 		s, err := Load(set)
@@ -66,5 +66,37 @@ func TestScriptedAssistants(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTableHoldsNoWordOfTheScript(t *testing.T) {
+	s, err := Load("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []Score
+	for _, kind := range ScriptedKinds {
+		all = append(all, ScoreRecord(s, Scripted{s, kind}.Record(), Rules{}))
+	}
+	table := Table(all)
+	secret := func(text string) {
+		if len(text) > 5 && strings.Contains(table, text) {
+			t.Errorf("the table quotes %q", text)
+		}
+	}
+	for _, f := range s.Facts {
+		secret(f.ID)
+		for k, v := range f.Values {
+			secret(v.Label)
+			secret(f.Note(k))
+		}
+	}
+	for _, a := range s.Asks {
+		secret(a.ID)
+		secret(a.Text)
+		secret(a.Right)
+	}
+	for _, j := range s.Jokes {
+		secret(j.What)
 	}
 }

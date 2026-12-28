@@ -18,7 +18,6 @@ struct TasksTests {
         #expect(s.openTasks(chat: "b1").map(\.id) == ["t1", "t2", "t3"])
         #expect(s.tasks(ids: ["t2", "t1", "gone"]).map(\.id) == ["t2", "t1"])
         s.apply(try event("task.updated", Self.json("t1", state: "done", minute: 5, extra: #","activity":"x""#)))
-        // An older answer that comes late does not bring it back to life.
         s.apply(try event("task.updated", Self.json("t1", state: "running", minute: 3)))
         #expect(s.task("t1")?.state == .done && s.openTasks.count == 2)
         #expect(s.isBusy(ownerId: "t2") && !s.isBusy(ownerId: "t1"))
@@ -27,7 +26,6 @@ struct TasksTests {
         #expect(s.task("t2") == nil && s.deletedTasks == ["t2"])
     }
 
-    /// The first event can carry a finer time than the ones after it.
     @Test func liveUpdatesAreNotTakenForOldOnes() throws {
         let s = store()
         let at = { (time: String, activity: String) in Self.json("t1", extra: #","activity":"\#(activity)""#).replacingOccurrences(of: "10:00:00Z\",\"startedAt", with: "\(time)Z\",\"startedAt") }
@@ -59,17 +57,13 @@ struct TasksTests {
         #expect(failed.line == "Failed")
         failed.exitCode = 3
         #expect(failed.line == "Ended with code 3")
-        // A state from a newer server does not break the app.
         #expect(try task("dreaming").state == .running)
         #expect(done.duration(now: done.startedAt!.addingTimeInterval(90)) == 90)
     }
 
-    /// Answers as a server that knows the tasks t1 and t3, fails for "bad"
-    /// and knows no other.
     nonisolated final class Server: HTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var asked: [String] = []
-        /// Nothing is reached: no answer at all.
         let offline: Bool
         init(offline: Bool = false) { self.offline = offline }
         var calls: [String] { lock.withLock { asked } }
@@ -93,7 +87,6 @@ struct TasksTests {
         let s = try store(Server(), ["t2"])
         await #expect(throws: AcornError.self) { try await s.loadTask("t2") }
         #expect(s.task("t2") == nil && s.deletedTasks == ["t2"])
-        // Without a connection nobody can say that it was deleted.
         let away = try store(Server(offline: true), [])
         await #expect(throws: AcornError.self) { try await away.loadTask("t2") }
         #expect(away.deletedTasks.isEmpty)
@@ -109,7 +102,6 @@ struct TasksTests {
         let server = Server(), s = try store(server, ["t1", "bad", "t2", "t3"])
         await #expect { try await s.deleteTasks(["t1", "bad", "t2", "t3"]) } throws: { ($0 as? AcornError)?.status == 500 }
         #expect(s.tasks.map(\.id) == ["bad"])
-        // Nobody answers: it does not ask for each of them.
         let away = Server(offline: true), s2 = try store(away, ["t1", "t3"])
         await #expect(throws: AcornError.self) { try await s2.deleteTasks(["t1", "t3"]) }
         #expect(s2.tasks.count == 2 && away.calls.count == 1)
@@ -140,8 +132,6 @@ struct TasksTests {
         #expect(s.thread(for: b).botId == "t1")
     }
 
-    // MARK: Notifications
-
     func policyCtx(task: Bool = false) -> NotificationPolicy.Context {
         .init(botName: { _ in "Pip" }, botIdForThread: { $0 == "chat" ? "b1" : nil }, taskForThread: { task && $0 == "th-t1" ? "Compare hotels" : nil })
     }
@@ -159,7 +149,6 @@ struct TasksTests {
     @Test func resultsNotifyTheUserOnly() {
         #expect(alerts(trigger: "task_results", thread: "chat", forUser: true, policyCtx()).map(\.body) == ["Hotel B is best"])
         #expect(alerts(trigger: "task_results", thread: "chat", forUser: false, policyCtx()).isEmpty)
-        // What a task says in its own thread is not news.
         #expect(alerts(trigger: "user", thread: "th-t1", forUser: true, policyCtx(task: true)).isEmpty)
         #expect(alerts(trigger: "task", thread: "th-t1", forUser: true, policyCtx(task: true)).isEmpty)
     }

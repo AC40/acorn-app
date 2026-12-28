@@ -8,7 +8,6 @@ import (
 	"acorn/internal/store"
 )
 
-// language2 is the short code of a language: "deu", "de-DE" → "de".
 func language2(l string) string {
 	l, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(strings.ReplaceAll(l, "_", "-"))), "-")
 	if s := longLanguages[l]; s != "" {
@@ -24,8 +23,6 @@ var longLanguages = map[string]string{
 	"jpn": "ja", "kor": "ko", "zho": "zh", "chi": "zh", "cmn": "zh", "hin": "hi", "ara": "ar", "heb": "he", "ind": "id", "vie": "vi", "tha": "th", "cat": "ca",
 }
 
-// captionLanguage is the code of a language for the captions of a platform
-// ("" = the platform's own choice).
 func captionLanguage(platform, lang string) string {
 	region := map[string]string{
 		"en": "US", "de": "DE", "fr": "FR", "es": "ES", "it": "IT", "pt": "BR", "nl": "NL", "pl": "PL", "ru": "RU", "uk": "UA", "tr": "TR", "sv": "SE",
@@ -33,7 +30,7 @@ func captionLanguage(platform, lang string) string {
 		"lt": "LT", "lv": "LV", "et": "EE", "ja": "JP", "ko": "KR", "hi": "IN", "ar": "EG", "id": "ID", "vi": "VN", "th": "TH", "ca": "ES",
 	}[lang]
 	if region == "" || platform == domain.PlatformMeet && (lang == "hr" || lang == "da") {
-		return "" // Meet has no captions in it
+		return ""
 	}
 	if lang == "no" {
 		lang = "nb"
@@ -48,8 +45,6 @@ func captionLanguage(platform, lang string) string {
 	return c
 }
 
-// likelyLanguage is the language of the user's last calls, for captions that
-// cannot find it out.
 func (s *Service) likelyLanguage(ctx context.Context) string {
 	list, err := s.Store.Meetings(ctx, store.MeetingFilter{Phase: store.EndedMeetings, Limit: 10})
 	if err != nil {

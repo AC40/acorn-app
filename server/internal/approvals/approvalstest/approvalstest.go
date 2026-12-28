@@ -1,4 +1,3 @@
-// Package approvalstest puts another engine behind the approvals of a test.
 package approvalstest
 
 import (
@@ -9,7 +8,6 @@ import (
 	"acorn/internal/domain"
 )
 
-// None is an engine in which no turn runs and no check answers.
 type None struct{}
 
 func (None) TurnInfo(_ context.Context, botID, _, _ string) approvals.TurnInfo {
@@ -48,12 +46,10 @@ func change(s *approvals.Service) *changed {
 	return c
 }
 
-// Turn lets f describe the turns.
 func Turn(s *approvals.Service, f func(ctx context.Context, botID, turnID, threadID string) approvals.TurnInfo) {
 	change(s).turn = f
 }
 
-// Ask lets f answer for the reviewer.
 func Ask(s *approvals.Service, f func(ctx context.Context, botID, prompt string) (answer, model string, err error)) {
 	change(s).ask = f
 }

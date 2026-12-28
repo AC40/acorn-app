@@ -9,15 +9,9 @@ import (
 	"acorn/internal/domain"
 )
 
-// What the commands of a line do: what they start, what a deny rule finds in
-// them, whether they are harmless, and what a card warns of.
-
-// wordsBefore stand in front of a command and change nothing about it.
 var wordsBefore = map[string]bool{"if": true, "then": true, "elif": true, "else": true, "do": true, "while": true, "until": true,
 	"!": true, "{": true, "time": true, "coproc": true, "": true}
 
-// starters are programs that start the command behind them, with those of
-// their options that take the next word along.
 var starters = map[string][]string{
 	"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t"}, "doas": {"-u", "-C"},
 	"env": {"-u", "-C", "-S"}, "nohup": nil, "command": nil, "exec": {"-a"}, "builtin": nil, "setsid": nil,
@@ -27,12 +21,8 @@ var starters = map[string][]string{
 
 var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=`)
 
-// maxDepth bounds commands inside commands.
 const maxDepth = 4
 
-// eachCommand shows visit every command that a line starts, as words without
-// quotes: "sudo -u x git push" as it is, and then "git push"; also those behind
-// a shell word or an assignment, in "bash -c '…'", in eval and in $(…).
 func eachCommand(line string, visit func(words []string)) { eachCommandIn(line, 0, visit) }
 
 func eachCommandIn(line string, depth int, visit func(words []string)) {
@@ -62,17 +52,16 @@ func eachCommandIn(line string, depth int, visit func(words []string)) {
 			}
 			valued, ok := starters[name]
 			if !ok || name == "command" && len(words) > 1 && (words[1] == "-v" || words[1] == "-V") {
-				break // command -v only says where a program is
+				break
 			}
 			words = afterOptions(words[1:], valued)
 			if name == "timeout" && len(words) > 0 {
-				words = words[1:] // the time
+				words = words[1:]
 			}
 		}
 	}
 }
 
-// afterOptions skips the options of a program.
 func afterOptions(words, valued []string) []string {
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 		w := words[0]
@@ -89,12 +78,10 @@ func afterOptions(words, valued []string) []string {
 
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "ash": true}
 
-// scriptBehind is the text behind -c, in any of its spellings: shellScript knows
-// only the ones that are surely harmless.
 func scriptBehind(args []string) (string, bool) {
 	for i, a := range args {
 		if !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+") {
-			return "", false // a file
+			return "", false
 		}
 		if !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && i+1 < len(args) {
 			return args[i+1], true
@@ -103,8 +90,6 @@ func scriptBehind(args []string) (string, bool) {
 	return "", false
 }
 
-// shellScript is the script in `sh -c "…"`: only for exactly this form, and
-// only when the shell in front of it changes nothing in the script.
 func shellScript(name string, args []shellWord) (string, bool) {
 	if !shells[name] || len(args) != 2 || args[0].text != "-c" && args[0].text != "-lc" {
 		return "", false
@@ -113,8 +98,6 @@ func shellScript(name string, args []shellWord) (string, bool) {
 	return s.text, !s.complex && !s.splits && !s.glob && !s.holds && strings.TrimSpace(s.text) != ""
 }
 
-// substitutions are the commands inside $(…), <(…), >(…) and backticks, also in
-// double quotes. In single quotes they are only text.
 func substitutions(line string) []string {
 	var out []string
 	rs := []rune(line)
@@ -157,8 +140,6 @@ func substitutions(line string) []string {
 	return out
 }
 
-// startsWhat reports whether a line is, or starts, what a deny or an ask rule
-// means. An allow rule never looks here: it stays with the exact words.
 func startsWhat(line string, is func(command string) bool) bool {
 	if is(line) || slices.ContainsFunc(readShell(line).parts, is) {
 		return true
@@ -171,8 +152,6 @@ func startsWhat(line string, is func(command string) bool) bool {
 	return found
 }
 
-// CommandWords splits a shell line into its commands and these into words,
-// without quotes, also those of `sh -c "…"`.
 func CommandWords(line string) [][]string { return commandWords(line, 0) }
 
 func commandWords(line string, depth int) (out [][]string) {
@@ -192,11 +171,8 @@ func commandWords(line string, depth int) (out [][]string) {
 	return out
 }
 
-// interpreters read commands from the keyboard when they get no file.
 var interpreters = map[string]bool{"fish": true, "python": true, "python3": true, "node": true, "ruby": true, "perl": true, "php": true, "irb": true, "ipython": true}
 
-// OpensShell reports whether a line starts a shell or an interpreter that
-// waits for input: what is typed into it later could not be checked.
 func OpensShell(line string) bool {
 	if l := readShell(line); len(l.parts) != 1 || strings.Contains(l.parts[0], "<") {
 		return false
@@ -211,36 +187,22 @@ func OpensShell(line string) bool {
 	return opens
 }
 
-// --- harm ---
-
-// bashSocket: a redirection from or to such a path is a connection.
 var bashSocket = regexp.MustCompile(`/dev/(tcp|udp)\b`)
 
-// otherProcess: there stand the environment and the open files of other
-// programs, with the tokens of other sessions.
-// (In the sandbox a bot sees only its own processes. On a server without one,
-// these lists are all there is.)
 var otherProcess = regexp.MustCompile(`/proc(/|\b)|/dev/fd|\benviron\b|\benv[a-z]*[*?\[{]`)
 
-// machineFacts are the files there that say something about the computer only.
 var machineFacts = regexp.MustCompile(`(^|\s)/proc/(cpuinfo|meminfo|loadavg|uptime|version|stat)($|[\s;|&)])`)
 
-// rootGlob: a path whose first folder is only known when the shell runs
-// (/pro?/1/environ), or a pattern that fits "proc" further on.
 var rootGlob = regexp.MustCompile(`(^|[\s<>=])/+[^/\s]*[*?\[{$]`)
 
-// upGlob: a pattern behind steps up can reach any folder.
 var upGlob = regexp.MustCompile(`\.\./([^\s]*/)?[^\s/]*[*?\[{][^\s]*/`)
 
 var manySlashes = regexp.MustCompile(`/{2,}`)
 
-// lastWord: $_ is the last word of the line before.
 var lastWord = regexp.MustCompile(`\$(_\b|\{_\})`)
 
 var noQuotes = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
 
-// opensOthers reports whether a command or a path can lead to what belongs
-// to another program.
 func opensOthers(line string) bool {
 	line = manySlashes.ReplaceAllString(noQuotes.Replace(line), "/")
 	for machineFacts.MatchString(line) {
@@ -281,11 +243,11 @@ func commandDanger(line string, depth int) string {
 	if bashSocket.MatchString(noQuotes.Replace(line)) {
 		raise(dangerSends)
 	}
-	up, cdFrom := 0, "" // steps that cd goes up in all, and "/" when it went to a full path
+	up, cdFrom := 0, ""
 	for _, words := range shell.commands {
 		w, plain := withoutSettings(words)
 		if !plain {
-			raise(dangerCode) // sets a variable (PATH, LD_PRELOAD, …) for what follows
+			raise(dangerCode)
 		}
 		if len(w) == 0 {
 			continue
@@ -293,7 +255,7 @@ func commandDanger(line string, depth int) string {
 		name := programName(w[0])
 		if name == "cd" && len(w) > 1 {
 			if up += strings.Count(w[1].text, ".."); up > 2 || up > 0 && strings.HasPrefix(w[1].text+cdFrom, "/") {
-				raise(dangerCode) // near the root of the disk, "p*c" is /proc
+				raise(dangerCode)
 			}
 			if strings.HasPrefix(w[1].text, "/") {
 				cdFrom = "/"
@@ -313,8 +275,6 @@ func commandDanger(line string, depth int) string {
 	return worst
 }
 
-// withoutSettings leaves out the settings in front of a command. ok is false when
-// one of them can change what the command does.
 func withoutSettings(w []shellWord) (rest []shellWord, ok bool) {
 	ok = true
 	for len(w) > 0 && strings.Contains(w[0].text, "=") && !strings.HasPrefix(w[0].text, "=") {
@@ -324,11 +284,8 @@ func withoutSettings(w []shellWord) (rest []shellWord, ok bool) {
 	return w, ok
 }
 
-// makesThings are harmless programs that still write something.
 var makesThings = map[string]bool{"mkdir": true, "touch": true, "pdftotext": true}
 
-// OnlyReads reports whether a shell line can do nothing but look: every part
-// of it is a program known to read, and nothing is written, sent or run.
 func OnlyReads(line string) bool {
 	return strings.TrimSpace(line) != "" && commandDanger(line, 0) == "" && !slices.ContainsFunc(CommandWords(line), func(w []string) bool {
 		name := path.Base(w[0])
@@ -340,10 +297,6 @@ func OnlyReads(line string) bool {
 	})
 }
 
-// --- warnings ---
-
-// beforeSubcommand are the options that take the next word along and stand in
-// front of the subcommand: git -C repo push.
 var beforeSubcommand = map[string][]string{
 	"git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"},
 	"npm": {"--prefix", "-w", "--workspace", "--registry", "--userconfig"}, "pnpm": {"-C", "--dir", "-F", "--filter"}, "yarn": {"--cwd"},
@@ -351,8 +304,6 @@ var beforeSubcommand = map[string][]string{
 	"docker": {"-H", "--host", "-c", "--context", "--config", "-l", "--log-level"}, "podman": {"-c", "--connection", "--url", "--log-level"},
 }
 
-// cloudClients act on a server, and name what they do there somewhere among
-// their first words.
 var cloudClients = map[string]bool{"gh": true, "kubectl": true, "aws": true, "gcloud": true, "az": true, "hcloud": true, "doctl": true, "stripe": true}
 
 var cloudDeletes = regexp.MustCompile(`^(delete|destroy|remove|terminate|purge|drain|rm|rb)(-|$)`)
@@ -365,8 +316,6 @@ const (
 	warnUndoOthers = "Replaces what others may have"
 )
 
-// commandWarnings reads a shell line. It warns by what it finds and says
-// nothing when it finds nothing: no warning is not a promise.
 func commandWarnings(line string, add func(kind, text string)) {
 	eachCommand(line, func(words []string) { warnOfCommand(path.Base(words[0]), words[1:], add) })
 	up := strings.ToUpper(line)

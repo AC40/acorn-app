@@ -1,14 +1,10 @@
 import AuthenticationServices
 import SwiftUI
 
-// What the sheets for a new and for an existing mail account share.
-
-/// The request that a mail sheet waits for, and what went wrong with it.
 @MainActor @Observable
 final class MailWork {
     private(set) var isRunning = false
     var error: AcornError?
-    /// The browser window for Microsoft was closed before an answer came.
     var stopped = false
 
     func run(_ work: @escaping () async throws -> Void) {
@@ -17,7 +13,6 @@ final class MailWork {
         withAnimation(Motion.quick) { error = nil; stopped = false }
         Task {
             do { try await work(); Haptics.success() } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-                // The user closed the browser window, perhaps because Microsoft wants an administrator.
                 withAnimation(Motion.quick) { stopped = true }
             } catch {
                 show(error)
@@ -32,7 +27,6 @@ final class MailWork {
     }
 }
 
-/// What went wrong, with the way out of it.
 struct MailProblem: View {
     var work: MailWork
     var adminUrl: String?
@@ -54,7 +48,6 @@ struct MailProblem: View {
     }
 }
 
-/// At work, only an administrator can approve a program that reads mail.
 struct MailApproval: View {
     var link: String
     var asks = false
@@ -75,7 +68,6 @@ struct MailApproval: View {
     }
 }
 
-/// The bots of an account, with the switches of the sheet.
 struct MailBots<Switches: View>: View {
     var isEmpty: Bool
     @ViewBuilder var switches: Switches
@@ -91,7 +83,6 @@ struct MailBots<Switches: View>: View {
 struct MailServers: View {
     @Binding var form: MailAccountForm
     @Binding var isOpen: Bool
-    /// Shown in empty fields.
     var imap: MailServer?
     var smtp: MailServer?
     var user: String
@@ -136,11 +127,9 @@ struct MailServers: View {
     }
 }
 
-/// The page after a sign-in: what the account can do now.
 struct MailAddedPage: View {
     var added: MailAdded
     var title: String
-    /// Nil: this was not a new account.
     var another: (() -> Void)?
     @Environment(AcornStore.self) private var store
 
@@ -178,7 +167,6 @@ struct MailAddedPage: View {
     }
 }
 
-/// The title of a button that is a whole row. On the phone the whole row takes the tap.
 struct RowLabel: View {
     let title: String
     init(_ title: String) { self.title = title }
@@ -192,7 +180,6 @@ struct RowLabel: View {
 }
 
 extension View {
-    /// The phone shows only the example in a field, not what the field is. The Mac shows both.
     @ViewBuilder func phoneLabel(_ title: String) -> some View {
         #if os(iOS)
         LabeledContent(title) { multilineTextAlignment(.trailing).accessibilityLabel(title) }
@@ -202,8 +189,6 @@ extension View {
     }
 }
 
-/// The sign-in at Microsoft in the browser. Microsoft sends the answer to
-/// this device, and the app hands it to the server.
 @MainActor
 enum MailSignIn {
     static func microsoft(_ input: MailAccountInput, store: AcornStore, webAuth: WebAuthenticationSession) async throws -> MailAdded {
@@ -222,7 +207,6 @@ enum MailSignIn {
         _ = try await webAuth.authenticate(using: url, callbackURLScheme: "acorn", preferredBrowserSession: .shared)
         guard let result = outcome.value else { throw AcornError(code: "microsoft", message: String(localized: "Sign-in didn’t complete."), hint: String(localized: "Try again.")) }
         let added = try result.get()
-        // The account is there. A list that cannot be read now comes with the next event.
         try? await store.refreshMail()
         return added
     }

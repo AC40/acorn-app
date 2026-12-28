@@ -13,16 +13,11 @@ import (
 
 const explanation = "This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate."
 
-// moodyRig is an installed codex-acp whose sign-in file is old and whose
-// program can be told to refuse a method.
 type moodyRig struct {
 	*updateRig
 	dir string
 }
 
-// moodyAgent answers a method with the JSON-RPC error in the file of the
-// method's name in dir, when there is one. It offers the mode that Codex needs
-// while its tool calls do not come to Acorn.
 func moodyAgent(dir string) string {
 	return `#!/bin/sh
 while read -r line; do
@@ -52,7 +47,6 @@ func newMoodyRig(t *testing.T) *moodyRig {
 	return r
 }
 
-// credWritten puts the sign-in file there as of a time.
 func (r *moodyRig) credWritten(at time.Time) {
 	cred := filepath.Join(r.AgentHome(), ".codex", "auth.json")
 	os.MkdirAll(filepath.Dir(cred), 0o755)
@@ -88,9 +82,6 @@ func say(text string) rt.PromptRequest {
 
 const bareRefusal = `{"code":-32000,"message":"Authentication required"}`
 
-// Agents rewrite their credential file when they renew a token. That file is
-// newer than the last good check, and still an account that the agent refuses
-// afterwards is not signed in.
 func TestRefusedAccountStaysSignedOut(t *testing.T) {
 	for _, step := range []string{"probe", "open", "prompt"} {
 		t.Run(step, func(t *testing.T) {
@@ -122,7 +113,7 @@ func TestRefusedAccountStaysSignedOut(t *testing.T) {
 			if i := r.info(); i.Auth != "required" || i.Ready {
 				t.Errorf("after the refusal: auth %q, ready %v", i.Auth, i.Ready)
 			}
-			r.credWritten(time.Now().Add(time.Minute)) // a sign-in outside Acorn
+			r.credWritten(time.Now().Add(time.Minute))
 			if i := r.info(); i.Auth != "ok" {
 				t.Errorf("after a new sign-in: auth %q", i.Auth)
 			}
@@ -160,9 +151,6 @@ func TestRefusalShowsWhatTheAgentSaysNow(t *testing.T) {
 	}
 }
 
-// Nothing on disk says whether an agent without a known credential file
-// (Antigravity) is signed in. It is ready once a bot opened a session with it,
-// and the check at the start of the server leaves it alone then.
 func TestOpenedSessionMarksAgentReady(t *testing.T) {
 	r := &moodyRig{newUpdateRig(t), t.TempDir()}
 	r.release("1.0.0", "")
@@ -181,7 +169,7 @@ func TestOpenedSessionMarksAgentReady(t *testing.T) {
 	if i := r.info(); !i.Ready || i.Auth != "ok" {
 		t.Fatalf("after opening a session: %+v", i)
 	}
-	r.refuse("open", bareRefusal) // a probe would hear this
+	r.refuse("open", bareRefusal)
 	r.CheckInstalled(context.Background())
 	if i := r.info(); !i.Ready {
 		t.Fatalf("after the startup check: %+v", i)

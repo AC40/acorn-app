@@ -1,13 +1,6 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Add from the catalog, add a custom server, or edit one.
-///
-/// The sheet has two steps. First the form: for a custom server one field
-/// takes whatever the server's instructions give (a URL, a command, a JSON
-/// config) and fills the rest. Then the connection is saved, checked, and
-/// signed in to when it asks for that, all in this sheet, so the user sees
-/// "Connected" with the tools, or the reason it failed with a way to fix it.
 struct ConnectionEditor: View {
     var source: ConnectionSetup.Source
     @Environment(AcornStore.self) private var store
@@ -63,8 +56,6 @@ private struct ConnectionSetupSheet: View {
     private func signIn(_ id: String) async throws { try await ConnectionSignIn.run(id, store: store, webAuth: webAuth) }
 }
 
-// MARK: - The form
-
 private struct ConnectionForm: View {
     @Bindable var setup: ConnectionSetup
     var error: AcornError?
@@ -79,8 +70,6 @@ private struct ConnectionForm: View {
         .formStyle(.grouped)
         .task { await store.refreshSecrets() }
     }
-
-    // MARK: From the catalog
 
     @ViewBuilder private func templateFields(_ template: ConnectionTemplate) -> some View {
         Section {
@@ -124,8 +113,6 @@ private struct ConnectionForm: View {
             Section { Label("A browser window opens to sign in to \(template.name) after clicking Add.", systemImage: "person.badge.key").foregroundStyle(AcornColor.inkSecondary) }
         }
     }
-
-    // MARK: The user's own server
 
     @ViewBuilder private var ownFields: some View {
         if setup.isNew {
@@ -190,7 +177,6 @@ private struct ConnectionForm: View {
     }
 }
 
-/// Edits headers or variables; values can come from secrets.
 private struct ConnectionEntries: View {
     @Binding var entries: [ConnectionSetup.Entry]
     var namePrompt: String
@@ -199,8 +185,6 @@ private struct ConnectionEntries: View {
     var body: some View {
         ForEach($entries) { $entry in
             HStack(spacing: 8) {
-                // Two plain fields side by side; a form label on each would
-                // push the text to the right edge and break the columns.
                 TextField("Name", text: $entry.name, prompt: Text(namePrompt)).labelsHidden()
                     .textFieldStyle(.plain).multilineTextAlignment(.leading)
                     .font(.acornMono).frame(width: textScaled(190), alignment: .leading)
@@ -230,9 +214,6 @@ private struct ConnectionEntries: View {
     }
 }
 
-// MARK: - The result
-
-/// How the check goes, and what the bots can use when it worked.
 private struct ConnectionResult: View {
     var setup: ConnectionSetup
     @Environment(\.dismiss) private var dismiss
@@ -328,7 +309,6 @@ private struct ConnectionResult: View {
 }
 
 private extension [String: String] {
-    /// For a text field: `default:` does not work in a binding.
     subscript(text key: String) -> String {
         get { self[key] ?? "" }
         set { self[key] = newValue }

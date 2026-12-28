@@ -5,12 +5,9 @@ import AcornUI
 import AppKit
 import AppleFixtures
 
-/// The world around the app: the server, macOS, the settings on this Mac.
-/// None of it is real, so nothing of the user's is touched.
 @MainActor extension Command {
     private enum Lock: String, CaseIterable { case on, locked, open, off }
 
-    /// What speech uses instead of the user's microphone and speakers.
     private static var speech: [String: JSONValue] = [
         "inputs": [["id": "in-mac", "name": "MacBook Pro Microphone"], ["id": "in-usb", "name": "Studio USB Microphone"]],
         "outputs": [["id": "out-mac", "name": "MacBook Pro Speakers"], ["id": "out-pods", "name": "AirPods Pro"]],
@@ -19,15 +16,18 @@ import AppleFixtures
     ]
     static let speechFile = FileManager.default.temporaryDirectory.appending(path: "acorn-shots-speech-\(ProcessInfo.processInfo.processIdentifier).json")
 
-    static func writeSpeech() throws {
+    private static func writeSpeech() throws {
         try JSONEncoder().encode(speech).write(to: speechFile, options: .atomic)
         setenv("ACORN_SPEECH_STANDIN", speechFile.path, 1)
     }
 
+    static func appWithMadeUpSpeech(_ store: AcornStore) throws -> AppModel {
+        try writeSpeech()
+        return AppModel(store: store)
+    }
+
     private static let finger = FakeAuthenticator(.touchID)
 
-    /// The app lock and the rest around the app, with a folder of its own, no
-    /// shared sign-in and nobody to ask for a finger.
     private static func hub() -> SystemHub {
         if let hub = Shots.app.system { return hub }
         let folder = FileManager.default.temporaryDirectory.appending(path: "acorn-shots-\(ProcessInfo.processInfo.processIdentifier)")
@@ -72,7 +72,6 @@ import AppleFixtures
                 let text = try f.text(), to = try f.text("to"), gone = try f.flag("gone") ?? false
                 return {
                     guard var g = Shots.store.glance.chats.first(where: { $0.name == to }) else { throw Problem("no chat \(to ?? "in \"to\"")") }
-                    // Shared items of known bots wait in their chat, the others in the inbox.
                     if gone { g.id = "gone" }
                     let hub = hub(), stage = try hub.outbox.stage()
                     try hub.outbox.save(ShareItem(id: stage.id, accountId: Shots.store.account.id, chat: g, text: text, files: []), from: stage)
@@ -145,7 +144,6 @@ import AppleFixtures
 
     private static func printVisible() {
         guard let v = Shots.main.contentView else { return }
-        // From the top of the window, whichever way the view counts.
         let shown = Shots.textsOnScreen.map { t in
             let r = v.convert(t.bounds, from: t)
             return (top: v.isFlipped ? r.minY : v.bounds.height - r.maxY, bottom: v.isFlipped ? r.maxY : v.bounds.height - r.minY, words: t.string.prefix(28).replacingOccurrences(of: "\n", with: " "))

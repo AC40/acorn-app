@@ -20,7 +20,6 @@ struct ConnectionBannerTests {
         #expect(ConnectionBanner.message(.unauthorized) != nil)
     }
 
-    /// Said once when it goes and once when it is back, not at each try.
     @Test func voiceOverHearsBothEnds() {
         let waiting = StreamState.waiting(retryAt: .now, failures: 2, error: gone), trying = StreamState.connecting(failures: 2, error: gone)
         let first = StreamState.connecting(failures: 1, error: gone)
@@ -48,7 +47,6 @@ struct PieChartTests {
         #expect(PieChart.slices(two).map(\.tint) == [.red, .green])
         let same = two.map { PieChart.Part(name: $0.name, value: $0.value, tint: .red) }
         #expect(PieChart.slices(same).map(\.tint) == Array(PieChart.hues.prefix(2)))
-        // The gray of "Others" counts as well: a page draws a choice without a color in it.
         let tints: [Color] = [.red, .green, .blue, .orange, AcornColor.inkTertiary, .pink, .purple]
         let many = tints.enumerated().map { PieChart.Part(name: "\($0)", value: Double(9 - $0), tint: $1) }
         #expect(PieChart.slices(many).dropLast().map(\.tint) == Array(PieChart.hues.prefix(5)))

@@ -12,13 +12,8 @@ import (
 	"acorn/internal/httpx"
 )
 
-// maxExportPDF is the largest PDF a client may put in the place of the
-// Markdown file.
 const maxExportPDF = 200 << 20
 
-// exportThread writes a thread as Markdown or, with files=true, as a zip with
-// its attachments. The apps draw a PDF from the Markdown; to have the
-// attachments with it, they send that PDF as the body of a POST.
 func (s *Server) exportThread(w http.ResponseWriter, r *http.Request) error {
 	th, err := s.thread(r)
 	if err != nil {
@@ -42,7 +37,6 @@ func (s *Server) exportThread(w http.ResponseWriter, r *http.Request) error {
 	}
 	var pdf io.Reader
 	if r.Method == http.MethodPost {
-		// The answer starts only when the body is read.
 		f, err := os.CreateTemp("", "acorn-export-*")
 		if err != nil {
 			return err
@@ -80,10 +74,8 @@ func (s *Server) exportThread(w http.ResponseWriter, r *http.Request) error {
 		err = x.Markdown(r.Context(), w)
 	}
 	if err != nil {
-		// The answer has begun: only a broken connection says that the file
-		// is not whole.
 		s.Log.Warn("chat export stopped", "err", err)
-		panic(http.ErrAbortHandler)
+		breakOffAnswer()
 	}
 	return nil
 }

@@ -1,17 +1,13 @@
 import Foundation
 
-/// The schedule builder's model: what people pick, converted to and from a
-/// protocol `Schedule`, with a human preview.
 public enum ScheduleDraft: Hashable, Sendable {
     case everyHours(Int)
     case everyMinutes(Int)
     case dailyAt(hour: Int, minute: Int)
-    /// Weekdays: 1 = Monday … 7 = Sunday.
     case weekly(days: Set<Int>, hour: Int, minute: Int)
     case custom(cron: String)
     case once(Date)
 
-    /// True for "every N hours / minutes", which has no time of day.
     public var isInterval: Bool {
         switch self {
         case .everyHours, .everyMinutes: return true
@@ -65,7 +61,6 @@ public enum ScheduleDraft: Hashable, Sendable {
         }
     }
 
-    /// Builds a draft from a schedule; anything unusual becomes `.custom`.
     public init(_ schedule: Schedule) {
         switch schedule.type {
         case .interval:
@@ -90,9 +85,6 @@ public enum ScheduleDraft: Hashable, Sendable {
 }
 
 extension ScheduleDraft {
-    /// A schedule named in plain words ("every morning", "every 2 hours",
-    /// "weekdays at 9", "daily at 18:30"), for a routine started from the
-    /// message field. Nil when the text names none.
     public static func guess(from text: String) -> ScheduleDraft? {
         let t = " " + ScheduleWords.inEnglish(text).lowercased().replacingOccurrences(of: ",", with: " ") + " "
         if t.contains(" every hour ") || t.contains(" hourly ") { return .everyHours(1) }  // stays English
@@ -112,7 +104,6 @@ extension ScheduleDraft {
     private enum PartOfDay: String, CaseIterable {
         case morning, noon, afternoon, evening, night
 
-        /// When nothing says the hour.
         var usualHour: Int {
             switch self {
             case .morning: 8
@@ -123,8 +114,6 @@ extension ScheduleDraft {
             }
         }
 
-        /// "At 7" in the evening is 19:00. At night only the hours before
-        /// midnight: "every night at 2" is 02:00.
         func isAfterNoon(_ hour: Int) -> Bool {
             switch self {
             case .afternoon, .evening: (1...11).contains(hour)
@@ -134,7 +123,6 @@ extension ScheduleDraft {
         }
     }
 
-    /// "at 9", "at 9:30", "at 18:00", "at 7am", "at 7 pm".
     private static func clockTime(in t: String, _ part: PartOfDay?) -> (Int, Int)? {
         guard let m = t.firstMatch(of: #/ at (\d{1,2})(?!\d)(?::(\d{1,2}))? ?(am\b|pm\b)?/#), let hour = Int(m.1), hour < 24 else { return nil }
         let minute = m.2.flatMap { Int($0) } ?? 0
@@ -146,7 +134,6 @@ extension ScheduleDraft {
         }
     }
 
-    /// The days a text names (1 = Monday); nil when it names none.
     private static func weekdays(in t: String) -> Set<Int>? {
         if t.contains(" weekday") || t.contains(" workday") { return [1, 2, 3, 4, 5] }
         let names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -155,7 +142,6 @@ extension ScheduleDraft {
     }
 }
 
-/// Human descriptions of schedules ("Every day at 08:00").
 public enum ScheduleText {
     public static func describe(_ schedule: Schedule, locale: Locale = .current) -> String {
         switch schedule.type {
@@ -188,7 +174,6 @@ public enum ScheduleText {
         }
     }
 
-    /// A single run, in the reader's own time zone: "Today at 09:15".
     public static func once(_ at: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = at.formatted(date: .omitted, time: .shortened)
         if calendar.isDate(at, inSameDayAs: now) { return String(localized: "Today at \(time)") }
@@ -211,16 +196,14 @@ public enum ScheduleText {
     static func dayList(_ days: Set<Int>, at time: String, locale: Locale) -> String {
         var cal = Calendar(identifier: .gregorian)
         cal.locale = locale
-        let names = cal.weekdaySymbols // Sunday first
+        let names = cal.weekdaySymbols
         let sorted = days.sorted().map { names[$0 % 7] }
         if sorted.count == 1 { return String(localized: "\(sorted[0])s at \(time)") }
-        // "Mondays and Fridays" is English; other languages name the days.
         let words = Locale.appIsEnglish ? sorted.map { $0 + "s" } : sorted
         return String(localized: "\(words.dropLast().joined(separator: ", ")) and \(words.last!) at \(time)")
     }
 }
 
-/// A five-field cron expression, parsed just enough for previews.
 struct CronExpression {
     var minute: String
     var hour: String
@@ -255,7 +238,6 @@ struct CronExpression {
         return (h, m)
     }
 
-    /// Days of week as 1 = Monday … 7 = Sunday, when only day-of-week is set.
     var weekdays: Set<Int>? {
         guard dayOfMonth == "*", month == "*", dayOfWeek != "*" else { return nil }
         var out = Set<Int>()
@@ -275,12 +257,8 @@ struct CronExpression {
 }
 
 extension Routine {
-    /// When the routine runs, in words. A single run is worked out here, in
-    /// this device's time zone; the server's text for it is in UTC.
     public var scheduleText: String {
-        // Without a trigger it only runs by hand, and the server says so.
         if triggers.isEmpty { return humanSchedule }
-        // Two watches have the same words; once is enough.
         var words: [String] = []
         for t in triggers.map(\.text) where !words.contains(t) { words.append(t) }
         return words.joined(separator: " · ")
@@ -288,8 +266,6 @@ extension Routine {
 }
 
 extension RoutineTrigger {
-    /// The trigger in words. A one-time schedule is worked out here, in this
-    /// device's time zone; the server's text for it is in UTC.
     public var text: String {
         if type == .schedule, let schedule, schedule.type == .once || humanText.isEmpty { return ScheduleText.describe(schedule) }
         if !Locale.appIsEnglish, type == .schedule, let schedule { return ScheduleText.describe(schedule) }

@@ -12,15 +12,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// doSwitch moves the bot from one brain to another between turns.
-//
-//   - Same harness with a live session: SetModel inside the session.
-//   - Same harness, no live session: the stored session is resumed later
-//     with the new model.
-//   - Other harness: the outgoing session writes a summary (fallback: one
-//     built from the transcript), the engine stores compaction + handoff
-//     items, and closes the old runtime. The next turn opens the new brain
-//     with a handoff.
 func (a *actor) doSwitch(sw *switchReq) {
 	e := a.e
 	ctx := a.ctx
@@ -48,7 +39,7 @@ func (a *actor) doSwitch(sw *switchReq) {
 				}
 			}
 		} else if a.rt == nil {
-			native = true // resume the stored session with the new model
+			native = true
 		}
 		if native {
 			harness := domain.HarnessKey(sw.to)
@@ -77,8 +68,6 @@ func (a *actor) doSwitch(sw *switchReq) {
 	comp := domain.Item{ThreadID: bot.ThreadID, Kind: domain.KindCompaction, Author: threads.SystemAuthor(),
 		Status: domain.ItemDone, Text: &summary, Data: domain.MustJSON(domain.CompactionData{Reason: "switch"})}
 	if err := e.Writer.Create(ctx, &comp); err != nil {
-		// The next brain reads the summary from this item, and no other place
-		// has it. So the session that still knows the chat stays.
 		e.Log.Error("engine: summary for a switch", "bot", bot.ID, "err", err)
 		a.takeSwitchBack(ctx, sw)
 		return
@@ -86,7 +75,7 @@ func (a *actor) doSwitch(sw *switchReq) {
 	a.writeHandoff(ctx, bot, sw, mode, "Switched from "+BrainLabel(sw.from)+" to "+BrainLabel(sw.to))
 
 	if a.rt != nil {
-		_ = e.Store.DeleteRuntimeSessions(ctx, bot.ID, domain.HarnessKey(a.rtBrain)) // a fallback, else sw.from
+		_ = e.Store.DeleteRuntimeSessions(ctx, bot.ID, domain.HarnessKey(a.rtBrain))
 	}
 	a.closeRuntime()
 	_ = e.Store.DeleteRuntimeSessions(ctx, bot.ID, domain.HarnessKey(sw.from))
@@ -95,8 +84,6 @@ func (a *actor) doSwitch(sw *switchReq) {
 
 var errOtherBrain = errors.New("the bot has another brain by now")
 
-// takeSwitchBack gives the bot the brain it had before, unless the user has
-// chosen a third one meanwhile.
 func (a *actor) takeSwitchBack(ctx context.Context, sw *switchReq) {
 	var bot domain.Bot
 	err := a.e.Store.UpdateBot(ctx, a.BotID, func(b *domain.Bot) error {
@@ -120,7 +107,6 @@ func (a *actor) takeSwitchBack(ctx context.Context, sw *switchReq) {
 	a.e.Bus.Publish(events.TypeBotUpdated, bot)
 }
 
-// summarizeTimeout bounds the summary the old brain writes on a switch.
 const summarizeTimeout = 45 * time.Second
 
 func (a *actor) writeHandoff(ctx context.Context, bot domain.Bot, sw *switchReq, mode, label string) {

@@ -22,8 +22,6 @@ import (
 	"acorn/internal/store/storetest"
 )
 
-// The bus drops a reader that is too slow. What was said in the gap still
-// goes out.
 func TestNothingIsLostWhenTheEventStreamDrops(t *testing.T) {
 	ctx := context.Background()
 	sent := make(chan string, 10)
@@ -66,9 +64,9 @@ func TestNothingIsLostWhenTheEventStreamDrops(t *testing.T) {
 	}
 	bus := events.NewBus(3 * followBuffer)
 	online := make(chan struct{})
-	s := New(Deps{Store: st, Bus: bus, Engine: &engine.Engine{}, Approvals: &approvals.Service{}, Files: files.New(t.TempDir()), Mail: &mailaccounts.Service{}, // no message comes in
+	s := New(Deps{Store: st, Bus: bus, Engine: &engine.Engine{}, Approvals: &approvals.Service{}, Files: files.New(t.TempDir()), Mail: &mailaccounts.Service{},
 		Log: slog.New(slog.DiscardHandler), TelegramURL: tg.URL, AppOnline: func(context.Context) bool {
-			<-online // the reader stands still here
+			<-online
 			return false
 		}})
 	if err := s.Start(ctx); err != nil {

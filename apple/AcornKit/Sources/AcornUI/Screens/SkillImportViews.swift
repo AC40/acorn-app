@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import AcornKit
 
-/// A folder, a zip, a SKILL.md or an address that was dropped on the page.
 struct SkillPick: Identifiable, Hashable {
     var url: URL
     var id: URL { url }
@@ -20,11 +19,8 @@ struct SkillPick: Identifiable, Hashable {
     }
 }
 
-/// What a source holds: which skills, their files to read, and what to know
-/// before installing. Nothing is installed until the user says so.
 struct SkillReview: View {
     var offer: SkillImport
-    /// It is one installed skill, fetched again.
     var updates = false
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +32,6 @@ struct SkillReview: View {
     init(offer: SkillImport, updates: Bool = false) {
         self.offer = offer
         self.updates = updates
-        // One skill is what the user asked for; of several they choose.
         let only = offer.skills.count == 1 ? offer.skills.first : nil
         _chosen = State(initialValue: Set([only].compactMap { $0 }.filter { !$0.same }.map(\.name)))
     }
@@ -85,7 +80,6 @@ struct SkillReview: View {
         }
         .interactiveDismissDisabled(saving)
         .onDisappear {
-            // Not wanted: the server need not keep it. After an install it is gone already.
             Task { [api = store.api, id = offer.id] in try? await api.closeSkillImport(id) }
         }
         .accessibilityIdentifier("skill.review")
@@ -111,7 +105,6 @@ struct SkillReview: View {
     }
 }
 
-/// A file of an import that is being read.
 struct SkillReading: Identifiable {
     var importId: String
     var skill: String
@@ -119,13 +112,10 @@ struct SkillReading: Identifiable {
     var id: String { skill + "/" + file.path }
 }
 
-/// One skill of an import: what it is, what to know before, and its files.
 struct ImportSkillCard: View {
     var skill: ImportSkill
     var updates = false
-    /// Its files are shown, and stay so.
     var open = false
-    /// Nil: there is no choice, it is the only one.
     var chosen: Binding<Bool>?
     var read: (SkillFile) -> Void
     @State private var unfolded = false
@@ -189,7 +179,6 @@ struct ImportSkillCard: View {
     }
 }
 
-/// The files of a skill. Programs are marked; a click shows a file.
 struct SkillFileRows: View {
     var files: [SkillFile]
     var show: (SkillFile) -> Void
@@ -197,22 +186,25 @@ struct SkillFileRows: View {
     private static let first = 12
 
     var body: some View {
-        // The instructions first, then what else is there.
-        let sorted = files.filter { $0.path == "SKILL.md" } + files.filter { $0.path != "SKILL.md" }
-        let shown = all || sorted.count <= Self.first + 2 ? sorted : Array(sorted.prefix(Self.first))
+        let (shown, folded) = Self.fold(files, showsAll: all)
         ForEach(Array(shown.enumerated()), id: \.element.id) { i, file in
             if i > 0 { RowDivider(inset: 12) }
             Button { show(file) } label: { row(file) }.buttonStyle(.acornRow)
         }
-        if shown.count < sorted.count {
+        if !folded.isEmpty {
             RowDivider(inset: 12)
-            FoldRow(title: String(localized: "Show \(sorted.count - shown.count) More"), note: hidden(sorted.dropFirst(shown.count)), inset: 12) { Motion.toggle(opening: true) { all = true } }
+            FoldRow(title: String(localized: "Show \(folded.count) More"), note: Self.warningAboutHiddenPrograms(in: folded), inset: 12) { Motion.toggle(opening: true) { all = true } }
         }
     }
 
-    /// A program must not hide behind the fold.
-    private func hidden(_ rest: ArraySlice<SkillFile>) -> String? {
-        let n = rest.count { $0.program }
+    static func fold(_ files: [SkillFile], showsAll: Bool) -> (shown: [SkillFile], folded: [SkillFile]) {
+        let sorted = files.filter { $0.path == "SKILL.md" } + files.filter { $0.path != "SKILL.md" }
+        if showsAll || sorted.count <= first + 2 { return (sorted, []) }
+        return (Array(sorted.prefix(first)), Array(sorted.dropFirst(first)))
+    }
+
+    static func warningAboutHiddenPrograms(in folded: [SkillFile]) -> String? {
+        let n = folded.count { $0.program }
         return n == 0 ? nil : n == 1 ? String(localized: "1 program") : String(localized: "\(n) programs")
     }
 
@@ -243,7 +235,6 @@ struct SkillFileRows: View {
     }
 }
 
-/// One file of a skill, to read. When it replaces another one, what changes.
 struct SkillFileSheet: View {
     var file: SkillFile
     var load: () async throws -> SkillFileText
@@ -255,7 +246,6 @@ struct SkillFileSheet: View {
         var lines: [String]?
         var changes: TextChanges?
     }
-    /// Comparing two longer texts takes too long.
     private nonisolated static let comparedLines = 5000
 
     var body: some View {
@@ -319,11 +309,8 @@ struct SkillFileSheet: View {
     }
 }
 
-/// In the page of a skill: its files, where it came from, and whether there
-/// is a newer version there. It looks only when the user asks.
 struct SkillFilesSection: View {
     var skill: Skill
-    /// The skill was replaced: read it again.
     var changed: () -> Void
     @Environment(AcornStore.self) private var store
     @State private var reading: SkillFile?

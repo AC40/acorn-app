@@ -1,4 +1,4 @@
-#if os(macOS) // The pictures are made with AppKit.
+#if os(macOS)
 import AcornSpeech
 import AcornTangram
 import Pictures
@@ -13,7 +13,6 @@ struct VoiceModeSnapshotTests {
     let question = VoiceTurn(role: .user, text: "What's on my calendar this afternoon?")
     let answer = TranscriptAssembler.Update(segment: "b", text: "You have two things this afternoon. A design review at 2 PM with Mia, and your dentist at 4:30.")
 
-    /// A call that stands still. It never connects.
     private func session(_ state: VoiceSession.State, devices: AudioDevices? = nil, _ change: (VoiceSession) -> Void = { _ in }) -> VoiceSession {
         let s = VoiceSession(connection: VoiceConnection(join: { throw CancellationError() }, transcribe: { _ in "" }), devices: devices ?? self.devices())
         s.call.state = state
@@ -31,7 +30,6 @@ struct VoiceModeSnapshotTests {
         return try Snapshot(of: view, size: size, name: "voice-\(name)-\(size == phone ? "phone" : "mac")")
     }
 
-    /// The user can see each of these: none may look like another one.
     @Test func everyStateLooksDifferent() throws {
         let cases: [(String, VoiceSession)] = [
             ("preparing", session(.preparing) { $0.call.statusDetail = "Connecting to the voice server…" }),
@@ -64,7 +62,6 @@ struct VoiceModeSnapshotTests {
         }
     }
 
-    /// The words and the button to go on have room on the smallest iPhone, too.
     @Test func rendersACallOnHold() throws {
         for size in [phone, CGSize(width: 375, height: 667)] {
             let held = session(.listening)
@@ -76,7 +73,6 @@ struct VoiceModeSnapshotTests {
         }
     }
 
-    /// Also in the smallest window, where the words have the least room.
     @Test func saysThatTheHeadsetIsGone() throws {
         var state = SpeechStandIn()
         state.inputs = [AudioDevice(id: "a", name: "MacBook Pro Microphone"), AudioDevice(id: "b", name: "Headset with a Long Name")]

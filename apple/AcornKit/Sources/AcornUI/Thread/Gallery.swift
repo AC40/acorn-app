@@ -1,10 +1,8 @@
 import AcornKit
 import SwiftUI
 
-/// One picture of a gallery: a file of the server, or a drawing made here.
 struct GalleryPicture: Identifiable, Equatable {
     enum Content: Equatable {
-        /// With the place where the bot has it (Show in Files).
         case file(AttachmentRef, FileSource?)
         case drawing(Drawing)
     }
@@ -29,7 +27,6 @@ struct GalleryPicture: Identifiable, Equatable {
         if case .file(_, let source) = content { source } else { nil }
     }
 
-    /// All pictures of a thread, oldest first.
     static func all(in items: [Item]) -> [GalleryPicture] {
         var seen: Set<String> = []
         return items.flatMap { item -> [GalleryPicture] in
@@ -44,12 +41,10 @@ struct GalleryPicture: Identifiable, Equatable {
 }
 
 extension AttachmentRef {
-    /// Shown as a picture in the thread.
     var isImage: Bool { !url.isEmpty && SentFile(id: id, name: name, mimeType: mimeType, size: size, url: url).isImage }
 }
 
 extension View {
-    /// The pictures large, over the window.
     func gallery(isPresented: Binding<Bool>, start: String? = nil, _ pictures: @escaping () -> [GalleryPicture]) -> some View {
         #if os(macOS)
         sheet(isPresented: isPresented) { GalleryView(pictures: pictures(), start: start) }
@@ -59,8 +54,6 @@ extension View {
     }
 }
 
-/// Pictures one at a time: arrow keys or a swipe for the next one, pinch,
-/// double-click or keys to zoom, save.
 struct GalleryView: View {
     var pictures: [GalleryPicture]
     @State private var current: String
@@ -83,7 +76,6 @@ struct GalleryView: View {
     private func go(_ by: Int) {
         let next = index + by
         guard pictures.indices.contains(next) else { return }
-        // Keys and buttons change at once; a swipe on the phone slides.
         current = pictures[next].id
         AccessibilityNotification.Announcement("\(pictures[next].name), \(next + 1) of \(pictures.count)").post()
     }
@@ -183,7 +175,6 @@ struct GalleryView: View {
 }
 
 #if os(macOS)
-/// Lets the bar's buttons reach the picture on screen.
 final class GalleryZoom {
     var step: (CGFloat) -> Void = { _ in }
     var reset: () -> Void = {}
@@ -236,13 +227,10 @@ private struct GalleryPage: View {
     private func load() async {
         guard case .file(let file, _) = picture.content, image == nil, let store else { return }
         failed = false
-        // Larger than any screen; the file itself is what Save gives.
         image = await Pictures.load(file.url, maxPixel: 5000, api: store.api, keep: false)?.cg
         failed = image == nil && !Task.isCancelled
     }
 }
-
-// MARK: - Zooming
 
 #if os(macOS)
 private struct ZoomImage: NSViewRepresentable {
@@ -258,8 +246,6 @@ private struct ZoomImage: NSViewRepresentable {
     }
 }
 
-/// The picture fits the view; pinch, ⌘+ or a double-click makes it larger.
-/// At that size two fingers sideways go to the next picture, larger they move it.
 private final class ZoomScroll: NSScrollView {
     private final class Middle: NSClipView {
         override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
@@ -304,7 +290,6 @@ private final class ZoomScroll: NSScrollView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         guard newSize.width > 1, newSize.height > 1, picture.frame.width > 0 else { return }
-        // Never larger than its own points at first: a small picture stays sharp.
         let own = 1 / max(window?.backingScaleFactor ?? 2, 1)
         fitted = min((newSize.width - 32) / picture.frame.width, (newSize.height - 32) / picture.frame.height, max(own, 0.5))
         minMagnification = min(fitted, 1) * 0.5
@@ -389,7 +374,6 @@ private final class ZoomScroll: UIScrollView, UIScrollViewDelegate {
             picture.frame = CGRect(x: 0, y: 0, width: i.size.width * k, height: i.size.height * k)
             contentSize = picture.frame.size
         }
-        // In the middle while it is smaller than the screen.
         picture.center = CGPoint(x: max(contentSize.width, bounds.width) / 2, y: max(contentSize.height, bounds.height) / 2)
     }
 
@@ -403,9 +387,6 @@ private final class ZoomScroll: UIScrollView, UIScrollViewDelegate {
 }
 #endif
 
-// MARK: - Pictures in a message
-
-/// The user's own pictures, small, in the message they were sent with.
 struct PictureStrip: View {
     var pictures: [AttachmentRef]
 
@@ -422,7 +403,6 @@ struct PictureStrip: View {
 
 private struct Thumbnail: View {
     var file: AttachmentRef
-    /// The side of a square; nil shows the whole picture.
     var size: CGFloat?
     @Environment(AcornStore.self) private var store
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
@@ -435,8 +415,6 @@ private struct Thumbnail: View {
                     Color.clear.frame(width: size, height: size)
                         .overlay { RemoteImage(url: file.url, api: store.api, maxPixel: 360).scaledToFill() }
                 } else {
-                    // Its height is known before it is loaded, or a usual one is
-                    // kept: a picture that arrives must not move the thread.
                     RemoteImage(url: file.url, api: store.api, maxPixel: 780).frame(maxWidth: 260, maxHeight: 200)
                 }
             }

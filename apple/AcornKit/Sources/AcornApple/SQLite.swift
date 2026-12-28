@@ -2,13 +2,10 @@
 import Foundation
 import SQLite3
 
-/// A database that belongs to another app: only ever opened for reading.
 final class Database {
     private var db: OpaquePointer?
 
     init(_ url: URL) throws {
-        // A plain read-only connection also sees what the other app wrote but
-        // did not yet move into the main file (WAL).
         let code = sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil)
         guard code == SQLITE_OK else {
             sqlite3_close(db)
@@ -34,7 +31,6 @@ final class Database {
         }
     }
 
-    /// Runs a query. `each` returns false to stop.
     func rows(_ sql: String, _ values: [Value] = [], each: (Row) throws -> Bool) throws {
         var s: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK, let s else { throw error() }

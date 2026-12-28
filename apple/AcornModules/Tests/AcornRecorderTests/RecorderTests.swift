@@ -3,13 +3,11 @@ import Foundation
 import Testing
 @testable import AcornRecorder
 
-/// One after another: they run against the clock.
 @MainActor
 @Suite(.serialized)
 struct RecorderTests {
     let scratch = Scratch()
 
-    /// Two files: the microphone has 440 Hz, the call 1000 Hz, with silence at the start.
     private func files() throws -> (String, String) {
         let a = scratch.url.appending(path: "me.wav"), b = scratch.url.appending(path: "others.wav")
         try wav([Float](repeating: 0, count: 22050) + sine(440, seconds: 60, rate: 44100), rate: 44100, to: a)
@@ -26,7 +24,6 @@ struct RecorderTests {
         RecordingRequest(id: id, kind: kind, liveTranscript: false)
     }
 
-    /// Waits until so many seconds are recorded.
     private func record(_ r: MeetingRecorder, _ seconds: Double) async {
         #expect(await until { r.elapsed >= .seconds(seconds) })
     }
@@ -41,7 +38,6 @@ struct RecorderTests {
         await #expect(throws: RecorderProblem.busy) { try await r.start(request(.room, "m2")) }
         #expect(r.unfinished().isEmpty)
         await record(r, 4)
-        // In a pause the length stands still, so it can be compared exactly.
         await r.pause()
         let elapsed = r.elapsed / .milliseconds(1)
         let f = try await r.stop()
@@ -50,13 +46,11 @@ struct RecorderTests {
         #expect(h.sources.allSatisfy { $0.news == nil })
         let a = try read(f.parts[.me]!.url), b = try read(f.parts[.others]!.url), m = try read(f.parts[.mix]!.url)
         #expect(a.count == b.count && b.count == m.count && abs(a.count - f.durationMs * 48) <= 48)
-        // Each begins where it did.
         let x = try #require(a.firstIndex { abs($0) > 0.05 }), y = try #require(b.firstIndex { abs($0) > 0.05 })
         #expect(abs(y - x - 24000) < 480)
         #expect(abs(pitch(a[96000..<144_000]) - 440) < 3 && abs(pitch(b[96000..<144_000]) - 1000) < 3)
         #expect(abs(rms(m[96000..<144_000]) - 0.3) < 0.02)
         #expect(r.unfinished().map(\.isFinished) == [true])
-        // Asking again gives the same.
         #expect(try await r.finish("m1") == f)
         r.remove("m1")
         #expect(r.unfinished().isEmpty)
@@ -81,9 +75,7 @@ struct RecorderTests {
         let f = try await r.stop()
         #expect(abs(Double(f.durationMs) - recorded) <= 1)
         let b = try read(f.parts[.others]!.url), at = Int(e / .milliseconds(1)) * 48
-        // No hole after the pause.
         #expect(rms(b[(at + 12000)..<(at + 36000)]) > 0.2)
-        // Stopping while paused is fine too.
         try await r.start(request(.call(.everything), "m2"))
         await record(r, 1)
         await r.pause()
@@ -106,7 +98,6 @@ struct RecorderTests {
         try await r.start(request(.room))
         h.sources[0].say(.interrupted)
         #expect(await until { r.state == .paused(.interrupted) } && r.notices.map(\.kind) == [.interrupted])
-        // The call goes on: the microphone is refused.
         h.sources[0].refuses = .microphoneFailed("busy")
         h.sources[0].say(.interruptionOver)
         #expect(await until { h.sources[0].refusals == 1 })
@@ -117,7 +108,6 @@ struct RecorderTests {
         _ = try await r.stop()
     }
 
-    /// The user pressed Resume: a button that does nothing must say why.
     @Test func aResumeThatFailsIsSaid() async throws {
         let (me, _) = try files()
         let (r, h) = recorder(.init(me: me, speed: 5))
@@ -150,7 +140,6 @@ struct RecorderTests {
         try await r.start(request())
         #expect(await until { r.levels.others > 0.3 })
         let call = h.sources[1], starts = h.sources.map(\.starts)
-        // The next opening gives nothing, the one after it works.
         call.hangs = true
         try call.restart()
         call.hangs = false
@@ -185,7 +174,6 @@ struct RecorderTests {
 
     @Test func missingPermissions() async throws {
         let (me, others) = try files()
-        // Without the sound of the call the user is still recorded.
         let (a, h) = recorder(.init(me: me, others: others, permission: .granted, soundPermission: .denied, speed: 5))
         try await a.start(request())
         #expect(a.notices.map(\.kind) == [.soundRefused] && a.notices[0].hint?.contains("System Settings") == true)
@@ -196,7 +184,6 @@ struct RecorderTests {
         let f = try await a.stop()
         #expect(f.parts.count == 3)
         #expect(rms(try read(f.parts[.others]!.url)) == 0)
-        // Allowed in the middle: from then on the call is heard.
         try await a.start(request(.call(.everything), "m3"))
         await record(a, 2)
         h.config.soundPermission = .granted
@@ -204,7 +191,6 @@ struct RecorderTests {
         let late = try await a.stop()
         #expect(rms(try read(late.parts[.others]!.url).suffix(12000)) > 0.1)
         a.remove("m3")
-        // Without anything there is nothing to record.
         let (b, _) = recorder(.init(permission: .denied))
         await #expect(throws: RecorderProblem.soundDenied) { try await b.start(request(.call(.everything), "m2")) }
         #expect(b.state == .failed(.soundDenied))
@@ -225,7 +211,6 @@ struct RecorderTests {
         await #expect(throws: RecorderProblem.diskFull) { try await r.start(request()) }
         #expect(r.unfinished().isEmpty)
 
-        // It runs out while recording: a word first, then an end in order.
         let (me, _) = try files()
         let free = Box<Int64>(1_000_000_000)
         let h = StandInHardware(.init(me: me, speed: 5))
@@ -247,7 +232,6 @@ struct RecorderTests {
         try await r.start(request(.room, "same"))
         await record(r, 1)
         _ = try await r.stop()
-        // An older recording is never written over.
         await #expect(throws: RecorderProblem.self) { try await r.start(request(.room, "same")) }
         #expect(r.unfinished().map(\.id) == ["same"])
         await #expect(throws: RecorderProblem.missing) { try await r.finish("nothing") }
@@ -257,7 +241,6 @@ struct RecorderTests {
 struct CrashTests {
     let scratch = Scratch()
 
-    /// A recording that nobody closed.
     private func cutOff(_ id: String, seconds: Int) throws -> URL {
         let s = try RecordingSession(id: id, startedAt: Date(), room: false, store: scratch.store, transcript: nil, onLevels: { _ in }, onProblem: { _ in })
         s.begin(at: 0)
@@ -272,7 +255,6 @@ struct CrashTests {
 
     @Test func aCutOffRecordingIsFoundAndFinished() async throws {
         let f = try cutOff("cut", seconds: 20)
-        // The end of one file is torn, another lost its last seconds.
         let me = f.appending(path: "me.aac"), others = f.appending(path: "others.aac")
         try (Data(contentsOf: me).dropLast(5)).write(to: me)
         let d = try Data(contentsOf: others)
@@ -292,7 +274,6 @@ struct CrashTests {
     @Test func finishingThatWasCutOffGoesOn() async throws {
         let f = try cutOff("cut", seconds: 5)
         let first = try await scratch.store.finish("cut")
-        // As if the app died before the last file was there.
         var m = try #require(Manifest.load(f))
         m.finished = false
         try m.save(in: f)
@@ -307,7 +288,6 @@ struct CrashTests {
     }
 
     #if os(macOS)
-    /// A real disk of a few megabytes that runs full.
     @Test func aFullDiskKeepsWhatWasThere() async throws {
         let image = scratch.url.appending(path: "small.dmg"), mount = scratch.url.appending(path: "disk")
         func run(_ a: [String]) throws -> Int32 {
@@ -327,7 +307,6 @@ struct CrashTests {
         let problems = Box<[RecorderProblem]>([])
         let s = try RecordingSession(id: "full", startedAt: Date(), room: false, store: store, transcript: nil, onLevels: { _ in }, onProblem: { p in problems.change { $0.append(p) } })
         s.begin(at: 0)
-        // Noise fills the disk faster than a tone.
         var t = 0.0
         while problems.value.isEmpty, t < 600 {
             let n = (0..<4800).map { _ in Float.random(in: -0.3...0.3) }
@@ -338,10 +317,8 @@ struct CrashTests {
         }
         #expect(problems.value == [.diskFull])
         try? await s.end(at: t, clock: .real)
-        // No room for the files yet: said in words, and nothing is lost.
         await #expect(throws: RecorderProblem.diskFull) { try await store.finish("full") }
         #expect(store.all().map(\.isFinished) == [false])
-        // The user made room.
         let elsewhere = scratch.store
         try FileManager.default.createDirectory(at: elsewhere.directory, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: store.folder("full"), to: elsewhere.folder("full"))

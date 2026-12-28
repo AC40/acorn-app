@@ -2,17 +2,10 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// The contrast of the palette by calculation, WCAG 2.2 level AA: 4.5 to 1
-/// for text, 3 to 1 for signs and edges that say something. What does not
-/// reach it is on the list `known`, with the least it must keep. The list may
-/// only get shorter: an entry that is no longer needed fails, too.
-///
-/// With Increase Contrast all of it reaches 5.5 and more (`ContrastTests`).
 @MainActor
 @Suite("Contrast of the themes")
 struct ThemeContrastTests {
     struct Known {
-        /// The start of the pair's name.
         var pair: String
         var least: Double
         var why: String
@@ -35,7 +28,6 @@ struct ThemeContrastTests {
     private static let tints: [(String, Color)] = [("accent", AcornColor.accent), ("moss", AcornColor.moss), ("amber", AcornColor.amber),
                                                     ("rust", AcornColor.rust), ("sky", AcornColor.sky), ("plum", AcornColor.plum)]
 
-    /// Every pair of a look. Glass is laid over what `GlassStandIn` shows.
     private static func pairs(_ theme: AcornTheme, dark: Bool) -> [Pair] {
         func lay(_ c: Color, _ ground: ColorReading, _ strength: Double = 1) -> ColorReading {
             var top = ColorReading(c, dark: dark)
@@ -47,7 +39,6 @@ struct ThemeContrastTests {
         let main = [("page", page), ("card", card), ("raised", lay(AcornColor.raised, page))], pane = ("pane", lay(AcornColor.pane, base))
         let wells = [("control", lay(AcornColor.control, page)), ("control on a card", lay(AcornColor.control, card)),
                      ("sunken", lay(AcornColor.sunken, page)), ("bubble", lay(AcornColor.userBubble, page))]
-        // The accent of Glass is the one its reader chose for the whole system.
         let tints = Self.tints.filter { theme != .glass || $0.0 != "accent" }
 
         var out: [Pair] = []
@@ -66,7 +57,6 @@ struct ThemeContrastTests {
         for (name, tint) in tints {
             for (place, ground) in main { add("text \(name) on \(place)", tint, ground, 4.5) }
             add("badge \(name)", name == "accent" ? AcornColor.onAccent : AcornColor.onTint, lay(tint, page), 4.5)
-            // As in `Tag` and `RiskBadge`, and in `SymbolTile`.
             add("tag \(name) on a card", tint, lay(tint, card, 0.12), 4.5)
             add("sign \(name) on its tile", tint, lay(tint, card, 0.13), 3)
         }
@@ -82,7 +72,6 @@ struct ThemeContrastTests {
         for theme in AcornTheme.allCases {
             AcornTheme.current = theme
             for dark in [false, true] {
-                // Two digits, as the ratios are written everywhere.
                 for p in Self.pairs(theme, dark: dark) where (p.ratio * 100).rounded() / 100 < p.least {
                     let ratio = String(format: "%.2f", p.ratio), look = "\(theme.rawValue) \(dark ? "dark" : "light")"
                     guard let k = Self.known.first(where: { p.name.hasPrefix($0.pair) }) else {

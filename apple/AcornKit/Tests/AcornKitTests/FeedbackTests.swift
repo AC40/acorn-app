@@ -15,10 +15,8 @@ struct FeedbackTests {
         let request = try #require(net.requests.first)
         let object = try JSONSerialization.jsonObject(with: request.httpBody!)
         let json = try #require(object as? [String: Any])
-        // docs/PRIVACY.md lists these, and feedback/relay.test.mjs compares it.
         #expect(Set(json.keys) == ["kind", "text", "app", "picture", "diagnostics"])
         #expect(json["kind"] as? String == "problem")
-        // What the relay knows a JPEG by.
         #expect((json["picture"] as? String)?.hasPrefix("/9j/") == true)
         #expect(json["app"] as? [String: String] == ["version": "0.2.0 (512)", "system": "macOS 26.1", "device": "Mac", "server": "0.2.0"])
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
@@ -34,7 +32,6 @@ struct FeedbackTests {
         #expect(await problem { $0.on("POST /feedback", 429, #"{"error":{"message":"Try again in a minute."}}"#) }?.message == "Try again in a minute.")
         #expect(await problem { $0.on("POST /feedback", 500, "<html>") }?.message == "The feedback could not be sent.")
         #expect(await problem { $0.on("POST /feedback", fails: .notConnectedToInternet) }?.message == "You're offline.")
-        // The usual words speak of the user's own server.
         #expect(await problem { $0.on("POST /feedback", fails: .cannotFindHost) }?.message == "The feedback could not be sent.")
     }
 }
@@ -47,7 +44,6 @@ struct UsageNumbersTests {
     let defaults = MemoryDefaults()
     let project = UsageNumbers.Project(app: "AAAA-1", namespace: "test.space")!
 
-    /// TelemetryDeck, which gives these answers one after another.
     private func telemetry(_ statuses: Int...) -> ScriptedServer {
         let net = ScriptedServer()
         for s in statuses { net.on("POST /v3/test.space", s, "") }
@@ -80,6 +76,14 @@ struct UsageNumbersTests {
         #expect(net.requests.isEmpty)
     }
 
+    static let fieldsAsToldInPrivacyDoc = [
+        "clientUser": "Random number of this device", "sessionID": "Random number of this start of the app", "receivedAt": "Time",
+        "type": "What", "Acorn.feature": "What", "isTestMode": "Whether it is a test build",
+        "TelemetryDeck.AppInfo.version": "Version and build of Acorn", "TelemetryDeck.AppInfo.buildNumber": "Version and build of Acorn",
+        "TelemetryDeck.Device.operatingSystem": "System and its version", "TelemetryDeck.Device.platform": "System and its version",
+        "TelemetryDeck.Device.systemMajorMinorVersion": "System and its version",
+    ]
+
     @Test func eachNumberGoesOutOnceADay() async throws {
         let net = telemetry(200)
         let n = numbers(net, project: project)
@@ -97,10 +101,17 @@ struct UsageNumbersTests {
         let events = try all.flatMap { try JSONDecoder().decode([[String: String]].self, from: $0.httpBody!) }
         #expect(events.map { $0["type"] } == ["Acorn.opened", "Acorn.used", "Acorn.opened"])
         #expect(Set(events.map { $0["clientUser"] }).count == 1)
-        // docs/PRIVACY.md lists these. A new field goes there first.
-        #expect(Set(events[1].keys) == ["appID", "clientUser", "sessionID", "receivedAt", "type", "isTestMode", "Acorn.feature",
-                                        "TelemetryDeck.AppInfo.version", "TelemetryDeck.AppInfo.buildNumber", "TelemetryDeck.Device.operatingSystem",
-                                        "TelemetryDeck.Device.platform", "TelemetryDeck.Device.systemMajorMinorVersion"])
+        #expect(Set(events[1].keys) == Set(Self.fieldsAsToldInPrivacyDoc.keys).union(["appID"]))
+    }
+
+    private nonisolated static let privacyPage = (0..<5).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "docs/PRIVACY.md")
+
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: privacyPage.path), "remote.sh sends only the folder of the apps")) func thePrivacyPageTellsEveryAnonymousField() throws {
+        let page = try String(contentsOf: Self.privacyPage, encoding: .utf8)
+        let start = try #require(page.range(of: "## Anonymous numbers")).upperBound
+        let section = page[start...].prefix(upTo: page[start...].range(of: "\n## ")?.lowerBound ?? page.endIndex)
+        let rows = section.split(separator: "\n").filter { $0.hasPrefix("|") }.map { $0.split(separator: "|")[0].trimmingCharacters(in: .whitespaces) }
+        #expect(Set(rows.dropFirst(2)) == Set(Self.fieldsAsToldInPrivacyDoc.values))
     }
 
     @Test func aFailedNumberIsTriedAgain() async {

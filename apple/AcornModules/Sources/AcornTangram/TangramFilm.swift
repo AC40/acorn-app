@@ -1,6 +1,5 @@
 import CoreGraphics
 
-/// One round of the motion of a working bot, drawn ahead.
 struct TangramFilm: @unchecked Sendable {
     struct Key: Hashable {
         var look: TangramLook
@@ -15,8 +14,6 @@ struct TangramFilm: @unchecked Sendable {
     var seconds: Double
     var bytes: Int { frames.reduce(0) { $0 + $1.bytesPerRow * $1.height } }
 
-    /// Nil when the task was cancelled: a busy bot changes what it does more
-    /// often than a film takes.
     @concurrent static func draw(look: TangramLook, state: TangramState, side: Double, scale: Double) async -> TangramFilm? {
         guard let canvas = TangramCanvas(side: side, scale: scale) else { return nil }
         let seconds = TangramFigure.loop(state)
@@ -26,7 +23,6 @@ struct TangramFilm: @unchecked Sendable {
         var frames: [CGImage] = []
         for i in 0..<n {
             if Task.isCancelled { return nil }
-            // Two steps for each frame: the springs are the same as in the live tiles.
             for j in 1...2 { figure.step(to: state, time: seconds + (Double(i) + Double(j) / 2) / rate, dt: 0.5 / rate) }
             if let image = canvas.image(figure) { frames.append(image) }
         }
@@ -34,7 +30,6 @@ struct TangramFilm: @unchecked Sendable {
     }
 }
 
-/// The last films, so a bot that works again starts at once.
 @MainActor
 final class TangramFilms {
     static let limit = 32 << 20

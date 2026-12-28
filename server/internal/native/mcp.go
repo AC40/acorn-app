@@ -16,7 +16,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// headerTransport adds fixed headers to every request.
 type headerTransport struct {
 	base    http.RoundTripper
 	headers map[string]string
@@ -30,7 +29,6 @@ func (t *headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(r)
 }
 
-// mcpConn is one connected MCP server.
 type mcpConn struct {
 	name    string
 	session *mcp.ClientSession
@@ -38,18 +36,13 @@ type mcpConn struct {
 
 var toolNameRe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
-// maxToolName is what the APIs allow.
 const maxToolName = 64
 
-// modelToolName builds a model-safe tool name "<server>__<tool>".
 func modelToolName(server, name string) string {
 	n := toolNameRe.ReplaceAllString(server, "_") + "__" + toolNameRe.ReplaceAllString(name, "_")
 	return n[:min(len(n), maxToolName)]
 }
 
-// connectMCP connects to the servers and returns their tools. All of them have
-// an address: a server that is a program runs behind Acorn's gateway. Servers
-// that fail are reported through warn and skipped.
 func connectMCP(ctx context.Context, servers []runtime.MCPServer, clientVersion string, warn func(string)) ([]*mcpConn, []*tool) {
 	var conns []*mcpConn
 	var tools []*tool
@@ -119,16 +112,13 @@ func mcpTool(conn *mcpConn, t *mcp.Tool, used map[string]bool) *tool {
 		title = t.Name
 	}
 	return &tool{
-		def:    ToolDef{Name: name, Description: desc, Schema: sch},
-		kind:   kind,
-		server: conn.name,
-		name:   t.Name,
-		// Approvals for MCP tools happen in Acorn's gateway / MCP server.
-		ask: false,
-		// Only Acorn's word counts: what a connection says about its tools is
-		// the word of a service.
-		reads: conn.name == "acorn" && t.Meta[mcpx.MetaAtOnce] == true,
-		title: func(json.RawMessage) string { return title },
+		def:       ToolDef{Name: name, Description: desc, Schema: sch},
+		kind:      kind,
+		server:    conn.name,
+		name:      t.Name,
+		askInLoop: false,
+		reads:     conn.name == "acorn" && t.Meta[mcpx.MetaAtOnce] == true,
+		title:     func(json.RawMessage) string { return title },
 		run: func(ctx context.Context, args json.RawMessage) toolResult {
 			var a any
 			if len(args) > 0 {

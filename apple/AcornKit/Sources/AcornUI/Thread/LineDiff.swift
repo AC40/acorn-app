@@ -1,11 +1,8 @@
 import Foundation
 
-/// What an edit changed in a file, line by line, with the unchanged lines
-/// around each change.
 struct LineDiff: Equatable {
     enum Line: Equatable {
         case same(String), added(String), removed(String)
-        /// So many unchanged lines are left out here.
         case unchanged(Int)
     }
 
@@ -13,14 +10,9 @@ struct LineDiff: Equatable {
     private(set) var added = 0
     private(set) var removed = 0
 
-    /// Above this many lines between the first and the last change, the whole
-    /// part counts as replaced: the search for the shortest list of changes
-    /// takes time and memory with the square of it.
     private static let most = 4_000
     private static let context = 3
 
-    /// The edits of the calls on screen. The row and the opened call both ask,
-    /// each time they are drawn.
     @MainActor private static var known = RecentCache<FileDiff, LineDiff>(sure: 75)
 
     @MainActor static func of(_ diff: FileDiff) -> LineDiff {
@@ -54,7 +46,6 @@ struct LineDiff: Equatable {
         lines = Self.withoutLongRuns(all)
     }
 
-    /// An empty text has no line at all.
     private static func split(_ text: String) -> [String] { text.isEmpty ? [] : text.components(separatedBy: "\n") }
 
     private static func changes(_ old: [String], _ new: [String]) -> [Line] {
@@ -82,7 +73,6 @@ struct LineDiff: Equatable {
         return out
     }
 
-    /// Of a long unchanged stretch only the lines next to a change stay.
     private static func withoutLongRuns(_ all: [Line]) -> [Line] {
         var out: [Line] = [], i = 0
         while i < all.count {

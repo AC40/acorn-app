@@ -9,8 +9,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Guard stands between the tools of a bot and its brain. It goes by what each
-// tool says of its answers (tools.Answer).
 func (p *Provider) Guard(inner tools.Provider) tools.Provider { return guard{p, inner} }
 
 type guard struct {
@@ -26,8 +24,6 @@ func (g guard) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error)
 	return ts, err
 }
 
-// guarded takes what is forgotten out of the answers of a tool, and marks text
-// of others when the tool has not done it.
 func (p *Provider) guarded(t tools.Tool) tools.Tool {
 	inner := t.Handler
 	t.Handler = func(ctx context.Context, call tools.Call) (tools.Result, error) {
@@ -55,9 +51,8 @@ func (p *Provider) guarded(t tools.Tool) tools.Tool {
 	return t
 }
 
-// fenced puts a fence around all parts of a result.
 func fenced(r tools.Result, label string) tools.Result {
-	begin, end := outside.Fence(label)
+	begin, end := outside.FencePartsWithoutMark(label)
 	r.Content = append(append(tools.Text(begin).Content, r.Content...), tools.Text(end).Content...)
 	return r
 }

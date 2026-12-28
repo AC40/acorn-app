@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Server name with live connection status (sidebar footer, settings).
 struct ServerStatusLabel: View {
     @Environment(AcornStore.self) private var store
     var body: some View {

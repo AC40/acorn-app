@@ -21,7 +21,6 @@ import (
 	"acorn/internal/ownserver"
 )
 
-// What can go wrong with a server.
 var (
 	errSignIn   = errors.New("the server does not accept the sign-in")
 	errNotFound = errors.New("not found")
@@ -32,29 +31,24 @@ var (
 	errTooMuch  = errors.New("the answer is too large")
 )
 
-// unreachable is an error on the way to the server or back.
 type unreachable struct{ err error }
 
 func (u unreachable) Error() string { return ownserver.Explain(u.err) }
 func (u unreachable) Unwrap() error { return u.err }
 
-// fault is an answer that is about the server and not about the request.
 type fault struct{ status int }
 
 func (f fault) Error() string { return fmt.Sprintf("the server answers with an error (%d)", f.status) }
 
-// unsure is the error of a change that the server may have made all the same:
-// the answer got lost, or something between here and the server gave its own.
 type unsure struct{ err error }
 
 func (u unsure) Error() string { return u.err.Error() }
 func (u unsure) Unwrap() error { return u.err }
 
-// outcome marks the errors after which nobody knows whether a change was made.
 func outcome(err error) error {
 	if f, ok := errors.AsType[fault](err); ok {
 		switch f.status {
-		case http.StatusTooManyRequests, http.StatusNotImplemented, http.StatusInsufficientStorage: // it says no
+		case http.StatusTooManyRequests, http.StatusNotImplemented, http.StatusInsufficientStorage:
 			return err
 		}
 		return unsure{err}
@@ -62,7 +56,7 @@ func outcome(err error) error {
 	if u, ok := errors.AsType[unreachable](err); ok {
 		op, _ := errors.AsType[*net.OpError](u.err)
 		_, noTrust := errors.AsType[*tls.CertificateVerificationError](u.err)
-		if noTrust || op != nil && op.Op == "dial" { // the request never went out
+		if noTrust || op != nil && op.Op == "dial" {
 			return err
 		}
 		return unsure{err}
@@ -75,15 +69,12 @@ const (
 	maxAnswer   = 40 << 20
 )
 
-// dav speaks CalDAV (RFC 4791) with one server, for one user.
 type dav struct {
 	http       *http.Client
 	base       *url.URL
 	user, pass string
 }
 
-// mine reports whether the password may go to an address. Large services
-// spread the calendars over more hosts of the same domain (iCloud).
 func (c *dav) mine(u *url.URL) bool {
 	if u.User != nil || u.Scheme != "https" && u.Scheme != c.base.Scheme {
 		return false
@@ -97,7 +88,7 @@ func (c *dav) mine(u *url.URL) bool {
 }
 
 type reply struct {
-	at     *url.URL // after redirects
+	at     *url.URL
 	header http.Header
 	body   []byte
 }
@@ -134,7 +125,7 @@ func (c *dav) do(ctx context.Context, method string, u *url.URL, body string, he
 				return reply{}, errNoDAV
 			}
 			if next.Scheme == "http" && u.Scheme == "https" && next.Host == u.Host {
-				next.Scheme = "https" // a server behind a proxy that does not know about it
+				next.Scheme = "https"
 			}
 			u = next
 			continue
@@ -235,23 +226,19 @@ func propfind(props string) string {
 	return `<d:propfind ` + names + `><d:prop>` + props + `</d:prop></d:propfind>`
 }
 
-// Calendar is a calendar of an account.
 type Calendar struct {
 	URL      string `json:"id"`
 	Name     string `json:"name"`
 	Color    string `json:"color,omitempty"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
-	// Shared: it belongs to somebody else.
-	Shared bool `json:"shared,omitempty"`
+	Shared   bool   `json:"shared,omitempty"`
 }
 
 type found struct {
 	calendars []Calendar
-	addresses []string // mail addresses of the user, in small letters
+	addresses []string
 }
 
-// discover finds the calendars of the user (RFC 6764, RFC 4791 section 6.2).
-// An address of one calendar gives only that one.
 func (c *dav) discover(ctx context.Context) (found, error) {
 	start, err := c.start(ctx)
 	if err != nil {
@@ -289,8 +276,6 @@ func (c *dav) discover(ctx context.Context) (found, error) {
 
 const who = `<d:current-user-principal/><c:calendar-home-set/><c:calendar-user-address-set/><d:resourcetype/>`
 
-// start asks the address that the user gave, and for a bare host the usual
-// place too, until one of them knows the user or is a calendar.
 func (c *dav) start(ctx context.Context) (resource, error) {
 	at := []*url.URL{c.base}
 	if strings.Trim(c.base.Path, "/") == "" {
@@ -311,8 +296,6 @@ func (c *dav) start(ctx context.Context) (resource, error) {
 	return resource{}, last
 }
 
-// notHere is the error of a question about the user or the list of calendars.
-// A server that does not have or show those is no calendar server for them.
 func notHere(err error) error {
 	if errors.Is(err, errNotFound) || errors.Is(err, errRefused) {
 		return errNoDAV
@@ -320,13 +303,11 @@ func notHere(err error) error {
 	return err
 }
 
-// person is the user on the server.
 type person struct {
 	resource
-	principal string // the path of the user, "" when the server does not say it
+	principal string
 }
 
-// me reads what the first answer did not say about the user.
 func (c *dav) me(ctx context.Context, start resource) (person, error) {
 	if len(start.Principal.Href) == 0 {
 		return person{resource: start}, nil
@@ -358,8 +339,6 @@ func (p properties) addresses() (out []string) {
 	return out
 }
 
-// calendars lists those for events at an address, and with depth "1" right
-// below it.
 func (c *dav) calendars(ctx context.Context, at *url.URL, depth, principal string) (out []Calendar, err error) {
 	l, err := c.properties(ctx, "PROPFIND", at, depth, propfind(`<d:resourcetype/><d:displayname/><d:owner/><d:current-user-privilege-set/><c:supported-calendar-component-set/><a:calendar-color/>`))
 	for _, r := range l {
@@ -388,7 +367,6 @@ func (p properties) events() bool {
 	})
 }
 
-// writable: a server that does not say it finds out at the first change.
 func (p properties) writable() bool {
 	if p.Rights == nil || len(p.Rights.Privilege) == 0 {
 		return true
@@ -403,7 +381,6 @@ func (p properties) writable() bool {
 	return false
 }
 
-// color shortens "#RRGGBBAA" to "#RRGGBB".
 func color(v string) string {
 	v = strings.TrimSpace(v)
 	if len(v) == 9 {
@@ -415,14 +392,12 @@ func color(v string) string {
 	return strings.ToUpper(v)
 }
 
-// object is one event with all its dates, as it lies on the server.
 type object struct {
 	at   *url.URL
 	tag  string
 	data string
 }
 
-// between reads the events of a calendar that touch a time.
 func (c *dav) between(ctx context.Context, cal *url.URL, from, to time.Time) ([]object, error) {
 	const layout = "20060102T150405Z"
 	l, err := c.properties(ctx, "REPORT", cal, "1", `<c:calendar-query `+names+`><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="`+
@@ -447,8 +422,6 @@ func (c *dav) get(ctx context.Context, u *url.URL) (object, error) {
 	return object{u, r.header.Get("ETag"), string(r.body)}, nil
 }
 
-// match is the condition that a change replaces what was read. A weak mark
-// does not name the exact bytes, and servers refuse it here.
 func match(tag string) string {
 	if strings.HasPrefix(tag, "W/") {
 		return ""
@@ -456,7 +429,6 @@ func match(tag string) string {
 	return tag
 }
 
-// put stores an object; tag "" makes a new one.
 func (c *dav) put(ctx context.Context, u *url.URL, data, tag string) error {
 	h := []string{"Content-Type", "text/calendar; charset=utf-8", "If-Match", match(tag)}
 	if tag == "" {

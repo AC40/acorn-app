@@ -28,8 +28,6 @@ import (
 	"acorn/internal/threads"
 )
 
-// A browser behind a connection is a way to the internet too; the service of
-// the connection itself is what the user connected.
 func TestForeignSites(t *testing.T) {
 	ctx := t.Context()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
@@ -64,7 +62,6 @@ func TestForeignSites(t *testing.T) {
 	}
 }
 
-// withEngine is a service with an engine that does not run.
 func withEngine(t *testing.T, st *store.Store, gate engine.SiteGate) *Service {
 	t.Helper()
 	bus := events.NewBus(100)
@@ -78,7 +75,6 @@ func withEngine(t *testing.T, st *store.Store, gate engine.SiteGate) *Service {
 		Sites: gate, Spending: enginetest.NoLimits{}, LimitNote: enginetest.NoNote}, engine.Config{})}}
 }
 
-// noInternet is the gate of a bot that may open nothing.
 type noInternet struct{}
 
 func (noInternet) Check(_ context.Context, _, host string) error {
@@ -90,8 +86,6 @@ func (noInternet) Allow(context.Context, string, string) error {
 	return errors.New("the list of websites changed")
 }
 
-// A connection is no way around the list of websites, also when the preset
-// allows every call.
 func TestConnectionOpensNoForbiddenSite(t *testing.T) {
 	ctx := t.Context()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
@@ -115,7 +109,6 @@ func TestConnectionOpensNoForbiddenSite(t *testing.T) {
 			t.Errorf("a browser opened a forbidden website: %s (%q)", args, why)
 		}
 	}
-	// A bot without a limit may write what Acorn cannot read.
 	if err := st.UpdateBot(ctx, bot.ID, func(b *domain.Bot) error { b.Permissions.Internet = domain.InternetAll; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -127,15 +120,12 @@ func TestConnectionOpensNoForbiddenSite(t *testing.T) {
 	}
 }
 
-// listGate has a list that holds nothing, so each website needs a card.
 type listGate struct{ enginetest.OpenSites }
 
 func (listGate) Check(_ context.Context, _, host string) error {
 	return &sites.BlockedError{Host: host}
 }
 
-// What a rule forbids is refused before the user is asked for the website: the
-// yes would open it for good, and not for this call.
 func TestForbiddenCallMakesNoSiteCard(t *testing.T) {
 	ctx := t.Context()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
@@ -162,7 +152,6 @@ func TestForbiddenCallMakesNoSiteCard(t *testing.T) {
 	}
 }
 
-// The safety check knows every website that a call has read.
 func TestWhatAConnectionReadsIsNamedByItsWebsites(t *testing.T) {
 	for args, want := range map[string]string{
 		`{"urls":["https://A.example/1","https://b.example"]}`: "a.example, b.example",
@@ -180,7 +169,7 @@ func TestWhatAConnectionReadsIsNamedByItsWebsites(t *testing.T) {
 		}
 		var labels []string
 		for _, m := range marks {
-			labels = append(labels, m.Label)
+			labels = append(labels, m.UntrustedLabel)
 		}
 		slices.Sort(labels)
 		if got := strings.Join(labels, ", "); got != want {

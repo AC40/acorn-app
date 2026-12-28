@@ -11,7 +11,6 @@ import (
 func TestBackupsOverHTTP(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
-	// The room on the machine that runs the test does not count.
 	h.app.Backups.Disk = func(string) (backup.Disk, error) {
 		return backup.Disk{Total: 100 << 30, Free: 90 << 30, WarnBelow: 5 << 30, Level: backup.DiskOK}, nil
 	}
@@ -63,7 +62,6 @@ func TestBackupsOverHTTP(t *testing.T) {
 	h.do("DELETE", "/api/backups/..%2Facorn.db", nil, 404, nil)
 	h.do("POST", "/api/backups/cancel", nil, 409, nil)
 	h.do("GET", "/api/storage", nil, 200, nil)
-	// Bots have no way in.
 	bot := h.createBot("Ann", nil)
 	tok, _ := h.app.Tokens.Token(t.Context(), bot.ID)
 	h.send(h.request(tok, "GET", "/api/backups", nil), 401, nil)

@@ -15,9 +15,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// Tools that ask the user for something: an answer, or a secret.
-
-// Limits of ask_user.
 const (
 	maxQuestions = 6
 	maxOptions   = 12
@@ -34,7 +31,6 @@ type askArgs struct {
 	Questions []questionArg `json:"questions"`
 }
 
-// asked checks the arguments and returns the questions.
 func (a askArgs) asked() ([]domain.Question, error) {
 	list := a.Questions
 	if strings.TrimSpace(a.Question) != "" {
@@ -90,7 +86,6 @@ func (p *Provider) askTool() tools.Tool {
 			if err != nil {
 				return tools.Result{}, err
 			}
-			// One plain question keeps the form that every client knows.
 			opts := qs[0].Options
 			if len(opts) == 0 {
 				opts = []domain.ApprovalOption{{ID: "reply", Name: "Reply", Kind: "text"}}
@@ -119,7 +114,6 @@ func (p *Provider) askTool() tools.Tool {
 	}
 }
 
-// attachments turns the files of an answer into tool content.
 func (p *Provider) attachments(ctx context.Context, botID string, atts []domain.AttachmentRef) []tools.Content {
 	if len(atts) == 0 {
 		return nil

@@ -13,7 +13,6 @@ import (
 	"acorn/internal/runtime"
 )
 
-// chatOver sends one request to a provider that answers with a stream.
 func chatOver(t *testing.T, kind, stream string) (ChatResponse, error) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -36,7 +35,6 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 `
 )
 
-// Half an answer must not pass for a whole one.
 func TestAStreamThatBreaksOffIsAnError(t *testing.T) {
 	for name, c := range map[string]struct{ kind, stream string }{
 		"anthropic ends early":  {domain.ProviderAnthropic, anthropicHello},
@@ -52,7 +50,6 @@ func TestAStreamThatBreaksOffIsAnError(t *testing.T) {
 			t.Errorf("%s: the part that came is %q", name, resp.Message.TextOf())
 		}
 	}
-	// Some endpoints say only one of the two.
 	for _, end := range []string{"data: [DONE]\n\n", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"} {
 		if resp, err := chatOver(t, domain.ProviderOpenAICompatible, openaiHello+end); err != nil || resp.StopReason != "end_turn" {
 			t.Errorf("%s: %+v %v", end, resp, err)
@@ -60,7 +57,6 @@ func TestAStreamThatBreaksOffIsAnError(t *testing.T) {
 	}
 }
 
-// What says nothing, or nothing that Acorn shows, does not break an answer.
 func TestAStreamWithOtherEventsIsWhole(t *testing.T) {
 	for name, c := range map[string]struct{ kind, stream string }{
 		"anthropic, an empty event": {domain.ProviderAnthropic, anthropicHello + "data:\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n"},
@@ -73,8 +69,6 @@ func TestAStreamWithOtherEventsIsWhole(t *testing.T) {
 	}
 }
 
-// An error in the middle of a stream has the same cause as the one with a
-// status of its own.
 func TestErrorsInsideAStreamHaveACause(t *testing.T) {
 	for name, c := range map[string]struct{ kind, event, code, cause string }{
 		"anthropic overloaded": {domain.ProviderAnthropic, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "provider_error", runtime.CauseDown},
@@ -97,8 +91,6 @@ func TestErrorsInsideAStreamHaveACause(t *testing.T) {
 	}
 }
 
-// Anthropic keeps only what is marked: the tools, the start of the request and
-// all of the conversation so far.
 func TestAnthropicIsAskedToCache(t *testing.T) {
 	f := &fakeAPI{t: t}
 	f.replies = append(f.replies, f.sse("anthropic_tool_use.sse"), f.sse("anthropic_text.sse"), f.sse("anthropic_text.sse"))
@@ -119,8 +111,6 @@ func TestAnthropicIsAskedToCache(t *testing.T) {
 	}
 }
 
-// The options of a new model are all there are: an effort of the old one can
-// be refused by the new one.
 func TestSetModelDropsTheOldEffort(t *testing.T) {
 	p := &scripted{replies: []ChatResponse{say("a"), say("b")}}
 	r := NewRuntime(runtime.Brain{Kind: "api", Model: "gpt-5", Options: map[string]string{"effort": "high"}}, RuntimeOptions{Provider: p})

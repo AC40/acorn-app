@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// ErrBotRateLimit is returned when two bots exchange too many messages in a
-// short time (D15, after OpenClaw's loop guard).
 var ErrBotRateLimit = errors.New("these two bots exchanged too many messages in the last minute; wait a minute before messaging again")
 
 const (
@@ -17,7 +15,6 @@ const (
 	pairCooldown = 60 * time.Second
 )
 
-// pairGuard limits messages per unordered bot pair.
 type pairGuard struct {
 	mu       sync.Mutex
 	sent     map[string][]time.Time
@@ -30,7 +27,6 @@ func pairKey(a, b string) string {
 	return p[0] + "|" + p[1]
 }
 
-// allow records one message from a to b at now and reports whether it may go.
 func (g *pairGuard) allow(a, b string, now time.Time) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()

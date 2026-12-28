@@ -6,7 +6,6 @@ import (
 	"acorn/internal/engine/fakeruntime"
 )
 
-// A brain a bot runs on cannot be removed; the error names the bot.
 func TestRemoveBrainInUse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, fakeruntime.Echo)
@@ -21,6 +20,5 @@ func TestRemoveBrainInUse(t *testing.T) {
 	if e.Error.Code != "provider_in_use" {
 		t.Fatalf("%+v", e)
 	}
-	// A provider no bot uses passes the check (this test server has none saved).
 	h.do("DELETE", "/api/providers/openai", nil, 404, nil)
 }

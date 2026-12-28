@@ -3,7 +3,6 @@ import AcornApple
 import AcornKit
 import Foundation
 
-/// A small made-up life around today, for a real run with a real bot.
 public final class DemoWorld: Sendable {
     public let folder: URL
     public let scripts: RecordingScripts

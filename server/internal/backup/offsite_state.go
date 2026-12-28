@@ -8,26 +8,22 @@ import (
 	"time"
 )
 
-// CopyState is how the copies are.
 type CopyState string
 
 const (
 	OffsiteOff     CopyState = "off"
-	OffsiteWaiting CopyState = "waiting" // on, and nothing was copied yet
+	OffsiteWaiting CopyState = "waiting"
 	OffsiteOK      CopyState = "ok"
-	OffsiteFailed  CopyState = "failed" // the last try did not work
-	OffsiteLate    CopyState = "late"   // no copy for days
+	OffsiteFailed  CopyState = "failed"
+	OffsiteLate    CopyState = "late"
 )
 
-// OffsiteStatus is what the backup page shows.
 type OffsiteStatus struct {
 	Offsite
-	HasPassword bool `json:"hasPassword"`
-	HasLogin    bool `json:"hasLogin"`
-	// PublicKey is the line for ~/.ssh/authorized_keys.
-	PublicKey string `json:"publicKey,omitempty"`
-	// HostKey is the fingerprint of the SFTP server, once it is known.
-	HostKey string `json:"hostKey,omitempty"`
+	HasPassword bool   `json:"hasPassword"`
+	HasLogin    bool   `json:"hasLogin"`
+	PublicKey   string `json:"publicKey,omitempty"`
+	HostKey     string `json:"hostKey,omitempty"`
 
 	State   CopyState  `json:"state"`
 	Message string     `json:"message,omitempty"`
@@ -35,8 +31,7 @@ type OffsiteStatus struct {
 	Code    string     `json:"code,omitempty"`
 	LastOK  *time.Time `json:"lastOkAt"`
 	LastTry *time.Time `json:"lastTryAt"`
-	// Fetched is how the last fetch from there ended.
-	Fetched *Outcome `json:"fetched,omitempty"`
+	Fetched *Outcome   `json:"fetched,omitempty"`
 }
 
 const (
@@ -47,33 +42,25 @@ const (
 )
 
 type offsiteState struct {
-	// ID is in the names of this server's copies.
-	ID string `json:"id"`
-	// HostKey is the key of the SFTP server, as in authorized_keys.
+	ID      string    `json:"id"`
 	HostKey string    `json:"hostKey,omitempty"`
-	Since   time.Time `json:"since"` // when it was turned on
-	// Pending is an automatic backup that has no copy yet.
+	Since   time.Time `json:"since"`
 	Pending string    `json:"pending,omitempty"`
 	LastOK  time.Time `json:"lastOk"`
 	LastTry time.Time `json:"lastTry"`
-	// Warning is about a copy that worked, but not all around it.
-	Warning string `json:"warning,omitempty"`
-	// Problem is why the last try did not work; without a message it did.
+	Warning string    `json:"warning,omitempty"`
 	Problem
-	// Told: the user has a note about this row of failures. ToldLate: also
-	// that it goes on for days.
 	Told     bool `json:"told,omitempty"`
 	ToldLate bool `json:"toldLate,omitempty"`
 }
 
-// forgetTries forgets what the tries to copy came to.
 func (st *offsiteState) forgetTries() {
 	st.Pending, st.Warning, st.Problem, st.Told, st.ToldLate = "", "", Problem{}, false, false
 }
 
 func newCopyID() string {
 	id := make([]byte, 4)
-	_, _ = rand.Read(id) // never fails
+	_, _ = rand.Read(id)
 	return hex.EncodeToString(id)
 }
 
@@ -86,9 +73,6 @@ func (s *Service) offsiteState(ctx context.Context) (offsiteState, error) {
 	return st, nil
 }
 
-// setOffsiteState changes the state of the copies to one place. When they go
-// to another place by now, nothing changes: what came of the old place says
-// nothing about the new one. It works also for a job that was cancelled.
 func (s *Service) setOffsiteState(ctx context.Context, place Offsite, change func(*offsiteState)) error {
 	ctx = context.WithoutCancel(ctx)
 	s.offMu.Lock()
@@ -105,14 +89,11 @@ func (s *Service) setOffsiteState(ctx context.Context, place Offsite, change fun
 	return s.Store.SetSetting(ctx, offsiteStateKey, toJSON(st))
 }
 
-// late says whether a missing copy is a problem by now. every is how often
-// backups are made.
 func (s *Service) late(st offsiteState, every string) bool {
 	from := st.Since
 	if st.LastOK.After(from) {
 		from = st.LastOK
 	}
-	// The state of a backup that was put back is as old as the backup.
 	if r := LastRestore(s.DataDir); r != nil && r.At.After(from) {
 		from = r.At
 	}
@@ -123,7 +104,6 @@ func (s *Service) late(st offsiteState, every string) bool {
 	return s.Now().After(from.Add(wait))
 }
 
-// OffsiteStatus is where the copies go and how that works.
 func (s *Service) OffsiteStatus(ctx context.Context) (OffsiteStatus, error) {
 	o, st, err := s.offsiteNow(ctx)
 	if err != nil {
@@ -134,8 +114,6 @@ func (s *Service) OffsiteStatus(ctx context.Context) (OffsiteStatus, error) {
 		return OffsiteStatus{}, err
 	}
 	out := OffsiteStatus{Offsite: o, HostKey: fingerprint(st.HostKey), State: OffsiteOff}
-	// Secrets that do not open are no error of the page: with a lost key of the
-	// vault it is the page where the user puts a backup back.
 	sec, locked := s.offsiteSecrets(ctx)
 	if locked == nil {
 		out.HasPassword, out.HasLogin, out.PublicKey = sec.Password != "", sec.Login != "", publicLine(sec.Key)

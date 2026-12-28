@@ -2,7 +2,6 @@ package month
 
 import "testing"
 
-// The small set about quiet days: too small for the bounds of the others.
 func TestQuietSet(t *testing.T) {
 	s := load(t, "quiet")
 	sc := score(s, "perfect")

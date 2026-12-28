@@ -1,6 +1,3 @@
-// Package acorntools is the Acorn tool set every bot gets (memory, bots,
-// routines, user, secrets, computer, files). It implements tools.Provider;
-// the MCP layer serves the tools at /mcp/bots/{botId}.
 package acorntools
 
 import (
@@ -30,14 +27,12 @@ import (
 	"acorn/internal/usage"
 )
 
-// Computer runs actions on client devices (computer.Broker).
 type Computer interface {
 	Devices(ctx context.Context) ([]domain.Device, error)
 	Pick(ctx context.Context, ref string) (domain.Device, error)
 	DoIn(ctx context.Context, threadID, deviceID, botID, botName, action string, params any, timeout time.Duration) (json.RawMessage, error)
 }
 
-// Deps are the services the tools use.
 type Deps struct {
 	Store     *store.Store
 	Engine    *engine.Engine
@@ -53,16 +48,13 @@ type Deps struct {
 	Skills    *skills.Library
 	Threads   *threads.Writer
 	Usage     *usage.Service
-	Limits    *usage.LimitsService // nil = no plan limits in read_usage
+	Limits    *usage.LimitsService
 	Pages     *pages.Service
-	// Extra are the tools that other services own.
-	Extra tools.Provider
+	Extra     tools.Provider
 }
 
-// Provider implements tools.Provider.
 type Provider struct{ Deps }
 
-// New returns a provider.
 func New(d Deps) *Provider {
 	deps.Check("acorntools", d, "Limits")
 	return &Provider{Deps: d}
@@ -70,8 +62,6 @@ func New(d Deps) *Provider {
 
 var _ tools.Provider = (*Provider)(nil)
 
-// ToolsFor returns the tools of one bot; the set depends on its permissions
-// and on what is turned off.
 func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error) {
 	bot, err := p.Store.Bot(ctx, botID)
 	if err != nil {
@@ -119,10 +109,9 @@ func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, er
 	return out, nil
 }
 
-// What the tools can do (domain.Effect).
 var (
 	reads     = domain.ToolClass{Effect: domain.Reads, AtOnce: true}
-	waits     = domain.ToolClass{Effect: domain.Reads} // for the user, or for another machine
+	waits     = domain.ToolClass{Effect: domain.Reads}
 	works     = domain.ToolClass{Effect: domain.Works}
 	remembers = domain.ToolClass{Effect: domain.Remembers}
 	steers    = domain.ToolClass{Effect: domain.Steers}
@@ -138,7 +127,6 @@ func jsonResult(v any) tools.Result {
 	return tools.Text(string(b))
 }
 
-// handler takes a typed handler; its errors become words for the model.
 func handler[T any](fn func(ctx context.Context, call tools.Call, args T) (tools.Result, error)) func(context.Context, tools.Call) (tools.Result, error) {
 	return tools.Handle(friendly, fn)
 }

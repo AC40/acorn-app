@@ -1,9 +1,5 @@
 import SwiftUI
 
-// What a device may do: chosen when it is paired, changed in the list of
-// devices, and said where a limited device leaves something out.
-
-/// Settings › Devices.
 struct DeviceSettingsView: View {
     @Environment(AcornStore.self) private var store
 
@@ -23,21 +19,20 @@ struct DeviceSettingsView: View {
     }
 }
 
-// MARK: - Pairing
-
-/// A code for another device, and what that device may do. A code works once
-/// and for ten minutes; it leaves the page when it ends.
 struct PairDeviceGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var rights = DeviceRights.all
-    @State private var code: PairingCode?
+    @State private var offer: Offer?
     @State private var busy = false
     @State private var error: AcornError?
+
+    private struct Offer { var code: PairingCode; var rights: DeviceRights }
+    private var code: PairingCode? { offer.flatMap { $0.rights == rights ? $0.code : nil } }
 
     var body: some View {
         SettingsGroup(String(localized: "Add a device"), footer: code == nil ? nil : String(localized: "Scan the QR code with your iPhone, or enter the code in Acorn on the other device.")) {
             SettingsRow(title: String(localized: "Access"), subtitle: rights.summary) {
-                PopUpPicker(String(localized: "Access"), selection: Binding(get: { rights }, set: { rights = $0; code = nil })) {
+                PopUpPicker(String(localized: "Access"), selection: Binding(get: { rights }, set: { rights = $0; offer = nil })) {
                     ForEach(DeviceRights.allCases) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().fixedSize()
@@ -70,7 +65,7 @@ struct PairDeviceGroup: View {
         .task(id: code) {
             guard let code else { return }
             try? await Task.sleep(for: .seconds(code.expiresAt.timeIntervalSinceNow))
-            if !Task.isCancelled { self.code = nil }
+            if !Task.isCancelled { offer = nil }
         }
     }
 
@@ -81,17 +76,13 @@ struct PairDeviceGroup: View {
         Task {
             do {
                 let new = try await store.api.createPairingCode(rights: asked)
-                // Another choice meanwhile: this code would give too much or too little.
-                if asked == rights { code = new }
+                if asked == rights { offer = Offer(code: new, rights: asked) }
             } catch { self.error = AcornError.from(error) }
             busy = false
         }
     }
 }
 
-// MARK: - The devices
-
-/// This device, then the ones in use. Old ones do not fill the page.
 struct DeviceOrder {
     var recent: [Device], older: [Device]
     static let days = 7, most = 5
@@ -102,7 +93,6 @@ struct DeviceOrder {
         let end = now.addingTimeInterval(-Double(Self.days) * 86_400)
         recent = Array(sorted.prefix { rank($0) < 2 || ($0.lastSeenAt ?? .distantPast) > end }.prefix(Self.most))
         older = Array(sorted.dropFirst(recent.count))
-        // A row that says "1 more" takes the place of the one.
         if older.count == 1 { recent += older; older = [] }
     }
 }
@@ -110,7 +100,6 @@ struct DeviceOrder {
 struct DevicesGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var removing: Device?
-    /// This device is about to take rights from itself.
     @State private var lowering: Lowering?
     @State private var error: AcornError?
 
@@ -146,7 +135,6 @@ struct DevicesGroup: View {
         }
     }
 
-    /// On the button that asks: there the iPhone shows the question.
     private struct AsksToRemove: ViewModifier {
         var device: Device
         @Binding var removing: Device?
@@ -197,11 +185,9 @@ struct DevicesGroup: View {
     }
 }
 
-/// Off by default: signs out devices nobody used for a long time.
 struct IdleDevicesGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var days: Int?
-    /// The choice that signs devices out at once, until the user agrees.
     @State private var asked = 0
     @State private var asks = false
     @State private var error: AcornError?
@@ -262,10 +248,6 @@ struct IdleDevicesGroup: View {
     }
 }
 
-// MARK: - On a limited device
-
-/// Settings › Devices on a limited device: what it may do, and where
-/// that is changed.
 struct ThisDeviceRightsGroup: View {
     @Environment(AcornStore.self) private var store
 
@@ -281,7 +263,6 @@ struct ThisDeviceRightsGroup: View {
 enum LimitedDevice {
     static let remedy = String(localized: "Change this in Settings › Devices on a device with full access.")
 
-    /// Why a card has no buttons here.
     static func why(_ request: ApprovalRequest) -> String {
         request.isSecretRequest ? String(localized: "This device can’t enter secrets. Respond on a full-access device.")
             : request.lasts ? String(localized: "Permanent approvals require a full-access device.")
@@ -289,7 +270,6 @@ enum LimitedDevice {
     }
 }
 
-/// The one line where a limited device leaves something out.
 struct LimitedLine: View {
     var text: String
     init(_ text: String) { self.text = text }
@@ -302,8 +282,6 @@ struct LimitedLine: View {
     }
 }
 
-/// In place of a sheet that changes something: a link, a title or a key can
-/// still ask for it.
 private struct NeedsEverything: ViewModifier {
     var title: String
     @Environment(AcornStore.self) private var store
@@ -319,22 +297,16 @@ private struct NeedsEverything: ViewModifier {
 }
 
 extension View {
-    /// The content of a sheet that only a device with every right can use.
     func needsEverything(_ title: String) -> some View { modifier(NeedsEverything(title: title)) }
 }
 
-// MARK: - What is there
-
 extension AcornStore {
-    /// The button of a section, on a device that may use it.
     func setUp(_ title: String, _ run: @escaping () -> Void) -> (String, () -> Void)? { maySetUp ? (title, run) : nil }
 
     func shows(_ page: SettingsSection) -> Bool {
         if maySetUp { return true }
         switch page {
-        // Of this device, and where its rights stand.
         case .general, .appearance, .notifications, .shortcuts, .appLock, .server, .addresses, .devices, .about: return true
-        // Only what this device asks its owner.
         case .rules: return mayApprove
         default: return false
         }
@@ -342,7 +314,6 @@ extension AcornStore {
 }
 
 extension AppModel {
-    /// The groups that this device has pages of: no title stands over nothing.
     var settingsCategories: [SettingsCategory] { SettingsCategory.allCases.filter { !pages($0).isEmpty } }
 
     func pages(_ category: SettingsCategory) -> [SettingsSection] { category.sections.filter { store?.shows($0) ?? true } }
@@ -360,7 +331,6 @@ extension AppModel {
 }
 
 extension AppAction {
-    /// Changes bots or settings, or shows what only a full device may see.
     var needsEverything: Bool {
         switch self {
         case .files, .usage, .connections, .secrets, .addMail, .newBot, .newGroup, .duplicateBot, .shareBot, .importBot, .renameChat, .brain, .moreEffort, .lessEffort,
