@@ -4,7 +4,7 @@
 - Search in Settings finds single settings, shortcuts, connections and secrets. Results sit under their page, with the match highlighted.
 - Make your own avatar for a bot. Say what it should be, such as a dragon or a snail, and the brain of the bot draws three shapes to pick from. You can ask for a change, too.
 - Use a picture as the avatar of a bot. While the bot works, tiles in the colors of the picture show what it does.
-- See everything that needs an update in one list: the server, this Mac and your iPhone, with old and new versions. Update All does it in the right order, or update one at a time.
+- See everything that needs an update in one list: the server, this Mac and your iPhone, with the new version. Update All does it in the right order, or update any one of them on its own.
 - Bring a bot from another app. "Import a Bot…" also takes the export of a Hermes agent, the link of a Grok Bot (from the marketplace, or one that somebody shared) and the link of a Hermes agent on GitHub. For any other bot, copy a prompt, send it to the bot and paste its answer. You review everything before the bot is added, and what it knew can come along as memories.
 
 ## Changed
@@ -23,9 +23,14 @@
 - Backups are your choice. Acorn no longer warns you when automatic backups are off.
 - The bars of plan limits and spending limits show what is left. They start full and get shorter as you use them up, on the Usage page and in Settings.
 - Pinned bots and groups are tiles now, as many beside each other as fit. On the Mac, drag one onto another to change the order.
+- The recording bar stands only in the chat of the bot that takes the notes. Everywhere else, a red dot beside its name in the list shows that Acorn records.
+- The bot you choose for a recording is chosen again the next time.
+- Menus that list your bots show their avatars.
 
 ## Fixed
 
+- On the Mac, a right-click on a pinned bot marks only that bot. The blue frame went around all pins before.
+- A quiet microphone is made louder while Acorn records. Before, the level bars and the live transcript could miss your voice, and you were hard to hear in the recording.
 - Acorn on the Mac no longer gets slow after a bot used your Mac. The glow around the screen kept running unseen until you restarted the app.
 - A click on "Waiting for your approval" beside the name of a bot goes to the approval. It opened the details of the bot before.
 - On the Mac, the sidebar slides in smoothly in a narrow window. Before, it stopped halfway and then jumped to its place.

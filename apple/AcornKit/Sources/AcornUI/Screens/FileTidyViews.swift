@@ -171,9 +171,9 @@ struct MoveFilesSheet: View {
                     }
                     if path == "/", !lockedToBot {
                         Menu {
-                            Button("Shared") { root = .shared }
+                            Button("Shared", systemImage: "person.2") { root = .shared }
                             Divider()
-                            ForEach(store.bots) { b in Button(b.name) { root = .bot(b.id) } }
+                            ForEach(store.bots) { b in Button { root = .bot(b.id) } label: { BotMenuLabel(bot: b) } }
                         } label: {
                             HStack(spacing: 6) {
                                 place

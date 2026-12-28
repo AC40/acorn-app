@@ -82,7 +82,9 @@ struct ChatRow: View {
     var isSelected = false
     var number: Int?
     @Environment(AcornStore.self) private var store
+    @Environment(AppModel.self) private var app: AppModel?
 
+    private var isRecording: Bool { app?.recordingBotId == entry.id }
     private var unread: Int { showsUnread ? entry.unreadCount : 0 }
     private var quiet: Bool { store.isMuted(entry.id) }
     private var isNews: Bool { unread > 0 && !quiet }
@@ -97,7 +99,8 @@ struct ChatRow: View {
         }
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(store.spoken(entry, unread: unread))
+            .animation(Motion.standard, value: isRecording)
+            .accessibilityLabel(([store.spoken(entry, unread: unread)] + (isRecording ? [app?.recordings.words ?? ""] : [])).joined(separator: ", "))
             .accessibilityIdentifier(entry.identifier)
     }
 
@@ -107,6 +110,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(entry.name).font(.acornBody.weight(.semibold)).foregroundStyle(style(AcornColor.ink, selected: .primary)).lineLimit(1)
+                    RecordingMark(chatId: entry.id)
                     MutedMark(chatId: entry.id)
                     Spacer(minLength: 4)
                     TaskCountBadge(chatId: entry.id, style: style(AcornColor.accent, selected: .secondary))
@@ -133,6 +137,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(entry.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+                    RecordingMark(chatId: entry.id)
                     MutedMark(chatId: entry.id)
                     Spacer(minLength: 4)
                     TaskCountBadge(chatId: entry.id)
@@ -160,6 +165,7 @@ struct ChatRow: View {
                 .overlay(alignment: .topLeading) { if let number { KeyCap("⌘\(number)").fixedSize().offset(x: -12, y: -3) } }
             HStack(spacing: 3) {
                 Text(entry.name).font(Self.tileFont).foregroundStyle(style(AcornColor.ink, selected: .primary)).lineLimit(1)
+                RecordingMark(chatId: entry.id)
                 MutedMark(chatId: entry.id)
             }
             TaskCountBadge(chatId: entry.id)

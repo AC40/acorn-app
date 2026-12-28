@@ -26,7 +26,7 @@ struct UpdateNoticeTests {
 
     @Test func itNamesOnlyWhatIsOld() throws {
         let both = try #require(offer(try Self.status()))
-        #expect(both.version == "0.4.2" && both.server?.from == "0.4.1" && both.mac == .init(from: "0.4.1", to: "0.4.2") && both.count == 2 && both.macWaits && both.phone == nil && both.canStart)
+        #expect(both.version == "0.4.2" && both.server?.from == "0.4.1" && both.mac == .init(from: "0.4.1", to: "0.4.2") && both.count == 2 && both.phone == nil && both.canStart)
         #expect(offer(try Self.status(#""version":"0.4.2""#))?.server == nil)
         #expect(offer(try Self.status(), app: "0.4.2")?.mac == nil)
         #expect(offer(try Self.status(#""version":"0.4.2""#), app: "0.4.2") == nil)
@@ -78,15 +78,15 @@ struct UpdateNoticeTests {
         defer { watch.cancel() }
         try await wait("the offer") { notice.status != nil }
         await notice.update(.mac)
-        #expect(installs.count == 0 && !server.calls.contains("POST /api/update"), "the server goes first")
+        #expect(installs.count == 1 && phones.count == 0 && !server.calls.contains("POST /api/update"), "only the Mac was asked for")
+        await notice.update(.phone)
+        #expect(installs.count == 1 && phones.count == 1 && notice.stage == .failed("away"))
+        await notice.tryAgain()
+        #expect(installs.count == 1 && phones.count == 2 && !server.calls.contains("POST /api/update"), "only the iPhone is tried again")
         await notice.update(.server)
         try await wait("the server") { notice.status?.state == .done }
         try await Task.sleep(for: .milliseconds(100))
-        #expect(installs.count == 0, "only the server was asked for")
-        await notice.update(.mac)
-        #expect(installs.count == 1 && phones.count == 0)
-        await notice.update(.phone)
-        #expect(phones.count == 1 && notice.stage == .failed("away"))
+        #expect(installs.count == 1 && phones.count == 2, "only the server was asked for")
     }
 
     @Test func aServerWithAnotherChoiceLooksItself() async throws {

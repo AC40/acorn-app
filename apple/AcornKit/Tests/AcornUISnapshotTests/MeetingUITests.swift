@@ -33,7 +33,7 @@ struct MeetingUITests {
         #expect(app.pageReturn == .bot(bot.id))
     }
 
-    @Test func theStripShowsTheMostUrgentThing() async {
+    @Test func theStripShowsTheMostUrgentThing() async throws {
         let (app, _, r) = await stage()
         app.selection = .inbox
         #expect(MeetingStrips.Mode(app) == nil)
@@ -45,8 +45,46 @@ struct MeetingUITests {
         r.call = DetectedCall(id: "c", app: "Slack", appId: "s")
         #expect(MeetingStrips.Mode(app)?.kind == "call")
         _ = await app.recordings.start(.mac)
+        app.open(chat: try #require(app.recordingBotId))
         #expect(MeetingStrips.Mode(app)?.kind == "recording")
         #expect(r.call == nil)
+    }
+
+    @Test func onlyTheBotThatRecordsHasTheBanner() async throws {
+        let (app, store, _) = await stage()
+        let writer = store.bots[1], other = store.bots[0]
+        #expect(await app.startRecording(.mac, botId: writer.id))
+        #expect(app.recordingBotId == writer.id)
+        app.open(chat: other.id)
+        #expect(MeetingStrips.Mode(app)?.kind != "recording")
+        app.open(chat: writer.id)
+        #expect(MeetingStrips.Mode(app)?.kind == "recording")
+        app.chatPrefs.unreadOnly = true
+        app.open(chat: other.id)
+        #expect(app.visibleChats.contains { $0.id == writer.id })
+        app.chatPrefs.unreadOnly = false
+        app.recordings.discard(try #require(app.recordings.current))
+        #expect(app.recordingBotId == nil)
+    }
+
+    @Test func aRecordingWithoutAKnownBotKeepsTheBannerEverywhere() async throws {
+        let (app, store, _) = await stage()
+        _ = await app.recordings.start(.mac)
+        store.bots = []
+        app.selection = .inbox
+        #expect(app.recordingBotId == nil && MeetingStrips.Mode(app)?.kind == "recording")
+    }
+
+    @Test func theNextRecordingGoesToTheLastChosenBot() async throws {
+        let (app, store, _) = await stage()
+        await store.meetings.loadSetup()
+        let chosen = try #require(store.bots.last { $0.id != store.notesBotId })
+        #expect(await app.startRecording(.mac, botId: chosen.id))
+        try await until("the choice is kept") { store.notesBotId == chosen.id }
+        app.recordings.discard(try #require(app.recordings.current))
+        app.recordings.recorder = FakeRecorder()
+        #expect(await app.startRecording(.mac))
+        #expect(app.recordingBotId == chosen.id)
     }
 
     @Test func notesOfACallLeaveTheTitleToTheServer() async throws {

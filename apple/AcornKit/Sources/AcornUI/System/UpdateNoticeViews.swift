@@ -131,7 +131,7 @@ struct UpdateDetails: View {
                 note(why)
                 HStack(spacing: Space.s) {
                     if notice.offer?.canStart == true {
-                        Button("Try Again") { start(.all) }.buttonStyle(.acornPrimary(small: true))
+                        Button("Try Again") { Task { await notice.tryAgain() } }.buttonStyle(.acornPrimary(small: true))
                     }
                     Button("Dismiss") { Task { await notice.dismiss() } }.buttonStyle(.acornSecondary(small: true))
                 }
@@ -175,25 +175,25 @@ struct UpdateDetails: View {
         }
         VStack(alignment: .leading, spacing: Space.m) {
             if let server = offer.server {
-                part("server.rack", store.account.serverName, change(server.from, server.to), several && server.can ? { start(.server, whenIdle: !busy.isEmpty) } : nil) {
-                    if server.can { note(String(localized: "It is away for a minute or two and makes a backup first.")) } else {
+                part("server.rack", store.account.serverName, (server.from, server.to), several && server.can ? { start(.server, whenIdle: !busy.isEmpty) } : nil) {
+                    if server.can { note(String(localized: "Will be offline for approx. 2 minutes.")) } else {
                         if let reason = server.reason { note(reason) }
                         if let command = server.command { CommandToCopy(command) }
                     }
                 }
             }
             if let mac = offer.mac {
-                part("laptopcomputer", String(localized: "This Mac"), change(mac.from, mac.to), several && !offer.macWaits ? { start(.mac) } : nil) {
-                    note(offer.macWaits ? String(localized: "After the server. Acorn starts again by itself.") : String(localized: "Acorn starts again by itself."))
+                part("laptopcomputer", String(localized: "This Mac"), (mac.from, mac.to), several ? { start(.mac) } : nil) {
+                    note(String(localized: "Acorn starts again by itself."))
                 }
             }
             if let phone = offer.linked {
-                part("iphone", phone.name, change(phone.from, phone.to), several && offer.mac == nil ? { start(.phone) } : nil) {
-                    note(offer.mac != nil ? String(localized: "After this Mac, when it is nearby.") : String(localized: "Unlock it and keep it near this Mac."))
+                part("iphone", phone.name, (phone.from, phone.to), several ? { start(.phone) } : nil) {
+                    note(String(localized: "Unlock it and keep it near this Mac."))
                 }
             }
             if let phone = offer.phone {
-                part("iphone", String(localized: "This iPhone"), change(phone.from, phone.to), nil) {
+                part("iphone", String(localized: "This iPhone"), (phone.from, phone.to), nil) {
                     note(String(localized: "Update from your Mac. Open Acorn there while both devices are on the same Wi-Fi: Settings › Devices › Acorn for iPhone."))
                 }
             }
@@ -219,14 +219,17 @@ struct UpdateDetails: View {
         }
     }
 
-    private func change(_ from: String, _ to: String) -> String { "\(from) → \(to)" } // stays English
-
-    private func part(_ symbol: String, _ name: String, _ change: String, _ update: (() -> Void)?, @ViewBuilder _ more: () -> some View) -> some View {
+    private func part(_ symbol: String, _ name: String, _ version: (from: String, to: String), _ update: (() -> Void)?, @ViewBuilder _ more: () -> some View) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
             SymbolTile(symbol, tint: AcornColor.accent)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                Text(change).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).monospacedDigit()
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.circle.fill").foregroundStyle(AcornColor.accent).accessibilityHidden(true)
+                    Text(version.to).foregroundStyle(AcornColor.inkSecondary).monospacedDigit()
+                }
+                .font(.acornCaption)
+                .help("\(version.from) → \(version.to)")
                 more()
             }
             Spacer(minLength: 0)

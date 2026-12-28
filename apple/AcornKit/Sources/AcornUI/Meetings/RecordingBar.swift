@@ -44,8 +44,8 @@ struct MeetingStrips: View {
 
         @MainActor init?(_ app: AppModel) {
             let desk = app.recordings, onPage = app.selection == .library(.meetings)
-            if let job = desk.current { self = .recording(job); return }
-            if let call = desk.recorder?.call, app.windowChat == nil { self = .call(call); return }
+            if let job = desk.current, app.showsRecordingBanner { self = .recording(job); return }
+            if desk.current == nil, let call = desk.recorder?.call, app.windowChat == nil { self = .call(call); return }
             if let e = desk.problem, app.meetingSheet != .record { self = .problem(e); return }
             if !onPage {
                 if let j = desk.visible.first(where: { $0.phase == .unfinished }) { self = .unfinished(j); return }
@@ -227,6 +227,30 @@ private struct RecordingLine: View {
         default: String(localized: "Recording")
         }
     }
+}
+
+struct RecordingMark: View {
+    var chatId: String
+    @Environment(AppModel.self) private var app: AppModel?
+
+    var body: some View {
+        if let app, app.recordingBotId == chatId {
+            let recorder = app.recordings.recorder
+            Group {
+                if recorder?.state == .paused {
+                    Image(systemName: "pause.fill").font(.system(size: 9)).foregroundStyle(AcornColor.amber)
+                } else {
+                    PulsingDot(color: recorder?.warning == nil ? AcornColor.rust : AcornColor.amber, size: 7).padding(.horizontal, 2)
+                }
+            }
+            .help(app.recordings.words)
+            .transition(.pop)
+        }
+    }
+}
+
+extension RecordingDesk {
+    var words: String { recorder?.state == .paused ? String(localized: "Paused") : String(localized: "Recording") }
 }
 
 struct RecordingControls: View {

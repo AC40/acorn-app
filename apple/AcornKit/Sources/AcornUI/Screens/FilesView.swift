@@ -266,7 +266,7 @@ public struct FilesView: View {
                     Button { files.folder = .init(root: .shared, path: "/") } label: { Label("Shared", systemImage: "person.2") }
                     Divider()
                     ForEach(store.bots) { bot in
-                        Button { files.folder = .init(root: .bot(bot.id), path: "/") } label: { Text(bot.name) }
+                        Button { files.folder = .init(root: .bot(bot.id), path: "/") } label: { BotMenuLabel(bot: bot) }
                     }
                 } label: {
                     HStack(spacing: 6) {

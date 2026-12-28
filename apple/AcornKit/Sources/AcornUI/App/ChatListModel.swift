@@ -116,6 +116,7 @@ extension AppModel {
         guard let store else { return ChatLayout() }
         var keep: Set<String> = []
         if let id = isWide ? currentChat?.id : phonePath.last?.id { keep.insert(id) }
+        if let recordingBotId { keep.insert(recordingBotId) }
         let layout = ChatLayout(chats: store.chats, list: store.chatList, needsUser: store.chatsWithApprovals, unreadOnly: chatPrefs.unreadOnly, keep: keep,
                                 showsHidden: chatPrefs.showsHidden)
         return heldLayout.map(layout.ordered(like:)) ?? layout

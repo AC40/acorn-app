@@ -322,10 +322,17 @@ struct ChatPartHeader: View {
     private var unread: Int { part.entries.reduce(0) { $0 + $1.unreadCount } }
     private var accessibilityNews: String {
         guard part.folded else { return "" }
-        return waits ? String(localized: ", an approval waits") : unread > 0 ? String(localized: ", \(unread) unread") : ""
+        let recording = recordingId == nil ? "" : ", " + app.recordings.words
+        return recording + newsOfChats
+    }
+
+    private var recordingId: String? { app.recordingBotId.flatMap { id in part.entries.contains { $0.id == id } ? id : nil } }
+    private var newsOfChats: String {
+        waits ? String(localized: ", an approval waits") : unread > 0 ? String(localized: ", \(unread) unread") : ""
     }
 
     @ViewBuilder private var badge: some View {
+        if let recordingId { RecordingMark(chatId: recordingId) }
         if waits {
             Image(systemName: "hand.raised.fill").font(.system(size: 8)).foregroundStyle(AcornColor.onTint)
                 .frame(width: 15, height: 15).background(AcornColor.amber, in: Circle())

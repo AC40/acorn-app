@@ -195,7 +195,7 @@ public struct MeetingView: View {
                         if meeting.audio != nil { Button("Sound") { exportSound(meeting) } }
                     }
                     Divider()
-                    Button("Write the Notes Again…", systemImage: "arrow.triangle.2.circlepath") { rewrites = true }.disabled(meeting.transcript.segments == 0)
+                    Button("Regenerate Notes…", systemImage: "arrow.triangle.2.circlepath") { rewrites = true }.disabled(meeting.transcript.segments == 0)
                     if meeting.audio != nil {
                         Button("Transcribe Again", systemImage: "waveform.badge.magnifyingglass") { store.attempt { try await $0.meetings.transcribe(meetingId) } }
                             .disabled(meeting.transcript.state == .working)
@@ -204,7 +204,7 @@ public struct MeetingView: View {
                 if store.bots.count > 1 {
                     Menu("Belongs to", systemImage: "person.crop.circle") {
                         Picker("Bot", selection: Binding(get: { meeting.botId }, set: { id in store.attempt { try await $0.meetings.setBot(meetingId, botId: id) } })) {
-                            ForEach(store.bots) { Text($0.name).tag($0.id) }
+                            ForEach(store.bots) { BotMenuLabel(bot: $0).tag($0.id) }
                         }
                         .pickerStyle(.inline).labelsHidden()
                     }

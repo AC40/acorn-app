@@ -113,12 +113,24 @@ struct MeetingSnapshots {
         app.recordings.discard(app.recordings.jobs[0])
         _ = await app.recordings.start(p == "macos" ? .mac : .room, title: "Huddle")
         r.elapsed = 754
-        await shot("recording")
+        await shot("recording-elsewhere")
+        #if os(macOS)
+        await looks("sidebar-recording", sizes[0].1) { screen(app, .inbox) }
+        r.pause()
+        await looks("sidebar-paused", sizes[0].1) { screen(app, .inbox) }
+        r.resume()
+        #endif
+        let writer = app.recordingBotId
+        if let writer { app.open(chat: writer) }
+        func shotAtTheBot(_ name: String) async {
+            await looks("strip-\(name)", size) { screen(app, p == "macos" ? writer.map(SidebarItem.bot) ?? .inbox : .library(.meetings)) }
+        }
+        await shotAtTheBot("recording")
         r.warning = "The microphone is silent"
-        await shot("warning")
+        await shotAtTheBot("warning")
         r.warning = nil
         r.pause()
-        await shot("paused")
+        await shotAtTheBot("paused")
     }
 
     @Test func sheets() async {

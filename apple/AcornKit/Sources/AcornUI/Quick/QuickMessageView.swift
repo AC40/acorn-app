@@ -112,7 +112,7 @@ struct QuickMessageBody: View {
     private var botMenu: some View {
         Menu {
             ForEach(store.bots) { b in
-                Button { message.choose(b.id) } label: { Text(b.name) }
+                Button { message.choose(b.id) } label: { BotMenuLabel(bot: b) }
             }
         } label: {
             HStack(spacing: 6) {

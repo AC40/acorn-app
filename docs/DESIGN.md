@@ -54,6 +54,8 @@ source and fail with the name of the part to use. All paths are in
 | Chips and words that wrap | `FlowLayout`, from the left or from the right |
 | A titled part of the side panel | `InspectorSection` |
 | Reply, Copy, Read Aloud of a message on the Mac | `MessageActions` (`Thread/MessageChrome.swift`), in the line below the message, never over it |
+| The right-click menu of a tile, where several tiles share one row of a Mac list | `.tileMenu(radius:)` (`Design/TileMenu.swift`); with `.contextMenu` the list draws its ring around the whole row |
+| A bot in a menu | `BotMenuLabel`: its avatar and its name |
 | Emojis in a Mac menu | `ReactionPalette` (`Thread/Reactions.swift`): pictures in color, because a palette tints texts |
 | A box to write in | `.acornField(isFocused:)` |
 | The words under a small title | `.acornPageNote()` |
@@ -163,9 +165,9 @@ How a page of Settings looks:
 
 `UpdateNotice` is the only place that says a new version is there: the footer of
 the Mac sidebar, a row above the bots on the iPhone. It opens a list of what is old:
-the server, this Mac, and the iPhone that this Mac set up, each with its old and new
-version and its own button, and **Update All** for everything, server first. The
-button of the Mac is not there while the server has to go first. It is hidden per
+the server, this Mac, and the iPhone that this Mac set up, each with its new
+version and its own button, and **Update All** for everything, server first. A button
+of one row updates only that one, in any order. The notice is hidden per
 version, and an iPhone itself speaks only when its Mac did not update it within a day.
 Settings › Server has the switch for updates at night; it is asked once in the setup
 and never turns itself on.

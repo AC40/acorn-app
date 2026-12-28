@@ -38,7 +38,6 @@ struct UpdateOffer: Equatable {
     var version: String { versions.max { AcornRelease.isNewer($1, than: $0) } ?? "" }
 
     var canStart: Bool { server?.can == true || mac != nil || linked != nil }
-    var macWaits: Bool { server?.can == true }
 }
 
 @MainActor @Observable
@@ -178,10 +177,14 @@ final class UpdateNotice {
     }
 
     enum Part { case all, server, mac, phone }
+    @ObservationIgnored private var lastAsked = Part.all
+
+    func tryAgain() async { await update(lastAsked) }
 
     func update(_ part: Part = .all, whenIdle: Bool = false) async {
         guard !isAsking, countdown == nil, !found.isInstalling, !isUpdatingPhone else { return }
         isAsking = true
+        lastAsked = part
         problem = nil
         defer { isAsking = false }
         if status == nil { await read() }
@@ -190,7 +193,7 @@ final class UpdateNotice {
             switch part {
             case .server: break
             case .phone: await startPhone()
-            case .mac: if offer.mac != nil, !offer.macWaits { await startMac() }
+            case .mac: if offer.mac != nil { await startMac() }
             case .all: if offer.mac != nil { await startMac() } else if offer.linked != nil { await startPhone() }
             }
             return

@@ -164,7 +164,7 @@ private struct NotesPart<Content: View>: View {
                 Text(title).acornSectionLabel().accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let again {
-                    Button(action: again) { Image(systemName: "arrow.triangle.2.circlepath") }.buttonStyle(.acornIcon()).help("Write again…").accessibilityLabel("Write the notes again")
+                    Button(action: again) { Image(systemName: "arrow.triangle.2.circlepath") }.buttonStyle(.acornIcon()).help("Regenerate Notes…").accessibilityLabel("Regenerate Notes")
                         .accessibilityIdentifier("meeting.rewrite")
                 }
                 if let edit {
@@ -317,8 +317,8 @@ private struct ActionsPart: View {
         if let bot = store.bot(meeting.botId) ?? store.bots.first {
             Button(a.given ? "Give to \(bot.name) Again" : "Give to \(bot.name)", systemImage: "paperplane") { give(a, bot) }
             if store.bots.count > 1 {
-                Menu("Give to Another Bot") {
-                    ForEach(store.bots.filter { $0.id != bot.id }) { b in Button(b.name) { give(a, b) } }
+                Menu("Give to Another Bot", systemImage: "person.2") {
+                    ForEach(store.bots.filter { $0.id != bot.id }) { b in Button { give(a, b) } label: { BotMenuLabel(bot: b) } }
                 }
             }
             Divider()
@@ -457,7 +457,7 @@ struct RewriteSheet: View {
     private static let ideas = [String(localized: "Shorter, only the decisions"), String(localized: "In German"), String(localized: "More detail on prices and dates"), String(localized: "As minutes for people who were not there")]
 
     var body: some View {
-        SheetScaffold(String(localized: "Write the Notes Again"), size: CGSize(width: 480, height: 400), confirm: SheetConfirm(String(localized: "Write"), disabled: saver.isSaving) {
+        SheetScaffold(String(localized: "Regenerate Notes"), size: CGSize(width: 480, height: 400), confirm: SheetConfirm(String(localized: "Regenerate"), disabled: saver.isSaving) {
             let w = wish.trimmingCharacters(in: .whitespacesAndNewlines)
             saver.save(then: { dismiss() }) { try await store.meetings.writeNotes(meeting.id, instructions: w.isEmpty ? nil : w, botId: botId) }
         }) {

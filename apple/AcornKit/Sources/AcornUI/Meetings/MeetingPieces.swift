@@ -226,7 +226,7 @@ struct MeetingBotMenu: View {
         let bot = store.bot(botId) ?? store.bot(fallback) ?? store.bot(store.notesBotId)
         Menu {
             Picker(title, selection: Binding(get: { bot?.id ?? "" }, set: { botId = $0 })) {
-                ForEach(store.bots) { b in Text(b.name).tag(b.id) }
+                ForEach(store.bots) { BotMenuLabel(bot: $0).tag($0.id) }
             }
             .pickerStyle(.inline).labelsHidden()
         } label: {

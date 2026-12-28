@@ -101,6 +101,46 @@ struct TrackTests {
         #expect(PCM.mono(both, frames: 480, channels: 2, used: &used) == [Float](repeating: 0.5, count: 480))
     }
 
+    @Test func aQuietMicrophoneMovesTheMeterAndOpensTheTranscript() {
+        var voice = QuietVoice(), gate = VoiceGate(), level = 0.0, opened = false
+        let room = sine(200, seconds: 0.1, loud: 0.00007), speech = sine(200, seconds: 0.1, loud: 0.0012)
+        for _ in 0..<30 {
+            let heard = voice.raise(room, others: nil)
+            opened = gate.hear(rms(heard)) || opened
+        }
+        #expect(!opened)
+        for _ in 0..<10 {
+            let heard = voice.raise(speech, others: nil)
+            opened = gate.hear(rms(heard)) || opened
+            level = Mixer.level(heard, last: 0)
+        }
+        #expect(opened && level > 0.4)
+        #expect(Mixer.level(speech, last: 0) == 0)
+    }
+
+    @Test func aGoodMicrophoneIsLeftAsItIs() {
+        var voice = QuietVoice()
+        let speech = sine(200, seconds: 0.1, loud: 0.1)
+        for _ in 0..<20 {
+            let heard = voice.raise(speech, others: nil)
+            #expect(heard == speech)
+        }
+    }
+
+    @Test func aLoudWordAfterQuietOnesDoesNotDistort() {
+        var voice = QuietVoice()
+        for _ in 0..<20 { _ = voice.raise(sine(200, seconds: 0.1, loud: 0.001), others: nil) }
+        #expect(voice.gain > 20)
+        let shout = voice.raise(sine(200, seconds: 0.1, loud: 0.8), others: nil)
+        #expect(shout.allSatisfy { abs($0) <= 0.95 })
+    }
+
+    @Test func theEchoOfTheOthersIsNotTakenForTheVoice() {
+        var voice = QuietVoice()
+        for _ in 0..<20 { _ = voice.raise(sine(200, seconds: 0.1, loud: 0.001), others: sine(300, seconds: 0.1)) }
+        #expect(voice.gain == 1)
+    }
+
     @Test func levelsAndTheMix() {
         #expect(Mixer.level([Float](repeating: 0, count: 100), last: 0) == 0)
         #expect(Mixer.level(sine(440, seconds: 0.1, loud: 0.9), last: 0) == 1)

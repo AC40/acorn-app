@@ -23,6 +23,7 @@ package final class RecordingSession: @unchecked Sendable {
     private var since: Double?
     private var done = 0
     private var levels = RecorderLevels()
+    private var quietVoice = QuietVoice()
     private var lastSync = 0
     private var failed = false
     private var lastHeard: [SoundOrigin: Double] = [:]
@@ -143,8 +144,8 @@ package final class RecordingSession: @unchecked Sendable {
     }
 
     private func writePiece(_ to: Int) {
-        let me = tracks[.me]!.take(to: to)
         let others = tracks[.others]?.take(to: to)
+        let me = quietVoice.raise(tracks[.me]!.take(to: to), others: others)
         do {
             if failed {
             } else if let others {

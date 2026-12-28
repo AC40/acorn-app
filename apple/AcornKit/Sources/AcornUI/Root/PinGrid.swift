@@ -47,7 +47,7 @@ struct PinGrid: View {
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { app.selection = entry.sidebarItem }
                 .help(store.preview(of: entry))
-                .contextMenu { ChatMenuItems(chat: entry) }
+                .tileMenu(radius: Radius.m) { ChatMenuItems(chat: entry) }
                 .modifier(PinDrag(entry: entry, shown: entries.map(\.id)))
         }
     }

@@ -7075,28 +7075,6 @@
         }
       }
     },
-    "After the server. Acorn starts again by itself." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nach dem Server. Acorn startet von selbst neu."
-          }
-        }
-      }
-    },
-    "After this Mac, when it is nearby." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nach diesem Mac, sobald es in der Nähe ist."
-          }
-        }
-      }
-    },
     "After timeout, the bot continues without the action. Open requests keep their original timeout." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23846,17 +23824,6 @@
         }
       }
     },
-    "It is away for a minute or two and makes a backup first." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Er ist ein bis zwei Minuten weg und macht vorher ein Backup."
-          }
-        }
-      }
-    },
     "It is not in Deleted any more, so it cannot come back." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37378,6 +37345,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "aktualisieren neu laden"
+          }
+        }
+      }
+    },
+    "Regenerate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neu erstellen"
+          }
+        }
+      }
+    },
+    "Regenerate Notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen neu erstellen"
+          }
+        }
+      }
+    },
+    "Regenerate Notes…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen neu erstellen …"
           }
         }
       }
@@ -54908,6 +54908,17 @@
         }
       }
     },
+    "Will be offline for approx. 2 minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist etwa 2 Minuten offline."
+          }
+        }
+      }
+    },
     "With %lld more around this time" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55260,17 +55271,6 @@
         }
       }
     },
-    "Write" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schreiben"
-          }
-        }
-      }
-    },
     "write" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55311,17 +55311,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schreibe eine kurze Nachfassmail für:"
-          }
-        }
-      }
-    },
-    "Write again…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neu schreiben …"
           }
         }
       }
@@ -55399,39 +55388,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schreibe Tests für den Teil, der keine hat"
-          }
-        }
-      }
-    },
-    "Write the Notes Again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notizen neu schreiben"
-          }
-        }
-      }
-    },
-    "Write the notes again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Notizen neu schreiben"
-          }
-        }
-      }
-    },
-    "Write the Notes Again…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notizen neu schreiben …"
           }
         }
       }

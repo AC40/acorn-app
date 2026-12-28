@@ -86,8 +86,25 @@ extension AppModel {
     func startRecording(_ source: RecordingSource, title: String = "", botId: String? = nil, app call: DetectedCall? = nil) async -> Bool {
         let language = store?.meetings.setup?.settings.language ?? ""
         let job = await recordings.start(source, title: title, botId: botId, language: language.isEmpty ? nil : language, app: call)
-        if job != nil { Haptics.success() }
-        return job != nil
+        guard job != nil else { return false }
+        Haptics.success()
+        if let botId { rememberRecordingBot(botId) }
+        return true
+    }
+
+    private func rememberRecordingBot(_ id: String) {
+        guard let meetings = store?.meetings, let setup = meetings.setup, setup.settings.botId != id else { return }
+        Task { try? await meetings.update(MeetingSettingsPatch(botId: id)) }
+    }
+
+    var recordingBotId: String? {
+        guard let store, let job = recordings.current, job.accountId == store.account.id else { return nil }
+        return (store.bot(store.meetings.meeting(job.meetingId)?.botId) ?? store.bot(job.botId) ?? store.bot(store.notesBotId))?.id
+    }
+
+    var showsRecordingBanner: Bool {
+        guard let recordingBotId else { return true }
+        return recordingBotId == (isWide ? currentChat?.id : phoneTab == .bots ? phonePath.first?.id : nil)
     }
 
     func takeNotes(of call: DetectedCall) async { _ = await startRecording(.mac, app: call) }
