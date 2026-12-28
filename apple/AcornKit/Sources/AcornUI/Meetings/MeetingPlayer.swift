@@ -328,7 +328,7 @@ struct PlayerBar: View {
                     } else {
                         Image(systemName: player.isOpen(meeting.id) && player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 15, weight: .semibold)).foregroundStyle(AcornColor.onAccent)
-                            .contentTransition(.symbolEffect(.replace))
+                            .contentTransition(.symbolSwap)
                     }
                 }
                 .frame(width: 36, height: 36)

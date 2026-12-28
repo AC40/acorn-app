@@ -117,7 +117,7 @@ private struct MeetingStrip: View {
 
     @ViewBuilder private var playing: some View {
         let p = app.meetingPlayer
-        Button { if p.isPlaying { p.pause() } else { p.resume() } } label: { Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").contentTransition(.symbolEffect(.replace)) }
+        Button { if p.isPlaying { p.pause() } else { p.resume() } } label: { Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").contentTransition(.symbolSwap) }
             .buttonStyle(.acornIcon()).accessibilityLabel(p.isPlaying ? "Pause" : "Play")
         Button { if let id = p.meetingId { app.open(meeting: id) } } label: {
             HStack(spacing: 6) {
@@ -236,7 +236,7 @@ struct RecordingControls: View {
         let state = desk.recorder?.state ?? .idle
         HStack(spacing: 8) {
             Button { if state == .paused { desk.resume() } else { desk.pause() } } label: {
-                Image(systemName: state == .paused ? "record.circle" : "pause.fill").contentTransition(.symbolEffect(.replace))
+                Image(systemName: state == .paused ? "record.circle" : "pause.fill").contentTransition(.symbolSwap)
             }
             .buttonStyle(.acornIcon(size: 30))
             .help(state == .paused ? "Go on recording" : "Pause").accessibilityLabel(state == .paused ? "Go on recording" : "Pause the recording")

@@ -82,7 +82,7 @@ final class ThreadScroller {
 
     func rows(of thread: ThreadStore, display: ThreadDisplay) -> [ThreadRow] {
         self.display = display
-        let rows = ThreadLayout.rows(for: thread.items, display: display, newAfter: thread.newAfter)
+        let rows = ThreadLayout.rows(for: thread.items, display: display, newAfter: thread.newAfter, isWhole: thread.loaded && !thread.hasMoreBefore)
         room.use(rows, thread: thread.threadId)
         return rows
     }

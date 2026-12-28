@@ -284,7 +284,7 @@ private struct ActionsPart: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button { tick(a) } label: {
                 Image(systemName: a.done ? "checkmark.circle.fill" : "circle").font(.system(size: circle)).foregroundStyle(a.done ? AcornColor.moss : AcornColor.inkTertiary)
-                    .contentTransition(.symbolEffect(.replace)).frame(minWidth: 20).contentShape(Rectangle())
+                    .contentTransition(.symbolSwap).frame(minWidth: 20).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(a.done ? "Done" : "Not done").accessibilityHint(a.text)

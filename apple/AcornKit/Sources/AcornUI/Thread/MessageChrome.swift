@@ -5,16 +5,45 @@ struct MessageChrome: ViewModifier {
     var bot: Bot
     var trailing: Bool
     var inset: CGFloat = 0
+    var continues = false
+    var gapBelow: CGFloat = 0
 
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @Environment(AcornStore.self) private var store
     @State private var hovering = false
-    @State private var wantsPicker = false
     @State private var showsPicker = false
+    #if os(macOS)
+    @State private var pointer = Pointer()
+    @State private var pickerPlace = CGRect.zero
+    #endif
     @State private var swipe: CGFloat = 0
     @State private var selectsText = false
 
     func body(content: Content) -> some View {
+        message(content)
+        #if os(macOS)
+        .modifier(ActionsBelow(item: item, bot: bot, inset: inset, trailing: trailing, isOn: hasLineBelow, shows: showsActions, gapBelow: gapBelow))
+        .background { Color.clear.contentShape(Rectangle()) }
+        .environment(\.showsMessageActions, showsActions)
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            switch phase {
+            case .active(let place):
+                pointer.place = place
+                if !hovering { hovering = true }
+            case .ended: hovering = false
+            }
+        }
+        .popover(isPresented: $showsPicker, attachmentAnchor: .rect(.rect(pickerPlace)), arrowEdge: .bottom) { picker }
+        .contextMenu { fittingMenu }
+        .padding(.bottom, hasLineBelow ? -min(gapBelow, MessageActions.height) : 0)
+        #endif
+    }
+
+    @ViewBuilder private var fittingMenu: some View {
+        if item.unsentId != nil { unsentMenu } else if item.isMessage { menu } else { copyOnly }
+    }
+
+    private func message(_ content: Content) -> some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 5) {
             content
                 .environment(\.searchMarks, focus?.find.marks)
@@ -28,22 +57,6 @@ struct MessageChrome: ViewModifier {
         #if os(macOS)
         .environment(\.isMessageText, item.isMessage)
         .environment(\.quoteSource, item.isMessage && item.unsentId == nil ? QuoteSource(item) : nil)
-        // The whole row counts, also the empty space beside short lines:
-        // without this the pointer had to be on a letter.
-        .background { Color.clear.contentShape(Rectangle()) }
-        .overlay(alignment: .topTrailing) {
-            if showsBar {
-                hoverBar
-                    .offset(y: Self.barOffset)
-                    .visualEffect { bar, g in
-                        let hidden = 26 - (g.frame(in: .scrollView(axis: .vertical)).minY + Self.barOffset)
-                        let room = (g.bounds(of: .named(TextPick.space))?.maxY ?? 0) - g.size.height - Self.barOffset
-                        return bar.offset(y: max(0, min(hidden, room)))
-                    }
-                    .transition(.opacity.animation(Motion.fade))
-            }
-        }
-        .onHover { hovering = $0 }
         .overlay(alignment: .topLeading) { pickBar }
         .coordinateSpace(.named(TextPick.space))
         #endif
@@ -72,8 +85,8 @@ struct MessageChrome: ViewModifier {
         .gesture(swipeGesture)
         .acornLiftGround(!trailing)
         #endif
-        .contextMenu { if item.unsentId != nil { unsentMenu } else if item.isMessage { menu } else { copyOnly } }
         #if os(iOS)
+        .contextMenu { fittingMenu }
         .popover(isPresented: $showsPicker) { picker }
         .sheet(isPresented: $selectsText) {
             SelectTextSheet(text: item.text ?? "") { focus?.draft.quote(MessageQuote(ReplyRef(item: item, quote: $0))) }
@@ -87,21 +100,14 @@ struct MessageChrome: ViewModifier {
 
     @ViewBuilder private var menu: some View {
         #if os(macOS)
-        // A palette in a Mac context menu draws its emoji as tinted template
-        // images (a lone blue square, or nothing): a submenu of plain rows.
-        Menu {
-            ForEach(QuickReactions.emoji, id: \.self) { e in
-                Toggle(e, isOn: Binding(get: { item.hasUserReaction(e) }, set: { _ in toggle(e) }))
-            }
-            Divider()
-            Button("More Reactions…") {
-                wantsPicker = true
-                Task { showsPicker = true }
-            }
-        } label: {
-            Label("React", systemImage: "face.smiling")
+        ReactionPalette(isMine: item.hasUserReaction, toggle: toggle) {
+            pickerPlace = CGRect(origin: pointer.place, size: CGSize(width: 1, height: 1))
+            showsPicker = true
         }
         #else
+        Section {
+            Text(item.createdAt, format: .dateTime.weekday().hour().minute())
+        }
         ControlGroup {
             ForEach(QuickReactions.emoji, id: \.self) { e in
                 Button(e) { toggle(e) }
@@ -134,38 +140,16 @@ struct MessageChrome: ViewModifier {
     }
 
     #if os(macOS)
-    nonisolated static let barOffset: CGFloat = -20
-
-    private var showsBar: Bool {
-        guard item.isMessage, item.unsentId == nil, focus?.picked?.source.itemId != item.id else { return false }
-        return (hovering && item.kind != .routineRun) || wantsPicker || showsPicker
+    private final class Pointer {
+        var place = CGPoint.zero
     }
 
-    private var hoverBar: some View {
-        ActionBar {
-            ForEach(QuickReactions.emoji.prefix(3), id: \.self) { e in
-                Button { toggle(e) } label: { Text(e).font(.system(size: 14)) }
-                    .help(item.hasUserReaction(e) ? "Remove \(e)" : "React \(e)")
-            }
-            Button { showsPicker = true } label: { Image(systemName: "face.smiling") }
-                .help("More reactions")
-                .accessibilityLabel("More reactions")
-                .popover(isPresented: $showsPicker, arrowEdge: .bottom) { picker }
-                .onChange(of: showsPicker) { _, shows in if !shows { wantsPicker = false } }
-            ActionBarDivider()
-            Button { focus?.draft.reply(to: item) } label: { Image(systemName: "arrowshape.turn.up.left") }
-                .help("Reply")
-                .accessibilityLabel("Reply")
-            if let text = item.text, !text.isEmpty {
-                Button { Clipboard.copy(text) } label: { Image(systemName: "doc.on.doc") }
-                    .help("Copy")
-                    .accessibilityLabel("Copy")
-            }
-            ReadAloudButton(item: item, bot: bot).labelStyle(.iconOnly)
-        }
-        .buttonStyle(.acornIcon(size: 24))
-        .accessibilityIdentifier("message-actions")
+    private var takesActions: Bool {
+        item.isMessage && item.unsentId == nil && item.kind != .routineRun
     }
+
+    private var hasLineBelow: Bool { takesActions && !continues && gapBelow > 0 }
+    private var showsActions: Bool { takesActions && hovering }
 
     @State private var pickBarWidth: CGFloat = 140
 
@@ -211,6 +195,68 @@ struct MessageChrome: ViewModifier {
         }
     }
 }
+
+#if os(macOS)
+struct MessageActions: View {
+    static var height: CGFloat { textScaled(20) }
+
+    var item: Item
+    var bot: Bot
+    @Environment(ThreadFocus.self) private var focus: ThreadFocus?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button { focus?.draft.reply(to: item) } label: { Image(systemName: "arrowshape.turn.up.left") }
+                .help("Reply")
+                .accessibilityLabel("Reply")
+            if let text = item.text, !text.isEmpty {
+                CopyButton(text: text, keepsStyle: true)
+            }
+            ReadAloudButton(item: item, bot: bot).labelStyle(.iconOnly)
+            Text(item.createdAt, format: .dateTime.hour().minute())
+                .font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                .padding(.leading, 4)
+        }
+        .buttonStyle(.acornIcon(size: 20, isQuiet: true))
+        .fixedSize()
+        .accessibilityIdentifier("message-actions")
+    }
+}
+
+private struct ActionsBelow: ViewModifier {
+    var item: Item
+    var bot: Bot
+    var inset: CGFloat
+    var trailing: Bool
+    var isOn: Bool
+    var shows: Bool
+    var gapBelow: CGFloat
+    private static let iconMargin: CGFloat = 5
+
+    func body(content: Content) -> some View {
+        VStack(alignment: trailing ? .trailing : .leading, spacing: 0) {
+            content
+            if isOn {
+                ZStack {
+                    if shows {
+                        MessageActions(item: item, bot: bot)
+                    }
+                }
+                .frame(height: MessageActions.height)
+                .padding(.leading, trailing ? 0 : inset - Self.iconMargin)
+                .padding(.trailing, trailing ? Self.iconMargin : 0)
+                .padding(.top, 4)
+                .transition(.opacity)
+                .animation(Motion.fade, value: shows)
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var showsMessageActions = false
+}
+#endif
 
 #if os(iOS)
 /// A pull to the right on a message. It begins only for a clear move to the
@@ -258,13 +304,15 @@ private struct ThreadChrome: ViewModifier {
     var bot: Bot
     var trailing: Bool
     var inset: CGFloat
+    var continues: Bool
+    var gapBelow: CGFloat
     @Environment(\.threadKind) private var kind
     @State private var selectsText = false
 
     func body(content: Content) -> some View {
         Group {
             if kind.takesReplies {
-                content.modifier(MessageChrome(item: item, bot: bot, trailing: trailing, inset: inset))
+                content.modifier(MessageChrome(item: item, bot: bot, trailing: trailing, inset: inset, continues: continues, gapBelow: gapBelow))
             } else {
                 content
                 #if os(iOS)
@@ -291,7 +339,7 @@ private struct ThreadChrome: ViewModifier {
 }
 
 extension View {
-    func messageChrome(_ item: Item, bot: Bot, trailing: Bool = false, inset: CGFloat = 0) -> some View {
-        modifier(ThreadChrome(item: item, bot: bot, trailing: trailing, inset: inset))
+    func messageChrome(_ item: Item, bot: Bot, trailing: Bool = false, inset: CGFloat = 0, continues: Bool = false, gapBelow: CGFloat = 0) -> some View {
+        modifier(ThreadChrome(item: item, bot: bot, trailing: trailing, inset: inset, continues: continues, gapBelow: gapBelow))
     }
 }

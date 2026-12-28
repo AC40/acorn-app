@@ -1,49 +1,49 @@
 import Foundation
 
 nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
-    case item(Item, showsAvatar: Bool)
+    case item(Item, showsAvatar: Bool, continues: Bool = false)
     case work([Item], showsAvatar: Bool)
     case thoughts([Item], showsAvatar: Bool)
     case approvals([Item])
     case events([ThreadEvent])
-    case day(Date)
+    case time(Date)
     case newMessages
 
     public var id: String {
         switch self {
-        case .item(let item, _): return item.clientId.map { "msg-" + $0 } ?? item.id
+        case .item(let item, _, _): return item.clientId.map { "msg-" + $0 } ?? item.id
         case .work(let items, _): return "work-" + (items.first?.id ?? "")
         case .thoughts(let items, _): return items.first?.id ?? ""
         case .approvals(let items): return "approvals-" + (items.first?.pendingPermission?.botId ?? "")
         case .events(let events): return events.first?.id ?? ""
-        case .day(let d): return "day-\(Int(d.timeIntervalSince1970))"
+        case .time(let d): return "time-\(Int(d.timeIntervalSince1970 / 60))"
         case .newMessages: return Self.newMessagesId
         }
     }
 
     public func contains(itemId: String) -> Bool {
         switch self {
-        case .item(let item, _): return item.id == itemId
+        case .item(let item, _, _): return item.id == itemId
         case .work(let items, _), .thoughts(let items, _), .approvals(let items): return items.contains { $0.id == itemId }
         case .events(let events): return events.contains { $0.id == itemId }
-        case .day, .newMessages: return false
+        case .time, .newMessages: return false
         }
     }
 
     public static let newMessagesId = "new-messages"
 
     var leastHeight: CGFloat {
-        guard case .item(let item, _) = self, let text = item.text else { return 20 }
+        guard case .item(let item, _, _) = self, let text = item.text else { return 20 }
         return min(CGFloat(text.utf8.count / 110 + 1) * 18 + 16, 300)
     }
 
     public var lastSeq: Int {
         switch self {
-        case .item(let item, _): return item.seq
+        case .item(let item, _, _): return item.seq
         case .work(let items, _), .thoughts(let items, _): return items.last?.seq ?? 0
         case .approvals(let items): return items.map(\.seq).min() ?? 0
         case .events(let events): return events.last?.item.seq ?? 0
-        case .day, .newMessages: return 0
+        case .time, .newMessages: return 0
         }
     }
 }
@@ -96,7 +96,10 @@ public enum ThreadLayout {
         return out
     }
 
-    public static func rows(for items: [Item], display: ThreadDisplay = ThreadDisplay(), newAfter: Int? = nil, calendar: Calendar = .current) -> [ThreadRow] {
+    static let pause: TimeInterval = 3600
+    static let runGap: TimeInterval = 300
+
+    public static func rows(for items: [Item], display: ThreadDisplay = ThreadDisplay(), newAfter: Int? = nil, isWhole: Bool = false, calendar: Calendar = .current) -> [ThreadRow] {
         let beside = besideTurns(in: items)
         let empty = emptyRuns(in: items)
         let hidden = beside.union(empty)
@@ -110,6 +113,7 @@ public enum ThreadLayout {
         var lastDay: Date?
         var dayEnd: Date?
         var lastBot: String?
+        var lastAt: Date?
         var newAfter = newAfter
 
         func authorKey(_ item: Item) -> String { item.author.id ?? item.author.name ?? "" }
@@ -136,12 +140,15 @@ public enum ThreadLayout {
                 day = calendar.startOfDay(for: item.createdAt)
                 dayEnd = calendar.date(byAdding: .day, value: 1, to: day)
             }
-            if lastDay != day {
+            let isNewDay = lastDay != day
+            let isAfterPause = item.isMessage && lastAt.map { item.createdAt.timeIntervalSince($0) >= pause } == true
+            if isNewDay || isAfterPause {
                 flushWork()
-                if lastDay != nil { rows.append(.day(day)) }
+                if lastDay != nil || isWhole { rows.append(.time(item.createdAt)) }
                 lastDay = day
                 lastBot = nil
             }
+            lastAt = item.createdAt
 
             if let seen = newAfter, item.seq > seen, item.countsAsUnread {
                 newAfter = nil
@@ -185,6 +192,10 @@ public enum ThreadLayout {
                 if let stack = stacks.stack(at: item) {
                     rows.append(.approvals(stack))
                 } else {
+                    if item.kind == .userMessage, case .item(let before, let avatar, _) = rows.last, before.kind == .userMessage,
+                       item.createdAt.timeIntervalSince(before.createdAt) < runGap {
+                        rows[rows.count - 1] = .item(before, showsAvatar: avatar, continues: true)
+                    }
                     rows.append(.item(item,
                                       showsAvatar: isAssistant && (lastBot != key || item.besideRoutineName != nil)))
                 }

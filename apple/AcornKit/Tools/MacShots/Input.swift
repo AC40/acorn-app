@@ -65,6 +65,10 @@ import SwiftUI
                     }
                 }
             },
+            Command("rightClick", options: ["choose"], "print the menu of a right-click on these words of a message, without opening it;\n\"choose\": the item to use") { f in
+                let words = try f.text(), title = try f.text("choose")
+                return { try Pointer.menu(at: words, choose: title) }
+            },
             Command("scroll", options: ["window", "every"], "scroll the longest page of the window (\"every\":true: all columns) to that point") { f in
                 let y = try f.number(), which = try f.window(), every = try f.flag("every") ?? false
                 return { try scroll(to: y, in: Shots.window(which), every: every) }
@@ -241,6 +245,31 @@ struct Key {
     private static func mouse(_ type: NSEvent.EventType, _ p: CGPoint, in w: NSWindow, count: Int = 1) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: w.frame.height - p.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1)!
+    }
+
+    static func menu(at words: String, choose title: String?) throws {
+        let w = Shots.main!
+        guard let p = spot(of: words) else { throw Problem("not on screen: \(words)") }
+        hover(p, in: w)
+        let press = mouse(.rightMouseDown, p, in: w)
+        var view = w.contentView.flatMap { $0.hitTest($0.superview?.convert(press.locationInWindow, from: nil) ?? press.locationInWindow) }
+        var menu: NSMenu?
+        while let v = view, menu == nil {
+            if !(v is NSTextView) { menu = v.menu(for: press) }
+            view = v.superview
+        }
+        guard let menu else { throw Problem("no menu there") }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        for i in menu.items {
+            print("menu", i.isSeparatorItem ? "—" : i.title, i.submenu.map { sub in
+                "palette: \(sub.presentationStyle == .palette) " + sub.items.map { "\($0.title)\($0.state == .on ? "✓" : "") \($0.image.map { $0.isTemplate ? "template" : "color" } ?? "no picture")" }.joined(separator: ", ")
+            } ?? "")
+        }
+        guard let title else { return }
+        for m in [menu] + menu.items.compactMap(\.submenu) {
+            if let i = m.items.firstIndex(where: { $0.title == title }) { return m.performActionForItem(at: i) }
+        }
+        throw Problem("no item \(title)")
     }
 
     static func hover(_ p: CGPoint, in w: NSWindow) {

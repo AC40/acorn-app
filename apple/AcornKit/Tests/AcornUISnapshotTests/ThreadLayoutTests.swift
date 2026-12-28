@@ -29,7 +29,7 @@ struct ThreadLayoutTests {
         #expect(thoughts.map(\.id) == ["t1", "t2", "t3"])
         #expect(avatar)
         #expect(rows[1].id == "t1")
-        guard case .item(let answer, let answerAvatar) = rows[2] else { Issue.record("no answer row"); return }
+        guard case .item(let answer, let answerAvatar, _) = rows[2] else { Issue.record("no answer row"); return }
         #expect(answer.id == "a")
         #expect(!answerAvatar)
     }
@@ -142,7 +142,7 @@ struct ThreadLayoutTests {
         var beside = item("a", 1, .assistantMessage)
         beside.data = .object(["routine": .object(["id": .string("r"), "name": .string("N")])])
         let rows = ThreadLayout.rows(for: [beside, item("b", 2, .assistantMessage), item("c", 3, .assistantMessage)])
-        let avatars = rows.map { if case .item(_, let shows) = $0 { shows } else { false } }
+        let avatars = rows.map { if case .item(_, let shows, _) = $0 { shows } else { false } }
         #expect(avatars == [true, true, false])
     }
 
@@ -163,9 +163,24 @@ struct ThreadLayoutTests {
             }
         }
         let rows = ThreadLayout.rows(for: items, calendar: calendar)
-        let days = rows.compactMap { if case .day(let d) = $0 { return d } else { return nil } }
-        #expect(days == [calendar.startOfDay(for: items[4].createdAt), calendar.startOfDay(for: items[8].createdAt)])
+        let days = rows.compactMap { if case .time(let d) = $0 { return d } else { return nil } }
+        #expect(days == [items[4].createdAt, items[8].createdAt])
         #expect(rows.count == 12 + 2)
+    }
+
+    @Test func theTimeStandsAfterAPauseAndAtTheStart() {
+        let start = Date(timeIntervalSince1970: 1_796_122_800)
+        func said(_ seq: Int, _ minutes: Double) -> Item {
+            Item(id: "m\(seq)", threadId: "t", seq: seq, kind: .userMessage, author: Author(type: .user), createdAt: start.addingTimeInterval(minutes * 60), status: .done, text: "x")
+        }
+        let items = [said(1, 0), said(2, 1), said(3, 20), said(4, 90)]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        #expect(ThreadLayout.rows(for: items, isWhole: true, calendar: calendar) == [
+            .time(items[0].createdAt), .item(items[0], showsAvatar: false, continues: true), .item(items[1], showsAvatar: false),
+            .item(items[2], showsAvatar: false), .time(items[3].createdAt), .item(items[3], showsAvatar: false),
+        ])
+        #expect(ThreadLayout.rows(for: items, calendar: calendar).first == .item(items[0], showsAvatar: false, continues: true))
     }
 
     @Test func aLongThreadCostsNoMoreForEachItem() {
@@ -189,7 +204,7 @@ struct ThreadLayoutTests {
         let rows = ThreadLayout.rows(for: items)
         let named: [(String, Bool)] = rows.compactMap { row in
             switch row {
-            case .item(let i, let a): return (i.id, a)
+            case .item(let i, let a, _): return (i.id, a)
             case .thoughts(let list, let a), .work(let list, let a): return (list[0].id, a)
             default: return nil
             }
@@ -200,14 +215,14 @@ struct ThreadLayoutTests {
 
     @Test func aFormerMemberKeepsTheirName() {
         let standIn = Fixtures.bots[0]
-        let row = ThreadRowView(row: .day(Date()), bot: standIn, authors: ["here": Fixtures.bots[1]])
+        let row = ThreadRowView(row: .time(Date()), bot: standIn, authors: ["here": Fixtures.bots[1]])
         var gone = item("g", 1, .assistantMessage)
         gone.author = Author(type: .bot, id: "gone", name: "Studybro")
         let author = row.author(of: gone)
         #expect(author.name == "Studybro")
         #expect(author.id == "gone")
         #expect(author.avatar != standIn.avatar)
-        #expect(ThreadRowView(row: .day(Date()), bot: standIn).author(of: gone) == standIn)
+        #expect(ThreadRowView(row: .time(Date()), bot: standIn).author(of: gone) == standIn)
     }
 
     @Test func rowBotIgnoresStatus() throws {
@@ -220,7 +235,7 @@ struct ThreadLayoutTests {
         busy.unreadCount = 3
         busy.updatedAt = Date()
         #expect(bot.forRows == busy.forRows)
-        let row = ThreadRow.day(Date(timeIntervalSince1970: 0))
+        let row = ThreadRow.time(Date(timeIntervalSince1970: 0))
         #expect(ThreadRowView(row: row, bot: bot.forRows) == ThreadRowView(row: row, bot: busy.forRows))
         var renamed = busy
         renamed.name = "C"

@@ -7,7 +7,7 @@ struct SelectionMark: View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
             .font(.system(size: 18))
             .foregroundStyle(on ? AcornColor.accent : AcornColor.inkTertiary)
-            .contentTransition(.symbolEffect(.replace))
+            .contentTransition(.symbolSwap)
             .accessibilityHidden(true)
     }
 }

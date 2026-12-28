@@ -326,7 +326,7 @@ struct CodeBlockView: View {
                 .labelStyle(CopyLabelStyle(iconOnly: iconOnly))
                 .font(iconOnly ? .system(size: 11.5, weight: .medium) : .acornMicro)
                 .foregroundStyle(copied ? AcornColor.moss : AcornColor.inkSecondary)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(.symbolSwap)
                 .fingerSized()
         }
         .buttonStyle(.plain)

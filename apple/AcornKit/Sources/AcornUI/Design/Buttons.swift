@@ -71,14 +71,16 @@ public struct AcornSecondaryButtonStyle: ButtonStyle {
 struct AcornIconButtonStyle: ButtonStyle {
     var size: CGFloat
     var hugs = false
+    var isQuiet = false
     func makeBody(configuration: Configuration) -> some View {
-        IconButtonBody(configuration: configuration, size: size, hugs: hugs)
+        IconButtonBody(configuration: configuration, size: size, hugs: hugs, isQuiet: isQuiet)
     }
 
     private struct IconButtonBody: View {
         var configuration: Configuration
         var size: CGFloat
         var hugs: Bool
+        var isQuiet: Bool
         @State private var hovering = false
         #if os(iOS)
         private static let isTouch = true
@@ -90,7 +92,7 @@ struct AcornIconButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(hugs ? .acornCallout.weight(.medium) : .system(size: size * 0.48, weight: .medium))
-                .foregroundStyle(hovering ? AcornColor.ink : AcornColor.inkSecondary)
+                .foregroundStyle(hovering ? AcornColor.ink : isQuiet ? AcornColor.inkTertiary : AcornColor.inkSecondary)
                 .padding(.horizontal, hugs ? 8 : 0)
                 .frame(width: hugs ? nil : textScaled(size), height: textScaled(size))
                 .background(configuration.isPressed ? AcornColor.hairlineStrong : hovering ? AcornColor.hairline : .clear,
@@ -189,6 +191,6 @@ extension ButtonStyle where Self == AcornSecondaryButtonStyle {
 }
 
 extension ButtonStyle where Self == AcornIconButtonStyle {
-    static func acornIcon(size: CGFloat = 28) -> AcornIconButtonStyle { AcornIconButtonStyle(size: size) }
+    static func acornIcon(size: CGFloat = 28, isQuiet: Bool = false) -> AcornIconButtonStyle { AcornIconButtonStyle(size: size, isQuiet: isQuiet) }
     static var acornBar: AcornIconButtonStyle { AcornIconButtonStyle(size: 24, hugs: true) }
 }

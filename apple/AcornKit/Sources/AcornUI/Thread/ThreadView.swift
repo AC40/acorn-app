@@ -413,7 +413,7 @@ public struct ThreadView: View {
     private static func endsWithBot(_ rows: [ThreadRow], id: String, inGroup: Bool) -> Bool {
         switch rows.last {
         case .work(let items, _), .thoughts(let items, _): return !inGroup || items.first?.author.id == id
-        case .item(let item, _): return (item.kind == .assistantMessage || item.kind == .thinking) && item.besideRoutineName == nil && (!inGroup || item.author.id == id)
+        case .item(let item, _, _): return (item.kind == .assistantMessage || item.kind == .thinking) && item.besideRoutineName == nil && (!inGroup || item.author.id == id)
         default: return false
         }
     }

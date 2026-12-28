@@ -33,7 +33,7 @@ struct ShareMark: View {
         Image(systemName: share == .all ? "checkmark.circle.fill" : share == .some ? "minus.circle" : "circle")
             .font(.system(size: size, weight: share == .none ? .regular : .semibold))
             .foregroundStyle(share == .none ? AcornColor.inkTertiary.opacity(hovered ? 1 : 0.55) : tint)
-            .contentTransition(.symbolEffect(.replace))
+            .contentTransition(.symbolSwap)
     }
 }
 

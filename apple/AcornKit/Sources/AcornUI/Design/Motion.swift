@@ -47,6 +47,10 @@ nonisolated struct RevealTransition: Transition {
     }
 }
 
+extension ContentTransition {
+    static var symbolSwap: ContentTransition { .symbolEffect(.replace, options: .speed(1.6)) }
+}
+
 extension Transition where Self == RevealTransition {
     @MainActor static var reveal: RevealTransition { RevealTransition(still: Motion.reduced) }
 }

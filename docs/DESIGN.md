@@ -18,7 +18,9 @@ source and fail with the name of the part to use. All paths are in
 | Open a part of a form by its whole row | `togglesDisclosure` (`Design/Disclosure.swift`) |
 | Something that happened in a chat (an email, a routine run, a message between bots) | `EventsRow` (`Thread/EventsRow.swift`): one line, several in a row are one line with their number. No pill, no rule |
 | A card that asks the user for something | `acornRequest()`; a box in it: `acornWell()`. Solid in Glass, too |
-| A mark between two parts of a thread (a day, "New messages") | `LabeledRule` |
+| A mark between two parts of a thread ("New messages") | `LabeledRule` |
+| The time in a thread, at the start, on a new day and after a pause | `TimeMark` (`Thread/MessageViews.swift`), no rule and no time under a bubble |
+| The bubble of the user | `BubbleShape`; `hasTail` only for the last of a run |
 | Arrows | `RowChevron`, `PopUpChevron` |
 | A text that is no SwiftUI literal | `String(localized: "…")` ([Languages](TRANSLATING.md)) |
 | A form that shows more than it asks | `.formStyle(.acornPage)` (`Design/PageForm.swift`); a form with fields stays `.grouped` |
@@ -33,6 +35,7 @@ source and fail with the name of the part to use. All paths are in
 | The circle of a row that can be chosen | `SelectionMark` |
 | Switches | `.toggleStyle(.switch).tint(AcornColor.moss)` |
 | Motion | `Design/Motion.swift` |
+| One symbol turns into another (copy, then a checkmark) | `.contentTransition(.symbolSwap)`: 1.6 times the speed of the system, about 0.4 s |
 | A chat in the list | `ChatRow` (`.list`, `.sidebar`); the pins: `PinGrid`, tiles. With "Reorder Pins" or very large text the iPhone shows them as rows |
 | A thing bots use, in a list | `AccessRow` (picture, name, state, bots); its picture alone: `AccessIcon` |
 | The switch "may this bot use it" | `AccessSwitch`, `AccessPicker` (all bots), `AccessToggles` (in a form). Never a list of ids of your own |
@@ -50,6 +53,8 @@ source and fail with the name of the part to use. All paths are in
 | Steps the user follows, with numbers | `NumberedSteps` |
 | Chips and words that wrap | `FlowLayout`, from the left or from the right |
 | A titled part of the side panel | `InspectorSection` |
+| Reply, Copy, Read Aloud of a message on the Mac | `MessageActions` (`Thread/MessageChrome.swift`), in the line below the message, never over it |
+| Emojis in a Mac menu | `ReactionPalette` (`Thread/Reactions.swift`): pictures in color, because a palette tints texts |
 | A box to write in | `.acornField(isFocused:)` |
 | The words under a small title | `.acornPageNote()` |
 

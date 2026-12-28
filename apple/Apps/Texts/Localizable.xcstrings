@@ -27780,17 +27780,6 @@
         }
       }
     },
-    "More reactions" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mehr Reaktionen"
-          }
-        }
-      }
-    },
     "More Reactions…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36613,28 +36602,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signiert vor Ablauf neu und installiert Updates"
-          }
-        }
-      }
-    },
-    "React" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reagieren"
-          }
-        }
-      }
-    },
-    "React %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit %@ reagieren"
           }
         }
       }
@@ -53147,24 +53114,24 @@
         }
       }
     },
-    "via Slack ·" : {
+    "via Slack" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "über Slack ·"
+            "value" : "über Slack"
           }
         }
       }
     },
-    "via Telegram ·" : {
+    "via Telegram" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "über Telegram ·"
+            "value" : "über Telegram"
           }
         }
       }

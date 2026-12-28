@@ -264,12 +264,24 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         if box.size.width != width { box.size = CGSize(width: width, height: .greatestFiniteMagnitude) }
         ruler.ensureLayout(for: box)
         var used = ruler.usedRect(for: box)
-        // The used rect of a line that ends its paragraph reaches to the edge
-        // of the container: the words themselves say how wide the text is.
-        used.size.width = ruler.boundingRect(forGlyphRange: ruler.glyphRange(for: box), in: box).maxX
+        used.size.width = widestWords(ruler, box)
         let s = CGSize(width: ceil(used.width), height: ceil(max(0, used.height - ProseBuilder.lineSpacing)))
         made?.sizes[width] = s
         return s
+    }
+
+    private func widestWords(_ ruler: NSLayoutManager, _ box: NSTextContainer) -> CGFloat {
+        let text = storage.string as NSString
+        var widest: CGFloat = 0
+        ruler.enumerateLineFragments(forGlyphRange: ruler.glyphRange(for: box)) { _, _, _, line, _ in
+            var words = ruler.characterRange(forGlyphRange: line, actualGlyphRange: nil)
+            while words.length > 0, let last = UnicodeScalar(text.character(at: NSMaxRange(words) - 1)), CharacterSet.whitespacesAndNewlines.contains(last) {
+                words.length -= 1
+            }
+            guard words.length > 0 else { return }
+            widest = max(widest, ruler.boundingRect(forGlyphRange: ruler.glyphRange(forCharacterRange: words, actualCharacterRange: nil), in: box).maxX)
+        }
+        return widest
     }
 
     private func layout(for width: CGFloat) -> (NSLayoutManager, NSTextContainer) {

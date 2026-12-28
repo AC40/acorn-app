@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct RowRoomTests {
-    private func rows(_ range: Range<Int>) -> [ThreadRow] { range.map { .day(Date(timeIntervalSince1970: Double($0) * 86_400)) } }
+    private func rows(_ range: Range<Int>) -> [ThreadRow] { range.map { .time(Date(timeIntervalSince1970: Double($0) * 86_400)) } }
 
     @discardableResult
     private func settle(_ room: RowRoom, top: CGFloat, screen: CGFloat = 800, height: (Int) -> CGFloat = { _ in 86 }) -> Int {

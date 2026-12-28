@@ -9,6 +9,11 @@
 
 ## Changed
 
+- On the Mac, nothing covers a message any more when you point at it. Reply, Copy, Read Aloud and the time stand in a quiet line below it.
+- Your messages look calmer. A bubble is only as wide as its text, messages you send right after each other stand close together, and the last one has a tail.
+- The time stands in the middle of the chat after a pause of an hour or more, not under every message. For one message, point at it on the Mac or hold it on the iPhone.
+- Icons that change, such as Copy to a checkmark, change faster.
+- On the Mac, the reactions stand directly in the menu of a right-click on a message, without a submenu.
 - New Bot starts with the bot itself. The templates are behind "Start from a Template".
 - Dictation on the iPhone happens in the message field itself. Your words, the sound and the microphone have the whole width, with ✕ to cancel and ✓ when you are done.
 - The server and each Mac choose nightly versions on their own. When you turn them on for the server, your Mac asks whether it should follow.

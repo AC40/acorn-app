@@ -62,7 +62,7 @@ struct CheckMark: View {
     var body: some View {
         Image(systemName: on ? "checkmark.square.fill" : "square")
             .font(.system(size: size)).foregroundStyle(on ? AcornColor.moss : AcornColor.inkTertiary)
-            .contentTransition(.symbolEffect(.replace))
+            .contentTransition(.symbolSwap)
     }
 }
 

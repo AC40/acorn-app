@@ -11,8 +11,8 @@ struct ThreadRowView: View, Equatable {
 
     var body: some View {
         switch row {
-        case .day(let date):
-            DayDivider(date: date)
+        case .time(let date):
+            TimeMark(date: date)
         case .newMessages:
             NewMessagesLine()
         case .work(let items, _) where isCommand:
@@ -29,8 +29,8 @@ struct ThreadRowView: View, Equatable {
                 .padding(.leading, ThreadMetrics.contentInset)
         case .events(let events):
             ThreadEventsView(events: events, bot: bot)
-        case .item(let item, let showsAvatar):
-            ItemView(item: item, bot: author(of: item), showsAvatar: showsAvatar)
+        case .item(let item, let showsAvatar, let continues):
+            ItemView(item: item, bot: author(of: item), showsAvatar: showsAvatar, continues: continues)
         }
     }
 
@@ -93,22 +93,25 @@ private struct ThreadEventsView: View {
 }
 
 struct ItemView: View {
+    static let runSpacing: CGFloat = 4
     var item: Item
     var bot: Bot
     var showsAvatar: Bool
+    var continues = false
 
     var body: some View {
         switch item.payload {
         case .userMessage(let data):
             VStack(alignment: .trailing, spacing: 4) {
                 if data.side != nil { SideCaption() }
-                UserMessageView(item: item, data: data, bot: bot)
+                UserMessageView(item: item, data: data, bot: bot, continues: continues)
             }
-            .messageChrome(item, bot: bot, trailing: true)
+            .messageChrome(item, bot: bot, trailing: true, continues: continues, gapBelow: RowRoom.spacing)
+            .padding(.bottom, continues ? Self.runSpacing - RowRoom.spacing : 0)
         case .assistantMessage:
             AssistantMessageView(item: item, bot: bot, showsAvatar: showsAvatar)
                 .modifier(MessageLinks(item: item, bot: bot))
-                .messageChrome(item, bot: bot, inset: ThreadMetrics.contentInset)
+                .messageChrome(item, bot: bot, inset: ThreadMetrics.contentInset, gapBelow: RowRoom.spacing)
         case .thinking:
             BotRowFrame(bot: bot, showsAvatar: showsAvatar, turn: item.turnId) { ThinkingView(item: item) }
         case .toolCall:
@@ -320,8 +323,12 @@ struct UserMessageView: View {
     var item: Item
     var data: UserMessageData
     var bot: Bot
+    var continues = false
     @Environment(AcornStore.self) private var store
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
+    #if os(macOS)
+    @Environment(\.showsMessageActions) private var showsActions
+    #endif
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -338,41 +345,50 @@ struct UserMessageView: View {
                     .environment(\.textLinks, TextLinks(bots: focus?.handles ?? [:]))
                     .linkPreviews(for: bot, finished: !item.isLocal)
                     .environment(\.messageTokens, MessageTokens(text: text, mentions: data.mentions, skills: store.skills))
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(AcornColor.userBubble, in: BubbleShape())
+                    .padding(.horizontal, 14).padding(BubbleShape.verticalRoom)
+                    .background(AcornColor.userBubble, in: BubbleShape(hasTail: !continues))
                     .fixedSize(horizontal: false, vertical: true)
+                    #if os(macOS)
+                    .overlay(alignment: .bottomLeading) {
+                        ZStack {
+                            if continues, showsActions { MessageActions(item: item, bot: bot).transition(.opacity) }
+                        }
+                        .animation(Motion.fade, value: showsActions)
+                        .alignmentGuide(.leading) { $0[.trailing] + 6 }
+                        .padding(.bottom, 8)
+                    }
+                    #endif
             }
-            HStack(spacing: 4) {
-                if data.steered {
-                    Label("Steered", systemImage: "arrow.turn.down.right")
-                        .labelStyle(.titleAndIcon)
-                        .help("Sent while \(bot.name) worked. It read this without stopping.")
-                    Text("·")
-                }
-                if data.voice { Image(systemName: "waveform").font(.system(size: 9, weight: .semibold)).accessibilityLabel("Spoken") }
-                if data.source?.kind == .telegram {
-                    Image(systemName: "paperplane.fill").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
-                    Text("via Telegram ·")
-                } else if data.source?.kind == .slack {
-                    Image(systemName: "number").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
-                    Text("via Slack ·")
-                }
-                if let send = item.localSend {
-                    UnsentFooter(item: item, send: send)
-                } else if item.isLocal {
-                    Text("Sending…")
-                } else {
-                    Text(item.createdAt, format: .dateTime.hour().minute())
-                }
-            }
-            .font(.acornMicro)
-            .foregroundStyle(AcornColor.inkTertiary)
+            if hasFooter { footer }
         }
         .frame(maxWidth: 560, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
         .opacity(item.isLocal && item.localSend?.stage != .failed ? 0.75 : 1)
         .readsAsMessage(from: String(localized: "You"), at: item.createdAt)
+    }
+
+    private var shownSend: LocalSend? { item.localSend.flatMap { $0.stage == .sending ? nil : $0 } }
+    private var app: ChannelKind? { data.source.flatMap { [.telegram, .slack].contains($0.kind) ? $0.kind : nil } }
+    private var hasFooter: Bool { data.steered || data.voice || app != nil || shownSend != nil }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            if data.steered {
+                Label("Steered", systemImage: "arrow.turn.down.right")
+                    .labelStyle(.titleAndIcon)
+                    .help("Sent while \(bot.name) worked. It read this without stopping.")
+            }
+            if data.voice { Image(systemName: "waveform").font(.system(size: 9, weight: .semibold)).accessibilityLabel("Spoken") }
+            if app == .telegram {
+                Label("via Telegram", systemImage: "paperplane.fill")
+            } else if app == .slack {
+                Label("via Slack", systemImage: "number")
+            }
+            if let shownSend { UnsentFooter(item: item, send: shownSend) }
+        }
+        .font(.acornMicro)
+        .foregroundStyle(AcornColor.inkTertiary)
     }
 }
 
@@ -451,8 +467,25 @@ struct EmailMessageView: View {
 }
 
 struct BubbleShape: Shape {
+    #if os(macOS)
+    static let verticalRoom = EdgeInsets(top: 8, leading: 0, bottom: 10, trailing: 0)
+    #else
+    static let verticalRoom = EdgeInsets(top: 9, leading: 0, bottom: 9, trailing: 0)
+    #endif
+
+    var hasTail = true
+
     func path(in rect: CGRect) -> Path {
-        Path(roundedRect: rect, cornerRadii: RectangleCornerRadii(topLeading: 18, bottomLeading: 18, bottomTrailing: 6, topTrailing: 18), style: .continuous)
+        let radius = min(17, rect.height / 2)
+        let bubble = Path(roundedRect: rect, cornerRadius: radius, style: .continuous)
+        guard hasTail else { return bubble }
+        let right = rect.maxX, bottom = rect.maxY
+        var tail = Path()
+        tail.move(to: CGPoint(x: right - 20, y: bottom - 2))
+        tail.addQuadCurve(to: CGPoint(x: right - 3, y: bottom + 5), control: CGPoint(x: right - 12, y: bottom + 3))
+        tail.addQuadCurve(to: CGPoint(x: right - 5, y: bottom - 6), control: CGPoint(x: right - 7, y: bottom + 1))
+        tail.closeSubpath()
+        return bubble.union(tail)
     }
 }
 
@@ -618,15 +651,15 @@ struct BotMessageView: View {
     }
 }
 
-struct DayDivider: View {
+struct TimeMark: View {
     var date: Date
     var body: some View {
-        LabeledRule { Text(label).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).fixedSize() }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        Text("\(Text(date.dayName).fontWeight(.semibold)) \(date, format: .dateTime.hour().minute())")
+            .font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
-    var label: String { date.dayName }
 }
 
 struct HandoffDivider: View {
@@ -693,7 +726,9 @@ struct TurnSummaryView: View {
             }
             .font(.acornMicro)
             .foregroundStyle(AcornColor.inkSecondary)
+            #if os(iOS)
             .padding(.top, -4)
+            #endif
         }
     }
 

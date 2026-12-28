@@ -9,7 +9,7 @@ import Testing
         ProseContent(body: .blocks(MarkdownCache.shared.blocks(for: text)), size: 15, color: .black)
     }
 
-    @Test(arguments: ["What is on this picture?", "And one more, right after", "This one is refused"])
+    @Test(arguments: ["What is on this picture?", "And one more, right after", "This one is refused", "1, 2 yes\n\n3. move evening to 11pm\n4. a skill for it", "One\n\nTwo\n\nThree", "- a\n- b"])
     func aShortTextIsAsWideAsItsWords(_ text: String) {
         let view = ProseTextView()
         view.show(content(text))

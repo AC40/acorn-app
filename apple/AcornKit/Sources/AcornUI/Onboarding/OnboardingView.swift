@@ -459,7 +459,7 @@ struct BrainStep: View {
                                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                         .font(.system(size: 18))
                                         .foregroundStyle(selected ? AcornColor.accent : AcornColor.inkTertiary)
-                                        .contentTransition(.symbolEffect(.replace))
+                                        .contentTransition(.symbolSwap)
                                 }
                                 .padding(.horizontal, Space.m).padding(.vertical, 10)
                                 .contentShape(Rectangle())

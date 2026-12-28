@@ -102,7 +102,7 @@ struct QuotedPassages: View {
                     Text(c).font(.acornMessage).foregroundStyle(AcornColor.ink)
                         .textSelection(.enabled)
                         .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(AcornColor.userBubble, in: BubbleShape())
+                        .background(AcornColor.userBubble, in: BubbleShape(hasTail: false))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

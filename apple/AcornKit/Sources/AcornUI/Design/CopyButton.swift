@@ -3,11 +3,13 @@ import SwiftUI
 struct CopyButton: View {
     private var text: () async -> String?
     private var title: String?
+    private var keepsStyle = false
     @State private var copied = false
 
-    init(text: String, title: String? = nil) {
+    init(text: String, title: String? = nil, keepsStyle: Bool = false) {
         self.text = { text }
         self.title = title
+        self.keepsStyle = keepsStyle
     }
 
     init(text: @escaping () async -> String?) { self.text = text }
@@ -23,10 +25,10 @@ struct CopyButton: View {
                 withAnimation(Motion.quick) { copied = false }
             }
         } label: {
-            let picture = Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace)).frame(width: textScaled(18))
+            let picture = Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolSwap).frame(width: textScaled(18))
             if let title { Label { Text(title) } icon: { picture } } else { picture }
         }
-        .modifier(Plain(on: title == nil))
+        .modifier(Plain(on: title == nil && !keepsStyle))
         .help(title ?? String(localized: "Copy"))
         .accessibilityLabel(copied ? String(localized: "Copied") : title ?? String(localized: "Copy"))
     }

@@ -39,6 +39,33 @@ struct ReactionChips: View {
     }
 }
 
+#if os(macOS)
+struct ReactionPalette: View {
+    var isMine: (String) -> Bool
+    var toggle: (String) -> Void
+    var showMore: () -> Void
+
+    var body: some View {
+        ControlGroup {
+            ForEach(QuickReactions.emoji, id: \.self) { e in
+                Toggle(isOn: Binding(get: { isMine(e) }, set: { _ in toggle(e) })) {
+                    Label { Text(e) } icon: { Image(nsImage: Self.colorPicture(of: e)) }
+                }
+            }
+            Button("More Reactions…", systemImage: "face.smiling") { Task { showMore() } }
+        }
+        .controlGroupStyle(.palette)
+    }
+
+    static func colorPicture(of emoji: String) -> NSImage {
+        let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: 18)])
+        let picture = NSImage(size: text.size(), flipped: false) { text.draw(in: $0); return true }
+        picture.isTemplate = false
+        return picture
+    }
+}
+#endif
+
 struct EmojiPicker: View {
     var selected: (String) -> Bool
     var onPick: (String) -> Void

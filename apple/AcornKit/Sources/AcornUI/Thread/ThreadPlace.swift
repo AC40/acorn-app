@@ -20,7 +20,7 @@ final class ThreadPlace {
 
 extension ThreadRow {
     var isQuestion: Bool {
-        guard case .item(let item, _) = self, case .userMessage(let d) = item.payload else { return false }
+        guard case .item(let item, _, _) = self, case .userMessage(let d) = item.payload else { return false }
         return d.source?.kind != .email
     }
 }
