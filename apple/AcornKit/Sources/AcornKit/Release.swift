@@ -146,6 +146,8 @@ public struct AcornRelease: Sendable {
         return night(a).map { $0 > before } ?? !a.contains("-")
     }
 
+    public static func isNightly(_ v: String) -> Bool { night(v) != nil }
+
     /// The number of a nightly version.
     private static func night(_ v: String) -> Int? {
         guard parts(v) != nil, let mark = v.range(of: "-nightly.") else { return nil }

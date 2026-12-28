@@ -107,7 +107,13 @@ struct ServerSnapshots {
             ("running", try notice { $0.state = .running; $0.to = "0.4.0"; $0.step = "Creating backup" }),
             ("failed", try notice { $0.state = .failed; $0.to = "0.4.0"; $0.message = "The new version does not start (it does not answer). 0.3.0 runs again as before" }),
         ]
-        for (name, n) in notices {
+        let quiet = try #require(UserDefaults(suiteName: "pictures-\(UUID().uuidString)"))
+        let asking = AppUpdate(latest: "0.4.0", defaults: quiet)
+        asking.serverChose(nightlies: true, server: "a")
+        let more = [("all", UpdateNotice(found: AppUpdate(latest: "0.4.0", defaults: quiet), defaults: quiet, appVersion: "0.3.0", status: try status { $0.busy = [] }, installMac: { nil }, linked: { ("iPhone 17", "0.3.0") })),
+                    ("question", UpdateNotice(found: asking, defaults: quiet, appVersion: "0.4.0", status: try status { $0.version = "0.4.0"; $0.newer = false }) { nil })]
+        try await record("update-development", app, height: 200) { ServerUpdateGroup(status: try! status { $0.can = false; $0.canNightlies = true; $0.reason = "Development build."; $0.hint = "Rebuild from source to update." }) }
+        for (name, n) in notices + more {
             try await record("notice-\(name)", app, height: 420) {
                 VStack(alignment: .leading, spacing: 20) {
                     UpdateNoticeButton(notice: n).frame(width: 260)

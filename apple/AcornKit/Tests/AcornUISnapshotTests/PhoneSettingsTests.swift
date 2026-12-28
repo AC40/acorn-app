@@ -66,20 +66,34 @@ struct PhoneSettingsTests {
         #expect(!AppUpdate.isDue(looked: now - 60, now: now))
     }
 
-    /// The choice of the server is kept, and what was found before it does not count.
-    @Test func theAppFollowsTheChoiceOfTheServer() async throws {
+    /// Each Mac has its own choice, and asks once when the server has another one.
+    @Test func thisMacAsksBeforeItFollowsTheServer() async throws {
         let name = "nightlies-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         // Nothing answers there, so a look finds nothing.
         let nowhere = AcornRelease(folder: URL(string: "http://127.0.0.1:9/")!)
-        let update = AppUpdate(release: nowhere, latest: "0.4.4", defaults: defaults)
-        await update.follow(nightlies: false)
-        #expect(!update.nightlies && update.latest == "0.4.4")
-        await update.follow(nightlies: true)
-        #expect(update.nightlies && update.latest == nil)
-        #expect(AppUpdate(release: nowhere, defaults: defaults).nightlies)
-        await update.follow(nightlies: false)
-        #expect(!AppUpdate(release: nowhere, defaults: defaults).nightlies)
+        func update() -> AppUpdate { AppUpdate(release: nowhere, latest: "0.4.4", defaults: defaults) }
+        let first = update()
+        first.serverChose(nightlies: false, server: "a")
+        #expect(first.question == nil && !first.nightlies)
+        first.serverChose(nightlies: true, server: "a")
+        #expect(first.question == true && !first.nightlies && first.latest == "0.4.4")
+        await first.answer(follow: false)
+        #expect(first.question == nil && !first.nightlies)
+        // Not again, but another server is another question.
+        let second = update()
+        second.serverChose(nightlies: true, server: "a")
+        #expect(second.question == nil)
+        second.serverChose(nightlies: true, server: "b")
+        #expect(second.question == true)
+        await second.answer(follow: true)
+        #expect(second.nightlies && second.latest == nil && update().nightlies)
+        // The server goes back, and the Mac asks again.
+        second.serverChose(nightlies: false, server: "b")
+        #expect(second.question == false && second.nightlies)
+        // The switch of this Mac is an answer, too.
+        await second.setNightlies(false)
+        #expect(second.question == nil && !update().nightlies)
     }
 
     @Test func aPastedLinkFillsBothFields() async throws {

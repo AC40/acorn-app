@@ -6,8 +6,8 @@ import (
 )
 
 // Nightly versions: new things early, with more faults. It is only a name: they
-// come when there is something new, not every night. The choice is one for
-// the server and all apps that use it, so that no app is newer than its server.
+// come when there is something new, not every night. The choice is for
+// the server, and each Mac asks whether to follow (AppUpdate.question).
 
 // nightliesKey: "1" when the user wants nightly versions.
 const nightliesKey = "update:nightlies"

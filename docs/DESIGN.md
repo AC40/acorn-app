@@ -153,12 +153,19 @@ How a page of Settings looks:
 ## A new version
 
 `UpdateNotice` is the only place that says a new version is there: the footer of
-the Mac sidebar, a row above the bots on the iPhone. It covers the server, the Mac
-app and the iPhone app with one button, server first. It is hidden per version, and
-the iPhone speaks only when its Mac did not update it within a day. Settings ›
-Server & Devices has the switch for updates at night; it is asked once in the setup
-and never turns itself on. The switch for nightly versions stands beside it: one
-choice for the server and all its apps (`AppUpdate.follow`).
+the Mac sidebar, a row above the bots on the iPhone. It opens a list of what is old:
+the server, this Mac, and the iPhone that this Mac set up, each with its old and new
+version and its own button, and **Update All** for everything, server first. The
+button of the Mac is not there while the server has to go first. It is hidden per
+version, and an iPhone itself speaks only when its Mac did not update it within a day.
+Settings › Server has the switch for updates at night; it is asked once in the setup
+and never turns itself on.
+
+Nightly versions are one choice for the server and one for each Mac. When they
+differ, the Mac asks once (`AppUpdate.question`) and remembers the answer for that
+server. An iPhone has no choice: its app comes from a Mac. Because of the two choices,
+a server and a Mac can be offered different versions; when they differ, the notice lets
+the server look for its own.
 
 ## Size of the apps
 

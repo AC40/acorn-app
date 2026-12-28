@@ -19,14 +19,14 @@ struct UpdateNoticeTests {
         return #"{"checkedAt":null,"at":null,"busy":[]"# + state + version + can + (more.isEmpty ? "" : "," + more) + "}"
     }
 
-    private func offer(_ status: ServerUpdate?, latest: String? = "0.4.2", age: TimeInterval = 0, app: String = "0.4.1", isMac: Bool = true) -> UpdateOffer? {
+    private func offer(_ status: ServerUpdate?, latest: String? = "0.4.2", age: TimeInterval = 0, app: String = "0.4.1", isMac: Bool = true, linked: String? = nil) -> UpdateOffer? {
         let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
-        return .make(status: status, latest: latest, since: now.addingTimeInterval(-age), app: app, isMac: isMac, now: now)
+        return .make(status: status, latest: latest, since: now.addingTimeInterval(-age), app: app, isMac: isMac, linked: linked.map { ("Phone", $0) }, now: now)
     }
 
     @Test func itNamesOnlyWhatIsOld() throws {
         let both = try #require(offer(try Self.status()))
-        #expect(both.version == "0.4.2" && both.server?.from == "0.4.1" && both.mac == "0.4.1" && both.phone == nil && both.canStart)
+        #expect(both.version == "0.4.2" && both.server?.from == "0.4.1" && both.mac == .init(from: "0.4.1", to: "0.4.2") && both.count == 2 && both.macWaits && both.phone == nil && both.canStart)
         #expect(offer(try Self.status(#""version":"0.4.2""#))?.server == nil)
         #expect(offer(try Self.status(), app: "0.4.2")?.mac == nil)
         #expect(offer(try Self.status(#""version":"0.4.2""#), app: "0.4.2") == nil)
@@ -34,7 +34,7 @@ struct UpdateNoticeTests {
         // The server looked, and this device did not.
         #expect(offer(try Self.status(#""latest":"0.4.2","newer":true"#), latest: nil)?.server != nil)
         // A device that may not set up the server knows only itself.
-        #expect(offer(nil)?.mac == "0.4.1")
+        #expect(offer(nil)?.mac?.from == "0.4.1")
     }
 
     @Test func aServerWithoutAButtonShowsItsCommand() throws {
@@ -47,10 +47,64 @@ struct UpdateNoticeTests {
         let new = try Self.status(#""version":"0.4.2""#)
         #expect(offer(new, age: 3600, isMac: false) == nil)
         let late = try #require(offer(new, age: 90_000, isMac: false))
-        #expect(late.phone == "0.4.1" && late.mac == nil && !late.canStart)
+        #expect(late.phone?.from == "0.4.1" && late.mac == nil && !late.canStart)
+    }
+
+    @Test func theIPhoneOfThisMacIsInTheList() throws {
+        let new = try Self.status(#""version":"0.4.2""#)
+        let all = try #require(offer(try Self.status(), linked: "0.4.1"))
+        #expect(all.count == 3 && all.linked == .init(name: "Phone", from: "0.4.1", to: "0.4.2"))
+        #expect(offer(new, app: "0.4.2", linked: "0.4.1")?.count == 1)
+        #expect(offer(new, app: "0.4.2", linked: "0.4.2") == nil)
+    }
+
+    /// The server takes releases, this Mac nightly versions, or the other way round.
+    @Test func eachPartHasItsOwnVersion() throws {
+        let night = "0.4.3-nightly.12"
+        #expect(offer(try Self.status(#""version":"0.4.2""#), latest: night)?.server == nil)
+        let mixed = try #require(offer(try Self.status(#""latest":"0.4.2","newer":true"#), latest: night))
+        #expect(mixed.server?.to == "0.4.2" && mixed.mac?.to == night && mixed.version == night)
+        #expect(offer(try Self.status(#""nightlies":true"#), latest: night)?.server?.to == night)
     }
 
     // MARK: The whole way
+
+    @Test func oneRowUpdatesOnlyItsPart() async throws {
+        let server = ScriptedServer(), installs = Installed(), phones = Installed()
+        server.on("GET /api/update", 200, Self.json())
+        server.on("GET /api/update", 200, Self.json(#""state":"done","version":"0.4.2","to":"0.4.2""#))
+        server.on("POST /api/update", 202, Self.json(#""state":"running","to":"0.4.2""#))
+        let defaults = try #require(UserDefaults(suiteName: "update-\(UUID().uuidString)"))
+        let notice = UpdateNotice(found: AppUpdate(latest: "0.4.2", defaults: defaults), defaults: defaults, appVersion: "0.4.1", isMac: true, second: .milliseconds(2),
+                                  installMac: { installs.count += 1; return nil },
+                                  linked: { ("Phone", "0.4.0") }, installPhone: { phones.count += 1; return AcornError(code: "phone_away", message: "away") })
+        let store = AcornStore(account: Fixtures.account, transport: server)
+        let watch = Task { await notice.watch(store) }
+        defer { watch.cancel() }
+        try await wait("the offer") { notice.status != nil }
+        await notice.update(.mac)
+        #expect(installs.count == 0 && !server.calls.contains("POST /api/update"), "the server goes first")
+        await notice.update(.server)
+        try await wait("the server") { notice.status?.state == .done }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(installs.count == 0, "only the server was asked for")
+        await notice.update(.mac)
+        #expect(installs.count == 1 && phones.count == 0)
+        await notice.update(.phone)
+        #expect(phones.count == 1 && notice.stage == .failed("away"))
+    }
+
+    /// This device does not find what a server with another choice would install.
+    @Test func aServerWithAnotherChoiceLooksItself() async throws {
+        let server = ScriptedServer()
+        server.on("GET /api/update", 200, Self.json(#""version":"0.4.2","nightlies":true"#))
+        server.on("POST /api/update/check", 200, Self.json(#""version":"0.4.2","nightlies":true,"latest":"0.4.3-nightly.5","newer":true"#))
+        let (notice, store, _) = try rig(server, installs: Installed(), app: "0.4.2")
+        let watch = Task { await notice.watch(store) }
+        defer { watch.cancel() }
+        try await wait("the offer") { notice.offer?.server?.to == "0.4.3-nightly.5" }
+        #expect(notice.offer?.mac == nil)
+    }
 
     private final class Installed { var count = 0 }
 
@@ -163,7 +217,7 @@ struct UpdateNoticeTests {
         try await Task.sleep(for: .milliseconds(500))
         #expect(installs.count == 0)
         guard case .offer(let left) = notice.stage else { Issue.record("the notice stays"); return }
-        #expect(left.server == nil && left.mac == "0.4.1")
+        #expect(left.server == nil && left.mac?.from == "0.4.1")
     }
 
     @Test func aRecordingIsNotCutOff() async throws {

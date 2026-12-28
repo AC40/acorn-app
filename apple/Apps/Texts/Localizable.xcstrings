@@ -397,6 +397,17 @@
         }
       }
     },
+    "%@ cannot be reached. Unlock it, and connect it by cable or to the same Wi-Fi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht erreichbar. Entsperre es und verbinde es per Kabel oder mit demselben WLAN."
+          }
+        }
+      }
+    },
     "%@ changed “%@” while you did." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6965,6 +6976,28 @@
         }
       }
     },
+    "After the server. Acorn starts again by itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach dem Server. Acorn startet von selbst neu."
+          }
+        }
+      }
+    },
+    "After this Mac, when it is nearby." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach diesem Mac, sobald es in der Nähe ist."
+          }
+        }
+      }
+    },
     "After timeout, the bot continues without the action. Open requests keep their original timeout." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9821,6 +9854,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zurück zu Seiten"
+          }
+        }
+      }
+    },
+    "Back to releases on this Mac?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Mac zurück zu Releases?"
           }
         }
       }
@@ -20414,17 +20458,6 @@
         }
       }
     },
-    "Follows by itself when it is near this Mac." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folgt von selbst, wenn es in der Nähe dieses Macs ist."
-          }
-        }
-      }
-    },
     "font bigger larger smaller zoom scale readable letters accessibility" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21085,13 +21118,35 @@
         }
       }
     },
-    "Get new features early, on the server and in the apps. Less tested." : {
+    "Get new features in the app early. An iPhone that this Mac updates follows." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neue Funktionen früher, auf dem Server und in den Apps. Weniger getestet."
+            "value" : "Neue Funktionen der App früher erhalten. Ein iPhone, das dieser Mac aktualisiert, folgt."
+          }
+        }
+      }
+    },
+    "Get new features on the server early. Less tested." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Funktionen auf dem Server früher erhalten. Weniger getestet."
+          }
+        }
+      }
+    },
+    "Get new features on the server early. Less tested. Each Mac has its own switch, and this iPhone gets its app from the Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Funktionen auf dem Server früher erhalten. Weniger getestet. Jeder Mac hat seinen eigenen Schalter, und dieses iPhone bekommt seine App vom Mac."
           }
         }
       }
@@ -23417,6 +23472,17 @@
         }
       }
     },
+    "iPhone update available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update für das iPhone verfügbar"
+          }
+        }
+      }
+    },
     "is" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24095,6 +24161,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beide behalten"
+          }
+        }
+      }
+    },
+    "Keep it unlocked and near this Mac. This takes a few minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lass es entsperrt und in der Nähe dieses Macs. Das dauert ein paar Minuten."
           }
         }
       }
@@ -25993,6 +26070,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niedrigste zuerst"
+          }
+        }
+      }
+    },
+    "Mac update available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update für den Mac verfügbar"
           }
         }
       }
@@ -28997,6 +29085,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nightly-Versionen"
+          }
+        }
+      }
+    },
+    "Nightly versions on this Mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nightly-Versionen auf diesem Mac"
+          }
+        }
+      }
+    },
+    "Nightly versions on this Mac?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nightly-Versionen auf diesem Mac?"
           }
         }
       }
@@ -41161,6 +41271,17 @@
         }
       }
     },
+    "Server update available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update für den Server verfügbar"
+          }
+        }
+      }
+    },
     "Server: %@ RAM, %lld CPUs. Background tasks and side chats count toward their bot." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44078,6 +44199,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "status überblick was ist an aus alle bots"
+          }
+        }
+      }
+    },
+    "Stay on Nightly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Nightly bleiben"
+          }
+        }
+      }
+    },
+    "Stay on Releases" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Releases bleiben"
           }
         }
       }
@@ -49110,6 +49253,17 @@
         }
       }
     },
+    "This Mac keeps its version until the next release." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac behält seine Version bis zum nächsten Release."
+          }
+        }
+      }
+    },
     "this mailbox" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50964,6 +51118,17 @@
         }
       }
     },
+    "Unlock it and keep it near this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperre es und lass es in der Nähe dieses Macs."
+          }
+        }
+      }
+    },
     "Unlock it and tap Trust." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51382,6 +51547,17 @@
         }
       }
     },
+    "Update All Now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt alle aktualisieren"
+          }
+        }
+      }
+    },
     "Update automatically" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51455,6 +51631,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plan aktualisieren"
+          }
+        }
+      }
+    },
+    "Update Server When Idle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server bei Ruhe aktualisieren"
           }
         }
       }
@@ -51620,6 +51807,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Agent wird aktualisiert …"
+          }
+        }
+      }
+    },
+    "Updating the iPhone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das iPhone wird aktualisiert"
+          }
+        }
+      }
+    },
+    "Updating the iPhone…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone wird aktualisiert…"
           }
         }
       }
@@ -52141,6 +52350,28 @@
         }
       }
     },
+    "Use Nightly Versions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nightly-Versionen verwenden"
+          }
+        }
+      }
+    },
+    "Use nightly versions on this Mac, too?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch auf diesem Mac Nightly-Versionen verwenden?"
+          }
+        }
+      }
+    },
     "Use ntfy.sh or your own server URL (local network or Tailscale supported)." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52170,6 +52401,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur für ein eigenes Bot-Postfach. Jede neue Nachricht geht an den Bot."
+          }
+        }
+      }
+    },
+    "Use only releases on this Mac, too?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch auf diesem Mac nur Releases verwenden?"
+          }
+        }
+      }
+    },
+    "Use Releases" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Releases verwenden"
           }
         }
       }
@@ -54551,6 +54804,17 @@
         }
       }
     },
+    "With them on both, the app and the server stay in step." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit beiden auf Nightly passen App und Server zusammen."
+          }
+        }
+      }
+    },
     "With what bots were thinking" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55163,6 +55427,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xcode hat keine Signatur für dieses iPhone erstellt."
+          }
+        }
+      }
+    },
+    "Xcode on this Mac is not ready. Settings › Devices › Acorn for iPhone shows what is missing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xcode auf diesem Mac ist nicht bereit. Einstellungen › Geräte › Acorn für iPhone zeigt, was fehlt."
           }
         }
       }
@@ -55812,6 +56087,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dein Server braucht noch ein weiteres Teil, bevor ein Bot Anrufen beitreten kann."
+          }
+        }
+      }
+    },
+    "Your server takes nightly versions. With them on both, the app and the server stay in step." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server nimmt Nightly-Versionen. Mit beiden auf Nightly passen App und Server zusammen."
+          }
+        }
+      }
+    },
+    "Your server takes only releases now. This Mac keeps its version until the next release." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server nimmt jetzt nur noch Releases. Dieser Mac behält seine Version bis zum nächsten Release."
           }
         }
       }

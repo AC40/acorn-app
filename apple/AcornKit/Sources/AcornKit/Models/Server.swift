@@ -8,7 +8,7 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     @Lenient public var os: String
     @Lenient public var arch: String
     @Lenient public var uptimeSeconds: Double
-    /// The apps of this server take nightly versions, too.
+    /// The server takes nightly versions. A Mac with another choice asks whether to follow.
     @Lenient public var nightlies: Bool
 }
 

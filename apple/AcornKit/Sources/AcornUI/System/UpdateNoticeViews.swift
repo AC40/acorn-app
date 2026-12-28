@@ -1,7 +1,7 @@
 import AcornKit
 import SwiftUI
 
-/// "Acorn 0.4.2 is there": at the bottom of the Mac's sidebar and on top of the bots on the iPhone.
+/// "3 updates available": at the bottom of the Mac's sidebar and on top of the bots on the iPhone.
 struct UpdateNoticeButton: View {
     var notice = UpdateNotice.shared
     @State private var open = false
@@ -25,7 +25,9 @@ struct UpdateNoticeButton: View {
 
     static func words(_ stage: UpdateNotice.Stage) -> (symbol: String, title: String, tint: Color) {
         switch stage {
-        case .offer(let offer): ("arrow.down.circle.fill", String(localized: "Acorn \(offer.version) is there"), AcornColor.accent)
+        case .offer(let offer): ("arrow.down.circle.fill", title(offer), AcornColor.accent)
+        case .question(let on): ("moon.stars.fill", on ? String(localized: "Nightly versions on this Mac?") : String(localized: "Back to releases on this Mac?"), AcornColor.accent)
+        case .phone: ("", String(localized: "Updating the iPhone…"), AcornColor.accent)
         case .waiting: ("clock.fill", String(localized: "Update waits for the bots"), AcornColor.accent)
         case .server(_, _, let away): ("", away ? String(localized: "The server starts again…") : String(localized: "Updating the server…"), AcornColor.accent)
         case .restarting(let count): ("arrow.clockwise.circle.fill", String(localized: "New start in \(count) s"), AcornColor.accent)
@@ -33,6 +35,13 @@ struct UpdateNoticeButton: View {
         case .macWaits: ("clock.fill", String(localized: "Update waits for you"), AcornColor.accent)
         case .failed: ("exclamationmark.triangle.fill", String(localized: "Update failed"), AcornColor.rust)
         }
+    }
+
+    /// Names what is old when it is one thing.
+    private static func title(_ offer: UpdateOffer) -> String {
+        if offer.count > 1 { return String(localized: "\(offer.count) updates available") }
+        if offer.server != nil { return String(localized: "Server update available") }
+        return offer.mac != nil ? String(localized: "Mac update available") : String(localized: "iPhone update available")
     }
 
     private func row(_ stage: UpdateNotice.Stage) -> some View {
@@ -98,7 +107,13 @@ struct UpdateDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             switch notice.stage {
-            case .offer(let offer): self.offer(offer)
+            case .offer(let offer):
+                if let on = notice.question { question(on); Divider() }
+                self.offer(offer)
+            case .question(let on): question(on)
+            case .phone:
+                title(String(localized: "Updating the iPhone"))
+                note(String(localized: "Keep it unlocked and near this Mac. This takes a few minutes."))
             case .waiting(let busy):
                 title(String(localized: "Waiting for bots to finish"))
                 note(busy.isEmpty ? String(localized: "Starting shortly.") : String(localized: "Working now: \(ServerUpdateGroup.list(busy))"))
@@ -121,7 +136,7 @@ struct UpdateDetails: View {
                 note(why)
                 HStack(spacing: Space.s) {
                     if notice.offer?.canStart == true {
-                        Button("Try Again") { start(whenIdle: false) }.buttonStyle(.acornPrimary(small: true))
+                        Button("Try Again") { start(.all) }.buttonStyle(.acornPrimary(small: true))
                     }
                     Button("Dismiss") { Task { await notice.dismiss() } }.buttonStyle(.acornSecondary(small: true))
                 }
@@ -144,15 +159,30 @@ struct UpdateDetails: View {
         Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
+    /// The server and this Mac made different choices about nightly versions.
+    private func question(_ on: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: 4) {
+                title(on ? String(localized: "Use nightly versions on this Mac, too?") : String(localized: "Use only releases on this Mac, too?"))
+                note(on ? String(localized: "Your server takes nightly versions. With them on both, the app and the server stay in step.")
+                    : String(localized: "Your server takes only releases now. This Mac keeps its version until the next release."))
+            }
+            HStack(spacing: Space.s) {
+                Button(on ? "Use Nightly Versions" : "Use Releases") { Task { await notice.answer(follow: true) } }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.follow")
+                Button(on ? "Stay on Releases" : "Stay on Nightly") { Task { await notice.answer(follow: false) } }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("update.stay")
+            }
+        }
+    }
+
     @ViewBuilder private func offer(_ offer: UpdateOffer) -> some View {
-        let busy = offer.server.map { $0.can ? $0.busy : [] } ?? []
+        let busy = offer.server.map { $0.can ? $0.busy : [] } ?? [], several = offer.count > 1
         VStack(alignment: .leading, spacing: 4) {
-            title(String(localized: "Acorn \(offer.version) is there"))
+            title(several ? String(localized: "\(offer.count) updates available") : String(localized: "Acorn \(offer.version) is there"))
             Link("What's New", destination: AcornRelease.notes(of: offer.version)).font(.acornCallout).tint(AcornColor.accent)
         }
         VStack(alignment: .leading, spacing: Space.m) {
             if let server = offer.server {
-                part("server.rack", store.account.serverName, change(server.from, offer.version)) {
+                part("server.rack", store.account.serverName, change(server.from, server.to), several && server.can ? { start(.server, whenIdle: !busy.isEmpty) } : nil) {
                     if server.can { note(String(localized: "It is away for a minute or two and makes a backup first.")) } else {
                         // The server says it, in English.
                         if let reason = server.reason { note(reason) }
@@ -161,15 +191,17 @@ struct UpdateDetails: View {
                 }
             }
             if let mac = offer.mac {
-                part("laptopcomputer", String(localized: "This Mac"), change(mac, offer.version)) { note(String(localized: "Acorn starts again by itself.")) }
-                #if os(macOS)
-                if let phone = PhoneSetup.shared.installed, phone.keepsFresh {
-                    part("iphone", phone.phone.name, nil) { note(String(localized: "Follows by itself when it is near this Mac.")) }
+                part("laptopcomputer", String(localized: "This Mac"), change(mac.from, mac.to), several && !offer.macWaits ? { start(.mac) } : nil) {
+                    note(offer.macWaits ? String(localized: "After the server. Acorn starts again by itself.") : String(localized: "Acorn starts again by itself."))
                 }
-                #endif
+            }
+            if let phone = offer.linked {
+                part("iphone", phone.name, change(phone.from, phone.to), several && offer.mac == nil ? { start(.phone) } : nil) {
+                    note(offer.mac != nil ? String(localized: "After this Mac, when it is nearby.") : String(localized: "Unlock it and keep it near this Mac."))
+                }
             }
             if let phone = offer.phone {
-                part("iphone", String(localized: "This iPhone"), change(phone, offer.version)) {
+                part("iphone", String(localized: "This iPhone"), change(phone.from, phone.to), nil) {
                     note(String(localized: "Update from your Mac. Open Acorn there while both devices are on the same Wi-Fi: Settings › Devices › Acorn for iPhone."))
                 }
             }
@@ -180,11 +212,11 @@ struct UpdateDetails: View {
         if offer.canStart {
             HStack(spacing: Space.s) {
                 if !busy.isEmpty {
-                    Button("Update When Idle") { start(whenIdle: true) }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.whenIdle")
-                    Button("Update Now") { start(whenIdle: false) }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("update.now")
+                    Button(several ? "Update Server When Idle" : "Update When Idle") { start(.all, whenIdle: true) }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.whenIdle")
+                    Button(several ? "Update All Now" : "Update Now") { start(.all) }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("update.now")
                 } else {
                     // A server that needs its command is not part of it.
-                    Button(offer.server.map { !$0.can } == true ? "Update This Mac" : "Update Now") { start(whenIdle: false) }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.now")
+                    Button(offer.server.map { !$0.can } == true ? "Update This Mac" : several ? "Update All" : "Update Now") { start(.all) }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("update.now")
                 }
             }
             .disabled(notice.isAsking)
@@ -198,20 +230,23 @@ struct UpdateDetails: View {
 
     private func change(_ from: String, _ to: String) -> String { "\(from) → \(to)" } // stays English
 
-    private func part(_ symbol: String, _ name: String, _ change: String?, @ViewBuilder _ more: () -> some View) -> some View {
+    private func part(_ symbol: String, _ name: String, _ change: String, _ update: (() -> Void)?, @ViewBuilder _ more: () -> some View) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
             SymbolTile(symbol, tint: AcornColor.accent)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                if let change { Text(change).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).monospacedDigit() }
+                Text(change).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).monospacedDigit()
                 more()
             }
             Spacer(minLength: 0)
+            if let update {
+                Button("Update", action: update).buttonStyle(.acornSecondary(small: true)).disabled(notice.isAsking).accessibilityLabel("Update \(name)")
+            }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func start(whenIdle: Bool) { Task { await notice.update(whenIdle: whenIdle) } }
+    private func start(_ part: UpdateNotice.Part, whenIdle: Bool = false) { Task { await notice.update(part, whenIdle: whenIdle) } }
 }
 
 /// At the end of the first setup. Off until the user says yes: the server then

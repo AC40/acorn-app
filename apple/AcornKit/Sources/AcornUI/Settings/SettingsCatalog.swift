@@ -365,6 +365,7 @@ public enum SettingsCatalog {
         if mac {
             group(.about, "Software update", "upgrade new version release download app")
             row(.about, "Software update", "Check automatically", "automatic update check version every hour")
+            row(.about, "Software update", "Nightly versions on this Mac", "beta early preview test channel nightly builds")
         }
         row(.agents, "Model prices", "Update daily", "cost usage list models.dev update daily")
 

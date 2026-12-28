@@ -42,6 +42,8 @@ struct AppUpdateGroup: View {
                 SettingsRow(title: String(localized: "Check automatically")) {
                     Toggle("Check automatically", isOn: $looks).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 }
+                RowDivider()
+                NightliesOnThisMac(update: update)
             }
             if let error = update.error { ErrorMessageView(error) }
         }

@@ -125,7 +125,8 @@ The Mac app asks GitHub for the number of the newest version every hour, and the
 iPhone app when you open it, at most every 15 minutes. You can turn that off on the
 Mac in **Settings › About**. The server asks when you press
 **Look Now** or **Update** in **Settings › Server & Devices**, when you run
-`acorn update`, and every six hours while **Update automatically** is on. With
+`acorn update`, every six hours while **Update automatically** is on, and at most once an hour
+while a Mac app with another choice of **Nightly versions** is open. With
 **Nightly versions** on, they also ask GitHub for the number of the newest nightly
 version.
 

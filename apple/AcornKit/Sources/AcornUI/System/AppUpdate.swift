@@ -26,7 +26,8 @@ public final class AppUpdate {
     public init(release: AcornRelease = .current, latest: String? = nil, defaults: UserDefaults = .standard) {
         self.release = release
         self.defaults = defaults
-        self.release.nightlies = defaults.bool(forKey: Self.nightliesKey)
+        nightlies = Self.chosen(defaults)
+        self.release.nightlies = nightlies
         self.latest = latest
         remember()
     }
@@ -43,16 +44,53 @@ public final class AppUpdate {
         }
     }
 
-    static let nightliesKey = "update.nightlies"
-    /// This device takes nightly versions.
-    public var nightlies: Bool { release.nightlies }
+    static let nightliesKey = "update.nightlies", answersKey = "update.nightlies.answers"
+    /// This device takes nightly versions. Each Mac has its own choice; an iPhone
+    /// gets its app from its Mac, so it goes by the version that it has.
+    public private(set) var nightlies = false
+    /// The server made another choice than this Mac: true when it takes nightly
+    /// versions. Nil: they agree, or the user has answered.
+    public private(set) var question: Bool?
+    @ObservationIgnored private var server: (id: String, nightlies: Bool)?
 
-    /// The choice belongs to the server (Settings › Server), so that
-    /// no app is newer than its server. This device keeps it for the next start.
-    public func follow(nightlies: Bool) async {
-        guard nightlies != release.nightlies else { return }
-        release.nightlies = nightlies
-        defaults.set(nightlies, forKey: Self.nightliesKey)
+    private static func chosen(_ defaults: UserDefaults) -> Bool {
+        let own = AcornRelease.isNightly(DeviceFacts.appVersion)
+        #if os(macOS)
+        return defaults.object(forKey: nightliesKey) as? Bool ?? own
+        #else
+        return own
+        #endif
+    }
+
+    /// The choice of the server that the app uses now.
+    public func serverChose(nightlies: Bool, server id: String) {
+        #if os(macOS)
+        server = (id, nightlies)
+        var answers = defaults.dictionary(forKey: Self.answersKey) as? [String: Bool] ?? [:]
+        // They agree: the next time they do not is news again.
+        if nightlies == self.nightlies, answers.removeValue(forKey: id) != nil { defaults.set(answers, forKey: Self.answersKey) }
+        question = nightlies == self.nightlies || answers[id] == nightlies ? nil : nightlies
+        #endif
+    }
+
+    /// The answer to `question`.
+    public func answer(follow: Bool) async {
+        guard let question else { return }
+        await setNightlies(follow ? question : nightlies)
+    }
+
+    public func setNightlies(_ on: Bool) async {
+        if let server, server.nightlies != on {
+            // Chosen here, so there is nothing to ask.
+            var answers = defaults.dictionary(forKey: Self.answersKey) as? [String: Bool] ?? [:]
+            answers[server.id] = server.nightlies
+            defaults.set(answers, forKey: Self.answersKey)
+        }
+        question = nil
+        guard on != nightlies else { return }
+        nightlies = on
+        release.nightlies = on
+        defaults.set(on, forKey: Self.nightliesKey)
         // What was found with the other choice does not count any more.
         latest = nil
         looked = nil

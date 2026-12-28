@@ -11,6 +11,8 @@ struct ServerUpdateGroup: View {
     /// The server does not answer: it starts again.
     @State private var away = false
     @State private var asks = false
+    /// Whether this Mac follows the new choice of the server.
+    @State private var asksMac = false
     /// Why the status could not be read. The group asks again by itself.
     @State private var readError: AcornError?
     private let follows: Bool
@@ -103,6 +105,9 @@ struct ServerUpdateGroup: View {
                     SettingsRow(title: String(localized: "Acorn \(new) is available"), subtitle: s.busy.isEmpty ? String(localized: "Restarts the server for a minute or two.") : String(localized: "Active: \(Self.list(s.busy))")) {
                         Button("Update…") { ask() }.buttonStyle(.acornPrimary(small: true)).disabled(working).accessibilityIdentifier("server.update").modifier(question)
                     }
+                } else if s.command == nil {
+                    // Its host or its developer updates it: there is nothing to do here.
+                    SettingsRow(title: String(localized: "Acorn \(s.version)"), subtitle: [s.reason, s.hint].compactMap(\.self).joined(separator: " ")) { EmptyView() }
                 } else {
                     byHand(String(localized: "Acorn \(new) is available"), [s.reason, s.hint].compactMap(\.self).joined(separator: " "), s.command)
                 }
@@ -132,21 +137,38 @@ struct ServerUpdateGroup: View {
     private func nightlies(_ s: ServerUpdate) -> some View {
         Group {
             RowDivider()
-            SettingsRow(title: String(localized: "Nightly versions"), subtitle: String(localized: "Get new features early, on the server and in the apps. Less tested.")) {
+            SettingsRow(title: String(localized: "Nightly versions"), subtitle: Self.nightlyText) {
                 Toggle("Nightly versions", isOn: Binding(get: { status?.nightlies == true }, set: { on in choose(nightlies: on) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(working).accessibilityIdentifier("server.update.nightlies")
             }
+            #if os(macOS)
+            .confirmationDialog(s.nightlies ? "Use nightly versions on this Mac, too?" : "Use only releases on this Mac, too?", isPresented: $asksMac, titleVisibility: .visible) {
+                Button(s.nightlies ? "Use Nightly Versions" : "Use Releases") { Task { await found.answer(follow: true) } }
+                Button(s.nightlies ? "Stay on Releases" : "Stay on Nightly", role: .cancel) { Task { await found.answer(follow: false) } }
+            } message: {
+                Text(s.nightlies ? "With them on both, the app and the server stay in step." : "This Mac keeps its version until the next release.")
+            }
+            #endif
+            #if os(macOS)
+            RowDivider()
+            NightliesOnThisMac(update: found)
+            #endif
         }
     }
 
-    /// The server looks for a new version at once, and so does this device.
+    #if os(macOS)
+    private static var nightlyText: String { String(localized: "Get new features on the server early. Less tested.") }
+    #else
+    private static var nightlyText: String { String(localized: "Get new features on the server early. Less tested. Each Mac has its own switch, and this iPhone gets its app from the Mac.") }
+    #endif
+
+    /// The server looks for a new version at once. This Mac asks whether to follow.
     private func choose(nightlies on: Bool) {
         run {
             let new = try await store.api.setServerNightlies(on)
-            Task {
-                await found.follow(nightlies: new.nightlies)
-                await UpdateNotice.shared.read()
-            }
+            found.serverChose(nightlies: new.nightlies, server: store.account.serverURL.absoluteString)
+            asksMac = found.question != nil
+            Task { await UpdateNotice.shared.read() }
             return new
         }
     }
@@ -213,3 +235,17 @@ struct ServerUpdateGroup: View {
         }
     }
 }
+
+#if os(macOS)
+/// The choice of this Mac, on the page of the server and in About.
+struct NightliesOnThisMac: View {
+    var update = AppUpdate.shared
+
+    var body: some View {
+        SettingsRow(title: String(localized: "Nightly versions on this Mac"), subtitle: String(localized: "Get new features in the app early. An iPhone that this Mac updates follows.")) {
+            Toggle("Nightly versions on this Mac", isOn: Binding(get: { update.nightlies }, set: { on in Task { await update.setNightlies(on) } }))
+                .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).accessibilityIdentifier("update.nightlies.mac")
+        }
+    }
+}
+#endif

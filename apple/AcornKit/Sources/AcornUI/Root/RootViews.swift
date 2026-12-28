@@ -34,8 +34,10 @@ public struct AcornRootView: View {
         .sheet(isPresented: Bindable(app).showsFeedback) { FeedbackSheet().environment(app) }
         .sheet(isPresented: Bindable(app).showsWhatsNew) { WhatsNewSheet() }
         .task { await app.offerWhatsNew() }
-        .task(id: app.store?.serverInfo?.nightlies) {
-            if !Demo.isOn, let nightlies = app.store?.serverInfo?.nightlies { await AppUpdate.shared.follow(nightlies: nightlies) }
+        .task(id: app.store.map { "\($0.account.serverURL) \($0.serverInfo?.nightlies as Any)" }) {
+            if !Demo.isOn, let store = app.store, let nightlies = store.serverInfo?.nightlies {
+                AppUpdate.shared.serverChose(nightlies: nightlies, server: store.account.serverURL.absoluteString)
+            }
         }
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)

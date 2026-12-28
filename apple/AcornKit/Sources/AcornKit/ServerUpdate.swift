@@ -24,7 +24,7 @@ public struct ServerUpdate: Codable, Hashable, Sendable {
     public var autoCommand: String?
     /// New versions are installed at night.
     @Lenient public var auto: Bool
-    /// The user may choose nightly versions, for the server and its apps.
+    /// The user may choose nightly versions for the server. Each Mac has its own choice.
     @Lenient public var canNightlies: Bool
     @Lenient public var nightlies: Bool
     /// What an update would interrupt.
@@ -36,9 +36,11 @@ public struct ServerUpdate: Codable, Hashable, Sendable {
     public var message: String?
     public var at: Date?
 
-    /// The version to install: the one the server or this device found.
+    /// The version to install: the one the server or this device found. A server
+    /// that takes only releases does not hear of the nightly version of a device.
     public func offered(deviceFound: String?) -> String? {
-        let known = [newer ? latest : nil, deviceFound].compactMap(\.self).filter { AcornRelease.isNewer($0, than: version) }
+        let found = deviceFound.flatMap { nightlies || !AcornRelease.isNightly($0) ? $0 : nil }
+        let known = [newer ? latest : nil, found].compactMap(\.self).filter { AcornRelease.isNewer($0, than: version) }
         return known.max { AcornRelease.isNewer($1, than: $0) }
     }
 }

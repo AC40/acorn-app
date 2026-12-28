@@ -162,13 +162,31 @@ public final class PhoneSetup {
     }
 
     private func renewIfDue() async {
-        guard let current = installed, !isBusy, current.isDue(version: DeviceFacts.appVersion), case .ready = await installer.xcode(),
-              let team = installer.teams().first(where: { $0.id == current.team.id }),
-              let phone = try? await installer.phones().first(where: { $0.id == current.phone.id }), phone.reachable else { return }
+        guard let current = installed, !isBusy, current.isDue(version: DeviceFacts.appVersion), let (phone, team) = try? await target(current) else { return }
         let done = await install(on: phone, team: team, fresh: true)
         // The page shows what is wrong when the end is near; a phone that
         // was out of reach for a moment is no news.
         if !done, current.expires.timeIntervalSinceNow > 86_400 { error = nil }
+    }
+
+    /// The user asked for the new version on the iPhone. Nil: it is there.
+    func updateNow() async -> AcornError? {
+        guard let current = installed, !isBusy else { return nil }
+        do {
+            let (phone, team) = try await target(current)
+            return await install(on: phone, team: team, fresh: true) ? nil : error
+        } catch { return AcornError.from(error) }
+    }
+
+    /// The iPhone that this Mac set up, when it can get an app right now.
+    private func target(_ current: PhoneInstall) async throws -> (ApplePhone, AppleTeam) {
+        guard case .ready = await installer.xcode(), let team = installer.teams().first(where: { $0.id == current.team.id }) else {
+            throw AcornError(code: "phone_xcode", message: String(localized: "Xcode on this Mac is not ready. Settings › Devices › Acorn for iPhone shows what is missing."))
+        }
+        guard let phone = try await installer.phones().first(where: { $0.id == current.phone.id }), phone.reachable else {
+            throw AcornError(code: "phone_away", message: String(localized: "\(current.phone.name) cannot be reached. Unlock it, and connect it by cable or to the same Wi-Fi."))
+        }
+        return (phone, team)
     }
 }
 #endif
