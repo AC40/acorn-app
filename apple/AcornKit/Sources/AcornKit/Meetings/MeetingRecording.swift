@@ -32,6 +32,13 @@ public struct RecordingLevels: Hashable, Sendable {
     }
 }
 
+public enum RecordingLanguage: Hashable, Sendable {
+    case detecting
+    case downloading(String)
+    case hearing(String)
+    case failed
+}
+
 public enum RecordingPermission: String, Hashable, Sendable, Identifiable, CaseIterable {
     case microphone
     case systemAudio
@@ -100,6 +107,7 @@ public protocol MeetingRecording: AnyObject {
     var levels: RecordingLevels { get }
     var elapsed: TimeInterval { get }
     var warning: String? { get }
+    var language: RecordingLanguage? { get }
     var output: AsyncStream<RecordingOutput> { get }
 
     func permission(_ p: RecordingPermission) -> RecordingPermission.Status
@@ -109,6 +117,7 @@ public protocol MeetingRecording: AnyObject {
     func pause()
     func resume()
     func stop()
+    func setLanguage(_ code: String?)
 
     var stored: [StoredRecording] { get }
     func close(_ id: String) async throws -> FinishedRecording

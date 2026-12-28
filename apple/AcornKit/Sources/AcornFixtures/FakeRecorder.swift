@@ -9,6 +9,7 @@ public final class FakeRecorder: MeetingRecording {
     public var state: RecordingState = .idle
     public var elapsed: TimeInterval = 0
     public var warning: String?
+    public var language: RecordingLanguage?
     public var stored: [StoredRecording] = []
     public var call: DetectedCall?
     public var offersCalls = true
@@ -43,6 +44,7 @@ public final class FakeRecorder: MeetingRecording {
         }
         current = meetingId
         call = nil
+        setLanguage(language)
         state = .recording
         stored.append(StoredRecording(id: meetingId, source: source, startedAt: Date(), durationMs: 0))
         guard runs else { return }
@@ -64,6 +66,7 @@ public final class FakeRecorder: MeetingRecording {
         out.yield(.finished(files(id)))
         elapsed = 0
     }
+    public func setLanguage(_ code: String?) { language = code.map { .hearing($0) } ?? .detecting }
     public func fail(_ words: String) {
         guard let id = current else { return }
         clock?.cancel()

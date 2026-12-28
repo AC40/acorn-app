@@ -20,7 +20,8 @@ type Patch struct {
 		Markdown *string `json:"markdown"`
 		Summary  *string `json:"summary"`
 	} `json:"notes"`
-	JoinAt *time.Time `json:"joinAt"`
+	JoinAt   *time.Time `json:"joinAt"`
+	Language *string    `json:"language"`
 }
 
 func (s *Service) Edit(ctx context.Context, id string, p Patch) (domain.Meeting, error) {
@@ -47,6 +48,13 @@ func (s *Service) Edit(ctx context.Context, id string, p Patch) (domain.Meeting,
 			if r.Notes.State != domain.PartWriting {
 				r.Notes.State, r.Notes.Problem = domain.PartReady, nil
 			}
+		}
+		if p.Language != nil {
+			l := language2(*p.Language)
+			if l != "" && !knownLanguage(l) {
+				return httpx.Invalid("This language is not known.", "Send its short code, such as de.")
+			}
+			r.Work.Language = &l
 		}
 		if p.JoinAt != nil {
 			if r.State != domain.MeetingScheduled {

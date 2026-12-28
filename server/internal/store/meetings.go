@@ -65,6 +65,7 @@ type MeetingWork struct {
 	Refused    int                    `json:"refused,omitempty"`
 	AutoTitle  bool                   `json:"autoTitle,omitempty"`
 	Merged     map[string]string      `json:"merged,omitempty"`
+	Language   *string                `json:"language,omitempty"`
 }
 
 type MeetingPart struct {

@@ -133,6 +133,18 @@ struct MeetingSnapshots {
         await shotAtTheBot("paused")
     }
 
+    @Test func languageOfARecording() async throws {
+        let (app, store, r) = await stage()
+        let job = try #require(await app.recordings.start(p == "macos" ? .mac : .room))
+        try await until("the meeting is there") { job.meetingId != nil }
+        let meeting = try #require(store.meetings.meeting(job.meetingId)), lines = store.meetings.transcript(meeting.id)
+        r.elapsed = 754
+        for (name, language) in [("detecting", RecordingLanguage.detecting), ("detected", .hearing("de")), ("downloading", .downloading("de"))] {
+            r.language = language
+            for (n, s) in sizes.dropFirst(p == "macos" ? 1 : 0) { await looks("language-\(name)\(n)", CGSize(width: s.width - (p == "macos" ? 240 : 0), height: 420)) { LivePage(meeting: app.recordings.asHere(meeting), lines: lines, target: .constant(nil)).background(AcornColor.canvas).environment(app).environment(store) } }
+        }
+    }
+
     @Test func sheets() async {
         let (app, store, r) = await stage()
         func shot(_ name: String, _ size: CGSize? = nil, @ViewBuilder _ v: () -> some View) async { await looks("sheet-\(name)", size ?? sheet) { v().environment(app).environment(store) } }

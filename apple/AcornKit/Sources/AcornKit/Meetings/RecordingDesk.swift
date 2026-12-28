@@ -161,6 +161,18 @@ public final class RecordingDesk {
 
     public func stop() { recorder?.stop() }
 
+    public func setLanguage(_ code: String) {
+        guard let recorder, let job = current else { return }
+        job.record.language = code.isEmpty ? nil : code
+        save()
+        recorder.setLanguage(job.language)
+        guard let store, job.accountId == store.account.id else { return }
+        Task {
+            guard let id = await meetingId(of: job, store), (job.language ?? "") == code else { return }
+            _ = try? await patiently { try await store.api.updateMeeting(id, MeetingPatch(language: code)) }
+        }
+    }
+
     private func tell(_ work: @escaping @MainActor (AcornStore, String) async throws -> Void) {
         guard let store, let job = current, job.accountId == store.account.id, let id = job.meetingId else { return }
         Task { try? await work(store, id) }

@@ -518,6 +518,22 @@ struct MeetingTests {
         #expect(server.finished?.contains(#""mix":3000000"#) == true && desk.jobs.isEmpty && rec.discarded.count == 1 && !desk.isRecording)
     }
 
+    @Test func theLanguageOfARunningCallGoesToTheRecorderAndTheServer() async throws {
+        let server = AudioServer(), s = AcornStore(account: Fixtures.account, transport: server)
+        let desk = RecordingDesk(directory: nil), rec = FakeRecorder()
+        desk.wait = { _ in }
+        desk.attach(s)
+        desk.recorder = rec
+        await desk.start(.room, title: "Talk")
+        #expect(rec.language == .detecting)
+        desk.setLanguage("de")
+        #expect(rec.language == .hearing("de") && desk.current?.language == "de")
+        try await until("the server knows it") { server.language == "de" }
+        desk.setLanguage("")
+        #expect(rec.language == .detecting && desk.current?.language == nil)
+        try await until("the server detects again") { server.language?.isEmpty == true }
+    }
+
     @Test func aRefusedPermissionLeavesNothing() async throws {
         let server = AudioServer(), desk = RecordingDesk(directory: nil), rec = FakeRecorder()
         let s = AcornStore(account: Fixtures.account, transport: server)
@@ -602,7 +618,7 @@ final class Held: HTTPTransport, @unchecked Sendable {
 final class AudioServer: HTTPTransport, @unchecked Sendable {
     var data: [String: Data] = [:]
     var breaks: Set<Int> = [], forgets: Set<Int> = []
-    var type: String?, finished: String?, lines = "", made = 0
+    var type: String?, finished: String?, lines = "", made = 0, language: String?
     var refuses = false
     private var puts = 0
     private let lock = NSLock()
@@ -618,6 +634,10 @@ final class AudioServer: HTTPTransport, @unchecked Sendable {
             let q = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
             let meeting = #"{"id":"m","title":"Talk","state":"live","createdAt":"2026-12-22T10:00:00Z","updatedAt":"2026-12-22T10:00:00Z"}"#
             if path.hasSuffix("/recordings") { made += 1; return answer(meeting, 201) }
+            if request.httpMethod == "PATCH" {
+                language = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])?["language"] as? String
+                return answer(meeting)
+            }
             if path.hasSuffix("/segments") { lines += body; return answer("", 204) }
             if path.hasSuffix("/finish") { finished = body; return answer(meeting) }
             guard path.contains("/audio/") else { return answer("{}") }

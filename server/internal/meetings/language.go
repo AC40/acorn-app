@@ -23,6 +23,15 @@ var longLanguages = map[string]string{
 	"jpn": "ja", "kor": "ko", "zho": "zh", "chi": "zh", "cmn": "zh", "hin": "hi", "ara": "ar", "heb": "he", "ind": "id", "vie": "vi", "tha": "th", "cat": "ca",
 }
 
+func knownLanguage(l string) bool {
+	for _, known := range longLanguages {
+		if l == known {
+			return true
+		}
+	}
+	return false
+}
+
 func captionLanguage(platform, lang string) string {
 	region := map[string]string{
 		"en": "US", "de": "DE", "fr": "FR", "es": "ES", "it": "IT", "pt": "BR", "nl": "NL", "pl": "PL", "ru": "RU", "uk": "UA", "tr": "TR", "sv": "SE",

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Speech
 #if os(macOS)
 import AppKit
 #endif
@@ -13,6 +14,7 @@ public final class MeetingRecorder {
     @ObservationIgnored public private(set) var levels = RecorderLevels()
     public private(set) var notices: [RecorderNotice] = []
     public private(set) var segments: [TranscriptSegment] = []
+    public private(set) var liveLanguage: LiveLanguage?
 
     @ObservationIgnored public let store: RecordingStore
     @ObservationIgnored private let hardware: any RecordingHardware
@@ -22,7 +24,6 @@ public final class MeetingRecorder {
     @ObservationIgnored private var microphone: (any SoundSource)?
     @ObservationIgnored private var callSound: (any SoundSource)?
     @ObservationIgnored private var beat: Task<Void, Never>?
-    @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var showing: Task<Void, Never>?
     @ObservationIgnored private var listeners: [UUID: AsyncStream<RecorderEvent>.Continuation] = [:]
     @ObservationIgnored private var judge = SilenceJudge()
@@ -101,7 +102,6 @@ public final class MeetingRecorder {
         try await inTurn { [self] in
             do { try await open(request) } catch {
                 letGo()
-                preparing?.cancel()
                 if let session { await session.drop(); store.remove(request.id) }
                 clear()
                 let p = error as? RecorderProblem ?? .microphoneFailed(error.localizedDescription)
@@ -131,7 +131,7 @@ public final class MeetingRecorder {
         if freeBytes(store.directory) < Self.needToStart { throw RecorderProblem.diskFull }
 
         let started = Date()
-        if request.liveTranscript { await prepareTranscript(request) }
+        if request.liveTranscript { prepareTranscript(request) }
         let session = try RecordingSession(id: request.id, startedAt: started, room: request.kind == .room, store: store, transcript: transcript) { [weak self] l in
             Task { @MainActor in self?.show(l) }
         } onProblem: { [weak self] p in
@@ -167,25 +167,27 @@ public final class MeetingRecorder {
         }
     }
 
-    private func prepareTranscript(_ request: RecordingRequest) async {
-        switch await LiveTranscript.language(request.language) {
-        case .ready(let locale):
-            let t = LiveTranscript(locale: locale, room: request.kind == .room) { [weak self] detail in
-                Task { @MainActor in self?.noTranscript(String(localized: "The live transcript stopped. (\(detail))")) }
-            }
-            transcript = t
-            showing = Task { [weak self, lines = t.lines] in for await l in lines { self?.show(l) } }
-            preparing = Task { [weak self] in
-                do { try await t.start() } catch { self?.noTranscript(String(localized: "The live transcript could not start. (\(error.localizedDescription))")) }
-            }
-        case .needsDownload(let l):
-            noTranscript(String(localized: "There is no live transcript: \(Self.name(l)) is not downloaded on this device."))
-        case .unsupported:
-            noTranscript(String(localized: "There is no live transcript: this device can't write down \(Self.name(request.language ?? Locale.current))."))
-        }
+    public func setLanguage(_ wanted: Locale?) {
+        guard state.isActive, let transcript else { return }
+        request?.language = wanted
+        end(.noTranscript)
+        transcript.speak(wanted)
     }
 
-    private static func name(_ l: Locale) -> String { Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en").localizedString(forIdentifier: l.identifier) ?? l.identifier }
+    private func prepareTranscript(_ request: RecordingRequest) {
+        guard SpeechTranscriber.isAvailable else {
+            return noTranscript(String(localized: "There is no live transcript: this device can't write down speech."))
+        }
+        let t = LiveTranscript(room: request.kind == .room) { [weak self] l in
+            Task { @MainActor in if self?.request?.id == request.id { self?.liveLanguage = l } }
+        } onProblem: { [weak self] words in
+            Task { @MainActor in if self?.request?.id == request.id { self?.noTranscript(words) } }
+        }
+        transcript = t
+        liveLanguage = .detecting
+        showing = Task { [weak self, lines = t.lines] in for await l in lines { self?.show(l) } }
+        t.speak(request.language)
+    }
 
     private func noTranscript(_ text: String) {
         tell(RecorderNotice(kind: .noTranscript, text: text, hint: String(localized: "The recording goes on. The full transcript is made afterwards.")))
@@ -250,7 +252,6 @@ public final class MeetingRecorder {
         let now = hardware.clock.now()
         become(.finishing)
         beat?.cancel()
-        preparing?.cancel()
         var problem: RecorderProblem?
         do { try await session?.end(at: now, clock: hardware.clock) } catch { problem = .disk(error) }
         letGo()
@@ -274,7 +275,6 @@ public final class MeetingRecorder {
         _ = await inTurn { [self] in
             guard state.isActive else { return }
             beat?.cancel()
-            preparing?.cancel()
             letGo()
             await takeSession()?.drop()
             clear()
@@ -302,6 +302,7 @@ public final class MeetingRecorder {
     private func clear() {
         session = nil
         transcript = nil
+        liveLanguage = nil
         showing?.cancel()
         showing = nil
         request = nil

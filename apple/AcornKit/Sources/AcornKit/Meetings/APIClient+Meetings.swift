@@ -50,7 +50,9 @@ public struct MeetingPatch: Encodable, Hashable, Sendable {
     public var title: String?
     public var botId: String?
     public var notes: Notes?
-    public init(title: String? = nil, botId: String? = nil, notes: Notes? = nil) {
+    public var language: String?
+    public init(title: String? = nil, botId: String? = nil, notes: Notes? = nil, language: String? = nil) {
+        self.language = language
         self.title = title
         self.botId = botId
         self.notes = notes

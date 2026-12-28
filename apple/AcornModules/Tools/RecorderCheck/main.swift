@@ -111,8 +111,14 @@ case "record" where args.count > 3:
     try await recorder.start(RecordingRequest(id: id, kind: arg(2) == nil ? .room : .call(.everything), language: arg(4).map { Locale(identifier: $0) }))
     let long = arg(6).flatMap(Double.init) ?? [args[1], arg(2)].compactMap { $0 }.compactMap { try? AVAudioFile(forReading: URL(filePath: $0)) }.map { Double($0.length) / $0.processingFormat.sampleRate }.max() ?? 5
     let stopAt = Date().addingTimeInterval((long + 0.5) / speed)
-    var top = 0
-    while Date() < stopAt, recorder.state.isActive { try await Task.sleep(for: .milliseconds(200)); top = max(top, megabytes()) }
+    var top = 0, language: LiveLanguage?
+    var change = arg(7).map { $0.split(separator: ":").map(String.init) }
+    while Date() < stopAt, recorder.state.isActive {
+        if recorder.liveLanguage != language { language = recorder.liveLanguage; out("\(at())  LANGUAGE \(language.map { "\($0)" } ?? "none")") }
+        if let c = change, Date().timeIntervalSince(began) * speed > Double(c[0])! { change = nil; recorder.setLanguage(c[1] == "detect" ? nil : Locale(identifier: c[1])) }
+        try await Task.sleep(for: .milliseconds(200))
+        top = max(top, megabytes())
+    }
     let f = try await recorder.stop()
     try await Task.sleep(for: .milliseconds(200))
     printing.cancel()

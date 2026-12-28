@@ -23,19 +23,35 @@ func TestClaudeBotsGetNoAccountConnections(t *testing.T) {
 	}
 }
 
-func TestCodexBotsGetNoAccountApps(t *testing.T) {
+func TestCodexBotsGetNoAccountAppsAndKeepNoMemoryOfTheirOwn(t *testing.T) {
 	for own, want := range map[string]string{
-		"":                           `{"features":{"apps":false}}`,
-		`{"model":"m"}`:              `{"features":{"apps":false},"model":"m"}`,
-		`{"features":{"x":true}}`:    `{"features":{"apps":false,"x":true}}`,
-		`{"features":{"apps":true}}`: `{"features":{"apps":true}}`,
-		`{"features.apps":true}`:     `{"features.apps":true}`,
-		`null`:                       `{"features":{"apps":false}}`,
-		`{broken`:                    `{broken`,
+		"":                               `{"features":{"apps":false,"memories":false}}`,
+		`{"model":"m"}`:                  `{"features":{"apps":false,"memories":false},"model":"m"}`,
+		`{"features":{"x":true}}`:        `{"features":{"apps":false,"memories":false,"x":true}}`,
+		`{"features":{"apps":true}}`:     `{"features":{"apps":true,"memories":false}}`,
+		`{"features":{"memories":true}}`: `{"features":{"apps":false,"memories":true}}`,
+		`{"features.apps":true}`:         `{"features.apps":true,"features.memories":false}`,
+		`{"features.memories":true}`:     `{"features.apps":false,"features.memories":true}`,
+		`null`:                           `{"features":{"apps":false,"memories":false}}`,
+		`{broken`:                        `{broken`,
 	} {
 		if got := codexConfig(own); got != want {
 			t.Errorf("%q gives %s", own, got)
 		}
+	}
+}
+
+func TestClaudeBotsKeepNoMemoryOfTheirOwn(t *testing.T) {
+	s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts, err := s.runtimeOptions(t.Context(), claudeAgent, &install{ID: claudeAgent}, t.TempDir(), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(opts.Command.Env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1") {
+		t.Error("Claude Code keeps notes in its own memory folder, which the user cannot see or forget in Acorn")
 	}
 }
 

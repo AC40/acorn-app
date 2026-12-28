@@ -266,7 +266,7 @@ public struct MeetingView: View {
     }
 }
 
-private struct LivePage: View {
+struct LivePage: View {
     var meeting: Meeting
     var lines: MeetingLines
     @Binding var target: MeetingTarget?
@@ -305,7 +305,10 @@ private struct LivePage: View {
                 let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                 layout {
                     state.frame(maxWidth: .infinity, alignment: .leading)
-                    LiveControls(meeting: meeting)
+                    HStack(spacing: 12) {
+                        if app.recordings.current?.meetingId == meeting.id { RecordingLanguageMenu(desk: app.recordings) }
+                        LiveControls(meeting: meeting)
+                    }
                 }
                 if meeting.state == .waiting {
                     Text("Someone in the call must let \(store.bot(meeting.botId)?.name ?? String(localized: "the bot")) in. It waits up to \(store.meetings.setup?.settings.waitMinutes ?? 10) minutes.")

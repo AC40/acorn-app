@@ -4,23 +4,37 @@ import CoreMedia
 import Foundation
 import Speech
 
-package enum LiveLanguage: Sendable, Equatable {
-    case ready(Locale)
-    case needsDownload(Locale)
-    case unsupported
+public enum LiveLanguage: Sendable, Equatable {
+    case detecting
+    case downloading(Locale)
+    case hearing(Locale)
+    case failed
 }
 
 package final class LiveTranscript: @unchecked Sendable {
+    private static let speechToJudge = [4.0, 8, 14]
+    private static let longestDownload = 45.0
+    private static let longestFinish = 10.0
+
     private let lock = NSLock()
     private var builder: TranscriptBuilder
     private let recognizers: [SoundOrigin: TrackRecognizer]
     let lines: AsyncStream<[TranscriptSegment]>
     private let out: AsyncStream<[TranscriptSegment]>.Continuation
+    private let onLanguage: @Sendable (LiveLanguage) -> Void
+    private let onProblem: @Sendable (String) -> Void
+    private var choosing: Task<Void, Never>?
+    private var hearing: Locale?
+    private var sample: [Float]?
+    private var ending = false
 
-    package init(locale: Locale, room: Bool, onProblem: @escaping @Sendable (String) -> Void) {
+    package init(room: Bool, onLanguage: @escaping @Sendable (LiveLanguage) -> Void, onProblem: @escaping @Sendable (String) -> Void) {
         builder = TranscriptBuilder(room: room)
-        recognizers = Dictionary(uniqueKeysWithValues: (room ? [.me] : [SoundOrigin.me, .others]).map { ($0, TrackRecognizer(locale: locale, onProblem: onProblem)) })
+        let stopped: @Sendable (String) -> Void = { onProblem(String(localized: "The live transcript stopped. (\($0))")) }
+        recognizers = Dictionary(uniqueKeysWithValues: (room ? [.me] : [SoundOrigin.me, .others]).map { ($0, TrackRecognizer(onProblem: stopped)) })
         (lines, out) = AsyncStream.makeStream()
+        self.onLanguage = onLanguage
+        self.onProblem = onProblem
         for (origin, r) in recognizers {
             r.onHeard = { [weak self] words, final in
                 self?.change { $0.heard(words, final: final, from: origin) }
@@ -28,14 +42,101 @@ package final class LiveTranscript: @unchecked Sendable {
         }
     }
 
-    package func start() async throws {
-        for r in recognizers.values { try await r.start() }
+    package func speak(_ wanted: Locale?) {
+        lock.withLock {
+            let before = choosing
+            before?.cancel()
+            choosing = Task { [weak self] in
+                await before?.value
+                guard !Task.isCancelled else { return }
+                do { try await self?.choose(wanted) } catch {
+                    guard let self, !Task.isCancelled else { return }
+                    onLanguage(.failed)
+                    onProblem((error as? NoLanguage)?.words ?? String(localized: "The live transcript could not start. (\(error.localizedDescription))"))
+                }
+            }
+        }
     }
+
+    private struct NoLanguage: Error { var words: String }
+
+    private func choose(_ wanted: Locale?) async throws {
+        let locale = if let wanted { try await ready(wanted) } else { try await detect() }
+        try Task.checkCancellation()
+        if lock.withLock({ hearing }) != locale {
+            await withTaskGroup { g in for r in recognizers.values { g.addTask { await r.hush() } } }
+            lock.withLock { hearing = nil }
+            for r in recognizers.values { try await r.start(locale) }
+            lock.withLock { hearing = locale }
+        }
+        onLanguage(.hearing(locale))
+    }
+
+    private func ready(_ wanted: Locale) async throws -> Locale {
+        guard let l = await SpeechModels.supported([wanted]).first else {
+            throw NoLanguage(words: String(localized: "There is no live transcript: this device can't write down \(Self.name(wanted))."))
+        }
+        if await SpeechModels.isInstalled(l) { return l }
+        onLanguage(.downloading(l))
+        do { try await SpeechModels.install(l) } catch {
+            throw NoLanguage(words: String(localized: "There is no live transcript: \(Self.name(l)) could not be downloaded."))
+        }
+        return l
+    }
+
+    private func detect() async throws -> Locale {
+        onLanguage(.detecting)
+        lock.withLock { sample = [] }
+        defer { lock.withLock { sample = nil } }
+        let own = await SpeechModels.ofThisDevice()
+        var there: [Locale] = []
+        for l in own {
+            if await SpeechModels.isInstalled(l) { there.append(l) } else if await arrives(l) { there.append(l) }
+        }
+        guard let first = there.first else {
+            guard let l = own.first else { throw NoLanguage(words: String(localized: "There is no live transcript: this device can't write down \(Self.name(Locale.current)).")) }
+            throw NoLanguage(words: String(localized: "There is no live transcript: \(Self.name(l)) could not be downloaded."))
+        }
+        guard there.count > 1 else { return first }
+        onLanguage(.detecting)
+        var pick: LanguagePick?
+        for seconds in Self.speechToJudge {
+            let heard = try await speech(seconds)
+            if heard.isEmpty { break }
+            pick = LanguagePick(await LanguageEar.hear(heard, asAnyOf: there))
+            if pick?.isClear == true || lock.withLock({ ending }) { break }
+        }
+        return pick?.locale ?? first
+    }
+
+    private func arrives(_ l: Locale) async -> Bool {
+        onLanguage(.downloading(l))
+        let download = Task { try await SpeechModels.install(l) }
+        let done = Mark()
+        Task { if (try? await download.value) != nil { done.set(true) } else { done.set(false) } }
+        let limit = Date().addingTimeInterval(Self.longestDownload)
+        while Date() < limit, !Task.isCancelled, !lock.withLock({ ending }) {
+            if let ok = done.value { return ok }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return done.value ?? false
+    }
+
+    private func speech(_ seconds: Double) async throws -> [Float] {
+        while true {
+            let (heard, enough) = lock.withLock { (sample ?? [], ending || Double(sample?.count ?? 0) >= seconds * Track.rate) }
+            if enough { return heard }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private static func name(_ l: Locale) -> String { Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en").localizedString(forIdentifier: l.identifier) ?? l.identifier }
 
     func feed(me: [Float], others: [Float]?, at: Int) {
         let from = Double(at) / Track.rate, to = from + Double(me.count) / Track.rate
-        recognizers[.me]?.feed(me, at: at)
+        let iSpeak = recognizers[.me]?.feed(me, at: at) ?? false
         let speak = others.map { recognizers[.others]?.feed($0, at: at) ?? false } ?? false
+        if speak || iSpeak { lock.withLock { sample?.append(contentsOf: speak ? others ?? [] : me) } }
         let known = recognizers[.others]?.position(now: to) ?? to
         change {
             if speak { $0.othersSpeak(from: from, to: to) }
@@ -44,12 +145,20 @@ package final class LiveTranscript: @unchecked Sendable {
     }
 
     func finish() async {
+        let last = lock.withLock { ending = true; return choosing }
+        let limit = Task {
+            try await Task.sleep(for: .seconds(Self.longestFinish))
+            last?.cancel()
+        }
+        await last?.value
+        limit.cancel()
         await withTaskGroup { g in for r in recognizers.values { g.addTask { await r.finish() } } }
         change { $0.finish() }
         out.finish()
     }
 
     func cancel() async {
+        lock.withLock { ending = true; return choosing }?.cancel()
         for r in recognizers.values { await r.cancel() }
         out.finish()
     }
@@ -60,31 +169,20 @@ package final class LiveTranscript: @unchecked Sendable {
             if !new.isEmpty { out.yield(new) }
         }
     }
+}
 
-    package static func language(_ wanted: Locale?) async -> LiveLanguage {
-        guard SpeechTranscriber.isAvailable else { return .unsupported }
-        var locales = [wanted ?? Locale.current]
-        if wanted == nil { locales.append(Locale(identifier: "en_US")) }
-        var missing: Locale?
-        for l in locales {
-            guard let l = await SpeechTranscriber.supportedLocale(equivalentTo: l) else { continue }
-            let module = TrackRecognizer.module(l)
-            if await AssetInventory.status(forModules: [module]) == .installed { return .ready(l) }
-            if await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == l.identifier(.bcp47) }) {
-                _ = try? await AssetInventory.reserve(locale: l)
-                if await AssetInventory.status(forModules: [module]) == .installed { return .ready(l) }
-            }
-            missing = missing ?? l
-        }
-        return missing.map { .needsDownload($0) } ?? .unsupported
-    }
+private final class Mark: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: Bool?
+    var value: Bool? { lock.withLock { kept } }
+    func set(_ v: Bool) { lock.withLock { kept = v } }
 }
 
 final class TrackRecognizer: @unchecked Sendable {
     static let limit = 3000
 
     var onHeard: (@Sendable ([HeardWord], Bool) -> Void)?
-    private let locale: Locale
+    private var locale: Locale?
     private let onProblem: @Sendable (String) -> Void
     private let lock = NSLock()
 
@@ -123,8 +221,7 @@ final class TrackRecognizer: @unchecked Sendable {
 
     private struct Piece: @unchecked Sendable { var sound: AVAudioPCMBuffer; var to: Double }
 
-    init(locale: Locale, onProblem: @escaping @Sendable (String) -> Void) {
-        self.locale = locale
+    init(onProblem: @escaping @Sendable (String) -> Void) {
         self.onProblem = onProblem
     }
 
@@ -132,7 +229,7 @@ final class TrackRecognizer: @unchecked Sendable {
         SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
     }
 
-    func start() async throws {
+    func start(_ locale: Locale) async throws {
         let module = Self.module(locale)
         let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .utility, modelRetention: .whileInUse))
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
@@ -142,13 +239,31 @@ final class TrackRecognizer: @unchecked Sendable {
         let (stream, input) = AsyncStream<Piece>.makeStream(bufferingPolicy: .bufferingNewest(Self.limit))
         lock.withLock {
             run = makeRunLocked(analyzer, module, stream)
+            self.locale = locale
             self.format = format
+            converter = nil
             self.input = input
             (follows, places, given, waiting) = (false, [], 0, 0)
             for e in early { sendLocked(e.at, e.samples) }
             early = []
             if over { input.finish() }
         }
+    }
+
+    func hush() async {
+        let old = lock.withLock {
+            input?.finish()
+            input = nil
+            restarts = 0
+            return run
+        }
+        guard let old else { return }
+        let limit = Task {
+            try await Task.sleep(for: .seconds(1.5))
+            await old.analyzer.cancelAndFinishNow()
+        }
+        await old.ended()
+        limit.cancel()
     }
 
     private func makeRunLocked(_ analyzer: SpeechAnalyzer, _ module: SpeechTranscriber, _ stream: AsyncStream<Piece>) -> Run {
@@ -248,7 +363,8 @@ final class TrackRecognizer: @unchecked Sendable {
         guard let again else { return }
         guard again else { return onProblem(error.localizedDescription) }
         await analyzer.cancelAndFinishNow()
-        do { try await start() } catch { onProblem(error.localizedDescription) }
+        guard let locale = lock.withLock({ locale }) else { return }
+        do { try await start(locale) } catch { onProblem(error.localizedDescription) }
     }
 
     private func tell(_ words: [HeardWord], final: Bool) {
@@ -291,7 +407,7 @@ final class TrackRecognizer: @unchecked Sendable {
     }
 }
 
-private struct Once: AsyncSequence, Sendable {
+struct Once: AsyncSequence, Sendable {
     let input: AnalyzerInput
     init(_ input: AnalyzerInput) { self.input = input }
     struct Iterator: AsyncIteratorProtocol {

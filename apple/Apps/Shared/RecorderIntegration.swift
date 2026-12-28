@@ -102,6 +102,17 @@ final class AppRecorder: MeetingRecording {
 
     func pause() { Task { await recorder.pause() } }
     func resume() { Task { try? await recorder.resume() } }
+    func setLanguage(_ code: String?) { recorder.setLanguage(code.map(Locale.init(identifier:))) }
+    var language: RecordingLanguage? {
+        func code(_ l: Locale) -> String { l.language.languageCode?.identifier ?? l.identifier }
+        return switch recorder.liveLanguage {
+        case .detecting: .detecting
+        case .downloading(let l): .downloading(code(l))
+        case .hearing(let l): .hearing(code(l))
+        case .failed: .failed
+        case nil: nil
+        }
+    }
     func stop() { Task { _ = try? await recorder.stop() } }
 
     var stored: [AcornKit.StoredRecording] {

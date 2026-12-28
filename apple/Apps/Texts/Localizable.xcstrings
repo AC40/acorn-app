@@ -17020,6 +17020,28 @@
         }
       }
     },
+    "Detected: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erkannt: %@"
+          }
+        }
+      }
+    },
+    "Detecting…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird erkannt…"
+          }
+        }
+      }
+    },
     "Developer Mode" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17698,6 +17720,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Backup laden"
+          }
+        }
+      }
+    },
+    "Downloading %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wird geladen…"
           }
         }
       }
@@ -24629,6 +24662,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sprache"
+          }
+        }
+      }
+    },
+    "Language of the live transcript, for this recording only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprache des Live-Transkripts, nur für diese Aufnahme"
           }
         }
       }
@@ -48581,13 +48625,13 @@
         }
       }
     },
-    "There is no live transcript: %@ is not downloaded on this device." : {
+    "There is no live transcript: %@ could not be downloaded." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es gibt kein Live-Transkript: %@ ist nicht auf dieses Gerät geladen."
+            "value" : "Es gibt kein Live-Transkript: %@ konnte nicht geladen werden."
           }
         }
       }
@@ -48599,6 +48643,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Es gibt kein Live-Transkript: Dieses Gerät kann %@ nicht aufschreiben."
+          }
+        }
+      }
+    },
+    "There is no live transcript: this device can't write down speech." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es gibt kein Live-Transkript: Dieses Gerät kann Sprache nicht mitschreiben."
           }
         }
       }

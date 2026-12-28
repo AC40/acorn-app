@@ -128,6 +128,9 @@ func (s *Service) listen(ctx context.Context, r store.MeetingRecord) (h heard, e
 	}
 	names = append(names, r.Title)
 	language := s.Settings(ctx).Language
+	if r.Work.Language != nil {
+		language = *r.Work.Language
+	}
 	ask := func(part string, diarize bool) (voice.ScribeResult, error) {
 		f, err := os.Open(s.PartPath(r.ID, part, r.Work.Parts[part].ContentType))
 		if err != nil {

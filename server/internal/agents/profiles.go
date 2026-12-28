@@ -2,6 +2,7 @@ package agents
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,8 @@ var claudeTools = []string{"Bash", "Read", "Edit", "Write", "NotebookEdit", "Web
 // The list of tools above does not speak about connections.
 var claudeAccountTools = []string{"mcp__claude-artifacts", "mcp__claude-code-remote"}
 
+var codexFeaturesOffUnlessTheOperatorAsks = []string{"apps", "memories"}
+
 func codexConfig(own string) string {
 	cfg := map[string]any{}
 	if own != "" && json.Unmarshal([]byte(own), &cfg) != nil {
@@ -61,13 +64,21 @@ func codexConfig(own string) string {
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
-	if _, set := cfg["features.apps"]; !set {
-		features, ok := cfg["features"].(map[string]any)
-		if !ok {
+	features, nested := cfg["features"].(map[string]any)
+	dotted := !nested && slices.ContainsFunc(slices.Collect(maps.Keys(cfg)), func(k string) bool { return strings.HasPrefix(k, "features.") })
+	for _, name := range codexFeaturesOffUnlessTheOperatorAsks {
+		if _, set := cfg["features."+name]; set {
+			continue
+		}
+		if dotted {
+			cfg["features."+name] = false
+			continue
+		}
+		if features == nil {
 			features = map[string]any{}
 		}
-		if _, set := features["apps"]; !set {
-			features["apps"] = false
+		if _, set := features[name]; !set {
+			features[name] = false
 		}
 		cfg["features"] = features
 	}
@@ -90,7 +101,8 @@ var profiles = map[string]profile{
 		BareMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settingSources": []string{}, "tools": []string{}}}},
 		Env: func(c Config) map[string]string {
 			return map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_CRON": "1",
-				"ENABLE_CLAUDEAI_MCP_SERVERS": strconv.FormatBool(c.ClaudeAIConnections)}
+				"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+				"ENABLE_CLAUDEAI_MCP_SERVERS":     strconv.FormatBool(c.ClaudeAIConnections)}
 		},
 		CredFiles: []string{".claude/.credentials.json"},
 		EnvKeys:   []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},

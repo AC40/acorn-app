@@ -6,6 +6,7 @@
 - Use a picture as the avatar of a bot. While the bot works, tiles in the colors of the picture show what it does.
 - See everything that needs an update in one list: the server, this Mac and your iPhone, with the new version. Update All does it in the right order, or update any one of them on its own.
 - Bring a bot from another app. "Import a Bot…" also takes the export of a Hermes agent, the link of a Grok Bot (from the marketplace, or one that somebody shared) and the link of a Hermes agent on GitHub. For any other bot, copy a prompt, send it to the bot and paste its answer. You review everything before the bot is added, and what it knew can come along as memories.
+- Search the agents on the Brains page of Settings. The field is at the top of the list and finds every agent, also those behind "Show All".
 
 ## Changed
 
@@ -22,9 +23,11 @@
 - Devices you have not used for a week are folded away. Acorn can also sign out unused devices by itself.
 - Backups are your choice. Acorn no longer warns you when automatic backups are off.
 - The bars of plan limits and spending limits show what is left. They start full and get shorter as you use them up, on the Usage page and in Settings.
+- A bot keeps what it remembers in Acorn only. The own memory of Claude Code and of Codex is off for bots, so nothing is remembered where you cannot see or forget it.
 - Pinned bots and groups are tiles now, as many beside each other as fit. On the Mac, drag one onto another to change the order.
 - The recording bar stands only in the chat of the bot that takes the notes. Everywhere else, a red dot beside its name in the list shows that Acorn records.
 - The bot you choose for a recording is chosen again the next time.
+- The live transcript finds out the language of a call by itself, among the languages of your device, and downloads one that is missing. On the page of the meeting you can change the language while it records.
 - Menus that list your bots show their avatars.
 
 ## Fixed

@@ -11,7 +11,7 @@ public struct AgentsAndKeysView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SettingsGroup(String(localized: "Agents"), footer: String(localized: "Run on the server using your subscriptions. Sign in once for all bots.")) {
+            SettingsGroup(String(localized: "Agents"), footer: String(localized: "Run on the server using your subscriptions. Sign in once for all bots."), search: search) {
                 let list = visibleAgents
                 if list.isEmpty {
                     if store.agents.isEmpty { SkeletonRows(count: 3, avatar: true) }
@@ -21,7 +21,7 @@ public struct AgentsAndKeysView: View {
                     if idx > 0 { RowDivider(inset: 52) }
                     AgentRow(agent: agent) { signingIn = agent }
                 }
-                if !showAll && store.agents.count > visibleAgents.count {
+                if !showAll && typed.isEmpty && store.agents.count > list.count {
                     RowDivider(inset: 0)
                     Button { Motion.toggle(opening: true) { showAll = true } } label: {
                         Text("Show All \(store.agents.count) Agents").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
@@ -31,10 +31,6 @@ public struct AgentsAndKeysView: View {
                 }
             }
             AgentUpdatesGroup()
-            if showAll {
-                SearchField(String(localized: "Search agents"), text: $query)
-                    .transition(.reveal)
-            }
             SettingsGroup(String(localized: "API keys"), footer: String(localized: "Pay-per-use providers. Keys stay on the server.")) {
                 ForEach(Array(providers.enumerated()), id: \.element.id) { idx, slot in
                     if idx > 0 { RowDivider(inset: 52) }
@@ -58,13 +54,20 @@ public struct AgentsAndKeysView: View {
         .sheet(item: $editingProvider) { ProviderKeySheet(id: $0.id, kind: $0.kind, existing: $0.provider) }
     }
 
-    var visibleAgents: [AgentInfo] {
-        let sorted = store.agents.sorted { ($0.ready ? 0 : $0.installed ? 1 : 2, $0.featured ? 0 : 1, $0.name) < ($1.ready ? 0 : $1.installed ? 1 : 2, $1.featured ? 0 : 1, $1.name) }
-        if showAll {
-            let q = query.lowercased()
-            return q.isEmpty ? sorted : sorted.filter { $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q) }
+    private var typed: String { query.trimmingCharacters(in: .whitespaces) }
+
+    private var search: GroupSearch? {
+        store.agents.count > 12 ? GroupSearch(prompt: String(localized: "Search agents"), text: $query) : nil
+    }
+
+    private var visibleAgents: [AgentInfo] { Self.listed(store.agents, matching: typed, showAll: showAll) }
+
+    static func listed(_ agents: [AgentInfo], matching typed: String, showAll: Bool) -> [AgentInfo] {
+        let sorted = agents.sorted { ($0.ready ? 0 : $0.installed ? 1 : 2, $0.featured ? 0 : 1, $0.name) < ($1.ready ? 0 : $1.installed ? 1 : 2, $1.featured ? 0 : 1, $1.name) }
+        if !typed.isEmpty {
+            return sorted.filter { $0.name.localizedStandardContains(typed) || $0.description.localizedStandardContains(typed) }
         }
-        return sorted.filter { $0.featured || $0.installed }
+        return showAll ? sorted : sorted.filter { $0.featured || $0.installed }
     }
 
     private var providers: [ProviderSlot] {

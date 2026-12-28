@@ -2,20 +2,31 @@ import AcornBlob
 import AcornKit
 import SwiftUI
 
+struct GroupSearch {
+    var prompt: String
+    @Binding var text: String
+}
+
 public struct SettingsGroup<Content: View>: View {
     var title: String?
     var footer: String?
+    var search: GroupSearch?
     var content: Content
 
     public init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, footer: footer, search: nil, content: content)
+    }
+
+    init(_ title: String?, footer: String? = nil, search: GroupSearch?, @ViewBuilder content: () -> Content) {
         self.title = title
         self.footer = footer
+        self.search = search
         self.content = content()
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            if let title { Text(title).acornSettingsLabel().padding(.horizontal, PageMetrics.rowInset) }
+            if title != nil || search != nil { header }
             VStack(alignment: .leading, spacing: 0) { content }
                 .environment(\.settingsGroupTitle, title)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -25,6 +36,27 @@ public struct SettingsGroup<Content: View>: View {
                 Text(markdown: footer).font(.acornCaption).foregroundStyle(PageMetrics.footerInk).padding(.horizontal, PageMetrics.rowInset)
             }
         }
+    }
+
+    @ViewBuilder
+    private var header: some View {
+        #if os(macOS)
+        HStack(spacing: Space.m) {
+            label
+            if let search {
+                Spacer(minLength: 0)
+                SearchField(search.prompt, text: search.$text).frame(maxWidth: textScaled(200))
+            }
+        }
+        #else
+        label
+        if let search { SearchField(search.prompt, text: search.$text) }
+        #endif
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if let title { Text(title).acornSettingsLabel().padding(.horizontal, PageMetrics.rowInset) }
     }
 }
 
