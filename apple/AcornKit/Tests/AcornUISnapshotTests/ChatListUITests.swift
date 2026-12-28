@@ -66,6 +66,20 @@ struct LibraryPrefsTests {
         p.save(d)
         #expect(LibraryPrefs.load(d).pinned == [.files])
     }
+
+    @Test func aFoldedHeaderCountsEveryPageInIt() async throws {
+        let store = Fixtures.store()
+        await store.meetings.load()
+        let task = #"{"id":"t1","batchId":"x1","botId":"bot_pip","workerId":"bot_pip","threadId":"th","cardItemId":"c1","kind":"agent","title":"Look","prompt":"Do it","startedBy":"bot","report":"all","state":"running","createdAt":"2026-12-17T09:40:00Z","updatedAt":"2026-12-17T09:40:00Z","steps":2}"#
+        store.apply(try AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"task.updated","seq":1,"data":\#(task)}"#.utf8)).event)
+        let meetings = LibraryPage.meetings.count(store), tasks = LibraryPage.tasks.count(store)
+        #expect(meetings > 0 && tasks > 0)
+        #expect(LibraryPage.allCases.count(store) == meetings + tasks)
+        #expect([LibraryPage.files, .meetings].count(store) == meetings)
+        let news = LibraryPage.allCases.news(store)
+        #expect(news.contains("meeting") && news.contains("open task"))
+        #expect([LibraryPage.files].news(store).isEmpty)
+    }
 }
 
 @Suite("Rows of the chat list and new bots")

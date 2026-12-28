@@ -482,12 +482,3 @@ public struct ThreadView: View {
         #endif
     }
 }
-
-private struct CanvasFade: View {
-    var stops: [Gradient.Stop]
-
-    var body: some View {
-        let fade = LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-        if AcornTheme.current.isTranslucent { fade.overlay(fade) } else { fade }
-    }
-}

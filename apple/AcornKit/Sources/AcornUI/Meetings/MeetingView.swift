@@ -35,13 +35,8 @@ public struct MeetingView: View {
     private var sideBySide: Bool { width >= Self.bothFit }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            #if os(macOS)
-            topBar
-            RowDivider(inset: 0)
-            #endif
-            content
-        }
+        content
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AcornColor.page)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: meetingId) { await load() }
@@ -66,7 +61,18 @@ public struct MeetingView: View {
             ToolbarItem(placement: .primaryAction) { menu }
         }
         .toolbar(standalone ? .automatic : .hidden, for: .tabBar)
+        #else
+        .toolbar {
+            ToolbarItem(placement: .navigation) { ToolbarBackButton(label: backLabel, action: goBack).accessibilityIdentifier("meeting.back") }
+            if showsParts {
+                ToolbarItem(placement: .principal) { parts.frame(width: 220 * max(1, TextScale.current)) }
+            } else {
+                ToolbarSpacer(.flexible)
+            }
+            ToolbarItem(placement: .primaryAction) { menu }
+        }
         #endif
+        .sheet(isPresented: $rewrites) { if let meeting { RewriteSheet(meeting: meeting).environment(store).environment(app) } }
         .accessibilityIdentifier("meeting.view")
     }
 
@@ -89,29 +95,6 @@ public struct MeetingView: View {
         app.pageReturn = nil
         app.selection = to
     }
-
-    #if os(macOS)
-    private var topBar: some View {
-        ZStack {
-            HStack(spacing: 8) {
-                Button { goBack() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                        if !showsParts || width >= 400 * TextScale.current { Text(backLabel.replacingOccurrences(of: "Back to ", with: "")).font(.acornCallout).lineLimit(1) }
-                    }
-                    .padding(.vertical, 4).padding(.trailing, 6).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(AcornColor.inkSecondary)
-                .help(backLabel).accessibilityLabel(backLabel).accessibilityIdentifier("meeting.back")
-                Spacer(minLength: 8)
-                menu
-            }
-            if showsParts { parts.frame(width: 220 * max(1, TextScale.current)) }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .frame(minHeight: 44)
-    }
-    #endif
 
     @ViewBuilder private var content: some View {
         if gone {
@@ -216,13 +199,9 @@ public struct MeetingView: View {
         } label: {
             if exporting { ProgressView().controlSize(.small) } else { Image(systemName: "ellipsis") }
         }
-        #if os(macOS)
-        .menuStyle(.button).buttonStyle(.acornIcon(size: 26))
-        #endif
         .menuIndicator(.hidden).fixedSize()
         .disabled(meeting == nil || gone || exporting)
         .help("Copy, export, delete").accessibilityLabel("Meeting actions").accessibilityIdentifier("meeting.menu")
-        .sheet(isPresented: $rewrites) { if let meeting { RewriteSheet(meeting: meeting).environment(store).environment(app) } }
     }
 
     private func copy(_ text: String, _ note: String) {

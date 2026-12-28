@@ -3664,6 +3664,17 @@
         }
       }
     },
+    ", %lld meetings now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", %lld Besprechungen laufen"
+          }
+        }
+      }
+    },
     ", %lld now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3704,6 +3715,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : ", %lld ungelesen"
+          }
+        }
+      }
+    },
+    ", 1 meeting now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", 1 Besprechung läuft"
+          }
+        }
+      }
+    },
+    ", 1 open task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", 1 offene Aufgabe"
           }
         }
       }

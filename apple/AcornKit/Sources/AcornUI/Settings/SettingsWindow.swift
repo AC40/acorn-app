@@ -285,28 +285,6 @@ private struct SettingsWindowContent: View {
     }
 }
 
-/// No band and no line under the toolbar: the page itself fades out before it
-/// reaches the arrows and the title. A mask, not a layer of the window's color
-/// over the page: that one is seen as a rectangle in a see-through theme.
-private struct FadesUnderToolbar: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .scrollEdgeEffectHidden(true, for: .top)
-            .mask {
-                GeometryReader { g in
-                    let bar = g.safeAreaInsets.top
-                    VStack(spacing: 0) {
-                        Color.clear.frame(height: bar * 0.7)
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: bar * 0.3 + 8)
-                        Color.black
-                    }
-                    .ignoresSafeArea()
-                }
-            }
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-    }
-}
-
 /// A row of the list of pages. Gray when it is selected, as in System Settings:
 /// a `List` would paint it in the accent color of the Mac.
 private struct SettingsSidebarRow<Label: View>: View {

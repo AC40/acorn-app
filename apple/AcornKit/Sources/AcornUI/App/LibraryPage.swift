@@ -58,6 +58,21 @@ public enum LibraryPage: String, CaseIterable, Sendable {
         default: 0
         }
     }
+
+    func news(_ store: AcornStore) -> String {
+        let n = count(store)
+        guard n > 0 else { return "" }
+        return switch self {
+        case .tasks: n == 1 ? String(localized: ", 1 open task") : String(localized: ", \(n) open tasks")
+        case .meetings: n == 1 ? String(localized: ", 1 meeting now") : String(localized: ", \(n) meetings now")
+        default: ""
+        }
+    }
+}
+
+extension [LibraryPage] {
+    func count(_ store: AcornStore) -> Int { reduce(0) { $0 + $1.count(store) } }
+    func news(_ store: AcornStore) -> String { map { $0.news(store) }.joined() }
 }
 
 struct LibraryPageView: View {

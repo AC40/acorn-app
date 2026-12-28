@@ -154,11 +154,6 @@ public struct FilesView: View {
             }
         }
         #endif
-        #if os(macOS)
-        // No scroll view reaches the top of this page, so the window would
-        // draw its toolbar band over the canvas.
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        #endif
     }
 
     @ViewBuilder private func page(_ shown: [FileEntry]) -> some View {

@@ -168,6 +168,7 @@ struct PageRow: View {
     }
 }
 
+#if os(macOS)
 public struct PageWindowContent: View {
     var pageId: String
     @Environment(AppModel.self) private var app
@@ -178,9 +179,12 @@ public struct PageWindowContent: View {
         if let store = app.store {
             PageView(pageId: pageId, standalone: true).id(pageId)
                 .environment(store)
-                .acornThemed()
+                .toolbar(removing: .title)
+                .noToolbarBand(fades: true)
+                .acornThemed(window: true)
         } else {
             EmptyStateView(symbol: "doc.richtext", title: String(localized: "Not connected"), message: String(localized: "Open Acorn and connect to your server."))
         }
     }
 }
+#endif

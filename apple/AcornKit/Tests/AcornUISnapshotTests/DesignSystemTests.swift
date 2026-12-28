@@ -23,6 +23,7 @@ struct DesignSystemTests {
         (#""ellipsis\.circle"#, "ellipsis"),
         (#"\.presentationDetents\(\[\.(medium|fraction)"#, ".acornPartSheet (glass at half height)"),
         (#"\.confirmationDialog\(.*isPresented: Binding\(get: \{ \w+ != nil"#, "$item.holds(row), on the row: the iPhone points at it"),
+        (#"\.toolbarBackgroundVisibility\("#, ".noToolbarBand on the window's page column, for all its pages at once"),
         (#"\.tabBarMinimizeBehavior\("#, "nothing: the tab bar carries the number of the Inbox"),
     ]
 

@@ -29,12 +29,15 @@
 
 ## Fixed
 
+- In the Inbox on the Mac, Reply and Open in Chat look the same. Open in Chat had no frame, and turned into a pill under the pointer.
+- When the Library in the sidebar is folded, its number counts meetings that run now, too. It counted only the open tasks before.
 - On the Mac, a right-click on a pinned bot marks only that bot. The blue frame went around all pins before.
 - A quiet microphone is made louder while Acorn records. Before, the level bars and the live transcript could miss your voice, and you were hard to hear in the recording.
 - Acorn on the Mac no longer gets slow after a bot used your Mac. The glow around the screen kept running unseen until you restarted the app.
 - A click on "Waiting for your approval" beside the name of a bot goes to the approval. It opened the details of the bot before.
 - On the Mac, the sidebar slides in smoothly in a narrow window. Before, it stopped halfway and then jumped to its place.
 - The Mac app no longer hangs. In nightly 1871 it stopped answering soon after the start.
+- The empty gray band at the top of the Mac window is gone from every page. An open meeting and an open page no longer have a second bar below it: back, Notes and Transcript, and the menu are at the top of the window.
 - The Settings window on the Mac has no gray band at the top any more. The page fades out below the title when you scroll.
 - Updating the Mac app while a dialog was open installed the new version but did not restart Acorn, and the next try said that the version was "not signed by the maker of this one". Acorn now waits until the dialog is closed, says so, and then restarts.
 - "Reopen Acorn" in the dialog about screenshots now reopens Acorn. It did nothing before.

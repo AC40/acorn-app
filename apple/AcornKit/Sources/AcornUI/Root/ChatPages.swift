@@ -66,7 +66,6 @@ struct MacChatPage: View {
                         .sharedBackgroundVisibility(.hidden)
                 }
             }
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
     @ViewBuilder private var title: some View {

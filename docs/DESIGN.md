@@ -104,6 +104,13 @@ sheet of the system. The parts are in `Design/PhoneNative.swift`.
 - **Sizes.** Rows are at least 52 points high, text starts 16 points inside a group
   (`PageMetrics`), and what can be tapped is at least 44 points.
 
+## The top of a Mac window
+
+- No band, no line and no second bar at the top of any page. The main window hides the
+  toolbar's own background once, for the whole page column (`noToolbarBand`), never page by page.
+- Back, a switch between two parts and the menu of a page are `ToolbarItem`s, on the Mac
+  too. A page never builds a header row with a line under it.
+
 ## What is what
 
 One word for each thing, in the app, the docs and the answers of the bots.

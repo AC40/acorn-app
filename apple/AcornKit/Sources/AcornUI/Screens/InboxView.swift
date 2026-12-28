@@ -162,9 +162,11 @@ struct NoteCard: View {
     #if os(macOS)
     private static let isPointer = true
     private static let quiet = AcornIconButtonStyle.acornBar
+    private static let besideReply = AcornSecondaryButtonStyle.acornSecondary(small: true)
     #else
     private static let isPointer = false
     private static let quiet = AcornIconButtonStyle(size: 40, hugs: true)
+    private static let besideReply = quiet
     #endif
     private static let avatarSize: CGFloat = 30
     private static let padding: CGFloat = 12
@@ -326,7 +328,7 @@ struct NoteCard: View {
                 Button("Reply") { Motion.toggle(opening: true) { isReplying = true } }
                     .buttonStyle(.acornSecondary(small: Self.isPointer))
                 Button("Open in Chat") { open(note) }
-                    .buttonStyle(Self.quiet)
+                    .buttonStyle(Self.besideReply)
             }
             if isFromServer {
                 let page = settingsPage

@@ -134,6 +134,7 @@ struct KeptPage<Page: View>: View {
             .environment(\.macWindowSize, windowSize)
             .environment(store)
             .environment(app)
+            .scrollEdgeEffectHidden(true, for: .top)
             .modifier(ThemedPage())
     }
 }

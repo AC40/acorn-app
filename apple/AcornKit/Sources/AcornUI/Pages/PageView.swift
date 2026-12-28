@@ -29,10 +29,6 @@ public struct PageView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            #if os(macOS)
-            header
-            RowDivider(inset: 0)
-            #endif
             if !gone, let problem = data?.data.problem {
                 DataNote(symbol: "exclamationmark.triangle", text: problem).padding(.horizontal, 16).padding(.vertical, 10)
             }
@@ -63,37 +59,33 @@ public struct PageView: View {
             }
             ToolbarItem(placement: .primaryAction) { actionsMenu }
         }
+        #else
+        .toolbar {
+            if !standalone { ToolbarItem(placement: .navigation) { ToolbarBackButton(label: backLabel, action: goBack) } }
+            ToolbarItem(placement: .principal) { title }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { showsHistory = true } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                    .disabled(page == nil)
+                    .help("Earlier versions")
+                actionsMenu
+            }
+        }
         #endif
         .accessibilityIdentifier("page.view")
     }
 
     #if os(macOS)
-    private var header: some View {
-        HStack(spacing: 10) {
-            if !standalone {
-                Button { goBack() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 26).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(AcornColor.inkSecondary)
-                .help(backLabel)
-                .accessibilityLabel(backLabel)
-            }
-            if let bot {
-                BlobView(avatar: bot.avatar, mood: .idle, animated: false).frame(width: 22, height: 22)
-            }
+    private var title: some View {
+        HStack(spacing: 8) {
+            if let bot { BlobView(avatar: bot.avatar, mood: .idle, animated: false).frame(width: 22, height: 22) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(page?.title ?? live?.title ?? String(localized: "Page")).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
                 Text(subtitle).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
             }
-            Spacer(minLength: 8)
-            Button { showsHistory = true } label: { Label("History", systemImage: "clock.arrow.circlepath") }
-                .buttonStyle(.acornSecondary(small: true))
-                .disabled(page == nil)
-                .help("Earlier versions")
-            actionsMenu
         }
-        .padding(.horizontal, 16).padding(.vertical, 9)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: 360)
+        .accessibilityElement(children: .combine)
     }
 
     private var backLabel: String {

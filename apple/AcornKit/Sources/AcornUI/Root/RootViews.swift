@@ -253,12 +253,13 @@ public struct MacMainView: View {
                 if let chat = store.chat(id) { MacChatPage(chat: chat, titleRoom: titleRoom, facesRoom: facesRoom, besideDetails: showsPanel) } else { ChatNotFound() }
             case .inbox, nil: KeptPage(id: "inbox") { InboxView() }.navigationTitle("Inbox")
             case .library(let page) where page == .routines || page == .tasks: kept(page)
-            case .library(.files): kept(.files).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            case .library(.files): kept(.files)
             case .library(let page): LibraryPageView(page: page)
             case .page(let id): PageView(pageId: id).id(id)
             case .meeting(let id): MeetingView(meetingId: id).id(id)
             } }
         }
+        .noToolbarBand(fades: !hasDetails)
         .background { PageStage(keeper: keeper).ignoresSafeArea() }
         .background { PagesAhead(details: app.showsInspector && inspectorFits) }
         .toolbar(removing: .title)
@@ -438,7 +439,7 @@ struct Sidebar: View {
         // the footer and showed through it.
         VStack(spacing: 0) {
             topList
-            Divider().padding(.horizontal, 12)
+            Divider().padding(.horizontal, 12).padding(.bottom, 4)
             libraryList
             footer
         }
@@ -490,8 +491,8 @@ struct Sidebar: View {
                     ForEach(prefs.pinned, id: \.self) { libraryRow($0) }
                 }
             } header: {
-                SidebarFoldHeader(title: String(localized: "Library"), folded: target.folded, news: tasksNews(prefs.shown), identifier: "section.Library",
-                                  toggle: { change { $0.folded.toggle() } }) { tasksBadge(prefs.shown) }
+                SidebarFoldHeader(title: String(localized: "Library"), folded: target.folded, news: prefs.shown.news(store), identifier: "section.Library",
+                                  toggle: { change { $0.folded.toggle() } }) { CountBadge(prefs.shown.count(store)) }
             }
             if !prefs.folded, !prefs.more.isEmpty {
                 Section {
@@ -499,8 +500,8 @@ struct Sidebar: View {
                         ForEach(prefs.more, id: \.self) { libraryRow($0) }
                     }
                 } header: {
-                    SidebarFoldHeader(title: String(localized: "More"), folded: !target.showsMore, news: tasksNews(prefs.more), identifier: "section.More",
-                                      toggle: { change { $0.showsMore.toggle() } }) { tasksBadge(prefs.more) }
+                    SidebarFoldHeader(title: String(localized: "More"), folded: !target.showsMore, news: prefs.more.news(store), identifier: "section.More",
+                                      toggle: { change { $0.showsMore.toggle() } }) { CountBadge(prefs.more.count(store)) }
                 }
             }
         }
@@ -545,15 +546,6 @@ struct Sidebar: View {
                 closing = nil
             }
         }
-    }
-
-    private func tasksBadge(_ hidden: [LibraryPage]) -> some View {
-        CountBadge(hidden.contains(.tasks) ? store.openTasks.count : 0)
-    }
-
-    private func tasksNews(_ hidden: [LibraryPage]) -> String {
-        let n = store.openTasks.count
-        return hidden.contains(.tasks) && n > 0 ? String(localized: ", \(n) open tasks") : ""
     }
 
     private func libraryRow(_ page: LibraryPage) -> some View {
