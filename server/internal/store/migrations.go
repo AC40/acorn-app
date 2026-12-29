@@ -369,9 +369,71 @@ END;`,
 	pastMigration,
 	sourcesMigration,
 	`ALTER TABLE providers ADD COLUMN models TEXT NOT NULL DEFAULT '[]';`,
+	`DROP TABLE forgotten;`,
+	memoryFilesMigration,
+	retireMigration,
 }
 
 var searchKinds = []string{"user_message", "assistant_message", "bot_message", "routine_run", "tool_call", "files", "page"}
+
+const forgottenMigration = `
+CREATE TABLE forgotten (
+	id      TEXT PRIMARY KEY,
+	bot_id  TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+	words   BLOB NOT NULL,
+	items   TEXT NOT NULL,
+	turn_id TEXT NOT NULL,
+	at      INTEGER NOT NULL
+);
+CREATE INDEX forgotten_bot ON forgotten(bot_id);
+`
+
+const pastMigration = `
+UPDATE memories SET past = CASE past WHEN '' THEN '[]' ELSE (
+	WITH RECURSIVE lines(n, line, rest) AS (
+		SELECT 0, '', past || char(10)
+		UNION ALL
+		SELECT n + 1, substr(rest, 1, instr(rest, char(10)) - 1), substr(rest, instr(rest, char(10)) + 1) FROM lines WHERE rest <> ''
+	), marks AS (
+		SELECT n, line, instr(line, ' (says ') AS says, instr(line, ': ') AS colon FROM lines WHERE line <> ''
+	), parts AS (
+		SELECT n, line, says, colon, substr(line, says + 7) AS said, substr(line, 1, 6) = 'until ' AND colon > 7 AS dated,
+			says > 7 AND says < colon AND instr(substr(line, says + 7), '): ') > 0 AS others FROM marks
+	)
+	SELECT json_group_array(json(CASE
+		WHEN dated AND others THEN json_array(substr(line, 7, says - 7), COALESCE(NULLIF(substr(said, 1, instr(said, '): ') - 1), ''), 'somebody'), substr(said, instr(said, '): ') + 3))
+		WHEN dated THEN json_array(substr(line, 7, colon - 7), '', substr(line, colon + 2))
+		ELSE json_array('', '', line) END) ORDER BY n) FROM parts
+) END;
+`
+
+const memoryFilesMigration = `
+CREATE TABLE memory_files (
+	id         TEXT PRIMARY KEY,
+	bot_id     TEXT,
+	path       TEXT NOT NULL,
+	content    TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX memory_files_path ON memory_files(coalesce(bot_id, ''), path);
+INSERT INTO memory_files (id, bot_id, path, content, created_at, updated_at)
+	SELECT min(id), nullif(bot_id, ''), 'notes.md',
+		'# Notes' || char(10) || char(10) || group_concat(line, char(10) ORDER BY created_at, id) || char(10), min(created_at), max(updated_at)
+	FROM (SELECT id, bot_id, created_at, updated_at, '- ' || replace(replace(replace(
+			trim(content, ' ' || char(9, 10, 13)) || CASE source WHEN 'outside' THEN ' (says ' || coalesce(nullif(said_by, ''), 'somebody') || ', ' ||
+				coalesce(date(updated_at / 1000, 'unixepoch'), '1970-01-01') || ')' ELSE '' END,
+			char(13, 10), ' '), char(10), ' '), char(13), ' ') AS line
+		FROM memories WHERE deleted_at IS NULL)
+	GROUP BY coalesce(bot_id, '');
+UPDATE approval_rules SET match = json_set(match, '$.tool', 'memory')
+	WHERE CASE WHEN json_valid(match) THEN json_extract(match, '$.tool') END IN ('memory_save', 'memory_update', 'memory_*');
+DROP TRIGGER IF EXISTS memories_ai;
+DROP TRIGGER IF EXISTS memories_ad;
+DROP TRIGGER IF EXISTS memories_au;
+DROP TABLE IF EXISTS memories_fts;
+DROP TABLE memories;
+`
 
 const approvalsMigration = `
 ALTER TABLE approval_rules ADD COLUMN ends TEXT;

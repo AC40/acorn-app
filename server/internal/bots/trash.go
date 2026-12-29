@@ -157,7 +157,7 @@ func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (
 		Brain: &src.Brain, Permissions: &src.Permissions, ApprovalPreset: &src.ApprovalPreset,
 		ConnectionIDs: &src.ConnectionIDs, SecretIDs: secrets, Fallback: src.Fallback, Voice: voice, Limits: src.Limits}, func(id string) error {
 		if in.Memory {
-			if err := s.store.CopyMemories(ctx, src.ID, id); err != nil {
+			if err := s.store.CopyMemoryFiles(ctx, src.ID, id); err != nil {
 				return err
 			}
 		}

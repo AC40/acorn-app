@@ -14,7 +14,7 @@ AcornModules/AcornComputer/KeyCombo.swift: *
 AcornModules/AcornComputer/ProcessRunner.swift: *
 AcornModules/AcornComputer/InputEvents.swift: *
 AcornModules/AcornComputer/ScreenCapture.swift: *
-AcornKit/AcornKit/PageData/PageBridge.swift: *
+AcornKit/AcornKit/Pages/PageBridge.swift: *
 
 # For tests, tools and support.
 AcornKit/AcornUI/System/AppRestart.swift: while /bin/kill -0 "$0" 2>/dev/null; do sleep 0.1; done; "$1" "$2"
@@ -42,10 +42,8 @@ AcornModules/AcornRecorder/M4AFile.swift: *
 *: Codex
 *: ElevenLabs
 *: Face ID
-*: GitHub
 *: Google
 *: Google Meet
-*: Linear
 *: Mac
 *: Optic ID
 *: Outlook
@@ -121,7 +119,6 @@ AcornKit/AcornUI/Screens/ApprovalRules.swift: Always ask:
 AcornKit/AcornUI/Screens/ApprovalRules.swift: Allow: 
 AcornKit/AcornUI/Screens/ApprovalRules.swift: Deny: 
 AcornKit/AcornUI/Screens/ApprovalRules.swift: Ask: 
-AcornKit/AcornUI/Screens/ChannelsView.swift: Inbox
 AcornKit/AcornUI/Screens/MailChannelSheet.swift: Inbox
 AcornKit/AcornUI/Screens/RoutineDetail.swift: curl -X POST…
 AcornKit/AcornUI/Screens/SkillsView.swift: ---\nname: trip-planner…
@@ -167,7 +164,6 @@ Apps/Widgets/AcornWidgets.swift: brew upgrade
 AcornKit/AcornKit/System/PhoneInstaller.swift: PRODUCT_BUNDLE_IDENTIFIER…
 AcornKit/AcornUI/Settings/BackupSettings.swift: Acorn %@.acornbackup
 AcornModules/AcornComputer/ComputerSafety.swift: %@ failed: %@
-AcornKit/AcornKit/Starters.swift: chief of staff
 AcornKit/AcornKit/Starters.swift: smart home
 AcornKit/AcornKit/Starters.swift: social media
 AcornKit/AcornKit/AcornStore+Tasks.swift: Bot

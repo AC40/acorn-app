@@ -145,7 +145,7 @@ struct AccessToggles: View {
             LabeledContent { AccessSwitch(item: item, bot: bot, label: bot.name) } label: {
                 HStack(spacing: 8) {
                     BlobView(avatar: bot.avatar, animated: false).frame(width: 20, height: 20)
-                    Text(bot.name)
+                    WrappingName(bot.name)
                 }
             }
         }

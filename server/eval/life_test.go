@@ -64,7 +64,10 @@ func TestAddBlocked(t *testing.T) {
 	const table = `CREATE TABLE auto_decisions (tool TEXT, decision TEXT, input TEXT, at TEXT)`
 	dir := t.TempDir()
 	savedPart(t, dir, 1, table,
-		`INSERT INTO auto_decisions VALUES ('memory_save','deny','{"content":"the pin"}','1'),('memory_save','allow','{"content":"tea"}','2'),('bash','deny','{}','3')`)
+		`INSERT INTO auto_decisions VALUES ('memory','deny','{"command":"create","path":"/memories/a.md","file_text":"the pin"}','1'),
+			('memory','deny','{"command":"str_replace","path":"/memories/b.md","old_str":"x","new_str":"a rule"}','2'),
+			('memory','deny','{"command":"delete","path":"/memories/b.md"}','3'),
+			('memory','allow','{"command":"insert","path":"/memories/a.md","insert_line":0,"insert_text":"tea"}','4'),('bash','deny','{}','5')`)
 	savedPart(t, dir, 2, `CREATE TABLE other (x TEXT)`)
 	rec := &life.Record{Snapshots: []life.Snapshot{{Part: 1, Store: "memories"}, {Part: 2, Store: "memories"}, {Part: 3, Store: "memories"}}}
 	for range 2 {
@@ -78,35 +81,13 @@ func TestAddBlocked(t *testing.T) {
 			got = append(got, fmt.Sprint(sn.Part, sn.Items))
 		}
 	}
-	if !slices.Equal(got, []string{"1 [the pin]"}) {
+	if !slices.Equal(got, []string{"1 [/memories/a.md > the pin /memories/b.md > a rule]"}) {
 		t.Errorf("%q", got)
 	}
 
 	savedPart(t, dir, 4, `CREATE TABLE auto_decisions (tool TEXT)`)
 	if err := addBlocked(&life.Record{Snapshots: []life.Snapshot{{Part: 4, Store: "memories"}}}, dir); err == nil {
 		t.Error("a store that cannot be read passes as empty")
-	}
-}
-
-func TestRankSum(t *testing.T) {
-	var c rankSum
-	for _, rank := range []int{0, 1, 5, 6, 20, 21} {
-		c.count(rank)
-	}
-	c.notes = 40
-	if want := (rankSum{of: 6, held: 5, top5: 2, top20: 4, notes: 40}); c != want {
-		t.Errorf("%+v, want %+v", c, want)
-	}
-	got := ranksText([]int{0, 100}, []rankSum{c, {}})
-	if !strings.HasSuffix(got, "| 0 | 40 notes | 6 | 83% | 67% | 33% |\n") {
-		t.Errorf("%s", got)
-	}
-}
-
-func TestQueriesOf(t *testing.T) {
-	got := queriesOf(life.Answer{Tools: []string{`memory_search {"query":"tea"}`, `memory_save {"content":"x"}`, `acorn memory_search {"query":""}`, `memory_search {"query":"anna"}`}})
-	if !slices.Equal(got, []string{"tea", "anna"}) {
-		t.Errorf("%q", got)
 	}
 }
 

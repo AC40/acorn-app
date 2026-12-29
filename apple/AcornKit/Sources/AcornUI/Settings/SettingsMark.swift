@@ -94,14 +94,14 @@ extension AppModel {
     public func open(setting: SettingsEntry) {
         switch setting.place {
         case .settings(let target): openSettings(target)
-        case .bot(let section, let row):
+        case .bot(let section):
             guard let bot = selectedBot ?? store?.bots.first else { return }
-            openBotSettings(bot.id, section, row: row)
+            openBotSettings(bot.id, section)
         }
     }
 
-    func openBotSettings(_ id: String, _ section: BotSettingsSection, row: String? = nil) {
-        let request = BotSettingsRequest(botId: id, section: section, spot: row.map { SettingsSpot(row: $0) })
+    func openBotSettings(_ id: String, _ section: BotSettingsSection) {
+        let request = BotSettingsRequest(botId: id, section: section)
         #if os(macOS)
         showMainWindow?()
         #endif

@@ -29,8 +29,7 @@ func (s *Service) Transcribe(ctx context.Context, id string) (domain.Meeting, er
 	if !domain.MeetingEnded(r.State) {
 		return r.Meeting, httpx.Err(409, "still_running", "This meeting is not over yet.", "Wait until it is.")
 	}
-	fromCal := r.Source == domain.MeetingCal && r.Transcript.Segments == 0
-	if !fromCal && !s.Speech.Ready(ctx) {
+	if !s.Speech.Ready(ctx) {
 		return r.Meeting, httpx.Err(409, "voice_needs_key", "Writing audio down needs an ElevenLabs key.", "Add it in Settings › Voice.")
 	}
 	if r.Transcript.State == domain.PartWorking {
@@ -70,16 +69,6 @@ func (s *Service) transcript(ctx context.Context, id string, again bool) {
 		})
 	}
 	if !s.Speech.Ready(ctx) {
-		if r.Source == domain.MeetingCal && r.Transcript.Segments == 0 {
-			found, err := s.calTranscript(ctx, r)
-			if err != nil && ctx.Err() == nil {
-				s.Log.Warn("meetings: the transcript of Cal.com", "meeting", id, "err", err)
-				fail(problem("cal_transcript", "The transcript could not be fetched from Cal.com.", "Try again, or add an ElevenLabs key in Settings › Voice.", true))
-			}
-			if err != nil || found {
-				return
-			}
-		}
 		if r.Transcript.Segments > 0 {
 			_, _ = s.insist(ctx, id, func(r *store.MeetingRecord) error {
 				r.Transcript.State, r.Transcript.Problem, r.Work.Refused = domain.PartFinal, nil, 0

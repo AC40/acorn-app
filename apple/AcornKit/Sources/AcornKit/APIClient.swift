@@ -265,14 +265,6 @@ extension APIClient {
     public func deleteProvider(_ id: String) async throws { try await send(.delete, "/api/providers/\(Self.esc(id))") }
     public func brains() async throws -> BrainCatalog { try await request(.get, "/api/brains") }
 
-    public func memories(bot: String, query: String? = nil) async throws -> [Memory] {
-        let q = query.flatMap { $0.isEmpty ? nil : [URLQueryItem(name: "q", value: $0)] } ?? []
-        return try await request(.get, "/api/bots/\(Self.esc(bot))/memories", query: q)
-    }
-    public func addMemory(bot: String, _ input: MemoryInput) async throws -> Memory { try await request(.post, "/api/bots/\(Self.esc(bot))/memories", body: input) }
-    public func updateMemory(_ id: String, _ patch: MemoryPatch) async throws -> Memory { try await request(.patch, "/api/memories/\(Self.esc(id))", body: patch) }
-    public func deleteMemory(_ id: String) async throws { try await send(.delete, "/api/memories/\(Self.esc(id))") }
-
     public func tasks(bot: String? = nil, batch: String? = nil, limit: Int = 100) async throws -> [BotTask] {
         var q = [URLQueryItem(name: "limit", value: String(limit))]
         if let bot { q.append(URLQueryItem(name: "botId", value: bot)) }
@@ -335,10 +327,6 @@ extension APIClient {
     }
 
     public func eventCatalog() async throws -> EventCatalog { try await request(.get, "/api/event-sources") }
-    public func connectEventAccount(_ input: EventAccountInput) async throws -> EventAccount {
-        try await request(.post, "/api/event-accounts", body: input)
-    }
-    public func deleteEventAccount(_ id: String) async throws { try await send(.delete, "/api/event-accounts/\(Self.esc(id))") }
     public func eventOptions(account: String) async throws -> EventOptions {
         try await request(.get, "/api/event-accounts/\(Self.esc(account))/options")
     }
@@ -412,7 +400,6 @@ extension APIClient {
         try await request(.delete, "/api/channels/\(Self.esc(id))/chats/\(Self.esc(chatId))")
     }
     public func testChannel(_ id: String) async throws -> ChannelTestResult { try await request(.post, "/api/channels/\(Self.esc(id))/test", body: Empty(), timeout: Self.channelTimeout) }
-    public func channelSignIn(_ id: String, _ input: EmailInput) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/signin", body: input, timeout: Self.channelTimeout) }
 
     public func skills() async throws -> [Skill] {
         try await request(.get, "/api/skills", as: [Skill].self)

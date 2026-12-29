@@ -126,9 +126,7 @@ func (s *Service) Handler() http.Handler {
 		"PATCH /api/meetings/settings":      setupAfter(s, 200, func(r *http.Request, in json.RawMessage) error { return s.ChangeSettings(r.Context(), in) }),
 		"POST /api/meetings/joiner/install": setupAfter(s, 202, func(r *http.Request, _ none) error { return s.Install(r.Context()) }),
 		"DELETE /api/meetings/joiner":       setupAfter(s, 200, func(r *http.Request, _ none) error { return s.Disconnect(r.Context()) }),
-		"DELETE /api/meetings/cal":          setupAfter(s, 200, func(r *http.Request, _ none) error { return s.DisconnectCal(r.Context()) }),
 		"DELETE /api/meetings/feeds/{id}":   setupAfter(s, 200, func(r *http.Request, _ none) error { return s.RemoveFeed(r.Context(), r.PathValue("id")) }),
-		"PUT /api/meetings/cal":             setupAfter(s, 200, func(r *http.Request, in service) error { return s.ConnectCal(r.Context(), in.APIKey, in.URL) }),
 		"POST /api/meetings/joiner/connect": setupAfter(s, 200, func(r *http.Request, in service) error { return s.Connect(r.Context(), in.URL, in.APIKey) }),
 		"POST /api/meetings/joiner/zoom": setupAfter(s, 200, func(r *http.Request, in struct {
 			ClientID     string `json:"clientId"`

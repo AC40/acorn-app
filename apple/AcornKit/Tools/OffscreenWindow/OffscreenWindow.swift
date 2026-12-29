@@ -24,13 +24,15 @@ import AppKit
 
     private typealias CaptureFn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
 
-    public static func capture(_ w: NSWindow) -> CGImage? {
+    public static func capture(_ w: NSWindow) -> CGImage? { capture(number: w.windowNumber) }
+
+    public nonisolated static func capture(number: Int) -> CGImage? {
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         // CGRectNull + including window + bounds ignore framing, best resolution.
-        return unsafeBitCast(sym, to: CaptureFn.self)(.null, 8, UInt32(w.windowNumber), 1 | 8)?.takeRetainedValue()
+        return unsafeBitCast(sym, to: CaptureFn.self)(.null, 8, UInt32(number), 1 | 8)?.takeRetainedValue()
     }
 
-    public static func write(_ image: CGImage, to url: URL) throws {
+    public nonisolated static func write(_ image: CGImage, to url: URL) throws {
         guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: url)
     }

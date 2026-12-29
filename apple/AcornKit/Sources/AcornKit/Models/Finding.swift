@@ -26,8 +26,8 @@ public struct FileMatches: Decodable, Sendable {
     @Lenient public var truncated: Bool
 }
 
-public struct FoundMemories: Decodable, Sendable {
-    @Lenient public var memories: [Memory]
+public struct FoundMemoryFiles: Decodable, Sendable {
+    @Lenient public var files: [MemoryFile]
     @Lenient public var hasMore: Bool
 }
 
@@ -40,8 +40,8 @@ extension APIClient {
         }
     }
 
-    public func findMemories(_ text: String, limit: Int) async throws -> FoundMemories {
-        try await request(.get, "/api/memories/search", query: [.init(name: "q", value: text), .init(name: "limit", value: String(limit))])
+    public func findMemoryFiles(_ text: String, limit: Int) async throws -> FoundMemoryFiles {
+        try await request(.get, "/api/memory-files/search", query: [.init(name: "q", value: text), .init(name: "limit", value: String(limit))])
     }
 }
 

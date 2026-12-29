@@ -77,7 +77,7 @@ func testDeps(st *store.Store, bus *events.Bus, ref *engine.Ref, dir string) eng
 	w := threads.New(st, bus)
 	appr := approvals.New(approvals.Deps{Store: st, Bus: bus, Writer: w, Engine: ref,
 		Scrub: func(_ context.Context, text string) string { return text }})
-	return engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: appr, Memory: memory.New(st, w), Files: files.New(dir),
+	return engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: appr, Memory: memory.New(st, bus), Files: files.New(dir),
 		Tokens: auth.NewBotTokens([]byte("k"), st), Routines: &sink{}, Skills: skills.New(filepath.Join(dir, "skills"), bus, http.DefaultClient),
 		Usage: &usageRec{}, Notify: notify.New(st, bus),
 		Sites: enginetest.OpenSites{}, Spending: enginetest.NoLimits{}, LimitNote: enginetest.NoNote}

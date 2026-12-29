@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"acorn/internal/domain"
-	"acorn/internal/memory"
 )
 
 func TestHistoryTools(t *testing.T) {
@@ -73,25 +72,5 @@ func TestHistoryTools(t *testing.T) {
 	}
 	if res := call(t, ctx, find(ts, "react"), b.ID, map[string]any{"emoji": "ok", "seq": 1}); !res.IsError {
 		t.Fatal("text accepted as emoji")
-	}
-}
-
-func TestSearchHidesAForgottenNameThatTheSnippetCutsInTwo(t *testing.T) {
-	t.Parallel()
-	a, ctx := setup(t)
-	b := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
-	say(t, a, ctx, b, "Wifi "+strings.Repeat("soup ", 22)+"Rosalind Okafor "+strings.Repeat("bread ", 40))
-	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
-	search := func() string {
-		return text(call(t, ctx, find(ts, "search_history"), b.ID, map[string]any{"query": "wifi"}))
-	}
-	if out := search(); !strings.Contains(out, "Rosalind") || strings.Contains(out, "Okafor") {
-		t.Fatalf("the snippet does not cut the name: %s", out)
-	}
-	if _, err := a.Memory.ForgetEverywhere(ctx, memory.Forget{BotID: b.ID, Words: []string{"Rosalind Okafor"}}); err != nil {
-		t.Fatal(err)
-	}
-	if out := search(); strings.Contains(out, "Rosalind") || !strings.Contains(out, "soup") {
-		t.Errorf("after forgetting: %s", out)
 	}
 }

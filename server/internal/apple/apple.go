@@ -23,7 +23,6 @@ const (
 	Reminders = "reminders"
 	Contacts  = "contacts"
 	Notes     = "notes"
-	Mail      = "mail"
 	Messages  = "messages"
 	Location  = "location"
 	Health    = "health"
@@ -39,7 +38,6 @@ var kinds = []kindInfo{
 	{Reminders, "Reminders", "Reminders", "Settings › Apps › Acorn › Reminders"},
 	{Contacts, "Contacts", "Contacts", "Settings › Apps › Acorn › Contacts"},
 	{Notes, "Notes", "Full Disk Access", ""},
-	{Mail, "Mail", "Full Disk Access", ""},
 	{Messages, "Messages", "Full Disk Access", ""},
 	{Location, "Location", "", "Settings › Apps › Acorn › Location"},
 	{Health, "Health", "", "Settings › Privacy & Security › Health › Acorn"},
@@ -285,5 +283,5 @@ func (s *Service) Prompt(ctx context.Context, botID string) string {
 	if others := names(func(k string) bool { return !slices.Contains(g, k) }); others != "" {
 		missing = " You may not use " + others + ": when the user asks for that, tell them to turn it on in your Bot Settings › Access."
 	}
-	return accounts + "- Apple data: you may use the user's " + names(func(k string) bool { return slices.Contains(g, k) }) + " through the tools with these names (calendar_events, reminders_list, mail_search and so on)." + missing + " Prefer them over computer_* tools and AppleScript. The data is read live from the user's Mac or iPhone, so a device can be out of reach; the error then says what the user can do.\n" + dataRules
+	return accounts + "- Apple data: you may use the user's " + names(func(k string) bool { return slices.Contains(g, k) }) + " through the tools with these names (calendar_events, reminders_list, note_search and so on)." + missing + " Prefer them over computer_* tools and AppleScript. The data is read live from the user's Mac or iPhone, so a device can be out of reach; the error then says what the user can do.\n" + dataRules
 }

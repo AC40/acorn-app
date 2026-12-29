@@ -123,15 +123,15 @@ func CountFile(ctx context.Context, path string) (Totals, int, error) {
 		(SELECT COUNT(*) FROM groups WHERE deleted_at IS NULL),
 		(SELECT COUNT(*) FROM items WHERE kind IN ('user_message', 'assistant_message', 'bot_message')),
 		(SELECT COUNT(*) FROM routines WHERE deleted_at IS NULL AND bot_id IN (SELECT id FROM bots WHERE deleted_at IS NULL)),
-		(SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL),
+		(SELECT COUNT(*) FROM memory_files),
 		(SELECT COUNT(*) FROM pages),
 		(SELECT COUNT(*) FROM secrets)`).Scan(&v, &t.Bots, &t.Groups, &t.Messages, &t.Routines, &t.Memories, &t.Pages, &t.Secrets)
 	return t, v, err
 }
 
 var sealedColumns = [][2]string{{"secrets", "sealed"}, {"connections", "oauth_sealed"}, {"providers", "key_sealed"},
-	{"routine_triggers", "key_sealed"}, {"routine_triggers", "signing_sealed"}, {"event_accounts", "sealed"},
-	{"mail_accounts", "sealed"}, {"forgotten", "words"}}
+	{"routine_triggers", "key_sealed"}, {"routine_triggers", "signing_sealed"},
+	{"mail_accounts", "sealed"}}
 
 func (s *Store) CheckSealed(ctx context.Context) (total, broken int, err error) {
 	for _, c := range sealedColumns {

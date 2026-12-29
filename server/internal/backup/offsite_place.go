@@ -88,9 +88,6 @@ func (s *Service) openOffsite(ctx context.Context, t offsiteTarget) (offsitePlac
 }
 
 func connectOffsite(ctx context.Context, t offsiteTarget) (offsitePlace, string, error) {
-	if t.Kind == PlaceS3 {
-		return newS3(t.Offsite, t.secrets.Login), "", nil
-	}
 	p, key, err := dialSFTP(ctx, t.Offsite, t.secrets, t.state.HostKey)
 	if err != nil {
 		return nil, "", err

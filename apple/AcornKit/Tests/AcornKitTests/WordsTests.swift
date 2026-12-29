@@ -42,6 +42,8 @@ struct WordsTests {
 
     @Test func technicalNames() {
         #expect(ToolTitle.display(title: "mcp__github__create_issue", server: nil, tool: nil) == .init(title: "Create issue", subtitle: "Github"))
+        #expect(ToolTitle.display(title: "mcp__acorn__bot_chat_read", server: nil, tool: nil).title == "Read the chat of a bot")
+        #expect(ToolTitle.display(title: "bot_chat_search", server: "acorn", tool: "bot_chat_search").title == "Search the chats of your bots")
         #expect(BrainNames.prettify("claude-opus-5-5") == "Claude Opus 5.5")
         #expect(BrainNames.prettify("gpt-5.2-codex") == "GPT 5.2 Codex")
         #expect(BrainNames.prettify("claude-haiku-4-5-20251001") == "Claude Haiku 4.5 20251001")

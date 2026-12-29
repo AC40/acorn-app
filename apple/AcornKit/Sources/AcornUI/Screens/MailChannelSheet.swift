@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MailChannelSheet: View {
     var channel: Channel?
-    var useZoho: () -> Void
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -25,7 +24,12 @@ struct MailChannelSheet: View {
 
     private var canSave: Bool {
         guard !saving, !botId.isEmpty, account != nil else { return false }
-        return wholeFolder ? !watchFolder.trimmed.isEmpty : !EmailSetupSheet.list(botAddresses).isEmpty
+        return wholeFolder ? !watchFolder.trimmed.isEmpty : !Self.list(botAddresses).isEmpty
+    }
+
+    static func list(_ s: String) -> [String] {
+        s.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == " " || $0 == ";" })
+            .map { String($0).trimmed }.filter { !$0.isEmpty }
     }
 
     static func suggestion(for address: String) -> String {
@@ -40,7 +44,6 @@ struct MailChannelSheet: View {
                 VStack(alignment: .leading, spacing: Space.l) {
                     if let loadError {
                         ErrorMessageView(loadError, reload: loadAccounts)
-                        if isNew { zohoButton }
                     } else {
                         SkeletonRows(count: 3, avatar: false)
                     }
@@ -49,10 +52,7 @@ struct MailChannelSheet: View {
             } else if accounts.isEmpty {
                 EmptyStateView(symbol: "envelope", title: String(localized: "No mail account yet"),
                                message: String(localized: "Add a mail account in Connections first.")) {
-                    VStack(spacing: Space.s) {
-                        Button("Add Mail Account…") { dismiss(); app.addMailAccount() }.buttonStyle(.acornPrimary(small: true))
-                        zohoButton
-                    }
+                    Button("Add Mail Account…") { dismiss(); app.addMailAccount() }.buttonStyle(.acornPrimary(small: true))
                 }
             } else {
                 form
@@ -61,12 +61,8 @@ struct MailChannelSheet: View {
         .onAppear(perform: fill)
         .task { if store.mail == nil { await loadAccounts() } }
         .onChange(of: accounts.first?.id, initial: true) { _, first in
-            if isNew, accountId.isEmpty, let first { accountId = first }
+            if accountId.isEmpty, let first { accountId = first }
         }
-    }
-
-    private var zohoButton: some View {
-        Button("Use Zoho Mail Without IMAP…", action: useZoho).buttonStyle(.acornSecondary(small: true))
     }
 
     private var form: some View {
@@ -104,7 +100,6 @@ struct MailChannelSheet: View {
                 if move { TextField("Folder", text: $folder, prompt: Text("Acorn")).autocorrectionDisabled() }
             }
             if let error { Section { ErrorMessageView(error) } }
-            if isNew { Section { zohoButton } }
         }
         .formStyle(.grouped)
         .disabled(saving)
@@ -134,8 +129,8 @@ struct MailChannelSheet: View {
 
     private func save() {
         saving = true
-        var input = EmailInput(provider: EmailInput.account, botAddresses: EmailSetupSheet.list(botAddresses), matchAll: wholeFolder,
-                               watchFolder: watchFolder.trimmed, folder: folder.trimmed, move: move, allowedSenders: EmailSetupSheet.list(allowedSenders))
+        var input = EmailInput(provider: EmailInput.account, botAddresses: Self.list(botAddresses), matchAll: wholeFolder,
+                               watchFolder: watchFolder.trimmed, folder: folder.trimmed, move: move, allowedSenders: Self.list(allowedSenders))
         input.mailAccountId = accountId
         Task {
             do {

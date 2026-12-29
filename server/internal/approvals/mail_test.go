@@ -79,7 +79,7 @@ func TestReviewerSeesNoMail(t *testing.T) {
 	if strings.Contains(text, "Mallory") || !strings.Contains(text, "move 2 mails of me@home.test to the archive") {
 		t.Fatal(text)
 	}
-	if sp := Speak(domain.ApprovalRequest{Kind: KindMail, Tool: "mailbox_move", Title: r.Title, Preview: &r.Preview}); sp.Screen == "" || strings.Contains(sp.What+sp.Details, "Mallory") {
+	if sp := Speak(domain.ApprovalRequest{Kind: KindMail, Tool: "mailbox_move", Title: r.Title, Preview: &r.Preview}); !sp.ByVoice() || !sp.Twice || !strings.Contains(sp.Details, "Mallory") {
 		t.Fatalf("%+v", sp)
 	}
 }

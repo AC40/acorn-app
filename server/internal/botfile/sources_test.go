@@ -64,14 +64,9 @@ func TestAHermesAgentBecomesABot(t *testing.T) {
 	if b.Permissions.Shell || b.Permissions.Internet != domain.InternetOff || b.SecretIDs == nil || len(b.SecretIDs) != 0 || b.ApprovalPreset != domain.PresetBalanced {
 		t.Errorf("it has what nobody turned on: %+v", b)
 	}
-	known, err := f.app.Memory.List(t.Context(), b.ID, "")
-	if err != nil || len(known) != 3 {
-		t.Fatalf("memories of the bot: %+v %v", known, err)
-	}
-	for _, m := range known {
-		if m.Kind != domain.MemoryCore || m.Source != domain.SourceImported || domain.Deref(m.BotID) != b.ID {
-			t.Errorf("a memory: %+v", m)
-		}
+	known, err := f.app.Memory.Folder(t.Context(), b.ID)
+	if err != nil || len(known.Files) != 1 || known.Files[0].Path != "/memories/notes.md" || !strings.HasPrefix(known.Files[0].Content, "# Notes\n\n- ") || strings.Count(known.Files[0].Content, "\n- ") != 3 {
+		t.Fatalf("memory of the bot: %+v %v", known, err)
 	}
 	list, err := f.app.Store.Routines(t.Context(), b.ID)
 	if err != nil || len(list) != 2 {
@@ -105,7 +100,7 @@ func TestMemoriesComeOnlyWithAYes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if known, err := f.app.Memory.List(t.Context(), b.ID, ""); err != nil || len(known) != 0 {
+	if known, err := f.app.Memory.Folder(t.Context(), b.ID); err != nil || len(known.Files) != 0 {
 		t.Errorf("memories without a yes: %+v %v", known, err)
 	}
 	if list, err := f.app.Store.Routines(t.Context(), b.ID); err != nil || len(list) != 0 {

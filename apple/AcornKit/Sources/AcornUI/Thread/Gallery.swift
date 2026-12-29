@@ -147,9 +147,9 @@ struct GalleryView: View {
         let there = pictures.indices.contains(index + by)
         return Button { go(by) } label: {
             Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(AcornColor.ink)
-                .frame(width: textScaled(38), height: textScaled(38)).acornFloating(in: Circle(), interactive: true).contentShape(Circle())
+                .frame(width: textScaled(38), height: textScaled(38))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.acornFloating(in: Circle()))
         .keyboardShortcut(key, modifiers: [])
         .opacity(there ? 1 : 0)
         .disabled(!there)

@@ -183,7 +183,7 @@ struct AgentRow: View {
         .groupRow(vertical: 10)
     }
 
-    private var name: some View { Text(agent.name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink) }
+    private var name: some View { WrappingName(agent.name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink) }
     @ViewBuilder private var version: some View {
         if !versionText.isEmpty { Text(versionText).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle) }
     }
@@ -319,7 +319,7 @@ struct ProviderRow: View {
             HStack(spacing: 12) {
                 BrainSourceIcon(brain: .api(provider?.id ?? kind.rawValue), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
+                    WrappingName(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
                     Text(provider?.status ?? words.missing).font(.acornCaption)
                         .foregroundStyle(provider?.configured != true ? AcornColor.inkTertiary : provider?.lastError == nil ? AcornColor.moss : AcornColor.inkSecondary)
                     if let e = provider?.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }

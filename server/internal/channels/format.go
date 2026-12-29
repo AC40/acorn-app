@@ -155,6 +155,7 @@ func cutAt(s string, n int) (string, string) {
 			break
 		}
 	}
+	cut = beforeCutLink(r[:min(len(r), 2*n)], cut)
 	return string(r[:cut]), strings.TrimLeft(string(r[cut:]), " ")
 }
 
@@ -246,7 +247,9 @@ func safeLang(s string) bool {
 	return s != ""
 }
 
-func inlineToTelegram(s string) string {
+func inlineToTelegram(s string) string { return formatInline(s, false) }
+
+func formatInline(s string, inLink bool) string {
 	r := []rune(s)
 	var b strings.Builder
 	for i := 0; i < len(r); {
@@ -263,32 +266,33 @@ func inlineToTelegram(s string) string {
 				i = end + n
 				continue
 			}
+		case c == '!' && i+1 < len(r) && r[i+1] == '[':
+			if _, isPicture := parseLink(r, i+1); isPicture {
+				i++
+				continue
+			}
 		case c == '[':
-			if txtEnd := matchBracket(r, i); txtEnd > 0 && txtEnd+1 < len(r) && r[txtEnd+1] == '(' {
-				if urlEnd := indexRune(r, txtEnd+2, ')'); urlEnd > 0 {
-					url := strings.TrimSpace(string(r[txtEnd+2 : urlEnd]))
-					if sp := strings.IndexAny(url, " \t"); sp > 0 {
-						url = url[:sp]
-					}
-					if safeURL(url) {
-						b.WriteString(`<a href="` + html.EscapeString(url) + `">` + inlineToTelegram(string(r[i+1:txtEnd])) + "</a>")
-						i = urlEnd + 1
-						continue
-					}
+			if l, ok := parseLink(r, i); ok {
+				if inLink {
+					b.WriteString(l.labelHTML())
+				} else {
+					b.WriteString(l.telegram())
 				}
+				i = l.end
+				continue
 			}
 		case (c == '*' || c == '_') && i+1 < len(r) && r[i+1] == c:
 			if c == '_' && i > 0 && isWord(r[i-1]) {
 				break
 			}
 			if end := findDouble(r, i+2, c); end > i+2 {
-				b.WriteString("<b>" + inlineToTelegram(string(r[i+2:end])) + "</b>")
+				b.WriteString("<b>" + formatInline(string(r[i+2:end]), inLink) + "</b>")
 				i = end + 2
 				continue
 			}
 		case c == '~' && i+1 < len(r) && r[i+1] == '~':
 			if end := findDouble(r, i+2, '~'); end > i+2 {
-				b.WriteString("<s>" + inlineToTelegram(string(r[i+2:end])) + "</s>")
+				b.WriteString("<s>" + formatInline(string(r[i+2:end]), inLink) + "</s>")
 				i = end + 2
 				continue
 			}
@@ -298,7 +302,7 @@ func inlineToTelegram(s string) string {
 			}
 			if i+1 < len(r) && !unicode.IsSpace(r[i+1]) {
 				if end := findSingle(r, i+1, c); end > i+1 {
-					b.WriteString("<i>" + inlineToTelegram(string(r[i+1:end])) + "</i>")
+					b.WriteString("<i>" + formatInline(string(r[i+1:end]), inLink) + "</i>")
 					i = end + 1
 					continue
 				}
@@ -341,6 +345,10 @@ func findDouble(r []rune, i int, c rune) int {
 				continue
 			}
 		}
+		if end, ok := endOfDestination(r, j); ok {
+			j = end - 1
+			continue
+		}
 		if r[j] == c && r[j+1] == c && !unicode.IsSpace(r[j-1]) {
 			if c == '_' && j+2 < len(r) && isWord(r[j+2]) {
 				continue
@@ -359,6 +367,10 @@ func findSingle(r []rune, i int, c rune) int {
 				continue
 			}
 		}
+		if end, ok := endOfDestination(r, j); ok {
+			j = end - 1
+			continue
+		}
 		if r[j] != c {
 			continue
 		}
@@ -375,34 +387,4 @@ func findSingle(r []rune, i int, c rune) int {
 		return j
 	}
 	return -1
-}
-
-func matchBracket(r []rune, i int) int {
-	depth := 0
-	for j := i; j < len(r); j++ {
-		switch r[j] {
-		case '[':
-			depth++
-		case ']':
-			depth--
-			if depth == 0 {
-				return j
-			}
-		}
-	}
-	return -1
-}
-
-func indexRune(r []rune, i int, c rune) int {
-	for j := i; j < len(r); j++ {
-		if r[j] == c {
-			return j
-		}
-	}
-	return -1
-}
-
-func safeURL(u string) bool {
-	l := strings.ToLower(u)
-	return strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "mailto:") || strings.HasPrefix(l, "tg://")
 }

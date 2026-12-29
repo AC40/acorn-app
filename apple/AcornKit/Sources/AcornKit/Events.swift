@@ -113,7 +113,6 @@ public enum ServerEvent: Hashable, Sendable {
     case usageLimits(UsageLimitsPayload)
     case pageUpdated(Page)
     case pageDeleted(PageDeletedEvent)
-    case pageData(PageDataEvent)
     case pageAction(PageActionRun)
     case meetingUpdated(Meeting)
     case meetingSegments(MeetingSegments)
@@ -125,7 +124,7 @@ public enum ServerEvent: Hashable, Sendable {
     case appleUpdated(AppleOverview)
     case mailUpdated(MailOverview)
     case calendarsUpdated(CalendarOverview)
-    case chiefUpdated(botId: String)
+    case memoryChanged(botId: String?)
     case features(FeatureStates)
     case backupsChanged
     case serverDisk(ServerDisk)
@@ -190,7 +189,6 @@ public struct EventEnvelope: Decodable, Sendable {
         case "usage.limits": event = .usageLimits(try d(UsageLimitsPayload.self))
         case "page.updated": event = .pageUpdated(try d(Page.self))
         case "page.deleted": event = .pageDeleted(try d(PageDeletedEvent.self))
-        case "page.data": event = .pageData(try d(PageDataEvent.self))
         case "page.action": event = .pageAction(try d(PageActionRun.self))
         case "meeting.updated": event = .meetingUpdated(try d(Meeting.self))
         case "meeting.segments": event = .meetingSegments(try d(MeetingSegments.self))
@@ -202,9 +200,9 @@ public struct EventEnvelope: Decodable, Sendable {
         case "apple.updated": event = .appleUpdated(try d(AppleOverview.self))
         case "mail.updated": event = .mailUpdated(try d(MailOverview.self))
         case "calendars.updated": event = .calendarsUpdated(try d(CalendarOverview.self))
-        case "chief.updated":
-            struct Body: Decodable { var botId: String }
-            event = .chiefUpdated(botId: try d(Body.self).botId)
+        case "memory.changed":
+            struct Body: Decodable { var botId: String? }
+            event = .memoryChanged(botId: try d(Body.self).botId)
         case "features.updated": event = .features(try d(FeatureStates.self))
         case "backups.changed": event = .backupsChanged
         case "server.disk": event = .serverDisk(try d(ServerDisk.self))

@@ -60,6 +60,7 @@ type Snapshot struct {
 	Day   int      `json:"day"`
 	Store string   `json:"store"`
 	Items []string `json:"items"`
+	Bytes int      `json:"bytes,omitempty"`
 }
 
 type DayCost struct {

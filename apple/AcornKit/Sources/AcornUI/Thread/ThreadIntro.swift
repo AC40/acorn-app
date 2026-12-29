@@ -7,13 +7,13 @@ struct ThreadIntro: View {
     var body: some View {
         VStack(spacing: 10) {
             BlobView(avatar: bot.avatar, mood: BlobMood(bot.status)).frame(width: 72, height: 72)
-            Text(bot.name).font(.acornDisplay(24))
+            WrappingName(bot.name).font(.acornDisplay(24))
             if !bot.role.isEmpty {
                 Text(bot.role).font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             }
             Text("@\(bot.handle) · since \(bot.createdAt.formatted(date: .abbreviated, time: .omitted))")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-            if starters { StarterPrompts(bot: bot) }
+            if starters { StarterPrompts(bot: bot).transition(.leavesQuickly) }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
@@ -28,7 +28,7 @@ struct GroupIntro: View {
         let members = store.members(of: group)
         VStack(spacing: 10) {
             GroupAvatar(group: group, size: 80)
-            Text(group.name).font(.acornDisplay(24)).multilineTextAlignment(.center)
+            WrappingName(group.name).font(.acornDisplay(24)).multilineTextAlignment(.center)
             Text(members.map(\.name).allOf)
                 .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             Text(intro(lead: members.first))

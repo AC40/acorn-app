@@ -141,7 +141,7 @@ func usesTools(addr string, working chan<- struct{}) fakeruntime.Script {
 			if ctx.Err() != nil {
 				return runtime.TurnResult{StopReason: runtime.StopCancelled}, nil
 			}
-			if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "memory_search", Arguments: map[string]any{"query": "x"}}); err != nil {
+			if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "memory", Arguments: map[string]any{"command": "view", "path": "/memories"}}); err != nil {
 				const text = "I have no tools, so I leave it."
 				r.Say(text)
 				return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: text}, nil

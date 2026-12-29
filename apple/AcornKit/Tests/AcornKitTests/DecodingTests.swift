@@ -25,7 +25,7 @@ struct DecodingTests {
         try check([Secret].self, "secrets")
         try check([ApprovalRule].self, "rules")
         try check([Device].self, "devices")
-        try check([Memory].self, "memories")
+        try check([MemoryFile].self, "memory-files")
         try check([FileEntry].self, "files")
         try check(ServerInfo.self, "info")
         try check(LoginFlow.self, "login-flow")
@@ -142,13 +142,6 @@ struct UnreadTests {
         let p = try read(Probe.self, ["times": ["Grandma": "soon", "Kita": "2026-12-18T09:00:00Z"]])
         #expect(p.times.keys.sorted() == ["Kita"])
         #expect(UnreadParts.list.contains { $0.contains("Probe.times: damaged") } && !UnreadParts.list.contains { $0.contains("Grandma") })
-    }
-
-    @Test func aMemoryIsShownWithoutTheOlderOneItCannotRead() throws {
-        let one = try #require(try answer("GET /api/memories/recent full").arrayValue?.first)
-        let learned = try read(Learned.self, object(one) { $0["instead"] = "gone" })
-        #expect(learned.instead == nil && !learned.memory.content.isEmpty)
-        #expect(UnreadParts.list.contains { $0.hasPrefix("Learned.instead: ") })
     }
 
     @Test func anItemWithDataItCannotReadIsNoted() throws {

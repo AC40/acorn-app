@@ -82,7 +82,7 @@ struct RoutineExampleList: View {
                         HStack(spacing: 12) {
                             SymbolTile(example.symbol, tint: AcornColor.sky, size: 32)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(example.name).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
+                                WrappingName(example.name).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
                                 Text(example.line).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
                             }
                             Spacer(minLength: 8)

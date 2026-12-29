@@ -77,18 +77,9 @@ func (p *Provider) historyTools() []tools.Tool {
 				if len(hits) == 0 {
 					return tools.Text("Nothing in your conversation matches."), nil
 				}
-				hidden, err := p.Memory.Hidden(ctx, bot.ID)
-				if err != nil {
-					return tools.Result{}, err
-				}
 				loc := usertz.Location(ctx, p.Store)
 				var b strings.Builder
 				for _, h := range hits {
-					if it, err := p.Store.Item(ctx, h.ItemID); err != nil {
-						continue
-					} else if seen, changed := hidden.Look(it); changed {
-						h.Snippet, h.Ranges = domain.Truncate(strings.Join(strings.Fields(domain.Deref(seen.Text)), " "), 300), nil
-					}
 					fmt.Fprintf(&b, "#%d · %s · %s: %s\n", h.Seq, h.CreatedAt.In(loc).Format("2006-01-02 15:04"),
 						p.authorLabel(ctx, bot, h.Author, h.Kind), marked(h.Snippet, h.Ranges))
 				}
@@ -120,13 +111,9 @@ func (p *Provider) historyTools() []tools.Tool {
 				if err != nil {
 					return tools.Result{}, err
 				}
-				hidden, err := p.Memory.Hidden(ctx, bot.ID)
-				if err != nil {
-					return tools.Result{}, err
-				}
 				loc := usertz.Location(ctx, p.Store)
 				var b strings.Builder
-				for _, it := range hidden.Items(items) {
+				for _, it := range items {
 					if line := p.historyLine(ctx, bot, it, loc); line != "" {
 						b.WriteString(line)
 					}

@@ -300,7 +300,7 @@ extension BotAction {
 
 extension ApprovalRequest: BotAction {
     public var isSecretRequest: Bool { kind == .secretRequest }
-    static let toolsWithALastingYes: Set<String> = ["secret_keep", "routine_watch_command", "routine_event"]
+    static let toolsWithALastingYes: Set<String> = ["routine_watch_command", "routine_event"]
 
     public var lasts: Bool {
         kind == .site || server == "acorn" && Self.toolsWithALastingYes.contains(tool ?? "")

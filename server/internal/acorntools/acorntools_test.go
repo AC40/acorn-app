@@ -47,19 +47,16 @@ func TestMemoryAndRoutineTools(t *testing.T) {
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
 	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
-	if r := call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "The wifi password hint is 'acorn'", "kind": "core"}); r.IsError {
+	r := call(t, ctx, find(ts, "memory"), b.ID, map[string]any{"command": "create", "path": "/memories/wifi.md", "file_text": "# Wifi\n\nThe wifi password hint is 'acorn'"})
+	if r.IsError {
 		t.Fatal(text(r))
 	}
-	r := call(t, ctx, find(ts, "memory_search"), b.ID, map[string]any{"query": "wifi"})
-	if !strings.Contains(text(r), "acorn") {
-		t.Fatalf("search %s", text(r))
+	if r = call(t, ctx, find(ts, "memory"), b.ID, map[string]any{"command": "view", "path": "/memories/wifi.md"}); !strings.Contains(text(r), "     3\tThe wifi password hint is 'acorn'") {
+		t.Fatalf("view %s", text(r))
 	}
 	prompt, _ := a.Engine.SystemPrompt(ctx, b)
-	if !strings.Contains(prompt, "wifi password hint") {
-		t.Fatal("core memory not in system prompt")
-	}
-	if r := call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "  "}); !r.IsError {
-		t.Fatal("empty memory accepted")
+	if !strings.Contains(prompt, "### /memories/wifi.md\n\n# Wifi\n\nThe wifi password hint") {
+		t.Fatal("memory not in system prompt")
 	}
 	r = call(t, ctx, find(ts, "routine_create"), b.ID, map[string]any{"name": "Check", "prompt": "Check things",
 		"schedule": map[string]any{"type": "interval", "everySeconds": 3600}})

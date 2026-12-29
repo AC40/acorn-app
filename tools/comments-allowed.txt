@@ -30,7 +30,6 @@ A line is written down some seconds after it was said, and the other clock can b
 A long address goes to the next line after a dot. By itself iOS put in a hyphen, which looked like a part of the address.
 A mail in a mail may not be base64 (RFC 2046), and a type that no one can read would spoil the mail.
 A new width, maybe many in a row while a panel opens: the same part of the same message stays at the top. SwiftUI puts its own old offset back at the end of such an animation, so the place is held a little longer.
-A palette in a Mac context menu draws its emoji as tinted template images (a lone blue square, or nothing): a submenu of plain rows.
 A person may answer days later. Without a limit of its own Codex would take 10 minutes, and a hook that ran out of time does not stop a tool.
 A personal key stands alone, a token of a sign-in needs "Bearer".
 A picture copied from a browser brings its address as text too: the picture is what was meant. Text with a picture of itself (Word, Keynote) stays text.
@@ -156,7 +155,6 @@ No bar: the name capsule and the details switch float over the thread. (A hard e
 No cookie jar. No proxy either: a proxy from the environment would resolve and dial the name itself, past the check.
 No fixed height here: on a page that doesn't scroll, the text at its narrowest would push the window's contents out of it.
 No proxy from the environment: it would dial the name itself, past the check.
-No scroll view reaches the top of this page, so the window would draw its toolbar band over the canvas.
 Not "resign active": that is also Control Centre over the open thread.
 Not 0: with that a row outside a scrolling page may shrink to nothing.
 Not a PhotosPicker here: the menu closes and takes the picker with it.
@@ -312,9 +310,7 @@ The text view tracks the mouse in its own loop: the moves and the release wait i
 The texts of our own windows, by the interface VoiceOver uses. For the own process it needs no permission, and is answered on the calling thread: only the main one will do, on another SwiftUI waits forever.
 The thread scrolls on under the message field and fades into its own colour there. Not a `safeAreaBar`: over pictures or dark code the system turned that bar, its edge and all in it dark, in a light theme too.
 The types that this program defines; those of C ($sSo, $sSC) may be in many.
-The used rect of a line that ends its paragraph reaches to the edge of the container: the words themselves say how wide the text is.
 The whole day: a message from before the break can have new replies, and only its thread holds them.
-The whole row counts, also the empty space beside short lines: without this the pointer had to be on a letter.
 The width of the window itself: a split view that does not fit reports its own, too wide, size to SwiftUI.
 The window is the canvas colour all the way up: without this the toolbar band is the system window colour, which takes a tint from the desktop picture and does not match the pages below it.
 The window, the inspector or the composer changed size: the text reflowed, so go to the end again. Also at the end of a panel's animation: SwiftUI puts its own old offset back then, from before the last messages, and they were hidden under the message field. (`RowRoom.reflow` is the same for a reader above.)
@@ -366,7 +362,6 @@ a change of flags can come beside the answer
 a disk that cannot promise it
 a folder with a file HEAD is a repository, and its config names programs
 a name, or at OpenRouter a status
-a quoted address of the sender can hold any text
 a server that is not OpenAI's can leave the type out
 acorn:// links (pair, bot, approval, oauth-done). With a Window, a Settings and a MenuBarExtra scene, SwiftUI does not deliver them to `onOpenURL` reliably on macOS, so the app delegate takes them.
 agents sometimes print junk to stdout; ignore non-JSON lines
@@ -449,7 +444,6 @@ seatbeltShell sets what the profile makes necessary and then becomes the command
 sed: a label ends at ; and a slash in [ ] does not end the pattern. The text of a\ stands on the next line.
 selectRes also counts the mails. The client goes on to change its own count when mail comes in, so nobody else can read that one.
 send posts a message and returns where it stands. text is literal; with blocks it is what notifications and screen readers get. Links get no preview: Slack would open them.
-senderChecked reports whether Zoho has checked that a mail comes from the domain in its From address. Anybody can write a From address, and also a line that says "checked": only the lines that Zoho put on top count, above the first Received line.
 set gives a bot's slice its limits. The slice is started for itself, so that its counters stay when the last program ends. A systemd that started again knows nothing of the slice above either.
 setLooks: history can run a line that is only a text here (set -H).
 signInRefused reports whether to try again soon. Some servers say no for a moment, so Acorn asks again, but few times and slowly, so that no server locks the account. final: the server gave a reason that asking does not change.
@@ -477,5 +471,4 @@ whole: some endpoints end with a reason only, some with [DONE] only.
 withoutThinking drops the thinking of a history whose start was replaced: a model's thinking is valid only after exactly the messages it came from, and the API rejects it elsewhere.
 workWindow is the part of the window that a conversation may fill. At OpenAI a longer prompt costs twice as much per token, in every step of a turn.
 xxdLooks: xxd reads "-ac" as "-a", so only the spellings that are known. Its second file is written.
-zid is a Zoho id. The API sends ids as strings or as numbers too large for float64; both are kept as text.
 ⌥⌘, and not ⇧⌘,: with Shift the key is "<" or ";" on many layouts, and the press then lands on Settings… (⌘,).

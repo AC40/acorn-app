@@ -41,14 +41,9 @@ var routeRights = map[domain.Rights][]string{
 
 		"GET /api/tasks", "POST /api/tasks", "POST /api/tasks/stop", "GET /api/tasks/{id}",
 		"POST /api/tasks/{id}/stop", "POST /api/tasks/{id}/retry",
-		"GET /api/chief/{botId}", "GET /api/chief/{botId}/work", "POST /api/chief/{botId}/work",
-		"PATCH /api/chief/{botId}/work/{id}", "DELETE /api/chief/{botId}/work/{id}",
-		"GET /api/chief/{botId}/told", "POST /api/chief/told/{id}/feedback",
 
-		"GET /api/pages", "GET /api/pages/{id}", "GET /api/pages/{id}/data", "GET /api/pages/{id}/data/{name}",
-		"POST /api/pages/{id}/data/{name}/rows", "PATCH /api/pages/{id}/data/{name}/rows",
-		"POST /api/pages/{id}/data/{name}/rows/delete", "GET /api/pages/{id}/data/{name}/changes",
-		"POST /api/pages/{id}/data/{name}/undo", "POST /api/pages/{id}/actions/{key}/run",
+		"GET /api/pages", "GET /api/pages/{id}", "GET /api/pages/{id}/data",
+		"POST /api/pages/{id}/actions/{key}/run",
 
 		"GET /api/notifications", "POST /api/notifications/read", "POST /api/notifications/unread",
 		"POST /api/notifications/{id}/snooze", "DELETE /api/notifications/{id}",
@@ -73,8 +68,8 @@ var routeRights = map[domain.Rights][]string{
 		"GET /api/agent-settings", "PUT /api/agent-settings", "PUT /api/favorite-models", "POST /api/agents/{id}/login", "POST /api/agents/{id}/logout",
 		"DELETE /api/agents/{id}", "GET /api/agents/{id}/models", "GET /api/login-flows/{id}", "POST /api/login-flows/{id}/input", "DELETE /api/login-flows/{id}",
 		"GET /api/providers", "PUT /api/providers/{id}", "DELETE /api/providers/{id}", "GET /api/providers/{id}/models",
-		"GET /api/bots/{id}/memories", "POST /api/bots/{id}/memories", "GET /api/memories/recent", "GET /api/memories/search", "GET /api/bots/{id}/memory-reach", "POST /api/bots/{id}/forget",
-		"PATCH /api/memories/{id}", "DELETE /api/memories/{id}", "POST /api/memory-imports", "POST /api/memory-imports/save",
+		"GET /api/bots/{id}/memory", "POST /api/bots/{id}/memory/notes", "GET /api/memory-files/search",
+		"PATCH /api/memory-files/{id}", "DELETE /api/memory-files/{id}", "POST /api/memory-imports", "POST /api/memory-imports/save",
 		"GET /api/routines", "GET /api/routines/week", "POST /api/routines", "PATCH /api/routines/{id}", "DELETE /api/routines/{id}", "POST /api/routines/{id}/run",
 		"GET /api/routines/{id}/runs", "POST /api/routines/{id}/runs/{runId}/stop", "GET /api/routines/{id}/reports", "DELETE /api/routines/{id}/reports",
 		"POST /api/items/{id}/routine-suggestion",
@@ -82,7 +77,7 @@ var routeRights = map[domain.Rights][]string{
 		"PUT /api/routines/{id}/triggers/{triggerId}/signing-secret", "DELETE /api/routines/{id}/triggers/{triggerId}/signing-secret",
 		"POST /api/routines/{id}/triggers/{triggerId}/check",
 		"GET /api/event-sources", "POST /api/event-sources/sample",
-		"POST /api/event-accounts", "DELETE /api/event-accounts/{id}", "GET /api/event-accounts/{id}/options",
+		"GET /api/event-accounts/{id}/options",
 		"POST /api/approvals/{id}/secret",
 		"GET /api/safety", "PATCH /api/safety", "GET /api/decisions", "GET /api/decisions/{id}", "POST /api/decisions/{id}/rule",
 		"GET /api/approval-settings", "PATCH /api/approval-settings",
@@ -98,7 +93,6 @@ var routeRights = map[domain.Rights][]string{
 		"GET /api/bots/{id}/share", "POST /api/bots/{id}/share", "POST /api/bot-imports", "POST /api/bot-imports/link", "POST /api/bot-imports/text", "GET /api/bot-imports/{id}/page",
 		"POST /api/bot-imports/{id}/install", "DELETE /api/bot-imports/{id}",
 		"DELETE /api/pages/{id}", "GET /api/pages/{id}/versions", "GET /api/pages/{id}/versions/{version}", "POST /api/pages/{id}/restore",
-		"DELETE /api/pages/{id}/data/{name}",
 		"GET /api/usage", "GET /api/usage/limits", "GET /api/usage/prices", "PUT /api/usage/prices", "GET /api/usage/spending", "PATCH /api/usage/spending",
 		"GET /api/link-previews/settings", "PUT /api/link-previews/settings",
 		"PATCH /api/voice/settings", "GET /api/voice/voices", "POST /api/voice/custom-voices", "DELETE /api/voice/custom-voices/{id}", "GET /api/voice/server", "POST /api/voice/test", "POST /api/voice/print", "DELETE /api/voice/print", "POST /api/voice/terms", "PATCH /api/voice/terms/{term}", "DELETE /api/voice/terms/{term}",
@@ -108,7 +102,7 @@ var routeRights = map[domain.Rights][]string{
 		"GET /api/backups/offsite/files", "POST /api/backups/offsite/files/{name}/fetch",
 		"GET /api/doctor", "POST /api/doctor/{id}/fix", "GET /api/diagnostics", "GET /api/log", "PATCH /api/log",
 		"GET /api/update", "POST /api/update", "PUT /api/update", "DELETE /api/update", "POST /api/update/check",
-		"/api/channels", "/api/channels/", "/api/ntfy", "/api/ntfy/", "/api/calendars", "/api/calendars/", "/api/apple", "/api/apple/", "/api/mail", "/api/mail/", "/api/chief/", "/api/meetings", "/api/meetings/",
+		"/api/channels", "/api/channels/", "/api/ntfy", "/api/ntfy/", "/api/calendars", "/api/calendars/", "/api/apple", "/api/apple/", "/api/mail", "/api/mail/", "/api/meetings", "/api/meetings/",
 	},
 }
 
@@ -119,9 +113,8 @@ var eventRights = map[string]domain.Rights{
 	events.TypeItemCreated: domain.RightsChat, events.TypeItemUpdated: domain.RightsChat, events.TypeItemDelta: domain.RightsChat,
 	events.TypeTurnStarted: domain.RightsChat, events.TypeTurnCompleted: domain.RightsChat,
 	events.TypeApprovalRequest: domain.RightsChat, events.TypeApprovalResolved: domain.RightsChat,
-	events.TypeChiefUpdated: domain.RightsChat,
 	events.TypeNotification: domain.RightsChat, events.TypeNotificationUpdated: domain.RightsChat, events.TypeNotificationDeleted: domain.RightsChat,
-	events.TypePageUpdated: domain.RightsChat, events.TypePageDeleted: domain.RightsChat, events.TypePageData: domain.RightsChat, events.TypePageAction: domain.RightsChat,
+	events.TypePageUpdated: domain.RightsChat, events.TypePageDeleted: domain.RightsChat, events.TypePageAction: domain.RightsChat,
 	events.TypeGroupUpdated: domain.RightsChat, events.TypeGroupDeleted: domain.RightsChat, events.TypeGroupStatus: domain.RightsChat,
 	events.TypeTaskUpdated: domain.RightsChat, events.TypeTaskDeleted: domain.RightsChat,
 	events.TypeChatList: domain.RightsChat, events.TypeFeatures: domain.RightsChat,
@@ -131,7 +124,7 @@ var eventRights = map[string]domain.Rights{
 	events.TypeUsageLimits: domain.RightsAll, events.TypeComputerRequest: domain.RightsAll, events.TypeComputerCancel: domain.RightsAll,
 	events.TypeMeetingUpdated: domain.RightsAll, events.TypeMeetingSegments: domain.RightsAll, events.TypeMeetingDeleted: domain.RightsAll,
 	events.TypeMeetingsSetup: domain.RightsAll, events.TypeMeetingsUpcoming: domain.RightsAll,
-	events.TypeDeletedChanged: domain.RightsAll, events.TypeBackups: domain.RightsAll, events.TypeServerDisk: domain.RightsAll,
+	events.TypeMemoryChanged: domain.RightsAll, events.TypeDeletedChanged: domain.RightsAll, events.TypeBackups: domain.RightsAll, events.TypeServerDisk: domain.RightsAll,
 }
 
 var rightsMux = func() *http.ServeMux {

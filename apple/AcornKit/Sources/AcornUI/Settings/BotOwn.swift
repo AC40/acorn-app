@@ -94,7 +94,7 @@ struct BotsWithOwn: View {
                     Button { app.openBotSettings(bot.id, what.section) } label: {
                         HStack(spacing: Space.m) {
                             BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
-                            Text(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
+                            WrappingName(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
                             Spacer(minLength: Space.s)
                             Text(value(bot)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
                             RowChevron()

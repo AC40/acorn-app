@@ -9,7 +9,7 @@ import (
 
 func TestApplePresets(t *testing.T) {
 	t.Parallel()
-	read := Request{Kind: KindApple, Server: "acorn", Tool: "mail_read", Class: classReads}
+	read := Request{Kind: KindApple, Server: "acorn", Tool: "message_read", Class: classReads}
 	change := Request{Kind: KindApple, Server: "acorn", Tool: "calendar_event_create", Class: classWorks}
 	remove := Request{Kind: KindApple, Server: "acorn", Tool: "reminder_delete", Class: classRemoves}
 	send := Request{Kind: KindApple, Server: "acorn", Tool: "message_send", Class: classAsUser}
@@ -33,20 +33,20 @@ func TestSendingNeedsAPersonEachTime(t *testing.T) {
 	t.Parallel()
 	svc, st, b := newService(t)
 	ctx := context.Background()
-	send := Request{BotID: b.ID, Kind: KindApple, Server: "acorn", Tool: "mail_send", Class: classAsUser, Title: "Send a mail", Preview: "To: a@example.org"}
+	send := Request{BotID: b.ID, Kind: KindApple, Server: "acorn", Tool: "message_send", Class: classAsUser, Title: "Send a message", Preview: "To: a@example.org"}
 	rule := func(id string, action domain.RuleAction, m domain.RuleMatch) {
 		if err := st.CreateRule(ctx, domain.ApprovalRule{ID: id, Match: m, Action: action, CreatedAt: domain.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	rule("r1", domain.ActionAllow, domain.RuleMatch{Kind: KindApple, Tool: "mail_send"})
+	rule("r1", domain.ActionAllow, domain.RuleMatch{Kind: KindApple, Tool: "message_send"})
 	if a, _, err := svc.evaluate(ctx, send); err != nil || a != domain.ActionAsk {
-		t.Fatalf("a rule allowed a mail: %s %v", a, err)
+		t.Fatalf("a rule allowed a message: %s %v", a, err)
 	}
 	done := make(chan Decision, 1)
 	go func() { done <- svc.Check(ctx, send) }()
 	p := pendingOne(t, svc)
-	if len(p.RuleChoices) != 0 || p.Summary != "send a mail" || p.Because == nil || p.Because.Kind != domain.BecauseTool ||
+	if len(p.RuleChoices) != 0 || p.Summary != "send a message" || p.Because == nil || p.Because.Kind != domain.BecauseTool ||
 		len(p.Warnings) != 1 || p.Warnings[0].Kind != domain.WarnSends {
 		t.Fatalf("card %+v", p.ApprovalDetails)
 	}
@@ -64,7 +64,7 @@ func TestSendingNeedsAPersonEachTime(t *testing.T) {
 	if rules, _ := st.Rules(ctx); len(rules) != 1 {
 		t.Fatalf("an old app made a rule: %d", len(rules))
 	}
-	rule("r2", domain.ActionDeny, domain.RuleMatch{Kind: KindApple, Tool: "mail_send"})
+	rule("r2", domain.ActionDeny, domain.RuleMatch{Kind: KindApple, Tool: "message_send"})
 	if a, _, _ := svc.evaluate(ctx, send); a != domain.ActionDeny {
 		t.Fatalf("a deny rule must win: %s", a)
 	}

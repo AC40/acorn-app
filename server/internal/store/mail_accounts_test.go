@@ -58,22 +58,15 @@ func TestMigrationMovesMailboxes(t *testing.T) {
 			t.Fatalf("%q %v", v, err)
 		}
 		ev, err := s.EventAccounts(ctx)
-		if err != nil || len(ev) != 3 || ev[0].ID != "m1" || ev[0].Source != "email" || ev[0].Name != "anna@home.test" || ev[2].Source != "github" {
+		if err != nil || len(ev) != 2 || ev[0].ID != "m1" || ev[0].Source != "email" || ev[0].Name != "anna@home.test" {
 			t.Fatalf("%+v %v", ev, err)
-		}
-		if v, err := s.EventAccountSecret(ctx, ev[2]); err != nil || v != "ghp_x" {
-			t.Fatalf("%q %v", v, err)
 		}
 		ts, err := s.RoutineTriggers(ctx, "r1")
 		if err != nil || len(ts) != 1 || ts[0].Event.AccountID != "m1" {
 			t.Fatalf("%+v %v", ts, err)
 		}
-		if total, broken, err := s.CheckSealed(ctx); err != nil || total != 3 || broken != 0 {
+		if total, broken, err := s.CheckSealed(ctx); err != nil || total != 2 || broken != 0 {
 			t.Fatalf("%d %d %v", total, broken, err)
-		}
-		var left int
-		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM event_accounts WHERE source = 'email'`).Scan(&left); err != nil || left != 0 {
-			t.Fatalf("%d %v", left, err)
 		}
 		s.Close()
 	}

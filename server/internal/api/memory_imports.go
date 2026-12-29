@@ -58,10 +58,10 @@ func (s *Server) saveMemoryImport(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	list, err := s.Memory.SaveImport(r.Context(), owner, in.Items)
+	f, err := s.Memory.SaveImport(r.Context(), owner, in.Items)
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, 201, list)
+	httpx.Write(w, 201, f)
 	return nil
 }

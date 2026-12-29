@@ -135,7 +135,7 @@ struct RoutineRow: View {
         }
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text(routine.name).font(.acornBody.weight(.semibold)).foregroundStyle(routine.enabled ? AcornColor.ink : AcornColor.inkTertiary)
+                WrappingName(routine.name).font(.acornBody.weight(.semibold)).foregroundStyle(routine.enabled ? AcornColor.ink : AcornColor.inkTertiary)
                     .roomyLines(1)
                 if routine.createdBy == .bot {
                     MadeByBotMark()
@@ -180,7 +180,6 @@ struct RoutineRow: View {
         if routine.running { parts.append(routine.options.beside ? String(localized: "works beside the chat") : String(localized: "running")) }
         else if routine.enabled, let next = routine.nextRunAt { parts.append(RoutineTiming.next(next)) }
         else if !routine.enabled { parts.append(routine.endedText?.afterOtherWords ?? String(localized: "off")) }
-        if routine.createdBy == .chief { parts.append(String(localized: "by the chief of staff")) }
         return parts.joined(separator: " · ")
     }
 }

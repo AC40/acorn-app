@@ -272,7 +272,7 @@ func (s *Service) newKey(ctx context.Context, triggerID string) (string, error) 
 
 func (s *Service) webhookOf(ctx context.Context, routineID, triggerID string) (domain.Trigger, error) {
 	t, err := s.store.RoutineTrigger(ctx, triggerID)
-	if err != nil || t.RoutineID != routineID || t.Type != domain.TriggerWebhook && t.Type != domain.TriggerEvent {
+	if err != nil || t.RoutineID != routineID || t.Type != domain.TriggerWebhook {
 		return t, store.ErrNotFound
 	}
 	return t, nil

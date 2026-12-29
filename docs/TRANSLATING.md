@@ -59,7 +59,6 @@ No code is needed. One extra is by hand: `ScheduleWords.swift` holds the words f
 | secret, vault | Geheimnis, Tresor |
 | meeting, call, talk | Besprechung, Anruf, Gespräch |
 | Inbox, Library | Eingang, Mediathek |
-| Chief of Staff | Büroleitung |
 | tool, tool call | Werkzeug, Werkzeugaufruf |
 | turn, session, compact | Durchgang, Sitzung, komprimieren |
 | page, routine, connection | Seite, Routine, Verbindung |
@@ -70,4 +69,4 @@ No code is needed. One extra is by hand: `ScheduleWords.swift` holds the words f
 - What bots write. They answer in the language you write to them.
 - The release notes in What's New, the documentation, the diagnostics, and the bots of the demo.
 - Names of files that Acorn makes, such as "Pasted Text.txt" and "Screenshot …".
-- Names of products, and the names of buttons on the English pages of Slack, GitHub, Linear and Zoho.
+- Names of products, and the names of buttons on the English pages of Slack and GitHub.

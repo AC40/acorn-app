@@ -30,7 +30,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bots you allow can control apps on this Mac with AppleScript. For Mail, Messages and Notes, it sends or adds something only after your OK."
+            "value" : "Bots you allow can control apps on this Mac with AppleScript. For Messages and Notes, it sends or adds something only after your OK."
           }
         }
       }

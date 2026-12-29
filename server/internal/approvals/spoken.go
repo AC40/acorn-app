@@ -4,10 +4,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
 
@@ -17,13 +18,20 @@ import (
 type Spoken struct {
 	What    string
 	Details string
+	All     string
+	Caution string
 	Screen  string
 	Why     string
+	Twice   bool
 }
 
 func (s Spoken) ByVoice() bool { return s.Screen == "" }
 
-const spokenLimit = 240
+const (
+	spokenStart = 250
+	spokenLimit = 1200
+	spokenAll   = 3000
+)
 
 var projectCommand = regexp.MustCompile(`^((python3?|node) [^-]|(npm|pnpm|yarn|bun) (run )?(test|build|lint|check|typecheck)(-all)?( |$)|(npm|pnpm|yarn) (install|ci)$|(go|cargo) (build|test|vet|check)( |$)|make( (all|test|build|check))?$)`)
 
@@ -35,175 +43,331 @@ func commandByVoice(line string) bool {
 
 func Speak(r domain.ApprovalRequest) Spoken {
 	req := requestOf(r)
-	out := Spoken{What: r.Summary}
-	if out.What == "" {
-		out.What = Summary(req)
-	}
-	if out.What == "" {
-		out.What = LowerFirst(r.Title)
-	}
+	out := Spoken{What: cmp.Or(r.Summary, Summary(req), LowerFirst(r.Title))}
 	if r.Because != nil {
 		out.Why = r.Because.Text
 	}
 	if r.Reason != "" {
 		out.Why = strings.TrimSpace(out.Why + " My own reason: " + sentence(r.Reason))
 	}
-	out.Screen = needsScreen(r, req)
-	if out.Screen == "" {
-		out.Details, out.Screen = spokenDetails(req, out.What)
+	doubt := doubtOf(r)
+	out.Twice, out.Caution = weighs(r, req)
+	if doubt != "" {
+		out.Twice, out.Caution = true, strings.TrimSpace(doubt+" "+out.Caution)
 	}
-	if out.Screen == "" && !(hearable(out.What) && hearable(out.Details)) {
-		out.Screen = "I can't read all of it out loud."
+	var d details
+	switch r.Kind {
+	case KindQuestion:
+		out.What, d, out.Twice = "", questionDetails(r), false
+	case KindSecretRequest:
+		d.screen = "Please don't say it out loud, type it there."
+	default:
+		d = spokenDetails(req, out.What)
 	}
-	out.What, out.Details = oneLine(out.What), oneLine(out.Details)
+	switch {
+	case d.screen != "":
+	case d.partial && doubt != "" && d.all == "":
+		d.screen = doubt + " And I can't read all of it out loud."
+	case d.partial && doubt != "":
+		d.text, d.all = d.all, ""
+	}
+	out.Screen = d.screen
+	for text, from := range map[*string]string{&out.What: out.What, &out.Details: d.text, &out.All: d.all} {
+		clean, ok := sayable(from)
+		if !ok && out.Screen == "" {
+			out.Screen = "There are signs in it that I can't read out loud."
+		}
+		*text = oneLine(clean)
+	}
 	return out
 }
 
-func needsScreen(r domain.ApprovalRequest, req Request) string {
+func doubtOf(r domain.ApprovalRequest) string {
 	switch {
 	case r.Kind == KindQuestion:
-		return "It's a question with answers to pick."
-	case r.Kind == KindSecretRequest:
-		return "Please don't say it out loud, type it there."
-	case r.Kind == KindSecret:
-		return "A secret is only released on the screen."
-	case r.Kind == KindSite:
-		return "You need to see the exact name of the website."
-	case r.Class.SendsEmail():
-		return "An email only goes out after you've seen it."
-	case r.Class.SendsAsUser():
-		return "A message only goes out after you've seen it."
-	case r.Kind == KindMail:
-		return "You need to see which mails it means."
-	case r.Class.Asks == domain.Person:
-		return "Something like this is only decided on the screen."
+		return ""
 	case len(r.Outside) > 0, r.Because != nil && r.Because.Kind == domain.BecauseOutside:
-		return "I've read text from other people before this, so I need you to look at it."
+		return "I've read text from other people before this."
 	case r.Review != nil && r.Review.Decision != domain.ReviewAllow && !r.Review.Failed:
-		return "The safety check wasn't sure about it, so I need you to look at it."
-	}
-	for _, w := range append(append([]domain.ApprovalWarning{}, r.Warnings...), Warnings(req)...) {
-		switch w.Kind {
-		case domain.WarnIrreversible:
-			return "It can't be undone, so I need you to look at it."
-		case domain.WarnSends:
-			return "Other people will see it, so I need you to look at it."
-		case domain.WarnCosts:
-			return "It may cost money, so I need you to look at it."
-		case domain.WarnSecret:
-			return "A secret is only released on the screen."
-		case domain.WarnAdmin:
-			return "It has a lot of power, so I need you to look at it."
-		}
-	}
-	switch {
-	case r.Risk != domain.RiskLow && r.Risk != domain.RiskMedium, removes(r.Tool):
-		return "It's risky, so I need you to look at it."
-	case r.Kind == KindComputer && r.Class.Effect != domain.Reads && !r.Class.SpokenYesIsEnough:
-		return "You need to see your screen for that."
-	case r.Kind == KindExecute && !commandByVoice(cmp.Or(req.Preview, req.Title)):
-		return "I can't tell what that command does, so I need you to look at it."
-	case r.Tool == "routine_watch_command":
-		return "It would run again and again, so I need you to look at it."
+		return "The safety check wasn't sure about it."
 	}
 	return ""
 }
 
-func spokenDetails(req Request, what string) (details, screen string) {
-	const tooLong = "It's too much to read out loud."
+func weighs(r domain.ApprovalRequest, req Request) (twice bool, caution string) {
 	switch {
-	case req.Kind == KindExecute:
-		c, ok := spokenCommand(cmp.Or(req.Preview, req.Title))
-		if !ok {
-			return "", "The command is too long or too odd to read out loud."
-		}
-		return "The command is: " + c + ".", ""
-	case req.Kind == KindEdit:
-		if _, _, own := ownFolder(req.Kind, req.Preview); !own {
-			return "", "It changes a file outside my own folder."
-		}
-		return "What I write in it is on your screen.", ""
-	case req.Kind == KindFetch && (req.Tool != "web_search" || req.Preview != ""):
-		u, err := url.Parse(req.Preview)
-		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || len(req.Preview) > 100 {
-			return "", "The address is too long or too odd to read out loud."
-		}
-		if p := strings.Trim(u.Path, "/"); p != "" {
-			return "The page is " + spokenPath(p) + ".", ""
-		}
-		return "", ""
-	case req.Kind == KindApple && req.Preview != "":
-		if len([]rune(req.Preview)) > spokenLimit {
-			return "", tooLong
-		}
-		return sentence(strings.ReplaceAll(strings.TrimSpace(req.Preview), "\n", ". ")), ""
+	case r.Kind == KindSite:
+		return true, "I can open it from then on, without asking."
+	case r.Tool == "routine_watch_command":
+		return true, "It runs again and again, without asking."
+	case Lasts(r):
+		return true, "It goes on from then on, without asking."
+	case r.Class.Effect == domain.Sends, r.Class.Asks == domain.Person, r.Kind == KindMail, r.Kind == KindSecret:
+		return true, ""
+	case r.Risk != domain.RiskLow && r.Risk != domain.RiskMedium, removes(r.Tool):
+		return true, ""
+	case r.Kind == KindComputer && r.Class.Effect != domain.Reads && !r.Class.SpokenYesIsEnough:
+		return true, ""
+	case r.Kind == KindExecute && !commandByVoice(cmp.Or(req.Preview, req.Title)):
+		return true, ""
+	case IsFileKind(r.Kind) && r.Kind != KindRead:
+		_, _, own := ownFolder(req.Kind, req.Preview)
+		return !own || r.Kind == KindDelete, ""
+	case r.Kind == KindFetch && oddAddress(req.Preview):
+		return true, ""
 	}
-	text, ok := spokenInput(req.Input, what)
-	if !ok || len([]rune(text)) > spokenLimit {
-		return "", tooLong
-	}
-	return text, ""
+	return slices.ContainsFunc(append(slices.Clone(r.Warnings), Warnings(req)...), func(w domain.ApprovalWarning) bool {
+		return slices.Contains([]string{domain.WarnIrreversible, domain.WarnSends, domain.WarnCosts, domain.WarnSecret, domain.WarnAdmin}, w.Kind)
+	}), ""
 }
 
-func spokenInput(raw json.RawMessage, what string) (string, bool) {
+type details struct {
+	text, all, screen string
+	partial           bool
+}
+
+func questionDetails(r domain.ApprovalRequest) details {
+	qs := r.Questions
+	if len(qs) == 0 {
+		qs = []domain.Question{{Text: r.Title, Options: r.Options}}
+	}
+	var out []string
+	for i, q := range qs {
+		text := sentence(q.Text)
+		if len(qs) > 1 {
+			text = fmt.Sprintf("Number %d: %s", i+1, text)
+		}
+		var names []string
+		for _, o := range q.Options {
+			if o.Kind != "text" {
+				names = append(names, o.Name)
+			}
+		}
+		if len(names) > 0 {
+			text += " You can say: " + strings.Join(names, ", or ") + "."
+		}
+		out = append(out, text)
+	}
+	return details{text: strings.Join(out, " ")}
+}
+
+func spokenDetails(req Request, what string) details {
+	if command, runs := commandOf(req); runs && command != "" {
+		return commandDetails(command)
+	}
+	var m Email
+	switch {
+	case req.Kind == KindSite:
+		return hostDetails(req.Preview)
+	case IsFileKind(req.Kind):
+		if strings.Contains(what, "…") {
+			return details{screen: "The name of the file is too long to read out loud."}
+		}
+		if req.Kind == KindEdit {
+			return details{text: "What I write in it is on your screen.", partial: true}
+		}
+		return details{}
+	case req.Kind == KindFetch && (req.Tool != "web_search" || req.Preview != ""):
+		return addressDetails(req.Preview)
+	case req.Class.Effect == domain.Sends && json.Unmarshal(req.Input, &m) == nil && len(m.To) > 0:
+		return emailDetails(m)
+	case (req.Kind == KindApple || req.Kind == KindMail) && req.Preview != "":
+		return textDetails(req.Preview)
+	case req.Kind == KindComputer && (req.Tool == "computer_click" || req.Tool == "computer_ui_press") && inputMap(req.Input)["query"] == nil:
+		return details{text: "I can't tell you what is at that place.", partial: true}
+	}
+	return inputDetails(req.Input, what)
+}
+
+func commandOf(req Request) (command string, runs bool) {
+	switch {
+	case req.Kind == KindSecret:
+		_, command = SecretInput(req.Input)
+		return command, true
+	case req.Kind == KindExecute:
+		return cmp.Or(req.Preview, req.Title), true
+	case req.Class.Effect == domain.RunsShell, req.Tool == "routine_watch_command":
+		command, _ = inputMap(req.Input)["command"].(string)
+		return cmp.Or(command, req.Preview), true
+	}
+	return "", false
+}
+
+var hearableProgram = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,40}$`)
+
+func commandDetails(line string) details {
+	if c, ok := spokenCommand(line); ok {
+		return details{text: "The command is: " + c + "."}
+	}
+	odd := details{screen: "I can't tell what that command does."}
+	if oddSigns(line) {
+		return odd
+	}
+	var programs []string
+	for _, words := range CommandWords(line) {
+		name := path.Base(words[0])
+		if !hearableProgram.MatchString(name) {
+			return odd
+		}
+		if !slices.Contains(programs, name) {
+			programs = append(programs, name)
+		}
+	}
+	if len(programs) == 0 || len(programs) > 6 {
+		return odd
+	}
+	lead := "I can't read the command out word for word."
+	if readShell(line).unsafe {
+		lead = "I can't read the command out word for word, and I can't tell all that it does."
+	}
+	return details{text: lead + " It starts " + spokenPath(strings.Join(programs, ", then ")) + ".", partial: true}
+}
+
+func hostDetails(host string) details {
+	if strings.Contains(host, "xn--") || strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) || len(host) > 60 {
+		return details{screen: "The name of that website looks odd."}
+	}
+	letters := make([]string, 0, len(host))
+	for _, r := range host {
+		letters = append(letters, cmp.Or(map[rune]string{'.': "dot", '-': "dash", ':': "colon"}[r], string(r)))
+	}
+	return details{text: "Letter by letter: " + strings.Join(letters, ", ") + "."}
+}
+
+func oddAddress(address string) bool {
+	u, err := url.Parse(address)
+	return address != "" && (err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || len(address) > 100)
+}
+
+func addressDetails(address string) details {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.User != nil {
+		return details{screen: "The address is too odd to read out loud."}
+	}
+	if oddAddress(address) {
+		return details{text: "The address goes on with more that I can't read out well.", partial: true}
+	}
+	if p := strings.Trim(u.Path, "/"); p != "" {
+		return details{text: "The page is " + spokenPath(p) + "."}
+	}
+	return details{}
+}
+
+func emailDetails(m Email) details {
+	var out []string
+	for _, l := range []struct {
+		name   string
+		people []string
+	}{{"To", m.To}, {"Copy to", m.Cc}, {"Hidden copy to", m.Bcc}} {
+		if len(l.people) > 0 {
+			out = append(out, l.name+": "+strings.Join(l.people, ", ")+".")
+		}
+	}
+	head := strings.Join(append(out, "Subject: "+sentence(m.Subject)), " ")
+	if len([]rune(head)) > spokenLimit || !allPlainAddresses(m.Everybody()) {
+		return details{screen: "There is something odd about who gets it."}
+	}
+	d := textDetails(m.Text)
+	d.text = head + " The text: " + d.text
+	if d.all != "" {
+		d.all = head + " The text: " + d.all
+	}
+	return d
+}
+
+func allPlainAddresses(people []string) bool {
+	for _, p := range people {
+		address := p
+		if _, inside, ok := strings.Cut(p, "<"); ok {
+			address = inside
+		}
+		if strings.ContainsFunc(address, func(r rune) bool { return r > unicode.MaxASCII }) {
+			return false
+		}
+	}
+	return true
+}
+
+func textDetails(text string) details {
+	var lines []string
+	for l := range strings.Lines(text) {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, sentence(l))
+		}
+	}
+	text = strings.Join(lines, " ")
+	runes := []rune(text)
+	if len(runes) <= spokenStart*2 {
+		return details{text: text}
+	}
+	start := string(runes[:spokenStart])
+	if i := strings.LastIndexFunc(start, unicode.IsSpace); i > 0 {
+		start = start[:i]
+	}
+	d := details{partial: true, text: fmt.Sprintf("It has %d words. It starts: %s", len(strings.Fields(text)), sentence(start))}
+	if len(runes) <= spokenAll {
+		d.all = text
+	}
+	return d
+}
+
+var inputOrder = map[string]int{"to": -4, "cc": -3, "bcc": -2, "subject": -1, "text": 1, "body": 1, "content": 1, "script": 1}
+
+func inputDetails(raw json.RawMessage, what string) details {
 	if len(raw) == 0 || string(raw) == "null" {
-		return "", true
+		return details{}
 	}
 	var in map[string]any
 	if json.Unmarshal(raw, &in) != nil {
-		return "", false
+		return details{screen: "I can't read it out loud."}
 	}
-	keys := make([]string, 0, len(in))
-	for k := range in {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var out []string
-	for _, k := range keys {
-		var v string
-		switch x := in[k].(type) {
-		case nil:
-			continue
-		case []any:
-			var parts []string
-			for _, e := range x {
-				p, ok := scalar(e)
-				if !ok {
-					return "", false
-				}
-				parts = append(parts, p)
-			}
-			v = strings.Join(parts, ", ")
-		default:
-			p, ok := scalar(x)
-			if !ok {
-				return "", false
-			}
-			v = p
-		}
-		if v = strings.TrimSpace(v); len(v) > 2 && strings.Contains(strings.ToLower(what), strings.ToLower(v)) {
+	var out details
+	var text, all []string
+	for _, k := range slices.SortedFunc(maps.Keys(in), func(a, b string) int {
+		return cmp.Or(cmp.Compare(inputOrder[a], inputOrder[b]), cmp.Compare(a, b))
+	}) {
+		v := strings.TrimSpace(plainValue(in[k]))
+		if v == "" || len(v) > 2 && strings.Contains(strings.ToLower(what), strings.ToLower(v)) {
 			continue
 		}
-		if v != "" {
-			out = append(out, sentence(toolWords(k)+": "+strings.ReplaceAll(v, "\n", ". ")))
+		d := textDetails(v)
+		out.partial = out.partial || d.partial
+		text, all = append(text, sentence(toolWords(k)+": "+d.text)), append(all, sentence(toolWords(k)+": "+v))
+	}
+	out.text = strings.Join(text, " ")
+	if len([]rune(out.text)) > spokenLimit {
+		return details{screen: "It's too much to read out loud."}
+	}
+	if out.partial {
+		if out.all = strings.Join(all, " "); len([]rune(out.all)) > spokenAll {
+			out.all = ""
 		}
 	}
-	return strings.Join(out, " "), true
+	return out
 }
 
-func scalar(v any) (string, bool) {
+func plainValue(v any) string {
 	switch x := v.(type) {
 	case string:
-		return x, true
+		return x
 	case bool:
-		if x {
-			return "yes", true
-		}
-		return "no", true
+		return map[bool]string{true: "yes", false: "no"}[x]
 	case float64:
-		return strings.TrimSuffix(fmt.Sprintf("%.2f", x), ".00"), true
+		return strings.TrimSuffix(fmt.Sprintf("%.2f", x), ".00")
+	case []any:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			parts[i] = plainValue(e)
+		}
+		return strings.Join(parts, ", ")
+	case map[string]any:
+		var parts []string
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			parts = append(parts, toolWords(k)+": "+plainValue(x[k]))
+		}
+		return strings.Join(parts, ", ")
 	}
-	return "", false
+	return ""
 }
 
 var plainCommand = regexp.MustCompile(`^[A-Za-z0-9 ._/@:=,+-]{1,80}$`)
@@ -223,24 +387,24 @@ func spokenPath(p string) string {
 	return strings.Join(strings.Fields(p), " ")
 }
 
-func hearable(s string) bool {
-	if strings.Contains(s, "…") {
-		return false
-	}
-	for _, r := range s {
+func sayable(s string) (string, bool) {
+	ok := true
+	return strings.Map(func(r rune) rune {
 		switch {
-		case unicode.IsLetter(r), unicode.IsDigit(r), unicode.Is(unicode.Mn, r), r == ' ', r == '\n':
-		case strings.ContainsRune(`.,:;!?'"()-/@&%+“”‘’–—€$£#_~`, r):
-		default:
-			return false
+		case r == '\n', r == '\t', r == '\r', r == '…', unicode.IsSpace(r):
+			return ' '
+		case unicode.IsLetter(r), unicode.IsDigit(r), unicode.Is(unicode.Mn, r), strings.ContainsRune(`.,:;!?'"()-/@&%+“”‘’–—€$£#_~`, r):
+			return r
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), !unicode.IsPrint(r):
+			ok = false
 		}
-	}
-	return true
+		return ' '
+	}, s), ok
 }
 
 func sentence(s string) string {
 	s = strings.TrimSpace(s)
-	if s != "" && !strings.ContainsRune(".!?", []rune(s)[len([]rune(s))-1]) {
+	if s != "" && !strings.ContainsRune(".!?,;:", []rune(s)[len([]rune(s))-1]) {
 		s += "."
 	}
 	return s

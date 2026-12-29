@@ -79,7 +79,7 @@ struct InlineChartView: View {
         .frame(minHeight: textScaled(18))
     }
 
-    private func text(_ v: Double) -> String { DataCells.number(v, unit: chart.unit) }
+    private func text(_ v: Double) -> String { InlineChart.text(v, unit: chart.unit) }
 
     private func readout(_ row: Int) -> String {
         let values = chart.series.compactMap { s in s.values[row].map { chart.series.count == 1 ? text($0) : "\(s.name) \(text($0))" } }
@@ -142,7 +142,7 @@ struct InlineChartView: View {
             ForEach(Array(chart.series.enumerated()), id: \.offset) { i, s in
                 HStack(spacing: 5) {
                     Circle().fill(tint(i)).frame(width: 8, height: 8)
-                    Text(s.name).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    WrappingName(s.name).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
         }

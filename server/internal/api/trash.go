@@ -36,11 +36,6 @@ func (s *Server) restoreDeleted(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if kind == domain.DeletedMemory {
-		if err := s.Memory.UserRestored(r.Context(), r.PathValue("id")); err != nil {
-			return err
-		}
-	}
 	httpx.Write(w, 200, res)
 	return nil
 }

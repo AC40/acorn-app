@@ -213,7 +213,7 @@ func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, beforeSeq int6
 			h.Recent = append(h.Recent, runtime.HandoffTurn{Role: "system", Author: "Acorn", Text: line})
 		}
 	}
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, beforeSeq, recentMessages)
+	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, handoffKinds, beforeSeq, recentMessages)
 	if err == nil && len(items) > 0 {
 		h.Recent = append(h.Recent, runtime.HandoffTurn{Role: "system", Author: "Acorn", Text: "The side talk starts here:"})
 		for _, it := range items {

@@ -27,7 +27,7 @@ struct OwnEndpointUITests {
         #expect(ProviderKind.anthropic.words.address == nil)
     }
 
-    @Test func theSetupAsksForTheFormat() async throws {
+    @Test(.pictures) func theSetupAsksForTheFormat() async throws {
         let app = await Stage.app()
         let store = app.store!
         await Snapshot.record("\(p)-endpoint-new", size: Stage.sheet, schemes: .both, settle: 0.8) {

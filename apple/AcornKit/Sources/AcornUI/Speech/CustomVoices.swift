@@ -48,7 +48,7 @@ struct CustomVoiceSheet: View {
                         ForEach(custom) { v in
                             HStack(spacing: Space.s) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: v.name)
+                                    WrappingName(v.name)
                                     if let words = v.words { Text(verbatim: words).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                                 }
                                 Spacer(minLength: Space.s)

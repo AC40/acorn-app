@@ -132,8 +132,20 @@ In 40 made-up calls of three people, with lines of 1 to 6 seconds, 86.9% of the
 lines got the right name, 0.2% a wrong one and 12.8% none (room: 85.5%, 1.9%,
 12.6%). Nobody got two numbers.
 
-Not measured: German, one person with two microphones, people who talk at the
-same time, children, and voices of one family. Expect more errors there. It took
+German is worse. Measured on 2026-12-29 with VoxForge (36 people, 33 of them
+men, each with their own microphone, lesson and call from different days):
+
+| Speech, German | 0.6 s | 1 s | 2 s | 3 s |
+|---|---|---|---|---|
+| A yes of another person is refused | 29% (room 44%) | 52% (68%) | 65% (76%) | 66% (76%) |
+| A yes of the user is refused | 2.1% (4.6%) | 5.3% (9.5%) | 4.2% (5.1%) | 3.0% (3.0%) |
+
+In 40 made-up German calls of three people 49% of the lines got the right name,
+10% a wrong one and 40% none. The many men explain only a part: between people
+of the same sex it is 81% in English and 53% in German at 1 s.
+
+Not measured: people who talk at the same time, children, and voices of one
+family. Expect more errors there. It took
 25 to 140 ms on one core of a busy machine, beside the turn.
 
 ## Limits

@@ -10,6 +10,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
+	"acorn/internal/memory"
 	"acorn/internal/runtime"
 )
 
@@ -198,13 +199,9 @@ func TestMarksOfRememberedReports(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	b, clean := e.bot("gil", domain.BotPermissions{}), e.bot("hal", domain.BotPermissions{})
-	now := domain.Now()
-	for _, m := range []domain.Memory{
-		{ID: "r", BotID: &b.ID, Content: "The gate opens at 7", Source: domain.SourceOutside, SaidBy: "Kim"},
-		{ID: "o", BotID: &clean.ID, Content: "The user likes tea", Source: domain.SourceBot},
-	} {
-		m.Kind, m.CreatedAt, m.UpdatedAt = domain.MemoryCore, now, now
-		if err := e.store.CreateMemory(e.ctx, m); err != nil {
+	ms := memory.New(e.store, e.bus)
+	for id, text := range map[string]string{b.ID: "The gate opens at 7 (says Kim, 2026-12-01)", clean.ID: "The user likes tea"} {
+		if _, err := ms.Teach(e.ctx, id, text); err != nil {
 			t.Fatal(err)
 		}
 	}

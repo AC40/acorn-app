@@ -109,7 +109,7 @@ struct OlderServerTests {
             ("rule suggestions", { _ = try await api.ruleSuggestions() }),
             ("pause a meeting", { try await store.meetings.pause("m") }),
             ("files of all bots", { _ = try await api.findFiles("a", limit: 5) }),
-            ("memories of all bots", { _ = try await api.findMemories("a", limit: 5) }),
+            ("memory of all bots", { _ = try await api.findMemoryFiles("a", limit: 5) }),
             ("Slack", { _ = try await api.slackManifest(botId: bot) }),
             ("some websites", { try await store.setInternet(.sites, bot: bot) }),
             ("a limited device", { _ = try await api.createPairingCode(rights: .chat) }),
@@ -155,7 +155,7 @@ struct OlderServerPictures {
         section(.meetings), section(.voice), section(.channels), section(.notifications), section(.ntfy, true),
         section(.server, true), section(.addresses), section(.troubleshooting), section(.devices, true), section(.limits, true), section(.backup), section(.storage), section(.deleted), section(.about),
         Page(name: "new-rule", isOlder: true) { _ in AnyView(RuleSheet()) },
-        bot(.profile), bot(.brain, true), bot(.instructions), bot(.memory), bot(.access, true), bot(.permissions), bot(.routines), bot(.chief),
+        bot(.profile), bot(.brain, true), bot(.instructions), bot(.memory, true), bot(.access, true), bot(.permissions), bot(.routines),
     ]
 
     @Test func aPageHasItsContentOrSaysWhy() async throws {

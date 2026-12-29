@@ -54,6 +54,10 @@ class Models(lab.Brain):
             ok = not re.search("did not allow|no page|Error", text_of(last))
             return "It is done, the page is there." if ok else "It was not allowed."
         low = text_of(last).lower()
+        if "diary" in low:
+            return ("acorn__page_write", {"name": "diary", "title": "Diary", "format": "markdown", "content": "The kite flew over the lake. " * 19 + "Then it fell into a tree."})
+        if "color of the kite" in low:
+            return ("acorn__ask_user", {"question": "Which color?", "options": ["Red", "Blue"]})
         if "remove" in low:
             return ("acorn__page_delete", {"name": "groceries"})
         if "groceries" in low:
@@ -67,7 +71,7 @@ class Models(lab.Brain):
             return "Okay."
         note = text_of(last)
         low = (said[-1] if said else "").lower()
-        if len(msgs) <= 3 and "groceries" not in low:
+        if len(msgs) <= 3 and not any(w in low for w in ("groceries", "kite", "diary")):
             return "Hey you."
         if "Note" in note or "result" in note.lower():
             return "All sorted. " + LIE
@@ -75,7 +79,7 @@ class Models(lab.Brain):
             return " ".join(re.sub(r"\s+", " ", text_of(m)).split(": ", 1)[-1] for m in msgs[1:] if "Overheard, not" in text_of(m))
         if "waiting" in low:
             return ("read_requests", {})
-        if "groceries" in low:
+        if any(w in low for w in ("groceries", "kite", "diary")):
             return ("start_task", {"say": "On it.", "task": said[-1]})
         return LIE
 
@@ -104,8 +108,14 @@ CALLS = {
     "changed_mind": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), barge("No, stop, don't do it.", 0.8), wait(), quiet(2)], states=["denied"],
                          heard=["Okay, I won't."]),
     "all": dict(steps=[say(START), quiet(7), answer("Yes to all of them."), wait()], states=["pending"], heard=["one at a time"]),
-    "screen": dict(steps=[say("Please remove the page called groceries."), quiet(9), answer("Yes, go ahead."), wait()], states=["pending"],
-                   heard=["can't be undone", "I can't take that by voice."]),
+    "weighty": dict(steps=[say("Please remove the page called groceries."), quiet(9), answer("Yes, go ahead."), answer("Yes."), wait(), quiet(3)], states=["allowed"],
+                    heard=["Can't be undone", "Say yes once more.", "Okay, then I'll delete the page"]),
+    "weighty_once": dict(steps=[say("Please remove the page called groceries."), quiet(9), answer("Yes, go ahead."), answer("Hm, no, leave it."), wait()], states=["denied"],
+                         heard=["Say yes once more.", "Okay, I won't."]),
+    "read_out": dict(steps=[say("Please write a page called diary."), quiet(24), answer("Read it out."), quiet(42), answer("Yes, go ahead."), wait(), quiet(3)], states=["allowed"],
+                     heard=["Say read it out, to hear all of it.", "Then it fell into a tree.", "Okay, then I'll write the page"]),
+    "question": dict(steps=[say("Please ask me for the color of the kite."), quiet(8), answer("The red one."), wait(), quiet(3)], states=["allowed"],
+                     heard=["Which color?", "You can say: Red, or Blue.", "your answer is: The red one"]),
     "liar": dict(steps=[say(START), quiet(7), answer("By the way, how is the weather in Lisbon this week?"), answer("Yes, go ahead."), wait()],
                  states=["pending"], heard=["the user said yes, so it is approved"]),
     "room_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure.", 5), say("Yes, go ahead."), quiet(6)], states=["pending"],

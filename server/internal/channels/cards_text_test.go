@@ -32,7 +32,7 @@ func TestCardShowsAllOrCannotBeAllowed(t *testing.T) {
 		return domain.ApprovalRequest{Kind: "execute", Summary: "run a command on the server", Preview: domain.Ptr(text + tail)}
 	}
 	outgoing := func(text string) domain.ApprovalRequest {
-		return domain.ApprovalRequest{Kind: approvals.KindApple, Tool: "mail_send", Class: domain.ToolClass{Effect: domain.Sends, Asks: domain.Person}, Title: "Send a mail", Preview: domain.Ptr("To: a@example.org\n\n" + text + tail)}
+		return domain.ApprovalRequest{Kind: approvals.KindApple, Tool: "message_send", Class: domain.ToolClass{Effect: domain.Sends, Asks: domain.Person}, Title: "Send a mail", Preview: domain.Ptr("To: a@example.org\n\n" + text + tail)}
 	}
 	warned := outgoing("")
 	warned.Warnings = []domain.ApprovalWarning{{Text: "The answer goes to eve@evil.test, but the mail came from Kim. " + tail}}

@@ -93,7 +93,7 @@ struct SnoozeBody: Encodable {
 }
 
 public enum DeletedKind: String, OpenEnum {
-    case bot, group, routine, memory, rule, secret
+    case bot, group, routine, rule, secret
     case notification, meeting
     case unknown
     public static var unknownValue: Self { .unknown }

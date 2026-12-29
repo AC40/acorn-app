@@ -683,26 +683,21 @@
     "botAddresses": [
      "Some text"
     ],
-    "clientId": "ID2",
-    "clientSecretSecret": "Some text",
-    "dataCenter": "Some text",
     "delivered": 3,
     "folder": "Some text",
     "fromAddress": "Some text",
     "fromNote": "Some text",
     "lastSkippedFrom": "Some text",
-    "mailAccountId": "ID3",
+    "mailAccountId": "ID2",
     "matchAll": true,
     "move": true,
-    "movedAtStart": 3,
     "pollSeconds": 3,
     "provider": "Some text",
-    "refreshTokenSecret": "Some text",
     "skipped": 3,
     "watchFolder": "Some text"
    },
    "enabled": true,
-   "id": "ID4",
+   "id": "ID3",
    "kind": "telegram",
    "name": "Some text",
    "slack": {
@@ -718,7 +713,7 @@
     "sendNotifications": true,
     "team": "Some text",
     "user": {
-     "id": "ID5",
+     "id": "ID4",
      "linkedAt": "2026-01-02T03:04:05.678Z",
      "name": "Some text"
     }
@@ -734,7 +729,7 @@
     "botUsername": "Some text",
     "chats": [
      {
-      "id": "ID6",
+      "id": "ID5",
       "linkedAt": "2026-01-02T03:04:05.678Z",
       "name": "Some text"
      }
@@ -763,13 +758,6 @@
   },
   "seq": 7,
   "type": "chat_list.updated"
- },
- "chief.updated": {
-  "data": {
-   "botId": "ID1"
-  },
-  "seq": 7,
-  "type": "chief.updated"
  },
  "computer.cancel": {
   "data": {
@@ -1300,15 +1288,6 @@
  },
  "meetings.setup": {
   "data": {
-   "cal": {
-    "connected": true,
-    "problem": {
-     "canRetry": true,
-     "code": "Some text",
-     "hint": "Some text",
-     "message": "Some text"
-    }
-   },
    "feeds": [
     {
      "id": "ID1",
@@ -1371,6 +1350,13 @@
   "seq": 7,
   "type": "meetings.upcoming"
  },
+ "memory.changed": {
+  "data": {
+   "botId": "ID1"
+  },
+  "seq": 7,
+  "type": "memory.changed"
+ },
  "notification": {
   "data": {
    "body": "Some text",
@@ -1421,93 +1407,6 @@
   },
   "seq": 7,
   "type": "page.action"
- },
- "page.data": {
-  "data": {
-   "botId": "ID1",
-   "change": {
-    "author": {
-     "id": "ID2",
-     "name": "Some text",
-     "type": "bot"
-    },
-    "collectionId": "ID3",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "details": [
-     {
-      "column": "Some text",
-      "from": "Some text",
-      "row": "Some text",
-      "rowId": "ID4",
-      "to": "Some text"
-     }
-    ],
-    "id": "ID5",
-    "kind": "update",
-    "rev": 3,
-    "rows": 3,
-    "summary": "Some text",
-    "undoOf": "Some text",
-    "undoneBy": "Some text",
-    "via": "page"
-   },
-   "collection": {
-    "botId": "ID6",
-    "columns": [
-     {
-      "deleted": true,
-      "id": "ID7",
-      "name": "Some text",
-      "options": [
-       {
-        "color": "Some text",
-        "deleted": true,
-        "id": "ID8",
-        "name": "Some text"
-       }
-      ],
-      "type": "number",
-      "unit": "Some text",
-      "was": [
-       "Some text"
-      ]
-     }
-    ],
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "deleted": true,
-    "id": "ID9",
-    "name": "Some text",
-    "pageId": "ID10",
-    "rev": 3,
-    "rowCount": 3,
-    "title": "Some text",
-    "updatedAt": "2026-01-02T03:04:05.678Z"
-   },
-   "pageId": "ID11",
-   "reload": true,
-   "removed": [
-    "Some text"
-   ],
-   "rows": [
-    {
-     "cells": {
-      "key": "Some text"
-     },
-     "createdAt": "2026-01-02T03:04:05.678Z",
-     "id": "ID12",
-     "position": 1.5,
-     "updatedAt": "2026-01-02T03:04:05.678Z",
-     "updatedBy": {
-      "id": "ID13",
-      "name": "Some text",
-      "type": "bot"
-     },
-     "version": 3
-    }
-   ]
-  },
-  "seq": 7,
-  "type": "page.data"
  },
  "page.deleted": {
   "data": {
@@ -1636,12 +1535,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "signed": true,
-      "source": "github",
-      "url": "https://example.com/"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID5",
@@ -1708,12 +1602,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "signed": true,
-      "source": "github",
-      "url": "https://example.com/"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID9",
@@ -1780,12 +1669,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "signed": true,
-      "source": "github",
-      "url": "https://example.com/"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID13",
@@ -1852,12 +1736,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "signed": true,
-      "source": "github",
-      "url": "https://example.com/"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID17",

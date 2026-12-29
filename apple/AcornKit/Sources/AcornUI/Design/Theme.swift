@@ -250,6 +250,7 @@ nonisolated enum MacPoints {
     static let body: CGFloat = 13.5
     static let callout: CGFloat = 12.5
     static let caption: CGFloat = 11.5
+    static let micro: CGFloat = 10.5
 }
 #endif
 
@@ -265,7 +266,7 @@ extension Font {
     static var acornMessage: Font { .system(size: MacPoints.message) }
     static var acornCallout: Font { .system(size: MacPoints.callout) }
     public static var acornCaption: Font { .system(size: MacPoints.caption) }
-    static var acornMicro: Font { .system(size: 10.5, weight: .medium) }
+    static var acornMicro: Font { .system(size: MacPoints.micro, weight: .medium) }
     static var acornPartHeader: Font { .system(size: 11, weight: .semibold) }
     static var acornMono: Font { .system(size: 12, design: .monospaced) }
     #else

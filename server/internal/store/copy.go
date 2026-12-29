@@ -42,23 +42,3 @@ func copies(r domain.ApprovalRule) bool {
 	}
 	return r.Action != domain.ActionAllow && r.Ends.TaskID == "" && r.Ends.TurnID == ""
 }
-
-func (s *Store) CopyMemories(ctx context.Context, from, to string) error {
-	list, err := s.Memories(ctx, MemoryFilter{BotID: from, Limit: 100000})
-	if err != nil {
-		return err
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		ids := map[string]string{}
-		for _, m := range list {
-			ids[m.ID] = domain.NewID()
-		}
-		for _, m := range list {
-			m.ID, m.BotID, m.Over = ids[m.ID], &to, ids[m.Over]
-			if err := insertMemory(ctx, tx, m); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}

@@ -16,7 +16,7 @@ struct QueuedList: View {
         let queued = thread.queued
         VStack(alignment: .leading, spacing: 4) {
             Text("Queued").acornSectionLabel().padding(.leading, 6)
-            ForEach(Array(queued.enumerated()), id: \.element.id) { index, item in
+            ForEach(Array(queued.enumerated()), id: \.element.idKeptWhenSent) { index, item in
                 row(item, index: index, count: queued.count)
                     .overlay {
                         if dropTarget == item.id {
@@ -34,9 +34,9 @@ struct QueuedList: View {
                     .transition(.opacity)
             }
         }
-        .animation(Motion.standard, value: queued.map(\.id))
+        .animation(Motion.standard, value: queued.map(\.idKeptWhenSent))
         .animation(Motion.fade, value: dropTarget)
-        .transition(.opacity)
+        .transition(.afterTheSlide)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Queued messages")
     }

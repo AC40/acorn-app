@@ -52,7 +52,7 @@ public struct SettingsSpot: Hashable, Sendable {
 public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public enum Place: Hashable, Sendable {
         case settings(SettingsTarget)
-        case bot(BotSettingsSection, row: String? = nil)
+        case bot(BotSettingsSection)
     }
 
     public var title: String
@@ -64,21 +64,21 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var symbol: String {
         switch place {
         case .settings(let t): t.section.symbol
-        case .bot(let s, _): s.symbol
+        case .bot(let s): s.symbol
         }
     }
 
     var tint: Color {
         switch place {
         case .settings(let t): t.section.tint
-        case .bot(let s, _): s.tint
+        case .bot(let s): s.tint
         }
     }
 
     public var path: String {
         switch place {
         case .settings(let t): [t.section.title, t.row == nil && title == t.group ? nil : t.group].compactMap { $0 }.joined(separator: " › ")
-        case .bot(let s, _): String(localized: "Configure Bot › \(s.title)")
+        case .bot(let s): String(localized: "Configure Bot › \(s.title)")
         }
     }
 }
@@ -105,7 +105,7 @@ extension SettingsEntry {
     var page: SettingsEntry {
         switch place {
         case .settings(let t): SettingsEntry(title: t.section.title, place: .settings(.init(t.section)), words: "")
-        case .bot(let s, _): SettingsEntry(title: String(localized: "Configure Bot › \(s.title)"), place: .bot(s), words: "")
+        case .bot(let s): SettingsEntry(title: String(localized: "Configure Bot › \(s.title)"), place: .bot(s), words: "")
         }
     }
 }
@@ -262,12 +262,11 @@ public enum SettingsCatalog {
         group(.connections, "Services", "mcp servers tools integrations")
         row(.connections, "Mail options", "Cached mail history", "email search copy days older history keep local offline")
         row(.connections, "Mail options", "Microsoft sign-in", "email outlook exchange hotmail office 365 oauth app id client entra azure")
-        group(.connections, "Routine triggers", "github linear events trigger webhook")
         page(.secrets, "passwords tokens api keys vault credentials env web search brave")
-        page(.channels, "telegram slack email mail zoho messenger bot father chat phone")
+        page(.channels, "telegram slack email mail messenger bot father chat phone")
         add("Telegram", .settings(.init(.channels)), "messenger bot father token chat phone channel")
         add("Slack", .settings(.init(.channels)), "messenger workspace app token chat work channel socket manifest")
-        add("Email to bots", .settings(.init(.channels)), "zoho mail mailbox inbox channel imap alias")
+        add("Email to bots", .settings(.init(.channels)), "mail mailbox inbox channel imap alias")
         row(.channels, nil, "Check for new mail", "email how often minutes poll interval")
         row(.channels, nil, "Only from", "email allowed senders who may write filter", shown: "Who may write to a bot")
         row(.channels, nil, "Replies from", "email sender address answer from")
@@ -283,7 +282,6 @@ public enum SettingsCatalog {
         row(.meetings, "Calendars", "Join calendar meetings", "automatic auto join by itself")
         row(.meetings, "Calendars", "Which calls", "automatic auto join others alone", shown: "Auto-join filter")
         row(.meetings, "Calendars", "Calendar address", "ics ical webcal google outlook feed")
-        row(.meetings, "Calendars", "Cal.com", "bookings key api video recordings")
         row(.meetings, "Transcript and notes", "Transcription", "elevenlabs scribe speech to text key")
         row(.meetings, "Transcript and notes", "Spoken language", "german english detect", shown: "Meeting language")
         row(.meetings, "Transcript and notes", "Write notes after a meeting", "summary actions automatic")
@@ -329,9 +327,9 @@ public enum SettingsCatalog {
         row(.backup, "Automatic backups", "Day", "schedule weekday week when", shown: "Backup day")
         row(.backup, "Automatic backups", "Keep", "how many number retention old delete", shown: "Backups to keep")
         row(.backup, "Automatic backups", "Storage limit", "limit size maximum gigabytes disk")
-        group(.backup, "Offsite backups", "offsite off-site sftp ssh s3 nas storage box bucket cloud second copy remote replicate mirror")
-        row(.backup, "Offsite backups", "Upload automatic backups", "offsite nightly by itself every sftp s3")
-        row(.backup, "Offsite backups", "Destination", "offsite sftp ssh s3 server host folder bucket", shown: "Offsite backup destination")
+        group(.backup, "Offsite backups", "offsite off-site sftp ssh nas storage box second copy remote replicate mirror")
+        row(.backup, "Offsite backups", "Upload automatic backups", "offsite nightly by itself every sftp")
+        row(.backup, "Offsite backups", "Destination", "offsite sftp ssh server host folder", shown: "Offsite backup destination")
         row(.backup, "Offsite backups", "Keep", "how many number retention old delete offsite", shown: "Offsite backups to keep")
         row(.backup, "Offsite backups", "Restore from offsite", "recover new server fetch copy offsite broken disk", shown: "Restore from offsite")
         row(.backup, nil, "Restore from a file", "import upload move new server migrate password acornbackup")
@@ -357,22 +355,14 @@ public enum SettingsCatalog {
         func bot(_ s: BotSettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
             add(title, .bot(s), words)
         }
-        func botRow(_ s: BotSettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
-            add(title, .bot(s, row: title.text), words)
-        }
         bot(.profile, "Bot profile", "avatar picture shape tangram blob colour color role handle rename")
         bot(.profile, "Bot notifications", "mute silence alerts")
         bot(.profile, "Bot voice", "speak elevenlabs")
         bot(.brain, "Bot brain", "brain llm effort provider claude codex gpt sonnet opus thinking")
         bot(.brain, "Bot spending limit", "money cost budget usage dollars month maximum cap stop")
         bot(.instructions, "Bot instructions", "prompt personality rules history versions restore compare system prompt")
-        bot(.memory, "Memory of a bot", "remember forget facts knowledge notes reach pinned")
+        bot(.memory, "What a bot remembers", "memory remember forget facts knowledge notes files")
         bot(.memory, "Memories from another assistant", "import chatgpt claude gemini move switch paste export knows about me")
-        botRow(.chief, "Chief of Staff", "open work promises brief morning interruptions quiet hours budget assistant to do")
-        botRow(.chief, "Open work list", "tasks promises to do commitments")
-        botRow(.chief, "Morning brief", "daily summary time day calendar")
-        botRow(.chief, "Daily interruptions", "budget how many notify disturb messages")
-        botRow(.chief, "Quiet hours", "night sleep silence do not disturb")
         bot(.routines, "Bot routines", "schedule cron daily automatic trigger")
         bot(.access, "Bot access", "access connections mcp tools integrations permissions abilities allow")
         bot(.access, "Bot mail accounts", "email mailbox inbox read send access")

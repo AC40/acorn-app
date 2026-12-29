@@ -1,174 +1,88 @@
 package api
 
 import (
-	"context"
-	"errors"
 	"net/http"
-	"time"
 
-	"acorn/internal/domain"
-	"acorn/internal/events"
 	"acorn/internal/httpx"
-	"acorn/internal/memory"
 )
 
 func (s *Server) memoryRoutes() {
-	s.device("GET /api/bots/{id}/memories", s.listMemories)
-	s.device("POST /api/bots/{id}/memories", s.createMemory)
-	s.device("GET /api/memories/recent", s.recentMemories)
-	s.device("GET /api/memories/search", s.searchMemories)
-	s.device("POST /api/bots/{id}/forget", s.forgetEverywhere)
-	s.device("PATCH /api/memories/{id}", s.patchMemory)
-	s.device("DELETE /api/memories/{id}", s.deleteMemory)
-	s.device("GET /api/bots/{id}/memory-reach", s.memoryReach)
+	s.device("GET /api/bots/{id}/memory", s.memoryFolder)
+	s.device("POST /api/bots/{id}/memory/notes", s.teach)
+	s.device("GET /api/memory-files/search", s.searchMemoryFiles)
+	s.device("PATCH /api/memory-files/{id}", s.patchMemoryFile)
+	s.device("DELETE /api/memory-files/{id}", s.deleteMemoryFile)
 	s.device("POST /api/memory-imports", s.readMemoryImport)
 	s.device("POST /api/memory-imports/save", s.saveMemoryImport)
 }
 
-func (s *Server) listMemories(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) memoryFolder(w http.ResponseWriter, r *http.Request) error {
 	b, err := s.Store.Bot(r.Context(), r.PathValue("id"))
 	if err != nil {
 		return toNotFound(err, "bot")
 	}
-	ms, err := s.Memory.List(r.Context(), b.ID, r.URL.Query().Get("q"))
+	folder, err := s.Memory.Folder(r.Context(), b.ID)
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, 200, ms)
+	httpx.Write(w, 200, folder)
 	return nil
 }
 
-func (s *Server) createMemory(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) teach(w http.ResponseWriter, r *http.Request) error {
 	b, err := s.Store.Bot(r.Context(), r.PathValue("id"))
 	if err != nil {
 		return toNotFound(err, "bot")
 	}
 	var in struct {
-		Content string            `json:"content"`
-		Kind    domain.MemoryKind `json:"kind"`
-		Shared  bool              `json:"shared"`
+		Text string `json:"text"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	owner := b.ID
-	if in.Shared {
-		owner = ""
-	}
-	m, err := s.Memory.Save(r.Context(), owner, in.Kind, in.Content, domain.SourceUser)
+	f, err := s.Memory.Teach(r.Context(), b.ID, in.Text)
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, 201, m)
+	httpx.Write(w, 201, f)
 	return nil
 }
 
-func (s *Server) patchMemory(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) patchMemoryFile(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Content *string            `json:"content"`
-		Pinned  *bool              `json:"pinned"`
-		Kind    *domain.MemoryKind `json:"kind"`
+		Content *string `json:"content"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	m, err := s.Memory.Update(r.Context(), r.PathValue("id"), in.Content, in.Pinned, in.Kind)
-	if err != nil {
-		return toNotFound(err, "memory")
+	if in.Content == nil {
+		return invalidErr("content is missing")
 	}
-	httpx.Write(w, 200, m)
+	f, err := s.Memory.UserWrites(r.Context(), r.PathValue("id"), *in.Content)
+	if err != nil {
+		return toNotFound(err, "memory file")
+	}
+	httpx.Write(w, 200, f)
 	return nil
 }
 
-func (s *Server) deleteMemory(w http.ResponseWriter, r *http.Request) error {
-	if err := s.Memory.UserForgets(r.Context(), r.PathValue("id")); err != nil {
-		return toNotFound(err, "memory")
+func (s *Server) deleteMemoryFile(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Memory.UserDeletes(r.Context(), r.PathValue("id")); err != nil {
+		return toNotFound(err, "memory file")
 	}
-	s.Bus.Publish(events.TypeDeletedChanged, struct{}{})
 	w.WriteHeader(204)
 	return nil
 }
 
-func (s *Server) memoryReach(w http.ResponseWriter, r *http.Request) error {
-	b, err := s.Store.Bot(r.Context(), r.PathValue("id"))
-	if err != nil {
-		return toNotFound(err, "bot")
-	}
-	reach, err := s.Memory.Reach(r.Context(), b.ID)
-	if err != nil {
-		return err
-	}
-	httpx.Write(w, 200, reach)
-	return nil
-}
-
-func (s *Server) recentMemories(w http.ResponseWriter, r *http.Request) error {
-	days, err := queryInt(r, "days", 7, 1)
-	if err != nil {
-		return err
-	}
-	limit, err := queryInt(r, "limit", 100, 1)
-	if err != nil {
-		return err
-	}
-	if days > 366 || limit > 500 {
-		return invalidErr("days may be at most 366 and limit at most 500")
-	}
-	botID, err := s.botID(r.Context(), r.URL.Query().Get("botId"))
-	if err != nil {
-		return err
-	}
-	l, err := s.Memory.Learned(r.Context(), botID, domain.Now().Add(-time.Duration(days)*24*time.Hour), limit)
-	if err != nil {
-		return err
-	}
-	httpx.Write(w, 200, l)
-	return nil
-}
-
-func (s *Server) searchMemories(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) searchMemoryFiles(w http.ResponseWriter, r *http.Request) error {
 	limit, err := foundLimit(r)
 	if err != nil {
 		return err
 	}
-	found, err := s.Store.FindMemories(r.Context(), r.URL.Query().Get("q"), limit+1)
+	files, more, err := s.Memory.Search(r.Context(), r.URL.Query().Get("q"), limit)
 	if err != nil {
 		return err
 	}
-	more := len(found) > limit
-	if more {
-		found = found[:limit]
-	}
-	httpx.Write(w, 200, map[string]any{"memories": found, "hasMore": more})
-	return nil
-}
-
-func (s *Server) forgetEverywhere(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	b, err := s.Store.Bot(ctx, r.PathValue("id"))
-	if err != nil {
-		return toNotFound(err, "bot")
-	}
-	var in struct {
-		Words []string `json:"words"`
-		Sure  bool     `json:"sure"`
-	}
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	got, err := s.Memory.ForgetEverywhere(ctx, memory.Forget{BotID: b.ID, Words: in.Words, Sure: in.Sure})
-	switch {
-	case errors.Is(err, memory.ErrTooCommon):
-		return httpx.Err(409, "too_common", err.Error(), "")
-	case errors.Is(err, memory.ErrWords):
-		return invalidErr(err.Error())
-	case err != nil:
-		return err
-	}
-	res := s.Files.ScrubHome(b.Handle, in.Sure, got.Clean)
-	s.Engine.EndSessions(context.WithoutCancel(ctx), b.ID, func() { s.Files.ScrubEndedSessions(b.Handle, got.Clean) })
-	s.Bus.Publish(events.TypeDeletedChanged, struct{}{})
-	httpx.Write(w, 200, map[string]any{"memories": domain.NonNil(got.Notes), "work": got.Work, "messages": got.Messages,
-		"files": domain.NonNil(res.Changed), "filesLeft": domain.NonNil(res.Left), "otherBots": domain.NonNil(got.Others)})
+	httpx.Write(w, 200, map[string]any{"files": files, "hasMore": more})
 	return nil
 }

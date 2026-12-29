@@ -34,8 +34,8 @@ extension AcornStore {
         case .computerCancel(let id):
             computerTasks[id]?.cancel()
             appleTasks[id]?.cancel()
-        case .chiefUpdated(let bot):
-            chiefChanged(bot)
+        case .memoryChanged(let bot):
+            memoryChanged(bot)
         case .features(let s):
             take(s)
         case .backupsChanged:
@@ -56,7 +56,7 @@ extension AcornStore {
              .chatListUpdated, .agentUpdated, .favoriteModelsUpdated, .connectionUpdated, .channelUpdated, .channelDeleted,
              .appleUpdated, .mailUpdated, .calendarsUpdated, .pageUpdated, .pageDeleted:
             break
-        case .turnStarted, .unknown, .pageData, .pageAction:
+        case .turnStarted, .unknown, .pageAction:
             break
         }
         for listener in eventListeners.values { listener(event) }

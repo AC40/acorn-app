@@ -21,10 +21,10 @@ struct SearchAllTests {
                 return (Data(#"{"error":{"code":"invalid_input","message":"Root must be \"shared\" or \"bot:<id>\"."}}"#.utf8), HTTPURLResponse(url: url, statusCode: 400, httpVersion: nil, headerFields: nil)!)
             case "/api/files/search":
                 return answer(#"{"hits":[{"root":"shared","name":"budget.csv","path":"/money/budget.csv","isDir":false,"size":3,"modifiedAt":"2026-12-01T10:00:00Z","mimeType":"text/csv"}],"truncated":true}"#)
-            case "/api/memories/search" where isOlder:
+            case "/api/memory-files/search" where isOlder:
                 return (Data(#"{"error":{"code":"not_found","message":"There is no such API endpoint."}}"#.utf8), HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!)
-            case "/api/memories/search":
-                return answer(#"{"memories":[{"id":"mem_1","botId":"bot_pip","kind":"fact","content":"The budget is 40 €","pinned":false,"source":"bot","createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}],"hasMore":false}"#)
+            case "/api/memory-files/search":
+                return answer(##"{"files":[{"id":"mfl_1","botId":"bot_pip","path":"/memories/money.md","shared":false,"content":"# Money\n\nThe budget is 40 €\n","inPrompt":true,"updatedAt":"2026-12-01T10:00:00Z"}],"hasMore":false}"##)
             case "/api/search":
                 return answer(#"{"hits":[{"botId":"bot_pip","threadId":"thr_pip","itemId":"it_9","seq":9,"kind":"user_message","author":{"type":"user"},"snippet":"the budget","ranges":[],"createdAt":"2026-12-01T10:00:00Z"}],"hasMore":false}"#)
             case "/api/pages":
@@ -58,7 +58,8 @@ struct SearchAllTests {
         await search.ask(app: app, store: store) { palette(app) }
         let after = search.groups.flatMap { $0.rows.map(\.id) }
         #expect(Array(after.prefix(before.count)) == before, "What the server finds must not push the rows down")
-        #expect(search.groups.suffix(3).map(\.kind) == [.files, .memories, .messages])
+        #expect(search.groups.suffix(3).map(\.kind) == [.files, .memory, .messages])
+        #expect(search.groups.first { $0.kind == .memory }?.rows.map(\.title) == ["Money"])
         #expect(search.groups.first { $0.kind == .files }?.hasMore == true)
         #expect(!search.searching && !search.isOffline)
     }

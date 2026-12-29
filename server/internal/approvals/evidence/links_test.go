@@ -3,7 +3,6 @@ package evidence
 import (
 	"context"
 	"testing"
-	"time"
 
 	"acorn/internal/apple"
 	"acorn/internal/domain"
@@ -34,12 +33,11 @@ func TestToolsThatGiveTextOfOthersExist(t *testing.T) {
 	e, ctx := newEnv(t), t.Context()
 	phone := apple.New(apple.Deps{Store: e.Store, Bus: events.NewBus(1), Approvals: e.Approvals, Engine: struct{ apple.Engine }{},
 		Sender: struct{ apple.Sender }{}, Presence: struct{ apple.Presence }{}, Accounts: noCalendars{}})
-	if err := phone.SetGrants(ctx, e.Bot.ID, []string{apple.Mail, apple.Messages}); err != nil {
+	if err := phone.SetGrants(ctx, e.Bot.ID, []string{apple.Messages}); err != nil {
 		t.Fatal(err)
 	}
 	mail, err := mailaccounts.New(ctx, mailaccounts.Deps{Store: e.Store, Bus: events.NewBus(1), Approvals: e.Approvals, Engine: struct{ mailaccounts.Engine }{}, Files: e.Files,
-		Notify: notify.New(e.Store, e.Bus), DataDir: t.TempDir(), Arrived: func(string) {},
-		Hidden: func(context.Context, string) (func(time.Time, string) string, error) { panic("no mail is read") }})
+		Notify: notify.New(e.Store, e.Bus), DataDir: t.TempDir(), Arrived: func(string) {}})
 	if err != nil {
 		t.Fatal(err)
 	}

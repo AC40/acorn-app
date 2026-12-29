@@ -1,7 +1,6 @@
 package acorntools
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -9,33 +8,6 @@ import (
 
 	"acorn/internal/domain"
 )
-
-func TestAroundShowsThePlaceOfTheWord(t *testing.T) {
-	fill := strings.Repeat("soup ", 200)
-	for name, note := range map[string]string{"at the start": "Okafor has the key. " + fill, "in the middle": fill + "Okafor has the key. " + fill,
-		"at the end": fill + "Okafor has the key.", "behind letters of more bytes": strings.Repeat("ü", 900) + " Okafor has the key."} {
-		got := around(note, "okafor")
-		if !strings.Contains(got, "Okafor has the key.") || !strings.Contains(got, fmt.Sprintf("a note of %d letters", len([]rune(note)))) || len([]rune(got)) > 700 {
-			t.Errorf("%s: %q", name, got)
-		}
-	}
-	if got := around("Okafor has the key.", "Okafor"); got != "Okafor has the key." {
-		t.Errorf("a short note: %q", got)
-	}
-}
-
-func TestFirstNamesCountsTheRest(t *testing.T) {
-	names := strings.Split("abcdefghij", "")
-	if got := firstNames(names[:8]); !slices.Equal(got, names[:8]) {
-		t.Errorf("eight: %v", got)
-	}
-	if got := firstNames(names); len(got) != 9 || got[8] != "and 2 more" {
-		t.Errorf("ten: %v", got)
-	}
-	if strings.Join(names, "") != "abcdefghij" {
-		t.Errorf("the list was changed: %v", names)
-	}
-}
 
 func TestMarkedCountsLikeTheApps(t *testing.T) {
 	r := func(start, length int) domain.TextRange { return domain.TextRange{Start: start, Length: length} }
@@ -139,5 +111,27 @@ func TestAValueTypedAfterItChangedIsHidden(t *testing.T) {
 	sc := scrubberFor(map[string]string{"PIN": "old-value"}, map[string]string{"PIN": "new-value"})
 	if got := sc.String("typed new-value"); strings.Contains(got, "new-value") {
 		t.Error(got)
+	}
+}
+
+func TestParseSince(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, loc)
+	for in, want := range map[string]time.Time{
+		"24h":                  now.Add(-24 * time.Hour),
+		"7d":                   now.Add(-7 * 24 * time.Hour),
+		" 2W ":                 now.Add(-14 * 24 * time.Hour),
+		"2026-12-24":           time.Date(2026, 12, 24, 0, 0, 0, 0, loc),
+		"2026-12-24 08:30":     time.Date(2026, 12, 24, 8, 30, 0, 0, loc),
+		"2026-12-24T08:30:00Z": time.Date(2026, 12, 24, 8, 30, 0, 0, time.UTC),
+	} {
+		if got, err := parseSince(in, now, loc); err != nil || !got.Equal(want) {
+			t.Errorf("%q: %v %v, want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "yesterday", "7", "d", "99999d", "2026-13-01"} {
+		if _, err := parseSince(in, now, loc); err == nil {
+			t.Errorf("%q was accepted", in)
+		}
 	}
 }

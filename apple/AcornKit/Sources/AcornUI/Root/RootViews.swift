@@ -75,7 +75,7 @@ public struct AcornRootView: View {
         }
         .followsChatsAcrossServers(store, app: app)
         .task(id: ObjectIdentifier(store)) {
-            UpdateNotice.shared.isBusyHere = { [weak app] in app?.recordings.isRecording == true }
+            UpdateNotice.shared.isBusyHere = { [weak app] in app?.recordings.isRecording == true || app?.hasLiveCall == true }
             await UpdateNotice.shared.watch(store)
         }
         .onChange(of: store.streamState) { old, new in ConnectionBanner.announcement(from: old, to: new).map(Speak.now) }
@@ -556,6 +556,7 @@ struct Sidebar: View {
 
     private var footer: some View {
             VStack(spacing: 0) {
+                LiveCallSlot()
                 UpdateNoticeButton()
                 Button { app.showsCommandPalette = true } label: {
                     HStack(spacing: 8) {

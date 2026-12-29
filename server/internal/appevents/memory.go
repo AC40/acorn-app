@@ -24,10 +24,9 @@ func (m *Memory) Take(events []Event, now time.Time) []Event {
 	for _, k := range m.Keys {
 		seen[k] = true
 	}
-	before := len(m.Keys)
 	var out []Event
 	for _, e := range events {
-		if e.Key == "" || seen[e.Key] || slices.ContainsFunc(e.Alt, func(k string) bool { return seen[k] }) {
+		if e.Key == "" || seen[e.Key] {
 			continue
 		}
 		seen[e.Key] = true
@@ -35,7 +34,6 @@ func (m *Memory) Take(events []Event, now time.Time) []Event {
 		switch {
 		case first:
 		case !e.At.IsZero() && e.At.Before(m.Since.Add(-skew)):
-		case e.After != "" && !slices.Contains(m.Keys[:before], e.After):
 		default:
 			out = append(out, e)
 		}
@@ -52,9 +50,6 @@ func (m *Memory) forgetOldest(stillListed []Event) {
 	listed := map[string]bool{}
 	for _, e := range stillListed {
 		listed[e.Key] = true
-		for _, k := range e.Alt {
-			listed[k] = true
-		}
 	}
 	m.Keys = slices.DeleteFunc(slices.Clone(m.Keys), func(k string) bool {
 		if n <= 0 || listed[k] {

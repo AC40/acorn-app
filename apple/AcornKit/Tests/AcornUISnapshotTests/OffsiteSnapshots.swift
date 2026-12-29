@@ -62,9 +62,6 @@ struct OffsiteSnapshots {
         }
         store.setBackups(key)
         await record("setup-key", sheet) { OffsiteSetupSheet(status: key.offsite!) }
-        let s3 = try overview { $0.kind = .s3 }
-        store.setBackups(s3)
-        await record("setup-s3", sheet) { OffsiteSetupSheet(status: s3.offsite!) }
         await record("copies", sheet) {
             OffsiteCopiesSheet(copies: (0..<4).map { OffsiteCopy(name: "\($0)", size: 48_000_000 + Int64($0) * 911, createdAt: Date(timeIntervalSince1970: 1_798_000_000 - Double($0) * 86_400), own: $0 < 3) })
         }

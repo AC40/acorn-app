@@ -35,7 +35,7 @@ struct ActionTests {
         case .palette, .searchMessages, .inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage, .connections, .secrets, .settings,
              .addMail, .joinCall, .recordCall, .nextBot, .previousBot, .nextUnread, .back, .forward, .pinChat, .markUnread, .muteChat, .hideChat,
              .renameChat, .duplicateBot, .shareBot, .exportChat, .openWindow, .newBot, .newGroup, .importBot, .focusMessage, .attach, .captureWindow,
-             .captureArea, .voice, .dictate, .brain, .moreEffort, .lessEffort, .botSettings, .memory, .openWork, .stop, .sideQuestion, .compact,
+             .captureArea, .voice, .dictate, .brain, .moreEffort, .lessEffort, .botSettings, .memory, .stop, .sideQuestion, .compact,
              .freshSession, .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .editQueued, .steerQueued, .sendQueuedNow,
              .approve, .allowAlways, .deny, .denyWithNote, .sidebar, .unreadOnly, .details, .lock, .whatsNew, .shortcuts: false
         }
@@ -55,7 +55,7 @@ struct ActionTests {
 
     @Test func whatOneBotHasIsNotOfferedInAGroup() async {
         let app = await Stage.appWithGroup()
-        for action in [AppAction.memory, .openWork, .brain, .moreEffort, .lessEffort, .voice, .sideQuestion, .compact, .freshSession, .duplicateBot, .editQueued, .steerQueued, .sendQueuedNow] {
+        for action in [AppAction.memory, .brain, .moreEffort, .lessEffort, .voice, .sideQuestion, .compact, .freshSession, .duplicateBot, .editQueued, .steerQueued, .sendQueuedNow] {
             #expect(!app.canPerform(action), "\(action.rawValue)")
         }
         for action in [AppAction.focusMessage, .attach, .copyAnswer, .find, .renameChat, .botSettings, .details] {
@@ -114,11 +114,11 @@ struct ActionTests {
         #expect(app.perform(.details) && !app.floatsDetails)
     }
 
-    @Test func aChatWindowOpensTheWorkOfItsBot() async {
+    @Test func aChatWindowOpensTheMemoryOfItsBot() async {
         let app = await Stage.app()
         app.selection = .bot("bot_pip")
         let window = AppModel(window: "bot_scout", of: app)
-        #expect(window.perform(.openWork))
+        #expect(window.perform(.memory))
         #expect(window.botSettings?.botId == "bot_scout" && app.botSettings == nil)
     }
     #endif

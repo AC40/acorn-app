@@ -113,11 +113,8 @@ func (s *Service) decorate(ctx context.Context, r *domain.Routine, ts []domain.T
 		t := &ts[i]
 		t.HumanText = s.triggerText(ctx, *t)
 		words[i] = t.HumanText
-		switch {
-		case t.Webhook != nil:
+		if t.Webhook != nil {
 			t.Webhook.URL = s.webhookURL(t.ID)
-		case t.Event != nil && sourceDef(t.Event.Source).Instant:
-			t.Event.URL = strings.Replace(s.webhookURL(t.ID), WebhookPath, EventWebhookPath, 1)
 		}
 	}
 	r.Triggers = ts
@@ -133,8 +130,6 @@ func (s *Service) webhookURL(id string) string {
 }
 
 const WebhookPath = "/hooks/routines/"
-
-const EventWebhookPath = "/hooks/events/"
 
 func (s *Service) Get(ctx context.Context, id string) (domain.Routine, error) {
 	r, err := s.store.Routine(ctx, id)
@@ -400,7 +395,7 @@ type effects struct {
 }
 
 func (s *Service) fireLocked(ctx context.Context, r domain.Routine, run domain.RoutineRun, t *domain.Trigger, e effects) (domain.RoutineRun, error) {
-	if s.featureOff(ctx, r) {
+	if s.featureOff(ctx) {
 		return run, &features.OffError{Feature: features.Routines}
 	}
 	ts, err := s.store.RoutineTriggers(ctx, r.ID)
@@ -663,7 +658,7 @@ func (s *Service) tick(ctx context.Context) time.Duration {
 	now := s.now()
 	var next *time.Time
 	for _, r := range rs {
-		if !r.Enabled || s.featureOff(ctx, r) {
+		if !r.Enabled || s.featureOff(ctx) {
 			continue
 		}
 		at, err := s.tickRoutineLocked(ctx, r, all[r.ID], now)

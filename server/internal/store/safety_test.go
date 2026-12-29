@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -62,16 +61,6 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 	} {
 		run(`INSERT INTO outside_marks (session, bot_id, turn_id, kind, label, at) VALUES (?, ?, 't', ?, ?, ?)`, domain.ChatSession(b.ID).String(), b.ID, m[0], m[1], i)
 	}
-	const facts = "a chat with the user, with details that can be from others"
-	sources := map[string]domain.WorkSource{
-		"chat": {By: domain.WorkByChat}, "user": {By: domain.WorkByUser}, facts: {By: domain.WorkByChatFacts},
-		"Email from a@x.test, b@y.test":           {By: domain.WorkByOthers, Senders: []string{"a@x.test", "b@y.test"}},
-		`the "user" had read Email from a@x.test`: {By: domain.WorkByOthers, UntrustedLabel: `the "user" had read Email from a@x.test`},
-	}
-	for label := range sources {
-		run(`INSERT INTO work_items (id, bot_id, what, who, owner, day_only, note, closed, source, claim_from, state, created_at, updated_at) VALUES (?1, ?2, 'x', '', 'user', 0, '', '', ?1, ?1, 'open', 1, 1)`, label, b.ID)
-	}
-	run(`INSERT INTO work_items (id, bot_id, what, who, owner, day_only, note, closed, source, state, created_at, updated_at) VALUES ('no claim', ?, 'x', '', 'user', 0, '', '', 'chat', 'open', 1, 1)`, b.ID)
 	if err := s.CreateRoutine(ctx, domain.Routine{ID: "r", BotID: b.ID, CreatedAt: domain.Now(), UpdatedAt: domain.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,15 +89,6 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 	}
 	if want := []string{"mail  a@x.test", `mail  a@x.test|"b"\@y.test|c@z.te…`, "web Email from a@x.test ", "mail Open work, partly from mail "}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q %v", got, err)
-	}
-	for label, want := range sources {
-		w, err := s.Work(ctx, label)
-		if err != nil || !reflect.DeepEqual(w.Source, want) || !reflect.DeepEqual(w.ClaimFrom, want) || w.Source.String() != label {
-			t.Errorf("%s: %+v, %+v, %v", label, w.Source, w.ClaimFrom, err)
-		}
-	}
-	if w, err := s.Work(ctx, "no claim"); err != nil || !w.ClaimFrom.IsZero() {
-		t.Errorf("%+v %v", w, err)
 	}
 	for id, want := range map[string][]string{"mail": {"a@x.test", "somebody unknown"}, "nested": {}} {
 		if r, err := s.RoutineRun(ctx, id); err != nil || !slices.Equal(r.Senders, want) {

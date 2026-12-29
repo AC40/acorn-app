@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,12 +22,10 @@ import (
 type EventSource interface {
 	Normalize(ctx context.Context, c *domain.EventConfig) error
 	Read(ctx context.Context, botID string, c domain.EventConfig, mem json.RawMessage) (appsources.Reading, error)
-	WebhookLocked(c domain.EventConfig, secret string, h http.Header, body []byte, mem json.RawMessage, since time.Time) ([]appevents.Event, json.RawMessage, error)
 	AccountName(ctx context.Context, id string) string
 }
 
 const (
-	webhookGroup      = 20 * time.Second
 	maxWaiting        = 100
 	maxEventsShown    = 20
 	maxEventText      = 4000
@@ -115,9 +112,6 @@ func (s *Service) tickEventsLocked(ctx context.Context, r domain.Routine, t doma
 	if g := t.State.GroupUntil; g != nil && !g.After(now) {
 		t = s.startForEventsLocked(ctx, r, t)
 	}
-	if !appsources.Polls(*t.Event) {
-		return t.State.GroupUntil
-	}
 	next := t.State.NextRunAt
 	if next == nil || !next.After(now) {
 		next = s.startCheckLocked(ctx, r, t)
@@ -144,7 +138,7 @@ func (s *Service) checkEvents(ctx context.Context, r domain.Routine, t domain.Tr
 	if err != nil || cur.Event == nil || !appsources.SameSource(cur.Event, &c) {
 		return
 	}
-	if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled || cur.Paused || s.featureOff(ctx, r) {
+	if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled || cur.Paused || s.featureOff(ctx) {
 		return
 	}
 	now := s.now()
@@ -193,10 +187,6 @@ func (s *Service) eventCheckFailed(ctx context.Context, r domain.Routine, t doma
 	st.Failures++
 	wait := appsources.Every(*t.Event) << min(st.Failures-1, 5)
 	next := now.Add(min(wait, max(time.Hour, appsources.Every(*t.Event))))
-	var limit *appevents.LimitError
-	if errors.As(readErr, &limit) && limit.Until.After(now) {
-		next = limit.Until
-	}
 	st.NextRunAt = &next
 	needsUser := errors.Is(readErr, appevents.ErrSignIn) || errors.Is(readErr, appevents.ErrGone)
 	pause := needsUser && st.Failures >= maxSignInFailures && !t.Paused
@@ -268,54 +258,6 @@ func (s *Service) startForEventsLocked(ctx context.Context, r domain.Routine, t 
 		}
 	}
 	return after
-}
-
-func (s *Service) EventWebhook(ctx context.Context, triggerID string, req WebhookRequest) error {
-	s.trigMu.Lock()
-	defer s.trigMu.Unlock()
-	t, err := s.store.RoutineTrigger(ctx, triggerID)
-	if err != nil || t.Event == nil {
-		return store.ErrNotFound
-	}
-	r, err := s.store.Routine(ctx, t.RoutineID)
-	if err != nil {
-		return store.ErrNotFound
-	}
-	_, secret, err := s.store.TriggerSecrets(ctx, triggerID)
-	if err != nil {
-		return err
-	}
-	m, err := s.readableEventMemory(ctx, t.ID)
-	if err != nil {
-		return err
-	}
-	list, mem, err := s.apps.WebhookLocked(*t.Event, secret, req.Header, req.Body, m.Source, t.CreatedAt)
-	if errors.Is(err, appsources.ErrUnsigned) {
-		return ErrUnauthorized
-	}
-	if err != nil {
-		return err
-	}
-	if !r.Enabled || t.Paused || s.featureOff(ctx, r) {
-		return nil // the app needs no error for it: it would switch the webhook off
-	}
-	now := s.now()
-	m.Source = mem
-	t.State.HasBaseline, t.State.LastCheckAt, t.State.LastError = true, &now, nil
-	if len(list) > 0 {
-		m.add(list)
-		t.State.LastChangeAt = &now
-		if t.State.GroupUntil == nil {
-			until := now.Add(webhookGroup)
-			t.State.GroupUntil = &until
-		}
-	}
-	if err := s.saveEvents(ctx, t, m); err != nil {
-		return err
-	}
-	s.publish(ctx, r.ID)
-	s.poke()
-	return nil
 }
 
 func eventContext(ctx context.Context, loc *time.Location, botID string, list []appevents.Event, more int) (text, detail string, senders []string) {
@@ -419,12 +361,7 @@ func EventText(c domain.EventConfig, account string) string {
 		what = fmt.Sprintf("%s and %d more", strings.Join(names[:2], ", "), len(names)-2)
 	}
 	where := def.Label
-	switch {
-	case len(c.Repos) == 1:
-		where = c.Repos[0]
-	case len(c.Repos) > 1:
-		where = fmt.Sprintf("%s and %d more", c.Repos[0], len(c.Repos)-1)
-	case c.Source == appevents.Email && account != "":
+	if c.Source == appevents.Email && account != "" {
 		where = account
 	}
 	out := where + ": " + what

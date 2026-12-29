@@ -30,14 +30,6 @@ struct OffsiteTests {
         #expect(s.state == .waiting && !s.isSetUp && !s.needsAttention)
     }
 
-    @Test func thePlaceOfAStorageIsItsBucket() throws {
-        var s = try #require(try read(Self.overview(Self.status)).offsite)
-        s.kind = .s3
-        s.bucket = "mine"
-        s.endpoint = "https://s3.example.com"
-        #expect(s.place == "mine at s3.example.com")
-    }
-
     @Test func aPatchHoldsOnlyWhatChanges() throws {
         let data = try AcornJSON.encoder.encode(OffsitePatch(keep: 30))
         #expect(String(decoding: data, as: UTF8.self) == #"{"keep":30}"#)

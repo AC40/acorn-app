@@ -364,7 +364,7 @@ struct UserMessageView: View {
         .frame(maxWidth: 560, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
-        .opacity(item.isLocal && item.localSend?.stage != .failed ? 0.75 : 1)
+        .opacity(item.isHeldBack ? 0.75 : 1)
         .readsAsMessage(from: String(localized: "You"), at: item.createdAt)
     }
 
@@ -506,7 +506,6 @@ struct AssistantMessageView: View {
                 } else if item.status == .streaming {
                     TypingDots().padding(.vertical, 6)
                 }
-                if let told = item.toldId, kind.group == nil { ToldFeedbackRow(botId: bot.id, toldId: told) }
                 if item.status == .cancelled {
                     Label("Stopped", systemImage: "stop.circle").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                 }

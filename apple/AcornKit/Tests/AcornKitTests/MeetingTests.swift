@@ -22,9 +22,8 @@ struct MeetingTests {
     @Test func whatTheServerAddedLaterDecodes() throws {
         let a = try AcornJSON.decoder.decode([MeetingAction].self, from: Data(#"[{"id":"a","text":"Call","given":true},{"id":"b","text":"Write"}]"#.utf8))
         #expect(a.map(\.given) == [true, false])
-        let s = try AcornJSON.decoder.decode(MeetingSetup.self, from: Data(#"{"settings":{"allBotsRead":true},"cal":{"connected":true,"problem":{"code":"cal_key","message":"Cal.com refused the key.","hint":"Make a new one.","canRetry":false}},"feeds":[{"id":"f","kind":"feed","name":"Work","problem":"The address gives no calendar."}]}"#.utf8))
+        let s = try AcornJSON.decoder.decode(MeetingSetup.self, from: Data(#"{"settings":{"allBotsRead":true},"feeds":[{"id":"f","kind":"feed","name":"Work","problem":"The address gives no calendar."}]}"#.utf8))
         #expect(s.settings.allBotsRead)
-        #expect(s.cal.problem?.words == "Cal.com refused the key. Make a new one.")
         #expect(s.feeds.first?.problem == "The address gives no calendar.")
         #expect(!MeetingSettings().allBotsRead && MeetingSettings().waitMinutes == 10 && MeetingSettings().autoJoinOnly == .withOthers)
         #expect(MeetingSettingsPatch(allBotsRead: true).applied(to: MeetingSettings()).allBotsRead)
@@ -52,8 +51,8 @@ struct MeetingTests {
         #expect(m.title.isEmpty && m.platform == .none && m.notes.state == .none && m.speakers.isEmpty)
         let page = try AcornJSON.decoder.decode(MeetingPage.self, from: Data(#"{"meetings":[{"id":4},\#(Self.json("a"))],"more":true}"#.utf8))
         #expect(page.meetings.map(\.id) == ["a"] && page.more)
-        let setup = try AcornJSON.decoder.decode(MeetingSetup.self, from: Data(#"{"joiner":{"state":"installing","progress":0.4,"step":"Getting the program"},"cal":{"connected":false,"problem":{"code":"x","message":"Wrong key."}}}"#.utf8))
-        #expect(setup.joiner.state == .installing && setup.joiner.progress == 0.4 && setup.cal.problem?.words == "Wrong key.")
+        let setup = try AcornJSON.decoder.decode(MeetingSetup.self, from: Data(#"{"joiner":{"state":"installing","progress":0.4,"step":"Getting the program"}}"#.utf8))
+        #expect(setup.joiner.state == .installing && setup.joiner.progress == 0.4)
     }
 
     @Test func theCardIsATypedItem() throws {

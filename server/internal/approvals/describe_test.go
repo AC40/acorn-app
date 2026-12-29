@@ -60,7 +60,6 @@ func TestSummaryOfAcornTools(t *testing.T) {
 	for _, c := range []struct{ kind, tool, input, want string }{
 		{KindFetch, "routine_event", `{"routine":"Mail","account":"ann@x.example"}`, "start the routine “Mail” for events of ann@x.example"},
 		{"acorn", "meeting_join", `{"url":"https://meet.example/a"}`, "send a notetaker into a call"},
-		{"acorn", "secret_keep", `{}`, "keep a value of yours in the vault"},
 	} {
 		if got := Summary(Request{Kind: c.kind, Server: "acorn", Tool: c.tool, Preview: "x", Input: []byte(c.input)}); got != c.want {
 			t.Errorf("%s: %q", c.tool, got)
@@ -74,11 +73,11 @@ func TestWebSearchSaysWhatItSearches(t *testing.T) {
 	if what != "search the web for “tide tables”" {
 		t.Errorf("summary %q", what)
 	}
-	if details, screen := spokenDetails(req, what); details != "" || screen != "" {
-		t.Errorf("read out %q %q", details, screen)
+	if d := spokenDetails(req, what); d != (details{}) {
+		t.Errorf("read out %+v", d)
 	}
-	req.Input = json.RawMessage(`{"query":"` + strings.Repeat("tide ", 100) + `"}`)
-	if _, screen := spokenDetails(req, Summary(req)); screen == "" {
-		t.Error("a long query is not for the ear")
+	req.Input = json.RawMessage(`{"query":"` + strings.Repeat("tide ", 200) + `"}`)
+	if d := spokenDetails(req, Summary(req)); !d.partial {
+		t.Error("a long query is read out whole")
 	}
 }

@@ -9,6 +9,9 @@ import (
 
 func (s *Service) spoken(ctx context.Context, sess *Session, r domain.ApprovalRequest) approvals.Spoken {
 	sp := approvals.Speak(r)
+	if r.Kind == approvals.KindQuestion {
+		return sp
+	}
 	need, may := domain.RightsApprove, "This device may only chat"
 	if approvals.Lasts(r) {
 		need, may = domain.RightsAll, "This device may not do that"

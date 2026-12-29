@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,8 +20,7 @@ func TestEveryRouteHasRights(t *testing.T) {
 	if miss := h.app.API.UnsortedRoutes(); len(miss) > 0 {
 		t.Errorf("say in internal/api/rights.go who may use these routes:\n%s", strings.Join(miss, "\n"))
 	}
-	none := slices.DeleteFunc(h.app.API.RoutesNobodyHas(), func(p string) bool { return strings.Contains(p, "/api/chief/") })
-	if len(none) > 0 {
+	if none := h.app.API.RoutesNobodyHas(); len(none) > 0 {
 		t.Errorf("rights.go names routes that do not exist:\n%s", strings.Join(none, "\n"))
 	}
 }
@@ -105,13 +103,12 @@ func TestLimitedDevices(t *testing.T) {
 	for _, token := range []string{chat, approve} {
 		h.as(token, func() {
 			h.do("GET", "/api/bots", nil, 200, nil)
-			h.do("GET", "/api/chief/"+b.ID, nil, 200, nil)
 			h.do("POST", "/api/threads/"+b.ThreadID+"/read", map[string]any{"seq": 1}, 204, nil)
 			for _, r := range [][2]string{{"GET", "/api/secrets"}, {"GET", "/api/files/content?path=.env"}, {"GET", "/api/connections"}, {"GET", "/api/providers"},
-				{"GET", "/api/bots/" + b.ID + "/memories"}, {"PATCH", "/api/bots/" + b.ID}, {"DELETE", "/api/bots/" + b.ID}, {"POST", "/api/devices/pairing-code"},
+				{"GET", "/api/bots/" + b.ID + "/memory"}, {"PATCH", "/api/bots/" + b.ID}, {"DELETE", "/api/bots/" + b.ID}, {"POST", "/api/devices/pairing-code"},
 				{"PATCH", "/api/devices/" + chatID}, {"PUT", "/api/device-settings"}, {"PATCH", "/api/safety"}, {"POST", "/api/approval-rules"}, {"POST", "/api/approval-rules/preview"},
-				{"GET", "/api/mail"}, {"GET", "/api/meetings"}, {"POST", "/api/meetings/1/pause"}, {"POST", "/api/meetings/1/resume"}, {"GET", "/api/channels"}, {"GET", "/api/apple"}, {"PUT", "/api/apple/bots/" + b.ID}, {"PUT", "/api/chief/" + b.ID},
-				{"DELETE", "/api/chief/" + b.ID + "/lessons/1"}, {"POST", "/api/mail/accounts"}, {"GET", "/api/mail/anything/new"}, {"GET", "/api/backups"}, {"HEAD", "/api/secrets"}} {
+				{"GET", "/api/mail"}, {"GET", "/api/meetings"}, {"POST", "/api/meetings/1/pause"}, {"POST", "/api/meetings/1/resume"}, {"GET", "/api/channels"}, {"GET", "/api/apple"}, {"PUT", "/api/apple/bots/" + b.ID},
+				{"POST", "/api/mail/accounts"}, {"GET", "/api/mail/anything/new"}, {"GET", "/api/backups"}, {"HEAD", "/api/secrets"}} {
 				var e struct {
 					Error struct{ Code string }
 				}
@@ -156,11 +153,12 @@ func TestLimitedDevices(t *testing.T) {
 	})
 }
 
-func TestLimitedDeviceSavesNoSecret(t *testing.T) {
+func TestLimitedDeviceGivesNoLastingYes(t *testing.T) {
 	c := newCall(t, nil)
-	keep := approvals.Request{Kind: "acorn", Server: "acorn", Tool: "secret_keep", Title: "Keep this in your vault: Wi-Fi?",
-		Options: []domain.ApprovalOption{{ID: domain.DecisionAllowOnce, Name: "Keep in vault", Kind: domain.DecisionAllowOnce}, {ID: domain.DecisionDeny, Name: "No", Kind: domain.DecisionDeny}}}
-	r, _ := c.ask(keep)
+	event := approvals.Request{Kind: "acorn", Server: "acorn", Tool: "routine_event", Title: "Start “Mail” for events of Ann",
+		Input:   domain.MustJSON(map[string]string{"routine": "Mail", "account": "Ann"}),
+		Options: []domain.ApprovalOption{{ID: domain.DecisionAllowOnce, Name: "Allow", Kind: domain.DecisionAllowOnce}, {ID: domain.DecisionDeny, Name: "Deny", Kind: domain.DecisionDeny}}}
+	r, _ := c.ask(event)
 	watch, _ := c.ask(approvals.Request{Kind: "execute", Server: "acorn", Tool: "routine_watch_command", Title: "Run a command every 5 minutes"})
 	approve, id := c.pair(domain.RightsApprove)
 	c.as(approve, func() {
@@ -180,7 +178,7 @@ func TestLimitedDeviceSavesNoSecret(t *testing.T) {
 		t.Fatalf("decided: %s", s)
 	}
 	c.as(approve, func() { c.do("POST", "/api/approvals/"+r.ID, map[string]any{"decision": "deny"}, 200, nil) })
-	r, _ = c.ask(keep)
+	r, _ = c.ask(event)
 	c.do("PATCH", "/api/devices/"+id, map[string]any{"rights": "all"}, 200, nil)
 	c.as(approve, func() { c.do("POST", "/api/approvals/"+r.ID, map[string]any{"decision": "allow_once"}, 200, nil) })
 }

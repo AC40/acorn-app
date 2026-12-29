@@ -46,8 +46,8 @@ struct MeetingNotesView: View {
         .sheet(item: $sheet) { s in
             Group {
                 switch s {
-                case .summary: NotesEditor(title: String(localized: "Edit the Summary"), text: meeting.notes.summary) { try await store.meetings.saveSummary(meeting.id, $0) }
-                case .notes: NotesEditor(title: String(localized: "Edit the Notes"), text: store.meetings.markdown(of: meeting.id) ?? "", note: String(localized: "You can use Markdown.")) { try await store.meetings.saveNotes(meeting.id, markdown: $0) }
+                case .summary: TextEditorSheet(title: String(localized: "Edit the Summary"), text: meeting.notes.summary) { try await store.meetings.saveSummary(meeting.id, $0) }
+                case .notes: TextEditorSheet(title: String(localized: "Edit the Notes"), text: store.meetings.markdown(of: meeting.id) ?? "", note: String(localized: "You can use Markdown.")) { try await store.meetings.saveNotes(meeting.id, markdown: $0) }
                 case .rewrite: RewriteSheet(meeting: meeting)
                 case .speaker(let id): SpeakerSheet(meetingId: meeting.id, speakerId: id)
                 }
@@ -412,36 +412,6 @@ struct ActionEditor: View {
         guard !ended else { return }
         ended = true
         done(words)
-    }
-}
-
-private struct NotesEditor: View {
-    var title: String
-    @State var text: String
-    var note: String?
-    var save: (String) async throws -> Void
-    @State private var saver = SheetSaver()
-    @State private var before = ""
-    @State private var asks = false
-    @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        SheetScaffold(title, size: CGSize(width: 640, height: 560), onCancel: { if text == before { dismiss() } else { asks = true } },
-                      confirm: SheetConfirm(String(localized: "Save"), disabled: text == before || saver.isSaving) { saver.save(then: { dismiss() }) { try await save(text) } }) {
-            VStack(alignment: .leading, spacing: 8) {
-                if let error = saver.error { ErrorMessageView(error) }
-                TextEditor(text: $text).font(.acornBody).foregroundStyle(AcornColor.ink).scrollContentBackground(.hidden).focused($focused)
-                    .padding(10).acornSurface()
-                    .accessibilityLabel(title)
-                if let note { Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(.horizontal, 4) }
-            }
-            .padding(20)
-            .background(AcornColor.canvas)
-        }
-        .onAppear { before = text; focused = true }
-        .interactiveDismissDisabled(text != before)
-        .confirmationDialog("Discard your changes?", isPresented: $asks, titleVisibility: .visible) { Button("Discard", role: .destructive) { dismiss() } }
     }
 }
 

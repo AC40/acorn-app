@@ -200,7 +200,7 @@ struct MemoryImportSheet: View {
         let off = drafts.count { !$0.item.isWanted }
         if off > 0 { s += " " + (off == 1 ? String(localized: "One is unticked, see why below it.") : String(localized: "\(off) are unticked, see why below them.")) }
         if leftOut > 0 { s += " " + String(localized: "\(leftOut) more did not fit: import them in a second round.") }
-        return s + " " + String(localized: "A star means the bot always has it in mind.")
+        return s
     }
 
     private func back() {
@@ -269,7 +269,6 @@ private struct MemoryImportRow: View {
     @Binding var draft: MemoryImportSheet.Draft
 
     var body: some View {
-        let core = draft.item.kind == .core
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button { draft.on.toggle() } label: {
                 Image(systemName: draft.on ? "checkmark.circle.fill" : "circle").font(.system(size: 16, weight: draft.on ? .semibold : .regular))
@@ -287,13 +286,6 @@ private struct MemoryImportRow: View {
                     CautionNote(text: String(localized: "Already known: \(known)"), symbol: "equal.circle.fill", tint: AcornColor.inkTertiary)
                 }
             }
-            Button { draft.item.kind = core ? .fact : .core } label: {
-                Image(systemName: core ? "star.fill" : "star").font(.system(size: 12)).foregroundStyle(core ? AcornColor.amber : AcornColor.inkTertiary)
-                    .frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(core ? "Always in mind" : "Found by search")
-            .accessibilityLabel("Always in mind").accessibilityValue(core ? "On" : "Off")
         }
         .groupRow(vertical: 9)
         .acornGroup()

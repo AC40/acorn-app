@@ -89,17 +89,6 @@
         }
       }
     },
-    "%@ always there, %@ without room" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ immer präsent, %@ ohne Platz"
-          }
-        }
-      }
-    },
     "%@ and %@ at %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -254,17 +243,6 @@
         }
       }
     },
-    "%@ at %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ um %@"
-          }
-        }
-      }
-    },
     "%@ blocks notifications from Acorn. Allow them in %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -283,17 +261,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Bots"
-          }
-        }
-      }
-    },
-    "%@ by %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ nach %@"
           }
         }
       }
@@ -327,6 +294,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@-Anruf"
+          }
+        }
+      }
+    },
+    "%@ can merge and shorten its notes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kann seine Notizen zusammenführen und kürzen."
           }
         }
       }
@@ -408,17 +386,6 @@
         }
       }
     },
-    "%@ changed “%@” while you did." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ hat „%@“ gleichzeitig mit dir geändert."
-          }
-        }
-      }
-    },
     "%@ characters" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -437,17 +404,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Zeichen gesprochen"
-          }
-        }
-      }
-    },
-    "%@ characters, before %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Zeichen, vorher %@"
           }
         }
       }
@@ -547,6 +503,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ macht das beim Weitermachen nicht noch einmal."
+          }
+        }
+      }
+    },
+    "%@ does not have %lld notes in front of it all the time. It opens them when it needs them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat %lld Notizen nicht ständig vor sich und öffnet sie bei Bedarf."
+          }
+        }
+      }
+    },
+    "%@ does not have 1 note in front of it all the time. It opens it when it needs it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat 1 Notiz nicht ständig vor sich und öffnet sie bei Bedarf."
           }
         }
       }
@@ -844,17 +822,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ hat schon drei Apps von kostenlosen Apple Accounts."
-          }
-        }
-      }
-    },
-    "%@ has to do it" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ ist dran"
           }
         }
       }
@@ -1387,13 +1354,13 @@
         }
       }
     },
-    "%@ loses these words in its memory, open work, summaries and notes, and no longer sees them in your chat and mail. Your own messages stay as they are. This cannot be undone." : {
+    "%@ loses what it says. This cannot be undone." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ verliert diese Wörter in Gedächtnis, offener Arbeit, Zusammenfassungen und Notizen und sieht sie nicht mehr in eurem Chat und in E-Mails. Deine eigenen Nachrichten bleiben, wie sie sind. Das kann nicht widerrufen werden."
+            "value" : "%@ verliert, was darin steht. Dies kann nicht widerrufen werden."
           }
         }
       }
@@ -1449,17 +1416,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ weitere Zeilen"
-          }
-        }
-      }
-    },
-    "%@ must reach this address from the internet, but it is private. Without that, Acorn goes on looking every few minutes." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ muss diese Adresse aus dem Internet erreichen, sie ist aber privat. Ohne das sieht Acorn weiter alle paar Minuten nach."
           }
         }
       }
@@ -1574,17 +1530,6 @@
         }
       }
     },
-    "%@ no longer knows it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ weiß es nicht mehr."
-          }
-        }
-      }
-    },
     "%@ now runs on %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1695,17 +1640,6 @@
         }
       }
     },
-    "%@ reads its key and pinned memories before every answer, but only up to %@ characters. Pinned ones go first, then the newest. The ones below no longer fit: %@ finds them only when it searches." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ liest vor jeder Antwort die wichtigen und angehefteten Erinnerungen, aber nur bis zu %@ Zeichen. Angeheftete kommen zuerst, dann die neuesten. Die unten passen nicht mehr hinein: %@ findet sie nur durch Suche."
-          }
-        }
-      }
-    },
     "%@ reads this and goes on." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1757,17 +1691,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Zeilen"
-          }
-        }
-      }
-    },
-    "%@ rows shown" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Zeilen angezeigt"
           }
         }
       }
@@ -2179,28 +2102,6 @@
         }
       }
     },
-    "%@, column" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, Spalte"
-          }
-        }
-      }
-    },
-    "%@, column, sorted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, Spalte, sortiert"
-          }
-        }
-      }
-    },
     "%@, folded%@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2307,17 +2208,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: %@ ist ein"
-          }
-        }
-      }
-    },
-    "%@: no data" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: keine Daten"
           }
         }
       }
@@ -2465,28 +2355,6 @@
         }
       }
     },
-    "%lld blocked from unapproved senders (last: %@)." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld von nicht erlaubten Absendern blockiert (zuletzt: %@)."
-          }
-        }
-      }
-    },
-    "%lld blocked from unapproved senders." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld von nicht erlaubten Absendern blockiert."
-          }
-        }
-      }
-    },
     "%lld bots" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2516,17 +2384,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Zeichen"
-          }
-        }
-      }
-    },
-    "%lld closed in the last 30 days" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld in den letzten 30 Tagen erledigt"
           }
         }
       }
@@ -2784,17 +2641,6 @@
         }
       }
     },
-    "%lld key memories are not always there" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld wichtige Erinnerungen sind nicht immer präsent"
-          }
-        }
-      }
-    },
     "%lld lines added" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2872,17 +2718,6 @@
         }
       }
     },
-    "%lld memories were changed." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Erinnerungen wurden geändert."
-          }
-        }
-      }
-    },
     "%lld messages" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2901,17 +2736,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Nachrichten zwischen Bots"
-          }
-        }
-      }
-    },
-    "%lld messages in your chat have it. Only you still see it there." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es steht in %lld Nachrichten in eurem Chat. Nur du siehst es dort noch."
           }
         }
       }
@@ -2989,17 +2813,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Modelle"
-          }
-        }
-      }
-    },
-    "%lld More" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld weitere"
           }
         }
       }
@@ -3400,17 +3213,6 @@
         }
       }
     },
-    "%lld rows deleted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Zeilen gelöscht"
-          }
-        }
-      }
-    },
     "%lld runs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3539,17 +3341,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Updates verfügbar"
-          }
-        }
-      }
-    },
-    "%lld values stay, because they changed again since then." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Werte bleiben, weil sie sich seitdem wieder geändert haben."
           }
         }
       }
@@ -4027,17 +3818,6 @@
         }
       }
     },
-    "1 key memory is not always there" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 wichtige Erinnerung ist nicht immer präsent"
-          }
-        }
-      }
-    },
     "1 line added" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4115,17 +3895,6 @@
         }
       }
     },
-    "1 memory was changed." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 Erinnerung wurde geändert."
-          }
-        }
-      }
-    },
     "1 message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4144,17 +3913,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Nachricht zwischen Bots"
-          }
-        }
-      }
-    },
-    "1 message in your chat has it. Only you still see it there." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es steht in 1 Nachricht in eurem Chat. Nur du siehst es dort noch."
           }
         }
       }
@@ -4522,17 +4280,6 @@
         }
       }
     },
-    "1. In Linear, open Settings › API › Webhooks, add a webhook with this address, and pick Issues and Comments." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. Öffne in Linear Settings › API › Webhooks, füge einen Webhook mit dieser Adresse hinzu und wähle Issues und Comments."
-          }
-        }
-      }
-    },
     "1. Install the ntfy app.\n2. Tap + in it and enter this topic." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4551,39 +4298,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1. Anmeldeseite öffnen"
-          }
-        }
-      }
-    },
-    "1. Open the webhook page of each repository." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. Öffne die Webhook-Seite jedes Repositorys."
-          }
-        }
-      }
-    },
-    "1. Open the webhook page of the repository." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1. Öffne die Webhook-Seite des Repositorys."
-          }
-        }
-      }
-    },
-    "1000.ABC…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1000.ABC…"
           }
         }
       }
@@ -4643,17 +4357,6 @@
         }
       }
     },
-    "2. Enter this address, content type application/json, and the secret. Then choose “Send me everything”." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2. Gib diese Adresse, den Content type application/json und das Geheimnis ein. Wähle dann „Send me everything“."
-          }
-        }
-      }
-    },
     "2. Enter this code" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4672,17 +4375,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "2. Token eingeben"
-          }
-        }
-      }
-    },
-    "2. Paste the signing secret that Linear shows." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "2. Setze das Signing secret ein, das Linear anzeigt."
           }
         }
       }
@@ -5166,28 +4858,6 @@
         }
       }
     },
-    "A star means the bot always has it in mind." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein Stern bedeutet: Der Bot denkt immer daran."
-          }
-        }
-      }
-    },
-    "a text from outside" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ein Text von außen"
-          }
-        }
-      }
-    },
     "A to Z" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5276,17 +4946,6 @@
         }
       }
     },
-    "Access key" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zugriffsschlüssel"
-          }
-        }
-      }
-    },
     "access privacy share transcripts permission" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5316,17 +4975,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "bedienungshilfen maus tastatur klicken tippen macos datenschutz erlaubnis"
-          }
-        }
-      }
-    },
-    "Account" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Account"
           }
         }
       }
@@ -5452,6 +5100,17 @@
         }
       }
     },
+    "Acorn cannot show this part of the page. Ask the bot to write it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn kann diesen Teil der Seite nicht anzeigen. Bitte den Bot, ihn neu zu schreiben."
+          }
+        }
+      }
+    },
     "Acorn cannot update itself in this place." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5459,6 +5118,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Acorn kann sich an diesem Ort nicht selbst aktualisieren."
+          }
+        }
+      }
+    },
+    "Acorn cannot watch this app. Remove this trigger, and use a schedule or a webhook in its place." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn kann diese App nicht beobachten. Entferne diesen Auslöser und nimm stattdessen einen Zeitplan oder einen Webhook."
           }
         }
       }
@@ -6129,17 +5799,6 @@
         }
       }
     },
-    "Add a filter…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filter hinzufügen …"
-          }
-        }
-      }
-    },
     "Add a key, then %@ can go on with this." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6202,39 +5861,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eine Erinnerung hinzufügen"
-          }
-        }
-      }
-    },
-    "Add a Row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeile hinzufügen"
-          }
-        }
-      }
-    },
-    "Add a row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine Zeile hinzufügen"
-          }
-        }
-      }
-    },
-    "Add a row to %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine Zeile zu %@ hinzufügen"
           }
         }
       }
@@ -6492,17 +6118,6 @@
         }
       }
     },
-    "Add Item" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Punkt hinzufügen"
-          }
-        }
-      }
-    },
     "Add its %lld memories" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6613,17 +6228,6 @@
         }
       }
     },
-    "Add on this day" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An diesem Tag hinzufügen"
-          }
-        }
-      }
-    },
     "Add one from GitHub, a zip or a folder, or paste a SKILL.md." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6642,17 +6246,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Füge in der Mediathek unter „Skills“ einen hinzu."
-          }
-        }
-      }
-    },
-    "Add Row Below" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeile darunter hinzufügen"
           }
         }
       }
@@ -6778,17 +6371,6 @@
         }
       }
     },
-    "Add to %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu %@ hinzufügen"
-          }
-        }
-      }
-    },
     "Add to Favorites" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6840,17 +6422,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Füge deinen Kalender hinzu, dann kann ein Bot den Anrufen darin von selbst beitreten."
-          }
-        }
-      }
-    },
-    "Add Zoho Mail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoho Mail hinzufügen"
           }
         }
       }
@@ -6917,17 +6488,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Von dir hinzugefügt"
-          }
-        }
-      }
-    },
-    "added by you" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "von dir hinzugefügt"
           }
         }
       }
@@ -7060,17 +6620,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Admin-Freigabe erforderlich?"
-          }
-        }
-      }
-    },
-    "after" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nach"
           }
         }
       }
@@ -7438,17 +6987,6 @@
         }
       }
     },
-    "All email in this mailbox" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle E-Mails in diesem Postfach"
-          }
-        }
-      }
-    },
     "All files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7533,6 +7071,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle mit einem Link"
+          }
+        }
+      }
+    },
+    "All your bots lose what it says. This cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle deine Bots verlieren, was darin steht. Dies kann nicht widerrufen werden."
           }
         }
       }
@@ -7823,17 +7372,6 @@
         }
       }
     },
-    "Allowed senders (e.g., you@example.com or *@example.com). Replies always require your approval." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erlaubte Absender (z. B. du@example.com oder *@example.com). Antworten erfordern immer deine Freigabe."
-          }
-        }
-      }
-    },
     "Allowed sites only" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8065,17 +7603,6 @@
         }
       }
     },
-    "Always in mind" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Immer präsent"
-          }
-        }
-      }
-    },
     "Always review risky actions after reading web pages, email, or tickets." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8083,39 +7610,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prüft nach dem Lesen von Webseiten, E-Mails oder Tickets riskante Aktionen immer."
-          }
-        }
-      }
-    },
-    "Always tell me" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sag es mir immer"
-          }
-        }
-      }
-    },
-    "Always tell me this" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das immer sagen"
-          }
-        }
-      }
-    },
-    "Amazon S3 or S3-compatible storage (Backblaze B2, Cloudflare R2, MinIO)." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Amazon S3 oder S3-kompatibler Speicher (Backblaze B2, Cloudflare R2, MinIO)."
           }
         }
       }
@@ -8171,17 +7665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "anna"
-          }
-        }
-      }
-    },
-    "Anna Berg" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anna Berg"
           }
         }
       }
@@ -9011,17 +8494,6 @@
         }
       }
     },
-    "As on the Page" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wie auf der Seite"
-          }
-        }
-      }
-    },
     "As the bot described itself" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9517,28 +8989,6 @@
         }
       }
     },
-    "at least" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mindestens"
-          }
-        }
-      }
-    },
-    "at most" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "höchstens"
-          }
-        }
-      }
-    },
     "At most %lld quotes fit in one message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9678,17 +9128,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "audio aufnahmen backup größe"
-          }
-        }
-      }
-    },
-    "Australia (zoho.com.au)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Australien (zoho.com.au)"
           }
         }
       }
@@ -10188,17 +9627,6 @@
         }
       }
     },
-    "Backups of the server keep it until they are replaced." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Backups des Servers behalten es, bis sie ersetzt werden."
-          }
-        }
-      }
-    },
     "Backups to keep" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10287,17 +9715,6 @@
         }
       }
     },
-    "before" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "vor"
-          }
-        }
-      }
-    },
     "Before the history began" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10305,17 +9722,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bevor der Verlauf begann"
-          }
-        }
-      }
-    },
-    "Before: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vorher: %@"
           }
         }
       }
@@ -10504,28 +9910,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blau"
-          }
-        }
-      }
-    },
-    "Board %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Board %@"
-          }
-        }
-      }
-    },
-    "bookings key api video recordings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "buchungen schlüssel api video aufnahmen"
           }
         }
       }
@@ -11278,28 +10662,6 @@
         }
       }
     },
-    "Bring Back" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zurückholen"
-          }
-        }
-      }
-    },
-    "Bring Back “%@”" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%@“ zurückholen"
-          }
-        }
-      }
-    },
     "Brought back version %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11329,28 +10691,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "übrigens kurze frage nebenher parallel"
-          }
-        }
-      }
-    },
-    "Bucket" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bucket"
-          }
-        }
-      }
-    },
-    "budget how many notify disturb messages" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "budget wie viele benachrichtigen stören nachrichten"
           }
         }
       }
@@ -11399,17 +10739,6 @@
         }
       }
     },
-    "by the chief of staff" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "von der Büroleitung"
-          }
-        }
-      }
-    },
     "Cache" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11439,28 +10768,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zwischengespeicherte E-Mails lassen sich sofort durchsuchen. Ältere werden auf dem Mailserver gesucht."
-          }
-        }
-      }
-    },
-    "Cal.com" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cal.com"
-          }
-        }
-      }
-    },
-    "cal_…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "cal_…"
           }
         }
       }
@@ -11652,6 +10959,17 @@
         }
       }
     },
+    "Call stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anruf abgebrochen"
+          }
+        }
+      }
+    },
     "Call text-to-speech" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11692,6 +11010,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sprechgeschwindigkeit in Anrufen"
+          }
+        }
+      }
+    },
+    "Call with %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anruf mit %@"
           }
         }
       }
@@ -11901,17 +11230,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Anmeldung kann nicht gelesen werden"
-          }
-        }
-      }
-    },
-    "Canada (zohocloud.ca)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kanada (zohocloud.ca)"
           }
         }
       }
@@ -12257,17 +11575,6 @@
         }
       }
     },
-    "Change of “%@”" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Änderung von „%@“"
-          }
-        }
-      }
-    },
     "Change Settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12444,28 +11751,6 @@
         }
       }
     },
-    "Changed by %@ %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Von %@ geändert %@"
-          }
-        }
-      }
-    },
-    "Changed by you %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Von dir geändert %@"
-          }
-        }
-      }
-    },
     "changed in part" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12495,39 +11780,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Für Änderungen gelten deine Freigabe-Einstellungen."
-          }
-        }
-      }
-    },
-    "Changes in %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Änderungen in %@"
-          }
-        }
-      }
-    },
-    "Changes the checkbox" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ändert das Häkchen"
-          }
-        }
-      }
-    },
-    "Changes…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Änderungen …"
           }
         }
       }
@@ -12572,17 +11824,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diagramm"
-          }
-        }
-      }
-    },
-    "Chart. %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagramm. %@"
           }
         }
       }
@@ -13104,17 +12345,6 @@
         }
       }
     },
-    "checked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "abgehakt"
-          }
-        }
-      }
-    },
     "Checked %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13133,17 +12363,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "geprüft %@"
-          }
-        }
-      }
-    },
-    "Checked First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abgehakte zuerst"
           }
         }
       }
@@ -13214,28 +12433,6 @@
         }
       }
     },
-    "Chief of Staff" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Büroleitung"
-          }
-        }
-      }
-    },
-    "chief of staff promises due to do" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "büroleitung stabschef versprechen fällig aufgaben erledigen"
-          }
-        }
-      }
-    },
     "Chinese" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13287,17 +12484,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gehirn auswählen …"
-          }
-        }
-      }
-    },
-    "Choose a day…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tag auswählen …"
           }
         }
       }
@@ -13445,28 +12631,6 @@
         }
       }
     },
-    "Choose for %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Für %@ auswählen"
-          }
-        }
-      }
-    },
-    "Choose one of the choices." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle eine der Möglichkeiten."
-          }
-        }
-      }
-    },
     "Choose Picture…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13584,17 +12748,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "claude code codex gemini acp abo anmelden installieren gehirn modell"
-          }
-        }
-      }
-    },
-    "Clear" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Löschen"
           }
         }
       }
@@ -13776,17 +12929,6 @@
       }
     },
     "Client Secret" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Client Secret"
-          }
-        }
-      }
-    },
-    "Client secret" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -13980,17 +13122,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Farbschema %lld"
-          }
-        }
-      }
-    },
-    "Column" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spalte"
           }
         }
       }
@@ -14303,17 +13434,6 @@
         }
       }
     },
-    "Condition" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bedingung"
-          }
-        }
-      }
-    },
     "Configure" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14457,17 +13577,6 @@
         }
       }
     },
-    "Connect an Account" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Account verbinden"
-          }
-        }
-      }
-    },
     "Connect another account" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14475,17 +13584,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anderen Account verbinden"
-          }
-        }
-      }
-    },
-    "Connect Cal.com" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cal.com verbinden"
           }
         }
       }
@@ -14501,28 +13599,6 @@
         }
       }
     },
-    "Connect GitHub" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub verbinden"
-          }
-        }
-      }
-    },
-    "Connect GitHub or Linear to trigger routines from new issues or pull requests." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinde GitHub oder Linear, um Routinen bei neuen Issues oder Pull Requests zu starten."
-          }
-        }
-      }
-    },
     "Connect it with a cable, unlock it, and tap Trust." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14530,28 +13606,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verbinde es mit einem Kabel, entsperre es und tippe auf „Vertrauen“."
-          }
-        }
-      }
-    },
-    "Connect Linear" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Linear verbinden"
-          }
-        }
-      }
-    },
-    "Connect Linear for its trigger first." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinde zuerst Linear für diesen Auslöser."
           }
         }
       }
@@ -14677,17 +13731,6 @@
         }
       }
     },
-    "Connected · imports recordings automatically" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbunden · importiert Aufnahmen automatisch"
-          }
-        }
-      }
-    },
     "Connected · read-only" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14750,17 +13793,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verbindungen"
-          }
-        }
-      }
-    },
-    "Connect…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinden …"
           }
         }
       }
@@ -15370,17 +14402,6 @@
         }
       }
     },
-    "Correct…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Berichtigen …"
-          }
-        }
-      }
-    },
     "cost usage list models.dev update daily" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15777,17 +14798,6 @@
         }
       }
     },
-    "Create a fine-grained GitHub token with read access to Contents, Issues, Pull requests, and Actions." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erstelle ein feingranulares GitHub-Token mit Lesezugriff auf Contents, Issues, Pull requests und Actions."
-          }
-        }
-      }
-    },
     "Create a key at aistudio.google.com." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15839,28 +14849,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erstelle einen Schlüssel auf platform.openai.com."
-          }
-        }
-      }
-    },
-    "Create a read-only personal API key in Linear under Settings › Security & access." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erstelle einen schreibgeschützten API-Schlüssel in Linear unter Settings › Security & access."
-          }
-        }
-      }
-    },
-    "Create a Self Client in the Zoho API Console and copy its ID and secret. Under Generate Code, enter the scopes below with a 10-minute duration and paste the code here." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erstelle in der Zoho API Console einen Self Client und kopiere ID und Secret. Gib unter „Generate Code“ die Scopes unten (10 Minuten) ein und füge den Code hier ein."
           }
         }
       }
@@ -15953,24 +14941,13 @@
         }
       }
     },
-    "Create the key in Cal.com under Settings › Developer › API keys." : {
+    "Create, edit, and delete other bots, and read their chats." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erstelle den Schlüssel in Cal.com unter Settings › Developer › API keys."
-          }
-        }
-      }
-    },
-    "Create, edit, and delete other bots." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andere Bots erstellen, bearbeiten und löschen."
+            "value" : "Andere Bots erstellen, bearbeiten und löschen und ihre Chats lesen."
           }
         }
       }
@@ -16239,28 +15216,6 @@
         }
       }
     },
-    "Daily interruptions" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterbrechungen pro Tag"
-          }
-        }
-      }
-    },
-    "daily summary time day calendar" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "tägliche zusammenfassung uhrzeit tag kalender"
-          }
-        }
-      }
-    },
     "Danish" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16294,28 +15249,6 @@
         }
       }
     },
-    "Data" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Daten"
-          }
-        }
-      }
-    },
-    "Data center" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rechenzentrum"
-          }
-        }
-      }
-    },
     "Data stays on your device. Bots only receive what they request while this device is awake and Acorn is open." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16323,17 +15256,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Daten bleiben auf deinem Gerät. Bots erhalten nur Angefragtes, solange das Gerät wach und Acorn geöffnet ist."
-          }
-        }
-      }
-    },
-    "Date" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datum"
           }
         }
       }
@@ -16657,17 +15579,6 @@
         }
       }
     },
-    "Delete Row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeile löschen"
-          }
-        }
-      }
-    },
     "Delete Rule" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16811,13 +15722,13 @@
         }
       }
     },
-    "Deleted bots, groups, routines, meetings, memories, rules, and notes appear here." : {
+    "Deleted bots, groups, routines, meetings, rules, and notes appear here." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gelöschte Bots, Gruppen, Routinen, Besprechungen, Erinnerungen, Regeln und Notizen erscheinen hier."
+            "value" : "Gelöschte Bots, Gruppen, Routinen, Besprechungen, Regeln und Notizen erscheinen hier."
           }
         }
       }
@@ -16866,17 +15777,6 @@
         }
       }
     },
-    "Deletes saved credentials." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Löscht die gespeicherten Zugangsdaten."
-          }
-        }
-      }
-    },
     "Deletes saved credentials. Your calendars stay untouched with your provider." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16917,17 +15817,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Löschen bricht laufende Arbeit ab. Wiederherstellen ist 30 Tage lang unter Einstellungen › Speicher › Zuletzt gelöscht möglich."
-          }
-        }
-      }
-    },
-    "Delivers new mail sent to these addresses (supports +tags and wildcards like *@bots.example.com). Existing mail is skipped on first check." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leitet neue E-Mails an diese Adressen an den Bot weiter (inkl. +Tags und * wie *@bots.example.com). Bereits vorhandene E-Mails werden beim ersten Abruf übersprungen."
           }
         }
       }
@@ -17460,39 +16349,6 @@
         }
       }
     },
-    "Disconnect" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trennen"
-          }
-        }
-      }
-    },
-    "Disconnect %@?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ trennen?"
-          }
-        }
-      }
-    },
-    "Disconnect Cal.com?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cal.com trennen?"
-          }
-        }
-      }
-    },
     "Disconnected account" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17511,17 +16367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trennt dieses Gerät von diesem Server. Deine Bots laufen weiter und du kannst dich jederzeit neu koppeln."
-          }
-        }
-      }
-    },
-    "Disconnect…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trennen …"
           }
         }
       }
@@ -17592,17 +16437,6 @@
         }
       }
     },
-    "Do Again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wiederholen"
-          }
-        }
-      }
-    },
     "Documentation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17625,46 +16459,35 @@
         }
       }
     },
-    "documents reports dashboards trackers library" : {
+    "Documents and small apps made by bots" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "dokumente berichte dashboards übersichten mediathek"
+            "value" : "Dokumente und kleine Apps von deinen Bots"
           }
         }
       }
     },
-    "Documents your bots keep up to date: reports, trackers, plans. Ask a bot for one, like “Make me a page with my open deals and keep it current.”" : {
+    "documents reports dashboards library" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dokumente, die deine Bots aktuell halten: Berichte, Übersichten, Pläne. Bitte einen Bot darum, etwa „Mach mir eine Seite mit meinen offenen Deals und halte sie aktuell.“"
+            "value" : "dokumente berichte dashboards mediathek"
           }
         }
       }
     },
-    "Documents, trackers and small apps made by bots" : {
+    "Documents your bots keep up to date: reports, lists, plans. Ask a bot for one, like “Make me a page with my open deals and keep it current.”" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dokumente, Tracker und kleine Apps von deinen Bots"
-          }
-        }
-      }
-    },
-    "does not contain" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "enthält nicht"
+            "value" : "Dokumente, die deine Bots aktuell halten: Berichte, Listen, Pläne. Bitte einen Bot darum, etwa „Mach mir eine Seite mit meinen offenen Deals und halte sie aktuell.“"
           }
         }
       }
@@ -17922,17 +16745,6 @@
         }
       }
     },
-    "Draft and send email from your account" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "E-Mails über dein Konto entwerfen und senden"
-          }
-        }
-      }
-    },
     "Drag from one corner to the other." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18131,17 +16943,6 @@
         }
       }
     },
-    "Due" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fällig"
-          }
-        }
-      }
-    },
     "due" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18285,17 +17086,6 @@
         }
       }
     },
-    "Earliest First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Älteste zuerst"
-          }
-        }
-      }
-    },
     "Edit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18380,17 +17170,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Letzte wartende Nachricht bearbeiten"
-          }
-        }
-      }
-    },
-    "Edit Memory" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erinnerung bearbeiten"
           }
         }
       }
@@ -18534,17 +17313,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird bearbeitet"
-          }
-        }
-      }
-    },
-    "Edits the value" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bearbeitet den Wert"
           }
         }
       }
@@ -18758,17 +17526,6 @@
         }
       }
     },
-    "Email triggers use your mail accounts above." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "E-Mail-Auslöser nutzen deine Mailkonten oben."
-          }
-        }
-      }
-    },
     "Email ·" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18813,17 +17570,6 @@
         }
       }
     },
-    "Empty" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leer"
-          }
-        }
-      }
-    },
     "empty" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18853,17 +17599,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Leere Datei"
-          }
-        }
-      }
-    },
-    "Empty row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leere Zeile"
           }
         }
       }
@@ -18923,17 +17658,6 @@
         }
       }
     },
-    "Encrypted on your server. Read-only; bots never see it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verschlüsselt auf deinem Server gespeichert. Nur Lesezugriff; Bots sehen ihn nie."
-          }
-        }
-      }
-    },
     "Encrypted with your password before leaving the server and verified after upload." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18985,6 +17709,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nach einer Zahl von Läufen enden"
+          }
+        }
+      }
+    },
+    "End Call" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anruf beenden"
+          }
+        }
+      }
+    },
+    "End It and Call %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beenden und %@ anrufen"
           }
         }
       }
@@ -19154,17 +17900,6 @@
         }
       }
     },
-    "Enter a date like %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib ein Datum ein, zum Beispiel %@."
-          }
-        }
-      }
-    },
     "Enter a dollar amount, e.g., 40." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19183,28 +17918,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gib ein neues Passwort ein"
-          }
-        }
-      }
-    },
-    "Enter a number." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib eine Zahl ein."
-          }
-        }
-      }
-    },
-    "Enter a web address or an email address." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib eine Webadresse oder E-Mail-Adresse ein."
           }
         }
       }
@@ -19249,17 +17962,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gib das beim Herunterladen gewählte Passwort ein."
-          }
-        }
-      }
-    },
-    "Enter yes or no." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib Ja oder Nein ein."
           }
         }
       }
@@ -19363,17 +18065,6 @@
         }
       }
     },
-    "Europe (zoho.eu)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Europa (zoho.eu)"
-          }
-        }
-      }
-    },
     "event" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19381,39 +18072,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ereignis"
-          }
-        }
-      }
-    },
-    "Events" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ereignisse"
-          }
-        }
-      }
-    },
-    "Events come at once" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ereignisse kommen sofort"
-          }
-        }
-      }
-    },
-    "events come at once" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ereignisse kommen sofort"
           }
         }
       }
@@ -19715,17 +18373,6 @@
         }
       }
     },
-    "Everything else waits for the brief. Items due within 3 hours bypass the daily limit; during quiet hours, only urgent items come through." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alles andere wartet auf das Briefing. Punkte mit Frist unter 3 Stunden umgehen das Tageslimit; nachts kommt nur wirklich Dringendes durch."
-          }
-        }
-      }
-    },
     "Everything in the folders is deleted, too. This can't be undone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19755,17 +18402,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alles ist bereit."
-          }
-        }
-      }
-    },
-    "Exact words" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Genaue Wörter"
           }
         }
       }
@@ -20491,17 +19127,6 @@
         }
       }
     },
-    "Find Only by Search" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur durch Suche finden"
-          }
-        }
-      }
-    },
     "Find Previous" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20509,17 +19134,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rückwärts suchen"
-          }
-        }
-      }
-    },
-    "Find the last invoice and tell me what is due." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finde die letzte Rechnung und sag mir, was zu zahlen ist."
           }
         }
       }
@@ -20597,17 +19211,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Finnisch"
-          }
-        }
-      }
-    },
-    "First Choice First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erste Auswahl zuerst"
           }
         }
       }
@@ -20832,17 +19435,6 @@
         }
       }
     },
-    "For events within seconds, open the routine after you save it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Damit Ereignisse in Sekunden ankommen, öffne die Routine nach dem Sichern."
-          }
-        }
-      }
-    },
     "For iOS push on a self-hosted server, set `upstream-base-url: \"https://ntfy.sh\"` in server.yml. ntfy.sh sees delivery timing, not message content." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20909,17 +19501,6 @@
         }
       }
     },
-    "Forget All of Them" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle vergessen"
-          }
-        }
-      }
-    },
     "Forget My Voice" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20938,50 +19519,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Meine Stimme vergessen …"
-          }
-        }
-      }
-    },
-    "Forget Something" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Etwas vergessen"
-          }
-        }
-      }
-    },
-    "Forget Something…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Etwas vergessen …"
-          }
-        }
-      }
-    },
-    "Forget this" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das vergessen"
-          }
-        }
-      }
-    },
-    "Forget this: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das vergessen: %@"
           }
         }
       }
@@ -21019,17 +19556,6 @@
         }
       }
     },
-    "Forgot the memory" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erinnerung vergessen"
-          }
-        }
-      }
-    },
     "Format" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21059,17 +19585,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vorwärts"
-          }
-        }
-      }
-    },
-    "Found by search" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Durch Suche gefunden"
           }
         }
       }
@@ -21195,13 +19710,13 @@
         }
       }
     },
-    "from another assistant, added by you" : {
+    "From another assistant" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "von einem anderen Assistenten, von dir hinzugefügt"
+            "value" : "Von einem anderen Assistenten"
           }
         }
       }
@@ -21382,17 +19897,6 @@
         }
       }
     },
-    "Get events at once" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ereignisse sofort bekommen"
-          }
-        }
-      }
-    },
     "Get it at %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21543,17 +20047,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "github (optional)"
-          }
-        }
-      }
-    },
-    "github linear events trigger webhook" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "github linear ereignisse auslöser webhook"
           }
         }
       }
@@ -21888,39 +20381,6 @@
         }
       }
     },
-    "Good to know" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gut zu wissen"
-          }
-        }
-      }
-    },
-    "Grant calendar access so %@ sees your schedule." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib Kalenderzugriff frei, damit %@ deine Termine kennt."
-          }
-        }
-      }
-    },
-    "Grant mail access so %@ can monitor incoming messages." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib Mailzugriff frei, damit %@ eingehende Nachrichten überwachen kann."
-          }
-        }
-      }
-    },
     "Green" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22174,17 +20634,6 @@
         }
       }
     },
-    "Held for brief: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Für Briefing zurückgehalten: %@"
-          }
-        }
-      }
-    },
     "help support contact bug problem report idea wish" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22401,17 +20850,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hohes Risiko"
-          }
-        }
-      }
-    },
-    "Highest First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Höchste zuerst"
           }
         }
       }
@@ -22746,17 +21184,6 @@
         }
       }
     },
-    "https://s3.eu-central-1.amazonaws.com" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://s3.eu-central-1.amazonaws.com"
-          }
-        }
-      }
-    },
     "https://…/basic.ics" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22977,17 +21404,6 @@
         }
       }
     },
-    "Import Cal.com bookings and call recordings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cal.com-Buchungen und Anrufaufnahmen importieren"
-          }
-        }
-      }
-    },
     "import chatgpt claude gemini move switch paste export knows about me" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23171,17 +21587,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gehe zu Basic Information › App-Level Tokens, klicke auf „Generate Token and Scopes“, füge connections:write hinzu und kopiere das Token."
-          }
-        }
-      }
-    },
-    "In brief: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Briefing: %@"
           }
         }
       }
@@ -23395,17 +21800,6 @@
         }
       }
     },
-    "Include time" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit Uhrzeit"
-          }
-        }
-      }
-    },
     "Include ⌘ or ⌃ in the shortcut." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23501,17 +21895,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Posteingang (IMAP)"
-          }
-        }
-      }
-    },
-    "India (zoho.in)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indien (zoho.in)"
           }
         }
       }
@@ -23857,28 +22240,6 @@
         }
       }
     },
-    "is checked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ist abgehakt"
-          }
-        }
-      }
-    },
-    "is empty" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ist leer"
-          }
-        }
-      }
-    },
     "Is my site up, and does it look right?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23897,28 +22258,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ist nicht"
-          }
-        }
-      }
-    },
-    "is not checked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ist nicht abgehakt"
-          }
-        }
-      }
-    },
-    "is not empty" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ist nicht leer"
           }
         }
       }
@@ -24029,28 +22368,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sie ist nicht mehr unter Gelöscht und kann daher nicht zurückkommen."
-          }
-        }
-      }
-    },
-    "It is now empty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jetzt ist es leer."
-          }
-        }
-      }
-    },
-    "It is now “%@”." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jetzt ist es „%@“."
           }
         }
       }
@@ -24304,17 +22621,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Worte sind gesichert, so wie dieses Gerät sie gehört hat."
-          }
-        }
-      }
-    },
-    "Japan (zoho.jp)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Japan (zoho.jp)"
           }
         }
       }
@@ -24618,28 +22924,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Key"
-          }
-        }
-      }
-    },
-    "Key ID" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schlüssel-ID"
-          }
-        }
-      }
-    },
-    "Key memory, always there" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wichtige Erinnerung, immer präsent"
           }
         }
       }
@@ -24952,17 +23236,6 @@
         }
       }
     },
-    "Last Choice First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Letzte Auswahl zuerst"
-          }
-        }
-      }
-    },
     "Last copy %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25128,17 +23401,6 @@
         }
       }
     },
-    "Late · %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu spät · %@"
-          }
-        }
-      }
-    },
     "Later" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25146,17 +23408,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Später"
-          }
-        }
-      }
-    },
-    "Latest First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neueste zuerst"
           }
         }
       }
@@ -25205,39 +23456,6 @@
         }
       }
     },
-    "Learned from your feedback buttons or chat instructions." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gelernt über deine Feedback-Tasten oder Anweisungen im Chat."
-          }
-        }
-      }
-    },
-    "Learned preferences" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gelernte Vorlieben"
-          }
-        }
-      }
-    },
-    "Learned this week" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Woche gelernt"
-          }
-        }
-      }
-    },
     "Learning your voice (first run downloads a 28 MB model)." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25278,17 +23496,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Leer lassen für alle Konten"
-          }
-        }
-      }
-    },
-    "Leave empty to accept mail from anyone" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leer lassen, um E-Mails von allen anzunehmen"
           }
         }
       }
@@ -25355,17 +23562,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Weniger Aufwand"
-          }
-        }
-      }
-    },
-    "less than" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "weniger als"
           }
         }
       }
@@ -25553,17 +23749,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beschränkt die Spracherkennung auf diese beiden Sprachen."
-          }
-        }
-      }
-    },
-    "lin_wh_…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "lin_wh_…"
           }
         }
       }
@@ -25788,17 +23973,6 @@
         }
       }
     },
-    "List %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liste %@"
-          }
-        }
-      }
-    },
     "List options" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25839,17 +24013,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Chats auflisten"
-          }
-        }
-      }
-    },
-    "List your mailboxes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Postfächer auflisten"
           }
         }
       }
@@ -26338,17 +24501,6 @@
         }
       }
     },
-    "Looks every 10 minutes for each repository and starts with events from now on." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sieht für jedes Repository alle 10 Minuten nach und beginnt mit den Ereignissen ab jetzt."
-          }
-        }
-      }
-    },
     "Looks every 2 minutes and starts with events from now on." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26422,17 +24574,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geringes Risiko"
-          }
-        }
-      }
-    },
-    "Lowest First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niedrigste zuerst"
           }
         }
       }
@@ -26536,17 +24677,6 @@
         }
       }
     },
-    "Mail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mail"
-          }
-        }
-      }
-    },
     "Mail Account" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26591,13 +24721,13 @@
         }
       }
     },
-    "Mail app" : {
+    "mail mailbox inbox channel imap alias" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App „Mail“"
+            "value" : "mail e-mail postfach posteingang kanal imap alias"
           }
         }
       }
@@ -26631,17 +24761,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Postfach"
-          }
-        }
-      }
-    },
-    "Main address of the Zoho login" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hauptadresse der Zoho-Anmeldung"
           }
         }
       }
@@ -26708,17 +24827,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mach einen Plan für drei kurze Trainings pro Woche"
-          }
-        }
-      }
-    },
-    "Make a Secret" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geheimnis erstellen"
           }
         }
       }
@@ -26921,28 +25029,6 @@
         }
       }
     },
-    "Mark as done" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als erledigt markieren"
-          }
-        }
-      }
-    },
-    "Mark as done: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als erledigt markieren: %@"
-          }
-        }
-      }
-    },
     "Mark as Read" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27053,17 +25139,6 @@
         }
       }
     },
-    "Maximum per day" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Maximal pro Tag"
-          }
-        }
-      }
-    },
     "May Acorn count you?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27126,17 +25201,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "mcp server werkzeuge integrationen plugins apps github linear notion mail apple"
-          }
-        }
-      }
-    },
-    "Me" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ich"
           }
         }
       }
@@ -27317,17 +25381,6 @@
         }
       }
     },
-    "Memories" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erinnerungen"
-          }
-        }
-      }
-    },
     "Memories from another assistant" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27402,6 +25455,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "arbeitsspeicher ram cpu prozessor prozesse festplatte eigene"
+          }
+        }
+      }
+    },
+    "memory remember forget facts knowledge notes files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gedächtnis merken erinnern vergessen fakten wissen notizen erinnerungen dateien"
           }
         }
       }
@@ -27802,28 +25866,6 @@
         }
       }
     },
-    "Monitors mail and calendar, sends a morning brief, and only interrupts when urgent. Never sends, deletes, or pays without approval." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Überwacht E-Mails und Kalender, schreibt ein Morgen-Briefing und unterbricht nur bei Dringendem. Sendet, löscht oder zahlt nie ohne Freigabe."
-          }
-        }
-      }
-    },
-    "Monitors mail and calendar, tracks open work, sends a morning brief, and only interrupts when urgent. Never sends, deletes, or pays without approval." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Überwacht E-Mails und Kalender, führt die offene Arbeit, schreibt ein Morgen-Briefing und unterbricht nur bei Dringendem. Sendet, löscht oder zahlt nie ohne Freigabe."
-          }
-        }
-      }
-    },
     "Month" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27934,17 +25976,6 @@
         }
       }
     },
-    "More for this memory" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mehr zu dieser Erinnerung"
-          }
-        }
-      }
-    },
     "More for this queued message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27963,28 +25994,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mehr Reaktionen …"
-          }
-        }
-      }
-    },
-    "more than" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mehr als"
-          }
-        }
-      }
-    },
-    "Morning brief" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Morgen-Briefing"
           }
         }
       }
@@ -28143,28 +26152,6 @@
         }
       }
     },
-    "Move To" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bewegen nach"
-          }
-        }
-      }
-    },
-    "Move to %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nach %@ bewegen"
-          }
-        }
-      }
-    },
     "Move to Chat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28216,28 +26203,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ in %@ bewegt"
-          }
-        }
-      }
-    },
-    "Moved %lld existing emails to %@ without delivering." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld bereits vorhandene E-Mails ohne Zustellung nach %@ verschoben."
-          }
-        }
-      }
-    },
-    "Moved 1 existing email to %@ without delivering." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 bereits vorhandene E-Mail ohne Zustellung nach %@ verschoben."
           }
         }
       }
@@ -28352,6 +26317,17 @@
         }
       }
     },
+    "Muted your call with %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Anruf mit %@ ist stummgeschaltet"
+          }
+        }
+      }
+    },
     "My personal assistant" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28370,17 +26346,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mein Server"
-          }
-        }
-      }
-    },
-    "my-backups" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "meine-backups"
           }
         }
       }
@@ -28660,17 +26625,6 @@
         }
       }
     },
-    "Never sends automatically. You review recipients and full text every time." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sendet nie selbstständig. Du prüfst Empfänger und Text jedes Mal vorab."
-          }
-        }
-      }
-    },
     "Never sends automatically. You review the recipient and full text every time." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28760,17 +26714,6 @@
       }
     },
     "New Code" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neuer Code"
-          }
-        }
-      }
-    },
-    "New code" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -29030,17 +26973,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Neue Routine: %@"
-          }
-        }
-      }
-    },
-    "New Row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Zeile"
           }
         }
       }
@@ -29309,17 +27241,6 @@
         }
       }
     },
-    "Next month" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nächster Monat"
-          }
-        }
-      }
-    },
     "Next picture" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29419,17 +27340,6 @@
         }
       }
     },
-    "night sleep silence do not disturb" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nacht schlaf stille nicht stören"
-          }
-        }
-      }
-    },
     "Nightly versions" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29459,28 +27369,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nightly-Versionen auf diesem Mac?"
-          }
-        }
-      }
-    },
-    "No" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nein"
-          }
-        }
-      }
-    },
-    "No %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ohne %@"
           }
         }
       }
@@ -29745,17 +27633,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch keine Gehirne bereit. Füge unter „Einstellungen“ › „Gehirne“ einen Agenten oder einen API-Schlüssel hinzu."
-          }
-        }
-      }
-    },
-    "No calendar" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein Kalender"
           }
         }
       }
@@ -30063,17 +27940,6 @@
         }
       }
     },
-    "No Longer Needed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht mehr nötig"
-          }
-        }
-      }
-    },
     "No longer needed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30081,17 +27947,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nicht mehr nötig"
-          }
-        }
-      }
-    },
-    "No mail account" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein E-Mail-Account"
           }
         }
       }
@@ -30136,28 +27991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine Besprechungen mit diesem Bot."
-          }
-        }
-      }
-    },
-    "No memories yet" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch keine Erinnerungen"
-          }
-        }
-      }
-    },
-    "No memories yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch keine Erinnerungen."
           }
         }
       }
@@ -30272,17 +28105,6 @@
         }
       }
     },
-    "No open items." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine offenen Punkte."
-          }
-        }
-      }
-    },
     "No output yet." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30371,17 +28193,6 @@
         }
       }
     },
-    "No room, found by search" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein Platz, durch Suche gefunden"
-          }
-        }
-      }
-    },
     "No routine is due in these days." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30444,17 +28255,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch keine Routinen"
-          }
-        }
-      }
-    },
-    "No row matches." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine passende Zeile."
           }
         }
       }
@@ -30867,45 +28667,6 @@
         }
       }
     },
-    "None (secret)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keins"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None"
-          }
-        }
-      }
-    },
-    "None picked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine ausgewählt"
-          }
-        }
-      }
-    },
-    "None, public repositories only" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keiner, nur öffentliche Repositorys"
-          }
-        }
-      }
-    },
     "None." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30972,17 +28733,6 @@
         }
       }
     },
-    "Not %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht %@"
-          }
-        }
-      }
-    },
     "Not added: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31023,17 +28773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nicht geprüft"
-          }
-        }
-      }
-    },
-    "not checked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nicht abgehakt"
           }
         }
       }
@@ -31111,6 +28850,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auf keinem Mac aktiviert"
+          }
+        }
+      }
+    },
+    "not in front of %@ all the time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nicht ständig vor %@"
           }
         }
       }
@@ -31247,17 +28997,6 @@
         }
       }
     },
-    "Not saved. %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht gesichert. %@"
-          }
-        }
-      }
-    },
     "Not sent" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31324,17 +29063,6 @@
         }
       }
     },
-    "not urgent" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nicht dringend"
-          }
-        }
-      }
-    },
     "Not used yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31342,28 +29070,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch nicht genutzt"
-          }
-        }
-      }
-    },
-    "not used yet" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "noch nicht genutzt"
-          }
-        }
-      }
-    },
-    "Not useful" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht nützlich"
           }
         }
       }
@@ -31430,23 +29136,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notiz"
-          }
-        }
-      }
-    },
-    "Note (written)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notiz"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Note"
           }
         }
       }
@@ -31605,17 +29294,6 @@
         }
       }
     },
-    "Nothing here" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hier ist nichts"
-          }
-        }
-      }
-    },
     "Nothing here yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31623,17 +29301,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hier ist noch nichts"
-          }
-        }
-      }
-    },
-    "Nothing here yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hier ist noch nichts."
           }
         }
       }
@@ -31737,28 +29404,6 @@
         }
       }
     },
-    "Nothing on this day." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nichts an diesem Tag."
-          }
-        }
-      }
-    },
-    "Nothing open" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nichts offen"
-          }
-        }
-      }
-    },
     "Nothing planned" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31770,6 +29415,28 @@
         }
       }
     },
+    "Nothing remembered yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts gemerkt"
+          }
+        }
+      }
+    },
+    "Nothing remembered yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts gemerkt."
+          }
+        }
+      }
+    },
     "Nothing said yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31777,17 +29444,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch nichts gesagt"
-          }
-        }
-      }
-    },
-    "Nothing to draw yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch nichts zu zeichnen."
           }
         }
       }
@@ -31898,17 +29554,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch nichts"
-          }
-        }
-      }
-    },
-    "Nothing yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch nichts."
           }
         }
       }
@@ -32056,17 +29701,6 @@
         }
       }
     },
-    "Number" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zahl"
-          }
-        }
-      }
-    },
     "Off" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32085,17 +29719,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "aus"
-          }
-        }
-      }
-    },
-    "Off · Accounts above work without this Mac" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aus · Konten oben funktionieren auch ohne diesen Mac"
           }
         }
       }
@@ -32188,35 +29811,35 @@
         }
       }
     },
-    "offsite nightly by itself every sftp s3" : {
+    "offsite nightly by itself every sftp" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "extern jede nacht von selbst alle sftp s3"
+            "value" : "extern jede nacht von selbst alle sftp"
           }
         }
       }
     },
-    "offsite off-site sftp ssh s3 nas storage box bucket cloud second copy remote replicate mirror" : {
+    "offsite off-site sftp ssh nas storage box second copy remote replicate mirror" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "extern offsite sftp ssh s3 nas storage box bucket cloud zweite kopie entfernt spiegeln"
+            "value" : "extern offsite sftp ssh nas storage box zweite kopie entfernt spiegeln"
           }
         }
       }
     },
-    "offsite sftp ssh s3 server host folder bucket" : {
+    "offsite sftp ssh server host folder" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "extern sftp ssh s3 server host ordner bucket"
+            "value" : "extern sftp ssh server host ordner"
           }
         }
       }
@@ -32276,6 +29899,28 @@
         }
       }
     },
+    "On a call" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Anruf"
+          }
+        }
+      }
+    },
+    "On a call, muted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Anruf, stumm"
+          }
+        }
+      }
+    },
     "On a plan" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32327,28 +29972,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unterwegs zu %@"
-          }
-        }
-      }
-    },
-    "on or after" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "am oder nach"
-          }
-        }
-      }
-    },
-    "on or before" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "am oder vor"
           }
         }
       }
@@ -32485,28 +30108,6 @@
         }
       }
     },
-    "One a line: a code, a name, a number" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eins pro Zeile: ein Code, ein Name, eine Zahl"
-          }
-        }
-      }
-    },
-    "One bot tracks your email, calendar, and open tasks" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein Bot behält E-Mails, Termine und offene Aufgaben im Blick"
-          }
-        }
-      }
-    },
     "One call at a time" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32591,17 +30192,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ein Lauf"
-          }
-        }
-      }
-    },
-    "One value stays, because it changed again since then." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein Wert bleibt, weil er sich seitdem wieder geändert hat."
           }
         }
       }
@@ -32903,17 +30493,6 @@
         }
       }
     },
-    "Only to sign in again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur zum erneuten Anmelden"
-          }
-        }
-      }
-    },
     "Only when I say “%@”" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33173,28 +30752,6 @@
         }
       }
     },
-    "Open again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wieder öffnen"
-          }
-        }
-      }
-    },
-    "Open again: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wieder öffnen: %@"
-          }
-        }
-      }
-    },
     "Open an attachment" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33235,17 +30792,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App-Registrierungen öffnen"
-          }
-        }
-      }
-    },
-    "Open as Table" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als Tabelle öffnen"
           }
         }
       }
@@ -33312,17 +30858,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "datei öffnen geteilt acornbot hinzufügen"
-          }
-        }
-      }
-    },
-    "Open GitHub's token page" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Token-Seite von GitHub öffnen"
           }
         }
       }
@@ -33437,28 +30972,6 @@
         }
       }
     },
-    "Open Linear's API settings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API-Einstellungen von Linear öffnen"
-          }
-        }
-      }
-    },
-    "Open Linear's settings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen von Linear öffnen"
-          }
-        }
-      }
-    },
     "Open Link" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33525,28 +31038,6 @@
         }
       }
     },
-    "Open Row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeile öffnen"
-          }
-        }
-      }
-    },
-    "Open row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeile öffnen"
-          }
-        }
-      }
-    },
     "Open Settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33604,17 +31095,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Öffne „Systemeinstellungen“ › „Datenschutz & Sicherheit“ › „Bildschirm- & Systemaudioaufnahme“."
-          }
-        }
-      }
-    },
-    "Open Table" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tabelle öffnen"
           }
         }
       }
@@ -33707,17 +31187,6 @@
         }
       }
     },
-    "Open the Zoho API Console" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoho API Console öffnen"
-          }
-        }
-      }
-    },
     "Open this link in your browser?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33758,61 +31227,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Offen, bis du antwortest"
-          }
-        }
-      }
-    },
-    "Open Work" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offene Arbeit"
-          }
-        }
-      }
-    },
-    "Open work" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offene Arbeit"
-          }
-        }
-      }
-    },
-    "Open work list" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liste der offenen Arbeit"
-          }
-        }
-      }
-    },
-    "open work promises brief morning interruptions quiet hours budget assistant to do" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "offene arbeit versprechen überblick morgen störungen ruhezeit budget assistent aufgaben"
-          }
-        }
-      }
-    },
-    "Open Work…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offene Arbeit …"
           }
         }
       }
@@ -34136,17 +31550,6 @@
         }
       }
     },
-    "Opens the row" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffnet die Zeile"
-          }
-        }
-      }
-    },
     "Opens the rule" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34224,17 +31627,6 @@
         }
       }
     },
-    "Or let %@ merge and shorten its memories." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oder lass %@ Erinnerungen zusammenführen und kürzen."
-          }
-        }
-      }
-    },
     "Or scan the code with your phone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34264,17 +31656,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auch andere Bots dürfen es nutzen"
-          }
-        }
-      }
-    },
-    "Other bots remember it too: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Andere Bots erinnern sich auch daran: %@"
           }
         }
       }
@@ -34539,28 +31920,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "eigene Stimme"
-          }
-        }
-      }
-    },
-    "Owner" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zuständig"
-          }
-        }
-      }
-    },
-    "owner/name, or a GitHub link" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "owner/name oder ein Link zu GitHub"
           }
         }
       }
@@ -34847,17 +32206,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Setze stattdessen die Antwort des Bots ein."
-          }
-        }
-      }
-    },
-    "Paste the client secret" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Client Secret einsetzen"
           }
         }
       }
@@ -35203,17 +32551,6 @@
         }
       }
     },
-    "Person" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Person"
-          }
-        }
-      }
-    },
     "Personal data" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35265,17 +32602,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fotos …"
-          }
-        }
-      }
-    },
-    "Pick a repository, written as owner/name." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle ein Repository in der Form owner/name."
           }
         }
       }
@@ -35412,17 +32738,6 @@
         }
       }
     },
-    "Pin, So It Goes First" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anheften, damit sie zuerst kommt"
-          }
-        }
-      }
-    },
     "Pinned" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35430,28 +32745,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Angeheftet"
-          }
-        }
-      }
-    },
-    "pinned" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "angeheftet"
-          }
-        }
-      }
-    },
-    "Pinned, always there" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Angeheftet, immer präsent"
           }
         }
       }
@@ -35638,6 +32931,17 @@
         }
       }
     },
+    "Please tidy up your memory. Look through all files in /memories, also those that you do not see in front of you. Merge what belongs together, shorten long files and delete what is out of date, without losing a fact that still counts. Then tell me in a few lines what you changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitte räum dein Gedächtnis auf. Sieh alle Dateien in /memories durch, auch die, die du nicht vor dir siehst. Führe zusammen, was zusammengehört, kürze lange Dateien und lösche, was veraltet ist, ohne dass eine Tatsache verloren geht, die noch gilt. Sag mir dann in ein paar Zeilen, was du geändert hast."
+          }
+        }
+      }
+    },
     "Point at the QR code from `acorn pair`" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35656,17 +32960,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Polnisch"
-          }
-        }
-      }
-    },
-    "Populated automatically from mail and chat." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Füllt sich automatisch aus E-Mails und Chat."
           }
         }
       }
@@ -35913,17 +33206,6 @@
         }
       }
     },
-    "Previous month" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voriger Monat"
-          }
-        }
-      }
-    },
     "Previous picture" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36133,17 +33415,6 @@
         }
       }
     },
-    "Public repositories work without an account. Connect one for private repositories and faster checks." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffentliche Repositorys gehen ohne Account. Verbinde einen für private Repositorys und schnelleres Prüfen."
-          }
-        }
-      }
-    },
     "push alerts iphone free apple account closed background android" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36250,17 +33521,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pack es in eine Zip-Datei und lade diese hoch."
-          }
-        }
-      }
-    },
-    "Put right what is wrong: your word replaces what others said." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Berichtige, was falsch ist: Dein Wort ersetzt, was andere gesagt haben."
           }
         }
       }
@@ -36602,39 +33862,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruhig"
-          }
-        }
-      }
-    },
-    "Quiet from" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruhe von"
-          }
-        }
-      }
-    },
-    "Quiet hours" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruhezeit"
-          }
-        }
-      }
-    },
-    "Quiet until" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruhe bis"
           }
         }
       }
@@ -37008,6 +34235,17 @@
         }
       }
     },
+    "Read the chat of a bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den Chat eines Bots lesen"
+          }
+        }
+      }
+    },
     "Read the invoices in my folder and add them up" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37290,17 +34528,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Letzte Aktionen"
-          }
-        }
-      }
-    },
-    "Recent alerts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Letzte Hinweise"
           }
         }
       }
@@ -37657,17 +34884,6 @@
         }
       }
     },
-    "Region" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Region"
-          }
-        }
-      }
-    },
     "release notes changes news version history" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37686,17 +34902,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loslassen zum Senden"
-          }
-        }
-      }
-    },
-    "remember forget facts knowledge notes reach pinned" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "merken vergessen fakten wissen notizen angeheftet erinnerungen"
           }
         }
       }
@@ -37917,17 +35122,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Filter entfernen"
-          }
-        }
-      }
-    },
-    "Remove filter %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filter %@ entfernen"
           }
         }
       }
@@ -38444,17 +35638,6 @@
         }
       }
     },
-    "Repository" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Repository"
-          }
-        }
-      }
-    },
     "Request" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38671,17 +35854,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erfordert Festplattenvollzugriff in den Systemeinstellungen."
-          }
-        }
-      }
-    },
-    "Requires read, write, list, and delete access to this bucket. Use a scoped key. Provider storage and transfer fees may apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Benötigt Lese-, Schreib-, Listen- und Löschrechte für diesen Bucket. Nutze einen beschränkten Schlüssel. Es können Speicher- und Transferkosten anfallen."
           }
         }
       }
@@ -39192,6 +36364,17 @@
         }
       }
     },
+    "Room in the memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Platz im Gedächtnis"
+          }
+        }
+      }
+    },
     "Routine" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39236,17 +36419,6 @@
         }
       }
     },
-    "Routine triggers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Routinen-Auslöser"
-          }
-        }
-      }
-    },
     "Routine: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39269,35 +36441,13 @@
         }
       }
     },
-    "Routines are paused and bots can’t create new ones. Chief of Staff keeps running." : {
+    "Routines are paused and bots can’t create new ones." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Routinen pausieren und Bots können keine neuen erstellen. Die Büroleitung läuft weiter."
-          }
-        }
-      }
-    },
-    "Row deleted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeile gelöscht"
-          }
-        }
-      }
-    },
-    "Rows by %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeilen nach %@"
+            "value" : "Routinen pausieren und Bots können keine neuen erstellen."
           }
         }
       }
@@ -39665,17 +36815,6 @@
         }
       }
     },
-    "S3 storage" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S3-Speicher"
-          }
-        }
-      }
-    },
     "Safety check" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39786,17 +36925,6 @@
         }
       }
     },
-    "Saudi Arabia (zoho.sa)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saudi-Arabien (zoho.sa)"
-          }
-        }
-      }
-    },
     "Save" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39848,17 +36976,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sichern als"
-          }
-        }
-      }
-    },
-    "Save as CSV" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als CSV sichern"
           }
         }
       }
@@ -40017,17 +37134,6 @@
         }
       }
     },
-    "Saved as memories of the bot. You can change them later." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wird als Erinnerungen des Bots gesichert. Du kannst sie später ändern."
-          }
-        }
-      }
-    },
     "Saved as secrets on the server. Bots never see the values." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40035,28 +37141,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Als Geheimnisse auf dem Server gesichert. Bots sehen die Werte nie."
-          }
-        }
-      }
-    },
-    "saved by %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gesichert von %@"
-          }
-        }
-      }
-    },
-    "saved by a bot" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gesichert von einem Bot"
           }
         }
       }
@@ -40072,13 +37156,13 @@
         }
       }
     },
-    "Saved secret" : {
+    "Saved in the memory of the bot. You can change it later." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gesichertes Geheimnis"
+            "value" : "Wird im Gedächtnis des Bots gesichert. Du kannst es später ändern."
           }
         }
       }
@@ -40215,17 +37299,6 @@
         }
       }
     },
-    "says %@, not checked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "laut %@, nicht geprüft"
-          }
-        }
-      }
-    },
     "Scan Pairing Code" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40277,17 +37350,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zeitplan"
-          }
-        }
-      }
-    },
-    "Schedule & alerts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeitplan & Hinweise"
           }
         }
       }
@@ -40512,39 +37574,6 @@
         }
       }
     },
-    "Search and Filter" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suchen und filtern"
-          }
-        }
-      }
-    },
-    "Search and filter" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suchen und filtern"
-          }
-        }
-      }
-    },
-    "Search and read messages in Apple Mail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nachrichten in Apple Mail durchsuchen und lesen"
-          }
-        }
-      }
-    },
     "Search and read your chats" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40644,13 +37673,13 @@
         }
       }
     },
-    "Search memories" : {
+    "Search memory" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erinnerungen suchen"
+            "value" : "Gedächtnis durchsuchen"
           }
         }
       }
@@ -40710,13 +37739,13 @@
         }
       }
     },
-    "Search the rows" : {
+    "Search the chats of your bots" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeilen durchsuchen"
+            "value" : "Die Chats deiner Bots durchsuchen"
           }
         }
       }
@@ -40838,17 +37867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geheimnis"
-          }
-        }
-      }
-    },
-    "Secret key" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geheimer Schlüssel"
           }
         }
       }
@@ -41007,17 +38025,6 @@
         }
       }
     },
-    "Select your Zoho account region." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle die Region deines Zoho-Kontos."
-          }
-        }
-      }
-    },
     "Selected bots can read events and request approval to edit or delete them." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -41047,17 +38054,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ausgewählte Bots können:"
-          }
-        }
-      }
-    },
-    "Self-hosted Cal.com only (optional)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur für selbst gehostetes Cal.com (optional)"
           }
         }
       }
@@ -41542,28 +38538,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gesendete Dateien"
-          }
-        }
-      }
-    },
-    "Sent immediately" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sofort gemeldet"
-          }
-        }
-      }
-    },
-    "Sent immediately: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sofort gemeldet: %@"
           }
         }
       }
@@ -42173,17 +39147,6 @@
         }
       }
     },
-    "shared by all bots" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "von allen Bots geteilt"
-          }
-        }
-      }
-    },
     "Shared files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42213,6 +39176,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geteilter Text.txt"
+          }
+        }
+      }
+    },
+    "Shared with all bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit allen Bots geteilt"
           }
         }
       }
@@ -42290,17 +39264,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurzbefehle"
-          }
-        }
-      }
-    },
-    "Shorten…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kürzen …"
           }
         }
       }
@@ -42393,17 +39356,6 @@
         }
       }
     },
-    "Show All %@ Rows" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle %@ Zeilen anzeigen"
-          }
-        }
-      }
-    },
     "Show All %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42477,28 +39429,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle Dateien zeigen"
-          }
-        }
-      }
-    },
-    "Show all memories" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle Erinnerungen anzeigen"
-          }
-        }
-      }
-    },
-    "Show all open work" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die ganze offene Arbeit anzeigen"
           }
         }
       }
@@ -42591,6 +39521,17 @@
         }
       }
     },
+    "Show Call" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anruf anzeigen"
+          }
+        }
+      }
+    },
     "Show collapsed reasoning before answers." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42620,17 +39561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Details anzeigen"
-          }
-        }
-      }
-    },
-    "Show Earlier Changes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frühere Änderungen anzeigen"
           }
         }
       }
@@ -42943,17 +39873,6 @@
         }
       }
     },
-    "Show the Secret" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geheimnis zeigen"
-          }
-        }
-      }
-    },
     "Show the steps" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42961,6 +39880,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schritte zeigen"
+          }
+        }
+      }
+    },
+    "Show the whole memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganzes Gedächtnis anzeigen"
           }
         }
       }
@@ -43093,6 +40023,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zeigt, wie du es zurückholst"
+          }
+        }
+      }
+    },
+    "Shows the call window" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt das Anruffenster"
           }
         }
       }
@@ -43489,17 +40430,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signiere Profil %lld von %lld …"
-          }
-        }
-      }
-    },
-    "Signing secret" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signing secret"
           }
         }
       }
@@ -43922,17 +40852,6 @@
         }
       }
     },
-    "Sooner" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Früher"
-          }
-        }
-      }
-    },
     "Sort" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43984,17 +40903,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sortiert: %@, %@"
-          }
-        }
-      }
-    },
-    "Sorts the table" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sortiert die Tabelle"
           }
         }
       }
@@ -44797,17 +41705,6 @@
         }
       }
     },
-    "Still in these files: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch in diesen Dateien: %@"
-          }
-        }
-      }
-    },
     "still open" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45189,17 +42086,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird gestoppt …"
-          }
-        }
-      }
-    },
-    "Stops importing new Cal.com calls. Existing meetings stay." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importiert keine neuen Cal.com-Anrufe mehr. Vorhandene Besprechungen bleiben erhalten."
           }
         }
       }
@@ -45820,17 +42706,6 @@
         }
       }
     },
-    "Table %@, %lld rows" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tabelle %@, %lld Zeilen"
-          }
-        }
-      }
-    },
     "Tables and data" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45992,17 +42867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dauert etwa eine Minute. iPhone entsperrt lassen."
-          }
-        }
-      }
-    },
-    "Takes words out of all that this bot reads" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nimmt Wörter aus allem heraus, was dieser Bot liest"
           }
         }
       }
@@ -46227,17 +43091,6 @@
         }
       }
     },
-    "tasks promises to do commitments" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "aufgaben versprechen zu erledigen zusagen"
-          }
-        }
-      }
-    },
     "Taught" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46337,17 +43190,6 @@
         }
       }
     },
-    "Teaches the bot when to interrupt you" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeigt dem Bot, wann er dich stören soll"
-          }
-        }
-      }
-    },
     "Teach…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46370,13 +43212,13 @@
         }
       }
     },
-    "telegram slack email mail zoho messenger bot father chat phone" : {
+    "telegram slack email mail messenger bot father chat phone" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "telegram slack e-mail mail zoho messenger bot father chat telefon"
+            "value" : "telegram slack e-mail mail messenger bot father chat telefon"
           }
         }
       }
@@ -46432,17 +43274,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bescheid sagen"
-          }
-        }
-      }
-    },
-    "Tell me sooner" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sag es mir früher"
           }
         }
       }
@@ -47118,28 +43949,6 @@
         }
       }
     },
-    "The column “%@” does not fit here." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Spalte „%@“ passt hier nicht."
-          }
-        }
-      }
-    },
-    "The column “%@” was deleted." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Spalte „%@“ wurde gelöscht."
-          }
-        }
-      }
-    },
     "The command ended with code %lld." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47349,28 +44158,6 @@
         }
       }
     },
-    "The filter “%@” is not understood." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Filter „%@“ ist nicht verständlich."
-          }
-        }
-      }
-    },
-    "The first %lld of %@ rows. Save the table as CSV to get all." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die ersten %lld von %@ Zeilen. Sichere die Tabelle als CSV, um alle zu bekommen."
-          }
-        }
-      }
-    },
     "The first check only remembers what is there. Later checks start the routine when something changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47547,24 +44334,13 @@
         }
       }
     },
-    "The last 20 versions are kept. Restoring one makes it the newest version; %@ sees the page as restored. The data in its tables stays as it is now." : {
+    "The last 20 versions are kept. Restoring one makes it the newest version; %@ sees the page as restored." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die letzten 20 Versionen werden aufbewahrt. Eine wiederhergestellte wird zur neuesten Version; %@ sieht die Seite dann so. Die Daten in den Tabellen bleiben, wie sie jetzt sind."
-          }
-        }
-      }
-    },
-    "The last 300 changes are kept. Undo takes back one change and leaves newer ones alone." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die letzten 300 Änderungen werden aufbewahrt. Widerrufen nimmt eine Änderung zurück und lässt neuere in Ruhe."
+            "value" : "Die letzten 20 Versionen werden aufbewahrt. Eine wiederhergestellte wird zur neuesten Version; %@ sieht die Seite dann so."
           }
         }
       }
@@ -47833,17 +44609,6 @@
         }
       }
     },
-    "The other person" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die andere Person"
-          }
-        }
-      }
-    },
     "The others don’t see this." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47862,17 +44627,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Seite wird noch nicht angezeigt."
-          }
-        }
-      }
-    },
-    "The page shows only rows where %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Seite zeigt nur Zeilen, für die gilt: %@."
           }
         }
       }
@@ -48229,13 +44983,13 @@
         }
       }
     },
-    "The server didn’t answer. Files, memories and messages are missing here." : {
+    "The server didn’t answer. Files, memory and messages are missing here." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Server hat nicht geantwortet. Dateien, Erinnerungen und Nachrichten fehlen hier."
+            "value" : "Der Server hat nicht geantwortet. Dateien, Gedächtnis und Nachrichten fehlen hier."
           }
         }
       }
@@ -48269,17 +45023,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Server zum Senden (SMTP) braucht einen Namen."
-          }
-        }
-      }
-    },
-    "The server has no secret for this address." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Server hat kein Geheimnis für diese Adresse."
           }
         }
       }
@@ -48603,17 +45346,6 @@
         }
       }
     },
-    "The table “%@” was deleted." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Tabelle „%@“ wurde gelöscht."
-          }
-        }
-      }
-    },
     "The task" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48885,17 +45617,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Es gibt noch mehr. Gib ein weiteres Wort ein, um die Suche einzugrenzen."
-          }
-        }
-      }
-    },
-    "There is no column “%@”." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es gibt keine Spalte „%@“."
           }
         }
       }
@@ -49208,28 +45929,6 @@
         }
       }
     },
-    "This app is not known here. Update Acorn to change this trigger." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese App ist hier nicht bekannt. Aktualisiere Acorn, um diesen Auslöser zu ändern."
-          }
-        }
-      }
-    },
-    "This board needs a column with choices." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieses Board braucht eine Spalte mit Auswahl."
-          }
-        }
-      }
-    },
     "this bot" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49296,17 +45995,6 @@
         }
       }
     },
-    "This calendar needs a column with dates." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Kalender braucht eine Spalte mit Daten."
-          }
-        }
-      }
-    },
     "This call goes on when your other call ends." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49336,17 +46024,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Das kann nicht widerrufen werden."
-          }
-        }
-      }
-    },
-    "This chart needs a column to group by." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieses Diagramm braucht eine Spalte zum Gruppieren."
           }
         }
       }
@@ -49725,17 +46402,6 @@
         }
       }
     },
-    "This is too long for a cell." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das ist zu lang für eine Zelle."
-          }
-        }
-      }
-    },
     "this item" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49793,17 +46459,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieser Mac behält seine Version bis zum nächsten Release."
-          }
-        }
-      }
-    },
-    "this mailbox" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "dieses Postfach"
           }
         }
       }
@@ -49896,28 +46551,6 @@
         }
       }
     },
-    "This page has no table yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Seite hat noch keine Tabelle."
-          }
-        }
-      }
-    },
-    "This page has no table “%@” yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Seite hat noch keine Tabelle „%@“."
-          }
-        }
-      }
-    },
     "This page was deleted" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49925,17 +46558,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Seite wurde gelöscht"
-          }
-        }
-      }
-    },
-    "This part of the page needs a newer version of Acorn, or its bot wrote it wrong." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Teil der Seite braucht eine neuere Version von Acorn, oder der Bot hat ihn falsch geschrieben."
           }
         }
       }
@@ -50028,28 +46650,6 @@
         }
       }
     },
-    "This row was deleted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Zeile wurde gelöscht"
-          }
-        }
-      }
-    },
-    "This row was deleted in the meantime." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Zeile wurde inzwischen gelöscht."
-          }
-        }
-      }
-    },
     "This rule has expired. Choose a new duration to reactivate it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50061,17 +46661,6 @@
         }
       }
     },
-    "This table was deleted." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Tabelle wurde gelöscht."
-          }
-        }
-      }
-    },
     "This trigger was made by a newer Acorn. It stays as it is." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50079,17 +46668,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieser Auslöser stammt aus einem neueren Acorn. Er bleibt, wie er ist."
-          }
-        }
-      }
-    },
-    "This value" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Wert"
           }
         }
       }
@@ -50261,17 +46839,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "An"
-          }
-        }
-      }
-    },
-    "to" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "bis"
           }
         }
       }
@@ -50672,17 +47239,6 @@
         }
       }
     },
-    "Total %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Summe %@"
-          }
-        }
-      }
-    },
     "Touch and hold a bot to move it here" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50811,17 +47367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auslöser"
-          }
-        }
-      }
-    },
-    "Trigger routines from new issues or pull requests." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Routinen durch neue Issues oder Pull Requests starten."
           }
         }
       }
@@ -51042,28 +47587,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ ein- oder ausschalten"
-          }
-        }
-      }
-    },
-    "Turn it off here and make a new one." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schalte es hier aus und lege ein neues an."
-          }
-        }
-      }
-    },
-    "Turn Off" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ausschalten"
           }
         }
       }
@@ -51442,61 +47965,6 @@
         }
       }
     },
-    "Undo the deletion under Changes to bring it back." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widerrufe das Löschen unter Änderungen, um sie zurückzuholen."
-          }
-        }
-      }
-    },
-    "Undo: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widerrufen: %@"
-          }
-        }
-      }
-    },
-    "Undone" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widerrufen"
-          }
-        }
-      }
-    },
-    "Undone. %lld values stay, because they changed again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widerrufen. %lld Werte bleiben, weil sie sich wieder geändert haben."
-          }
-        }
-      }
-    },
-    "Undone. One value stays, because it changed again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widerrufen. Ein Wert bleibt, weil er sich wieder geändert hat."
-          }
-        }
-      }
-    },
     "Unfinished recording" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51515,28 +47983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unfertige Aufnahme gefunden"
-          }
-        }
-      }
-    },
-    "United Kingdom (zoho.uk)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Großbritannien (zoho.uk)"
-          }
-        }
-      }
-    },
-    "United States (zoho.com)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "USA (zoho.com)"
           }
         }
       }
@@ -52487,13 +48933,13 @@
         }
       }
     },
-    "Upload to an SFTP server or S3 cloud storage, encrypted with your password." : {
+    "Upload to an SFTP server, encrypted with your password." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf einen SFTP-Server oder in S3-Cloud-Speicher hochladen, mit deinem Passwort verschlüsselt."
+            "value" : "Auf einen SFTP-Server hochladen, mit deinem Passwort verschlüsselt."
           }
         }
       }
@@ -52608,17 +49054,6 @@
         }
       }
     },
-    "Urgent only (due within 3 hours)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur Dringendes (Frist unter 3 Stunden)"
-          }
-        }
-      }
-    },
     "URL" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52637,17 +49072,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "url website titel bild karte vorschau privatsphäre internet"
-          }
-        }
-      }
-    },
-    "us-east-1" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "us-east-1"
           }
         }
       }
@@ -52861,17 +49285,6 @@
         }
       }
     },
-    "Use Mine" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meins nehmen"
-          }
-        }
-      }
-    },
     "Use Nightly Versions" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52912,17 +49325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur für ein eigenes Bot-Postfach verwenden."
-          }
-        }
-      }
-    },
-    "Use only for a dedicated bot mailbox. Every new message goes to the bot." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur für ein eigenes Bot-Postfach. Jede neue Nachricht geht an den Bot."
           }
         }
       }
@@ -53044,17 +49446,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deinen Mac nutzen"
-          }
-        }
-      }
-    },
-    "Use Zoho Mail Without IMAP…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoho Mail ohne IMAP nutzen …"
           }
         }
       }
@@ -54352,6 +50743,17 @@
         }
       }
     },
+    "What a bot remembers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was ein Bot sich merkt"
+          }
+        }
+      }
+    },
     "what and when" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -54458,17 +50860,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Was ist passiert, und was hast du erwartet?"
-          }
-        }
-      }
-    },
-    "What happened, found by search" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was passiert ist, durch Suche gefunden"
           }
         }
       }
@@ -54693,17 +51084,6 @@
         }
       }
     },
-    "What Takes the Most Room" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was am meisten Platz braucht"
-          }
-        }
-      }
-    },
     "What the safety check may do" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -54737,13 +51117,13 @@
         }
       }
     },
-    "What this bot remembers across conversations and brains. It saves memories itself; you can add, pin and forget them." : {
+    "What this bot remembers across conversations and brains. It keeps these notes itself. You can read, change and delete them." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Was dieser Bot sich über Chats und Gehirne hinweg merkt. Er sichert Erinnerungen selbst; du kannst sie hinzufügen, anheften und vergessen."
+            "value" : "Was dieser Bot sich über Chats und Gehirne hinweg merkt. Er führt diese Notizen selbst. Du kannst sie lesen, ändern und löschen."
           }
         }
       }
@@ -55030,17 +51410,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Welche Anrufe"
-          }
-        }
-      }
-    },
-    "Which emails still need a reply?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Welche E-Mails brauchen noch eine Antwort?"
           }
         }
       }
@@ -55975,17 +52344,6 @@
         }
       }
     },
-    "Yes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ja"
-          }
-        }
-      }
-    },
     "Yes, Allow All %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56096,6 +52454,17 @@
         }
       }
     },
+    "You are on a call with %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist in einem Anruf mit %@"
+          }
+        }
+      }
+    },
     "You can also drop it here." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56180,6 +52549,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Du kannst Markdown nutzen."
+          }
+        }
+      }
+    },
+    "You can use Markdown. A first line that starts with # is the title." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst Markdown verwenden. Eine erste Zeile, die mit # beginnt, ist der Titel."
           }
         }
       }
@@ -56338,17 +52718,6 @@
         }
       }
     },
-    "You, through the page" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du, über die Seite"
-          }
-        }
-      }
-    },
     "You:" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56459,17 +52828,6 @@
         }
       }
     },
-    "Your feedback trains what warrants an interruption." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Feedback trainiert, was eine Unterbrechung rechtfertigt."
-          }
-        }
-      }
-    },
     "Your feedback was sent." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56488,17 +52846,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Ordner und ihre"
-          }
-        }
-      }
-    },
-    "Your key memories no longer all fit in front of you (%lld left out). Please look through your key and pinned memories, merge the ones that belong together and shorten long ones, without losing a fact. Then tell me in a few lines what you changed." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine wichtigen Erinnerungen passen nicht mehr alle vor dich (%lld fehlen). Sieh bitte deine wichtigen und angehefteten Erinnerungen durch, führe zusammen, was zusammengehört, und kürze lange, ohne dass eine Tatsache verloren geht. Sag mir dann in ein paar Zeilen, was du geändert hast."
           }
         }
       }
@@ -56734,39 +53081,6 @@
         }
       }
     },
-    "Zoho credentials expired for %@. Generate a new code in your Self Client with these scopes and paste it here." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoho-Anmeldung für %@ abgelaufen. Erzeuge im Self Client einen neuen Code mit diesen Scopes und füge ihn oben ein."
-          }
-        }
-      }
-    },
-    "Zoho Mail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoho Mail"
-          }
-        }
-      }
-    },
-    "zoho mail mailbox inbox channel imap alias" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "zoho mail postfach posteingang kanal imap alias"
-          }
-        }
-      }
-    },
     "Zoom in" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56855,17 +53169,6 @@
         }
       }
     },
-    "“%@” changed on another device." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%@“ hat sich auf einem anderen Gerät geändert."
-          }
-        }
-      }
-    },
     "“%@” could not be read." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56939,17 +53242,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "„%@“ gestartet."
-          }
-        }
-      }
-    },
-    "“%@” was not saved. %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%@“ wurde nicht gesichert. %@"
           }
         }
       }

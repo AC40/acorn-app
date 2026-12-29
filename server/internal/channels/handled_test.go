@@ -22,10 +22,10 @@ func TestADeliveredMailIsSeenAlsoWhenTheChannelStops(t *testing.T) {
 	s := &Service{Deps: Deps{Store: st, Bus: events.NewBus(10)}, recs: map[string]*record{"c": {ID: "c", Kind: domain.SourceEmail, Email: &emailConfig{Move: true}}}, status: map[string]Status{}}
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	if err := s.markHandledBeforeMove(stopped, "c", "m1", "kim@example.org", "", func(e *emailConfig) { e.Unmoved = append(e.Unmoved, "m1") }); err != nil {
+	if err := s.markHandledBeforeMove(stopped, "c", "m1", "kim@example.org", "", mailNumber{1, 6}); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := s.get("c"); !slices.Contains(r.Email.Seen, "m1") || !slices.Contains(r.Email.Unmoved, "m1") {
+	if r, _ := s.get("c"); !slices.Contains(r.Email.Seen, "m1") || !slices.Contains(r.Email.UnmovedMails, mailNumber{1, 6}) {
 		t.Errorf("%+v", r.Email)
 	}
 }

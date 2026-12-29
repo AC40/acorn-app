@@ -40,7 +40,7 @@ struct LimitSettingsView: View {
                         HStack(spacing: Space.m) {
                             BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
+                                WrappingName(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
                                 Text(LimitWords.usage(state.usage[bot.id]!)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
                             }
                             Spacer(minLength: Space.s)

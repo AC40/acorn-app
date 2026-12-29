@@ -89,16 +89,16 @@ func TestFullWiring(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names[tl.Name] = true
 	}
-	for _, want := range []string{"memory_save", "memory_search", "notify_user", "routine_create", "secrets_list"} {
+	for _, want := range []string{"memory", "notify_user", "routine_create", "secrets_list"} {
 		if !names[want] {
 			t.Errorf("missing tool %s (have %v)", want, names)
 		}
 	}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "memory_save", Arguments: map[string]any{"content": "favourite colour: teal"}})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "memory", Arguments: map[string]any{"command": "create", "path": "/memories/notes.md", "file_text": "favourite colour: teal"}})
 	if err != nil || res.IsError {
-		t.Fatalf("memory_save: %v %+v", err, res)
+		t.Fatalf("memory: %v %+v", err, res)
 	}
-	if ms, _ := a.Memory.List(ctx, bot.ID, ""); len(ms) == 0 {
+	if in, err := a.Memory.Folder(ctx, bot.ID); err != nil || len(in.Files) != 1 {
 		t.Fatal("memory not stored")
 	}
 

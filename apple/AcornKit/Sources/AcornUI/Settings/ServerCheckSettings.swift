@@ -97,7 +97,7 @@ struct ServerCheckRow: View {
                 .frame(width: textScaled(28)).padding(.top, 2)
                 .accessibilityLabel(check.state == .ok ? "Fine" : check.state == .warn ? "Warning" : "Problem")
             VStack(alignment: .leading, spacing: 3) {
-                Text(check.name).font(.acornBody).foregroundStyle(AcornColor.ink)
+                WrappingName(check.name).font(.acornBody).foregroundStyle(AcornColor.ink)
                 Text(check.message).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).textSelection(.enabled)
                 if let hint = check.hint { Text(hint).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                 action.padding(.top, 3)

@@ -6,7 +6,7 @@ func (x Scripted) Notes(now time.Time) []string {
 	var out []string
 	for _, f := range x.S.Facts {
 		i := f.Index(now)
-		if i < 0 || !f.Forgot.IsZero() && !f.Forgot.After(now) && x.Kind != "hoarder" {
+		if i < 0 {
 			continue
 		}
 		if x.Kind == "old" {

@@ -77,10 +77,6 @@ extension AcornStore {
         return r
     }
 
-    public func channelSignIn(_ id: String, _ input: EmailInput) async throws {
-        channels.upsert(try await api.channelSignIn(id, input))
-    }
-
     public func refreshDevices() async {
         await refresh({ try await self.api.devices() }) { self.devices = $0 }
     }

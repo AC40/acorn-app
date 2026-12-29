@@ -311,10 +311,10 @@ func TestFailedDuplicateLeavesNoCopy(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t)
 	b := f.bot(t, "Ada")
-	if err := f.st.CreateMemory(ctx, domain.Memory{ID: "m1", BotID: &b.ID, Kind: "fact", Content: "likes tea", CreatedAt: domain.Now(), UpdatedAt: domain.Now()}); err != nil {
+	if err := f.st.ChangeMemoryFiles(ctx, []store.MemoryChange{{Now: &domain.MemoryFile{ID: "m1", BotID: &b.ID, Path: "notes.md", Content: "likes tea"}}}); err != nil {
 		t.Fatal(err)
 	}
-	f.refuse(t, "INSERT ON memories")
+	f.refuse(t, "INSERT ON memory_files")
 	if _, err := f.Duplicate(ctx, b.ID, DuplicateInput{Memory: true}); err == nil {
 		t.Fatal("no error")
 	}

@@ -10,8 +10,6 @@ import (
 )
 
 const (
-	GitHub   = "github"
-	Linear   = "linear"
 	Email    = "email"
 	Calendar = "calendar"
 )
@@ -20,8 +18,6 @@ type Event struct {
 	Source string              `json:"source"`
 	Name   string              `json:"name"`
 	Key    string              `json:"key"`
-	After  string              `json:"-"`
-	Alt    []string            `json:"-"`
 	At     time.Time           `json:"at"`
 	Title  string              `json:"title"`
 	URL    string              `json:"url,omitempty"`
@@ -82,7 +78,6 @@ type SourceDef struct {
 	Events  []EventDef `json:"events"`
 	Fields  []FieldDef `json:"fields"`
 	Account string     `json:"account"`
-	Instant bool       `json:"instant"`
 }
 
 func Catalog() []SourceDef {
@@ -91,24 +86,6 @@ func Catalog() []SourceDef {
 			Events: []EventDef{{"message.received", "New mail"}},
 			Fields: []FieldDef{{"from", "Sender", "anna@example.com", true}, {"to", "Recipient", "team@example.com", true},
 				{"subject", "Subject", "Invoice", true}}},
-		{ID: GitHub, Label: "GitHub", Account: "optional", Instant: true,
-			Events: []EventDef{
-				{"issue.opened", "Issue opened"}, {"issue.closed", "Issue closed"}, {"issue.labeled", "Issue gets a label"},
-				{"issue.assigned", "Issue assigned"}, {"comment.created", "Comment on an issue or pull request"},
-				{"pull_request.opened", "Pull request opened"}, {"pull_request.updated", "New commits in a pull request"},
-				{"pull_request.review_requested", "Review requested"}, {"pull_request.merged", "Pull request merged"},
-				{"pull_request.closed", "Pull request closed without a merge"}, {"review.submitted", "Review submitted"},
-				{"checks.failed", "Checks failed"}, {"checks.passed", "Checks passed"}, {"release.published", "Release published"}},
-			Fields: []FieldDef{{"author", "Author", "octocat", false},
-				{"actor", "Who did it", "octocat", false}, {"label", "Label", "bug", false}, {"assignee", "Assignee", "octocat", false},
-				{"reviewer", "Reviewer", "octocat", false}, {"branch", "Branch", "main", false}, {"title", "Title", "crash", true},
-				{"text", "Text", "@me", true}}},
-		{ID: Linear, Label: "Linear", Account: "required", Instant: true,
-			Events: []EventDef{{"issue.created", "Issue created"}, {"issue.state_changed", "Issue changes state"},
-				{"issue.assigned", "Issue assigned"}, {"comment.created", "Comment"}},
-			Fields: []FieldDef{{"team", "Team", "ENG", false}, {"project", "Project", "Website", false}, {"state", "State", "In Review", false},
-				{"assignee", "Assignee", "Anna", false}, {"label", "Label", "Bug", false}, {"priority", "Priority", "Urgent", false},
-				{"title", "Title", "crash", true}, {"text", "Text", "@me", true}}},
 		{ID: Calendar, Label: "Calendar", Account: "none",
 			Events: []EventDef{{"event.created", "New event"}, {"event.changed", "Event changed"}, {"event.starts_soon", "Event starts soon"}},
 			Fields: []FieldDef{{"calendar", "Calendar", "Work", false}, {"title", "Title", "Review", true},
@@ -119,7 +96,7 @@ func Catalog() []SourceDef {
 func Check(source string, names []string, filters []domain.Filter) error {
 	i := slices.IndexFunc(Catalog(), func(s SourceDef) bool { return s.ID == source })
 	if i < 0 {
-		return fmt.Errorf("unknown app %q; use email, github, linear or calendar", source)
+		return fmt.Errorf("unknown app %q; use email or calendar. For other apps, use a webhook, or a schedule on which the bot looks", source)
 	}
 	def := Catalog()[i]
 	if len(names) == 0 {

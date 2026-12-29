@@ -4,19 +4,12 @@ import AcornKit
 import AppleFixtures
 import Foundation
 
-enum HTMLTag: String {
-    case p, div, td, tr, table, a, span, html, body, style, head, b, i, strong, li, ul, title, script, h1, h2, font, center, img, other
-}
-
 struct Counts: ExpressibleByStringInterpolation, CustomStringConvertible {
     struct StringInterpolation: StringInterpolationProtocol {
         fileprivate var text = ""
         init(literalCapacity: Int, interpolationCount: Int) {}
         mutating func appendLiteral(_ literal: String) { text += literal }
         mutating func appendInterpolation(_ number: Int) { text += String(number) }
-        mutating func appendInterpolation(_ tags: [HTMLTag: Int]) {
-            text += tags.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue) \($0.value)" }.joined(separator: ", ")
-        }
     }
 
     let description: String
@@ -34,30 +27,12 @@ func timed<T>(_ name: String, _ body: () async throws -> T, _ count: (T) -> Coun
 }
 
 func probe() async {
-    let notes = NotesDatabase(scripts: RecordingScripts()), mail = MailDatabase(scripts: RecordingScripts()), messages = MessagesDatabase(scripts: RecordingScripts())
+    let notes = NotesDatabase(scripts: RecordingScripts()), messages = MessagesDatabase(scripts: RecordingScripts())
     await timed("notes, first 20", { try notes.search("", folder: "", limit: 20, cursor: "") }) { "\($0.items.count) notes, \($0.items.filter { !$0.title.isEmpty && !$0.folder.isEmpty && !$0.account.isEmpty }.count) with title, folder and account, \($0.missing) not on this Mac, \($0.items.filter { $0.created != nil }.count) with created" }
     await timed("notes, a word nobody uses (reads all)", { try notes.search("qzxwvkqj", folder: "", limit: 20, cursor: "") }) { "\($0.items.count) found" }
     await timed("notes, read the texts of 100", { () -> [Bool] in
         try notes.search("", folder: "", limit: 100, cursor: "").items.filter { !$0.locked }.map { (try? notes.note($0.id)?.text) != nil }
     }) { "\($0.filter { $0 }.count) of \($0.count) readable" }
-    await timed("mailboxes", { try mail.mailboxes() }) { "\($0.count) mailboxes, \($0.filter { $0.account.hasPrefix("Account ") }.count) without an account name" }
-    var q = MailQuery()
-    await timed("mail, first 20", { try mail.search(q) }) { r in "\(r.items.count) mails, \(r.items.filter { !$0.from.address.isEmpty && !$0.subject.isEmpty && abs($0.date.timeIntervalSinceNow) < 90 * 86400 }.count) with sender, subject and a date in the last 90 days" }
-    q.words = "qzxwvkqj"
-    await timed("mail, a word nobody uses (reads all)", { try mail.search(q) }) { "\($0.items.count) found" }
-    q.words = ""
-    q.to = "qzxwvkqj"
-    await timed("mail, a recipient nobody has (reads all)", { try mail.search(q) }) { "\($0.items.count) found" }
-    q.to = ""
-    q.limit = 300
-    await timed("mail, read the newest 300", { () -> [MailRecord] in try mail.search(q).items.compactMap { try mail.mail($0.id) } }) { all in
-        "\(all.count) mails, \(all.filter { !$0.partial }.count) with text from their file, \(all.filter { !$0.to.isEmpty }.count) with recipients, \(all.filter { ($0.text ?? "").contains("</") }.count) with leftover tags, \(all.filter { ($0.text ?? "").contains("\u{FFFD}") }.count) with broken letters"
-    }
-    await timed("mail, which tags are left over", { () -> [HTMLTag: Int] in
-        var n: [HTMLTag: Int] = [:]
-        for m in try mail.search(q).items { for t in Set((try mail.mail(m.id)?.text ?? "").matches(of: #/<\/([a-zA-Z0-9]{1,8})/#).map { HTMLTag(rawValue: $0.1.lowercased()) ?? .other }) { n[t, default: 0] += 1 } }
-        return n
-    }) { "\($0)" }
     await timed("messages, chats", { try await messages.chats("", unread: false, limit: 100, cursor: "") }) { "\($0.items.count) chats, \($0.items.filter { !$0.lastText.isEmpty }.count) with a last text" }
     await timed("messages, newest 200", { try await messages.messages(chat: "", query: "", since: nil, before: nil, limit: 200, cursor: "") }) { "\($0.items.count) messages, \($0.items.filter { !$0.text.isEmpty }.count) with text" }
     await timed("messages, a word nobody uses (reads all)", { try await messages.messages(chat: "", query: "qzxwvkqj", since: nil, before: nil, limit: 20, cursor: "") }) { "\($0.items.count) found" }

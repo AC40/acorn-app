@@ -288,3 +288,13 @@ func checkAffected(res sql.Result, err error) error {
 	}
 	return nil
 }
+
+func rawJSON(v any) string {
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(v); err != nil {
+		panic(fmt.Sprintf("store: marshal %T: %v", v, err))
+	}
+	return strings.TrimSpace(b.String())
+}

@@ -26,7 +26,7 @@ func (s *Store) Counts(ctx context.Context) ([]Count, error) {
 	from := []struct{ name, table string }{
 		{"bots", "bots WHERE deleted_at IS NULL"}, {"groups", "groups"}, {"messages and steps", "items"}, {"turns", "turns"},
 		{"routines", "routines"}, {"tasks", "tasks"}, {"open tasks", "tasks WHERE finished_at IS NULL"}, {"pages", "pages"},
-		{"meetings", "meetings"}, {"memories", "memories"}, {"connections", "connections"}, {"secrets", "secrets"},
+		{"meetings", "meetings"}, {"memory files", "memory_files"}, {"connections", "connections"}, {"secrets", "secrets"},
 		{"mail accounts", "mail_accounts"}, {"devices", "devices"},
 	}
 	parts := make([]string, len(from))

@@ -111,12 +111,8 @@ func Summary(req Request) string {
 			return "run a command again and again for the routine " + quoted(text("routine"))
 		case "routine_event":
 			return "start the routine " + quoted(text("routine")) + " for events of " + text("account")
-		case "memory_save":
-			return "remember something new"
-		case "memory_update":
+		case "memory":
 			return "change what it remembers"
-		case "secret_keep":
-			return "keep a value of yours in the vault"
 		case "meeting_join":
 			return "send a notetaker into a call"
 		case "page_write":

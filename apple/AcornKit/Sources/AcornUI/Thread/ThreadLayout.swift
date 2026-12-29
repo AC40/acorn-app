@@ -30,6 +30,16 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         }
     }
 
+    var isFromUser: Bool {
+        guard case .item(let item, _, _) = self else { return false }
+        return item.kind == .userMessage
+    }
+
+    var takesThePlaceOfTheDots: Bool {
+        guard case .item(let item, _, _) = self else { return false }
+        return item.kind == .assistantMessage && item.status == .streaming
+    }
+
     public static let newMessagesId = "new-messages"
 
     var leastHeight: CGFloat {
@@ -141,7 +151,7 @@ public enum ThreadLayout {
                 dayEnd = calendar.date(byAdding: .day, value: 1, to: day)
             }
             let isNewDay = lastDay != day
-            let isAfterPause = item.isMessage && lastAt.map { item.createdAt.timeIntervalSince($0) >= pause } == true
+            let isAfterPause = item.isSentOrUnsentMessage && lastAt.map { item.createdAt.timeIntervalSince($0) >= pause } == true
             if isNewDay || isAfterPause {
                 flushWork()
                 if lastDay != nil || isWhole { rows.append(.time(item.createdAt)) }

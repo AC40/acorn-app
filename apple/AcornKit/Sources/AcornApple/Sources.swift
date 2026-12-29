@@ -31,13 +31,6 @@ public protocol NoteSource: Sendable {
     func create(title: String, text: String, folder: String) async throws
 }
 
-public protocol MailSource: Sendable {
-    func mailboxes() async throws -> [MailboxInfo]
-    func search(_ query: MailQuery) async throws -> (items: [MailRecord], next: String)
-    func mail(_ id: String) async throws -> MailRecord?
-    func send(_ draft: MailDraft) async throws
-}
-
 public protocol MessageSource: Sendable {
     func chats(_ query: String, unread: Bool, limit: Int, cursor: String) async throws -> (items: [ChatRecord], next: String)
     func chat(_ id: String) async throws -> ChatRecord?
@@ -63,7 +56,6 @@ public struct AppleSources: Sendable {
     public var reminders: (any ReminderSource)?
     public var contacts: (any ContactSource)?
     public var notes: (any NoteSource)?
-    public var mail: (any MailSource)?
     public var messages: (any MessageSource)?
     public var location: (any LocationSource)?
     public var health: (any HealthSource)?

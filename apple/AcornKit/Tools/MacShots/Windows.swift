@@ -128,6 +128,11 @@ import SwiftUI
                 let name = try f.text(), count = try f.whole("count") ?? 30, every = try f.whole("every") ?? 12
                 return { try await Shots.frames(name, count: count, every: every) }
             },
+            Command("film", options: ["ms"], "pictures of the main window from now on, while the next lines run, each one that differs from the one before:\noutdir/<name>/<ms since the start>_<bands>.png holds the bands of 20 points that changed, and the places of the texts in layout.csv") { f in
+                let name = try f.text(), ms = try f.whole("ms") ?? 2000
+                return { try Film.start(name, ms: ms) }
+            },
+            plain("filmEnd", "wait for the end of the film") { try await Film.end() },
         ]
     }
 }

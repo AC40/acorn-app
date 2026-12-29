@@ -223,7 +223,7 @@ struct UpdateDetails: View {
         HStack(alignment: .top, spacing: Space.m) {
             SymbolTile(symbol, tint: AcornColor.accent)
             VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
+                WrappingName(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.up.circle.fill").foregroundStyle(AcornColor.accent).accessibilityHidden(true)
                     Text(version.to).foregroundStyle(AcornColor.inkSecondary).monospacedDigit()

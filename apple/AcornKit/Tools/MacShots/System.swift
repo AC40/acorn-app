@@ -57,7 +57,8 @@ import AppleFixtures
 
     static var system: [Command] {
         [
-            Command("net", "the server for our requests only: \"offline\" cannot be reached, \"refuse\" refuses messages,\n\"hang\" lets them hang, \"slow\" takes 4 s for a file, \"up\"") { f in
+            toggle("reduceMotion", "this process sees Reduce Motion as on; the Mac's own setting stays") { ReduceMotion.isOn = $0 },
+            Command("net", "the server for our requests only: \"offline\" cannot be reached, \"refuse\" refuses messages,\n\"hang\" lets them hang, \"slow\" takes 4 s for a file,\n\"slowSend\": a message reaches the server 0.7 s late, \"slowAnswerToSend\": the answer to it comes 0.7 s after its event, \"up\"") { f in
                 let mode: SwitchTransport.Mode = try f.one()
                 return {
                     Shots.net.mode = mode

@@ -49,10 +49,8 @@ struct JumpButton: View {
                     .foregroundStyle(new > 0 ? AcornColor.accent : AcornColor.ink)
                     .padding(.horizontal, new > 0 ? 13 : 0)
                     .frame(minWidth: textScaled(34), minHeight: textScaled(34))
-                    .acornFloating(in: Capsule(), interactive: true)
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.acornFloating(in: Capsule()))
                 .contextMenu {
                     Button("Previous Question", systemImage: "arrow.up.message") { onQuestion(-1) }
                     Button("Next Question", systemImage: "arrow.down.message") { onQuestion(1) }

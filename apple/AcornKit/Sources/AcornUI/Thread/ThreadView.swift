@@ -100,7 +100,7 @@ public struct ThreadView: View {
                                     Text(opens ? detail : "\(typing.name.isolated) · \(detail)")
                                         .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                                 } else if !opens {
-                                    Text(typing.name).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                                    WrappingName(typing.name).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                                 }
                             } else if let detail = typingStatus(thread)?.detail {
                                 Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
@@ -109,7 +109,7 @@ public struct ThreadView: View {
                         .padding(.vertical, 4)
                     }
                     .threadWidth().frame(maxWidth: .infinity)
-                    .transition(.opacity)
+                    .transition(.swap)
                 }
                 Color.clear.frame(height: 4)
             }
@@ -122,7 +122,8 @@ public struct ThreadView: View {
             // jumped from the bottom to the top with its first message.
             .frame(minHeight: scroller.viewport, alignment: .top)
             .background(ScrollProbe(handle: scroller.handle))
-            .animation(scroller.isOpening ? nil : Motion.standard, value: thread.items.last?.id)
+            .animation(scroller.isOpening ? nil : Motion.standard, value: thread.items.last?.idKeptWhenSent)
+            .animation(scroller.isOpening ? nil : Motion.standard, value: showsTyping(thread))
         }
         .accessibilityIdentifier("thread")
         .scrollPosition($position)
@@ -138,6 +139,7 @@ public struct ThreadView: View {
         .takesRoom()
         .onChange(of: focus.refolded) { _, fold in if let fold { scroller.folded(fold.itemId) } }
         .onChange(of: thread.revision) { scroller.changed() }
+        .onChange(of: showsTyping(thread)) { scroller.typingChanged() }
         .onChange(of: presence.isActive) { _, active in
             if active { scroller.returned() }
         }
@@ -447,7 +449,7 @@ public struct ThreadView: View {
             GroupIntro(group: group)
                 .threadWidth().frame(maxWidth: .infinity)
         } else {
-            ThreadIntro(bot: bot, starters: takesCommands && !thread.items.contains(where: \.isMessage))
+            ThreadIntro(bot: bot, starters: takesCommands && !thread.items.contains(where: \.isSentOrUnsentMessage))
                 .threadWidth().frame(maxWidth: .infinity)
         }
     }

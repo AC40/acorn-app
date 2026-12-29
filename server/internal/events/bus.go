@@ -28,7 +28,6 @@ const (
 	TypeApprovalResolved = "approval.resolved"
 	TypeRoutineUpdated   = "routine.updated"
 	TypeRoutineDeleted   = "routine.deleted"
-	TypeChiefUpdated     = "chief.updated"
 	TypeRoutineRun       = "routine.run"
 	TypeNotification     = "notification"
 	TypeAgentUpdated     = "agent.updated"
@@ -38,7 +37,6 @@ const (
 	TypeUsageLimits      = "usage.limits"
 	TypePageUpdated      = "page.updated"
 	TypePageDeleted      = "page.deleted"
-	TypePageData         = "page.data"
 	TypePageAction       = "page.action"
 	TypeComputerRequest  = "computer.request"
 	TypeComputerCancel   = "computer.cancel"
@@ -62,6 +60,8 @@ const (
 	TypeServerDisk = "server.disk"
 
 	TypeFeatures = "features.updated"
+
+	TypeMemoryChanged = "memory.changed"
 )
 
 type Event struct {

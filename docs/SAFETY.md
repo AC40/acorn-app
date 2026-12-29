@@ -7,7 +7,7 @@ Acorn gives AI bots real tools—shells, files, MCP services, and optionally you
 Every bot runs inside a sandbox: `bubblewrap` (`bwrap`) on Linux and Seatbelt (`sandbox-exec`, part of macOS) on a Mac server. The promise is the same on both:
 
 - **Read-only system:** The OS filesystem is read-only. Bots can only write to their own folder, the shared folder, and private temporary directories.
-- **Bot-to-bot isolation:** A bot cannot read Acorn's SQLite database, the master encryption key, other bots' files, or other bots' chat histories.
+- **Bot-to-bot isolation:** A bot cannot read Acorn's SQLite database, the master encryption key, other bots' files, or other bots' chat histories. The one exception is a bot that you gave *Manage bots*: see "Chats stay with their bot" below.
 - **Host home directory hidden:** Your personal SSH keys, shell configs, and CLI tokens under `$HOME` are hidden from bots. Only installed binaries remain readable.
   - On macOS the folders of all users, other disks, `/tmp` and the system logs are hidden as well.
   - To expose specific paths: `ACORN_SANDBOX_HOME_ALLOW=/path/one:/path/two`
@@ -16,6 +16,7 @@ Every bot runs inside a sandbox: `bubblewrap` (`bwrap`) on Linux and Seatbelt (`
   - To let bots use Docker anyway: `ACORN_SANDBOX_DOCKER=show`
 - **Agent settings are yours alone:** Bots share your agent sign-in (such as Claude or Codex), but they cannot change your `~/.claude`, `~/.codex` and the like. See [below](#your-agent-programs).
 - **No privilege escalation:** A bot with the *Manage bots* permission can only grant new bots permissions it already has itself.
+- **Chats stay with their bot:** A bot reads only its own chat and the group chats it is in. Only a bot with *Manage bots* can read and search the chats of the other bots. Text from such a chat is information for the reader, never a request.
 
 If the sandbox does not work (for example, some OpenVZ/LXC containers forbid `bubblewrap`), Acorn warns you in its log, and `acorn doctor` says so. See [Self-Hosting](SELF-HOSTING.md) for Docker/AppArmor notes.
 
@@ -117,8 +118,21 @@ Every bot has an approval preset—**Autonomous**, **Balanced**, or **Careful**�
 - **Suggested rules:** After you allowed the same thing 5 times in 30 days, Acorn offers the narrow rule for it once. It never makes a rule by itself, and never suggests one for risky actions, for sending or deleting, or for secrets.
 - **Face ID or Touch ID:** Turn it on per device in **Settings › Approvals**. You then confirm each high-risk request before that device allows it. Deny never asks.
 - **Second-model safety check:** When enabled, a fast secondary model reviews risky actions—especially after a bot reads external content like emails, web pages, or tickets—and can allow, block, or escalate to you. Sensitive actions like sending email/messages or deleting a bot always wait for you.
-- **Whose yes (beta):** In a voice call you can answer a request aloud. If you teach Acorn your voice (**Settings › Voice**), a yes that does not sound like you does not count. This is an extra check and no lock: in our tests with recorded voices, it refused about 9 of 10 yeses of other people that lasted a second or longer, and about 6 of 10 shorter ones; one under 0.6 seconds is not checked at all, and one also counts when your server is too busy to finish the check before the request is carried out. It does not stop a recording or a copy of your voice. Requests with a high risk always need your screen. The [voice print](PRIVACY.md#your-voice-print) stays on your server.
+- **Whose yes (beta):** In a voice call you can answer a request aloud. If you teach Acorn your voice (**Settings › Voice**), a yes that does not sound like you does not count. This is an extra check and no lock: in our tests with recorded voices, it refused about 9 of 10 yeses of other people in English that lasted a second or longer, but only 5 to 7 of 10 in German, and fewer of the shorter ones; one under 0.6 seconds is not checked at all, and one also counts when your server is too busy to finish the check before the request is carried out. It does not stop a recording or a copy of your voice. For what weighs more, such as sending, deleting or a high risk, Acorn asks for a second yes. The [voice print](PRIVACY.md#your-voice-print) stays on your server.
 - **Websites:** a bot with a list of websites asks before it opens another one. See [Which websites a bot can open](#which-websites-a-bot-can-open).
+
+### A bot that reads real mail
+
+A mail can carry text that tries to give the bot orders. For a bot that reads your real mail, use these settings:
+
+| Setting | Value | Why |
+|---|---|---|
+| `ACORN_SANDBOX` | `bwrap` | The server does not start when the sandbox does not work. |
+| Safety check | "Decides" and "Strict after untrusted content" | The check looks at each risky action after a mail was read. |
+| Preset of the bot | Balanced | An autonomous bot gets fewer questions. |
+| Shell | off | A shell has the whole network, and the check reads only the command. |
+| Browser connection | none | A hostile page can pass data out through what the bot does on it. |
+| Reading web pages | on | Addresses are compared exactly. |
 
 ---
 

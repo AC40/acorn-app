@@ -128,7 +128,7 @@ func (s *Store) PurgeBot(ctx context.Context, id string) error {
 			`DELETE FROM routine_triggers WHERE routine_id IN (SELECT id FROM routines WHERE bot_id = ?)`,
 			`DELETE FROM routine_reports WHERE routine_id IN (SELECT id FROM routines WHERE bot_id = ?)`,
 			`DELETE FROM routines WHERE bot_id = ?`,
-			`DELETE FROM memories WHERE bot_id = ?`,
+			`DELETE FROM memory_files WHERE bot_id = ?`,
 			`DELETE FROM apple_grants WHERE bot_id = ?`,
 			`DELETE FROM chiefs WHERE bot_id = ?`,
 			`DELETE FROM work_items WHERE bot_id = ?`,
@@ -191,9 +191,8 @@ func (s *Store) PurgeGroup(ctx context.Context, id string) error {
 }
 
 var trashTables = map[string]string{
-	domain.DeletedRoutine: "routines", domain.DeletedMemory: "memories",
-	domain.DeletedRule: "approval_rules", domain.DeletedNotification: "notifications",
-	domain.DeletedMeeting: "meetings",
+	domain.DeletedRoutine: "routines", domain.DeletedRule: "approval_rules",
+	domain.DeletedNotification: "notifications", domain.DeletedMeeting: "meetings",
 }
 
 func (s *Store) mark(ctx context.Context, kind, id string, at time.Time) error {
@@ -248,7 +247,6 @@ func (s *Store) DeletedThings(ctx context.Context) ([]domain.DeletedThing, error
 		SELECT 'bot', id, name, '@' || handle, avatar, deleted_at, purge_at FROM bots WHERE deleted_at IS NOT NULL
 		UNION ALL SELECT 'group', id, name, member_ids, NULL, deleted_at, purge_at FROM groups WHERE deleted_at IS NOT NULL
 		UNION ALL SELECT 'routine', x.id, x.name, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM routines x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
-		UNION ALL SELECT 'memory', x.id, x.content, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM memories x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
 		UNION ALL SELECT 'rule', x.id, CASE WHEN x.description != '' THEN x.description ELSE x.action || ' ' || x.match END, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1
 			FROM approval_rules x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
 		UNION ALL SELECT 'notification', x.id, x.title, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM notifications x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +23,9 @@ func TestMigrationsKeepTheirPlaces(t *testing.T) {
 		"UPDATE memories SET past",
 		"ALTER TABLE marks RENAME TO outside_marks",
 		"ALTER TABLE providers ADD COLUMN models",
+		"DROP TABLE forgotten",
+		"CREATE TABLE memory_files",
+		"DROP TABLE event_accounts",
 	}
 	const first = 30
 	if len(migrations) != first+len(latest) {
@@ -45,7 +47,8 @@ func TestAReleasedMigrationIsNeverEdited(t *testing.T) {
 		"2e7d20823e91", "708e9f43e9f0", "08823e154bc1", "22c53fd89f19", "4ee7832e69aa",
 		"e5daa77dbbc0", "40649afa83f9", "0eff880a53b9", "3ccc35624fa9", "4bddbc0e140f",
 		"4b45498c82a3", "894f3d66c779", "d58d1ddfc7d7", "b917e53358da", "02eb9b167bc7",
-		"2a30d58a7532", "d08f35506d13", "9fef03f30ad8", "31d84927ce9e",
+		"2a30d58a7532", "d08f35506d13", "9fef03f30ad8", "31d84927ce9e", "d2f897fccca5",
+		"6a2bbb260c29", "77c71b2d18f8",
 	}
 	for i, want := range released {
 		if i >= len(migrations) {
@@ -61,7 +64,7 @@ func TestAReleasedMigrationIsNeverEdited(t *testing.T) {
 }
 
 func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
-	rewritten := []string{"memories.past", "work_items.source", "work_items.claim_from", "outside_marks.label"}
+	rewritten := []string{"work_items.source", "work_items.claim_from", "outside_marks.label"}
 	ctx, path := t.Context(), filepath.Join(t.TempDir(), "acorn.db")
 	old := openAt(t, path, classMigration)
 	b := newBot(t, old, "ada")
@@ -94,7 +97,7 @@ func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
 		}
 		return err
 	}, `SELECT t.name, c.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c
-		WHERE t.type = 'table' AND t.name NOT LIKE '%_fts%' AND t.name <> 'schema_version'`); err != nil {
+		WHERE t.type = 'table' AND t.name NOT LIKE '%_fts%' AND t.name NOT IN ('schema_version', 'forgotten', 'event_accounts', 'memories')`); err != nil {
 		t.Fatal(err)
 	}
 	rows := func(s *Store, table string) []string {
@@ -124,14 +127,10 @@ func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
 			t.Errorf("%s was\n%q\nand is\n%q", table, want, got)
 		}
 	}
-	if m, err := s.Memory(ctx, "m"); err != nil || !slices.Equal(m.Past, domain.Past{{Until: "1 Feb 2027", SaidBy: "Kim", Text: "coffee"}}) {
-		t.Errorf("%+v %v", m, err)
+	if files, err := s.MemoryFiles(ctx, b.ID); err != nil || len(files) != 1 || files[0].Content != "# Notes\n\n- tea\n" {
+		t.Errorf("%+v %v", files, err)
 	}
-	from := domain.WorkSource{By: domain.WorkByOthers, Senders: []string{"a@x.test"}}
-	if w, err := s.Work(ctx, "w"); err != nil || w.Source.By != domain.WorkByChat || !reflect.DeepEqual(w.ClaimFrom, from) {
-		t.Errorf("%+v %v", w, err)
-	}
-	if l, err := s.OutsideMarks(ctx, domain.ChatSession(b.ID), time.Time{}); err != nil || len(l) != 1 || !slices.Equal(l[0].Senders, from.Senders) {
+	if l, err := s.OutsideMarks(ctx, domain.ChatSession(b.ID), time.Time{}); err != nil || len(l) != 1 || !slices.Equal(l[0].Senders, []string{"a@x.test"}) {
 		t.Errorf("%+v %v", l, err)
 	}
 	if d, err := s.AutoDecision(ctx, "a"); err != nil || !d.Class.SendsAsUser() {

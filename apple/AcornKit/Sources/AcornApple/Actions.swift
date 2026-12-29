@@ -7,7 +7,6 @@ enum AppleAction: String {
     case remindersList = "reminders_list", reminder, reminderCreate = "reminder_create", reminderUpdate = "reminder_update", reminderDelete = "reminder_delete"
     case contactFind = "contact_find", contact, contactCreate = "contact_create", contactUpdate = "contact_update"
     case noteSearch = "note_search", note, noteCreate = "note_create"
-    case mailboxes = "mail_mailboxes", mailSearch = "mail_search", mail, mailSend = "mail_send"
     case messageChats = "message_chats", messageRead = "message_read", messageSearch = "message_search", messageTarget = "message_target", messageSend = "message_send"
     case location, health
 
@@ -22,7 +21,6 @@ enum AppleAction: String {
         case .remindersList, .reminder, .reminderCreate, .reminderUpdate, .reminderDelete: .reminders
         case .contactFind, .contact, .contactCreate, .contactUpdate: .contacts
         case .noteSearch, .note, .noteCreate: .notes
-        case .mailboxes, .mailSearch, .mail, .mailSend: .mail
         case .messageChats, .messageRead, .messageSearch, .messageTarget, .messageSend: .messages
         case .location: .location
         case .health: .health
@@ -49,10 +47,6 @@ enum AppleAction: String {
         case .noteSearch: "Searched notes"
         case .note: "Read a note"
         case .noteCreate: "Added a note"
-        case .mailboxes: "Looked at the list of mailboxes"
-        case .mailSearch: "Searched mail"
-        case .mail: "Read a mail"
-        case .mailSend: "Sent a mail"
         case .messageChats: "Looked at the list of chats"
         case .messageRead: "Read a chat"
         case .messageSearch: "Searched messages"
@@ -114,24 +108,6 @@ struct AppleActions: Sendable {
             return try JSONValue(encoding: n)
         case .noteCreate:
             try await need(sources.notes).create(title: p.text("title"), text: p.text("text"), folder: p.text("folder"))
-            return .object([:])
-
-        case .mailboxes: return try await JSONValue(encoding: Items(items: need(sources.mail).mailboxes()))
-        case .mailSearch:
-            var q = MailQuery()
-            (q.words, q.from, q.to, q.mailbox, q.account) = (p.text("query"), p.text("from"), p.text("to"), p.text("mailbox"), p.text("account"))
-            (q.unread, q.flagged, q.limit, q.cursor) = (p.flag("unread"), p.flag("flagged"), p.limit(20, max: 100), p.text("cursor"))
-            (q.since, q.before) = (try p.date("since"), try p.date("before"))
-            let r = try await need(sources.mail).search(q)
-            return try JSONValue(encoding: Items(items: r.items, next: r.next))
-        case .mail:
-            var m = try await found(need(sources.mail).mail(p.id()))
-            if let text = m.text { (m.text, m.offset, m.length) = Self.part(text, p) }
-            return try JSONValue(encoding: m)
-        case .mailSend:
-            let d = MailDraft(from: p.text("from"), to: p.texts("to") ?? [], cc: p.texts("cc") ?? [], bcc: p.texts("bcc") ?? [], subject: p.text("subject"), text: p.text("text"))
-            guard !d.to.isEmpty else { throw AppleDataError(.invalid, "There is no recipient.") }
-            try await need(sources.mail).send(d)
             return .object([:])
 
         case .messageChats:

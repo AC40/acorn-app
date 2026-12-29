@@ -1,0 +1,46 @@
+[
+  {
+    "id": "mfl_1",
+    "botId": "bot_pip",
+    "path": "/memories/notes.md",
+    "shared": false,
+    "content": "# How Sam likes it\n\n- Short answers, no introduction.\n- **No phone calls.** Write a message instead.\n- Dinner is usually on Thursdays.\n",
+    "updatedAt": "2026-11-17T09:41:00.000000Z",
+    "inPrompt": true
+  },
+  {
+    "id": "mfl_2",
+    "botId": "bot_pip",
+    "path": "/memories/people/lena-hoffmann.md",
+    "shared": false,
+    "content": "# Lena Hoffmann\n\nA close friend of Sam.\n\n- Vegetarian, no nuts.\n- Birthday on 4 May.\n",
+    "updatedAt": "2026-12-12T09:41:00.000000Z",
+    "inPrompt": true
+  },
+  {
+    "id": "mfl_3",
+    "botId": "bot_pip",
+    "path": "/memories/projects/photo-backup.md",
+    "shared": false,
+    "content": "# Photo backup\n\nThe photos are on `nas`, in `/volume1/photos`.\n\n## What runs\n\n1. Every night at 02:00 a copy goes to the disk in the office.\n2. On the first of the month Pip checks that 20 random photos open.\n\n## What happened\n\n- 16 Dec: set up, the first run took 3 hours.\n- 17 Dec: 212 new photos, no errors.\n\n## Still open\n\n- The old laptop has photos from 2019 that are not on `nas` yet.\n- Sam wants a second copy outside the flat.\n",
+    "updatedAt": "2026-12-16T09:41:00.000000Z",
+    "inPrompt": true
+  },
+  {
+    "id": "mfl_4",
+    "botId": "bot_pip",
+    "path": "/memories/projects/kitchen_shelf.md",
+    "shared": false,
+    "content": "The shelf is 84 cm wide. Sam wants oak, oiled, not painted.\n",
+    "updatedAt": "2026-12-14T09:41:00.000000Z",
+    "inPrompt": true
+  },
+  {
+    "id": "mfl_5",
+    "path": "/memories/shared/household.md",
+    "shared": true,
+    "content": "# Household\n\n- The bins go out on Tuesday evening.\n- The plumber is Mr. Okafor.\n",
+    "updatedAt": "2026-12-10T09:41:00.000000Z",
+    "inPrompt": true
+  }
+]

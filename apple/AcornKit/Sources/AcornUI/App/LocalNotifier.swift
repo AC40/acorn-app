@@ -183,7 +183,7 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
             botIdForThread: { [weak store] thread in store?.bots.first { $0.threadId == thread }?.id },
             groupForThread: { [weak store] thread in store?.group(threadId: thread).map { .init(id: $0.id, name: $0.name) } },
             taskForThread: { [weak store] thread in store?.task(threadId: thread)?.title })
-        ctx.isMuted = { [weak store] id in store?.isMuted(id) ?? false }
+        ctx.isMuted = { [weak store, weak app] id in store?.isMuted(id) == true || app?.showsCall(with: id) == true }
         for a in announcements.handle(event, ctx, appIsActive: isActive) { Speak.now(a) }
         for action in policy.handle(event, ctx) {
             switch action {

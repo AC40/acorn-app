@@ -242,16 +242,36 @@ struct Composer: View {
         .fullScreenCover(isPresented: $model.showsVoice) { voiceView }
         #else
         .onChange(of: app.composerCaptureToken) { if takesCommands { model.capture(app.composerCaptureKind) } }
-        .sheet(isPresented: $model.showsVoice) { voiceView.frame(minWidth: 520, minHeight: 560) }
+        .onChange(of: model.showsVoice) { _, shows in if shows { model.showsVoice = false; openCallWindow() } }
+        .confirmationDialog("You are on a call with \(app.botOnCall?.name ?? "")", isPresented: $model.asksToSwitchCall, titleVisibility: .visible) {
+            Button("End It and Call \(bot.name)", action: model.endOtherCallAndStart)
+            Button("Show Call", action: app.showCall)
+            Button("Cancel", role: .cancel) {}
+        }
         #endif
     }
 
+    #if os(macOS)
+    private func openCallWindow() {
+        guard let voiceModeView else { return }
+        let main = app.root
+        UsageNumbers.shared.used(.voice)
+        SpeechCenter.shared.beforeOwnSound = { [weak main] in main?.muteCallForOtherSound() }
+        main.calls.start(bot) { attach, hangUp in
+            voiceModeView(VoiceModeContext(store: store, bot: bot, thread: model.thread, attach: attach, dismiss: hangUp))
+                .environment(store)
+                .environment(main)
+                .environment(main.notifier?.access)
+        }
+    }
+    #else
     @ViewBuilder private var voiceView: some View {
         if let voiceModeView {
             voiceModeView(VoiceModeContext(store: store, bot: bot, thread: model.thread, dismiss: { model.showsVoice = false }))
                 .onAppear { UsageNumbers.shared.used(.voice) }
         }
     }
+    #endif
 
     @ViewBuilder private func panelView(_ panel: ComposerPanel) -> some View {
         switch panel {
@@ -301,7 +321,11 @@ struct ComposerMainButton: View {
     var body: some View {
         let action = model.mainAction
         control(action)
+            #if os(iOS)
+            .composerRoundButton(tint: action == .send && model.canSend ? AcornColor.accent : nil)
+            #else
             .buttonStyle(.plain)
+            #endif
             .disabled(action == .send && !model.canSend)
             #if os(macOS)
             .help(help(action))
@@ -351,10 +375,11 @@ struct ComposerMainButton: View {
             .background(action == .stop ? AcornColor.ink : action == .call || model.canSend ? AcornColor.accent : AcornColor.inkTertiary.opacity(0.5), in: Circle())
         #else
         ComposerRoundLabel(symbol: symbol(action), size: action == .stop ? 15 : action == .call ? 18 : 17, weight: action == .call ? .semibold : .bold,
-                           color: action != .send ? AcornColor.ink : model.canSend ? AcornColor.onAccent : AcornColor.inkTertiary,
-                           tint: action == .send && model.canSend ? AcornColor.accent : nil)
+                           color: action != .send ? AcornColor.ink : model.canSend ? AcornColor.onAccent : AcornColor.inkTertiary)
         #endif
     }
+
+    private var showsCall: Bool { model.app.botOnCall?.id == model.bot.id }
 
     private var talks: Bool { !model.busy || (model.primary == .queue && model.kind.isChat) }
 
@@ -369,7 +394,7 @@ struct ComposerMainButton: View {
     private func words(_ action: ComposerModel.MainAction) -> String {
         switch action {
         case .stop: return String(localized: "Stop")
-        case .call: return String(localized: "Voice mode")
+        case .call: return showsCall ? String(localized: "Show Call") : String(localized: "Voice mode")
         case .send:
             if model.edit != nil { return String(localized: "Save the change") }
             if talks { return String(localized: "Send") }
@@ -401,7 +426,7 @@ struct ComposerMainButton: View {
     private func help(_ action: ComposerModel.MainAction) -> String {
         switch action {
         case .stop: return AppAction.stop.hint(String(localized: "Stop"))
-        case .call: return AppAction.voice.hint(String(localized: "Voice mode"))
+        case .call: return AppAction.voice.hint(words(action))
         case .send:
             let sendKey = model.around.sendKey
             if model.edit != nil { return String(localized: "Save the change (\(sendKey.keys))") }

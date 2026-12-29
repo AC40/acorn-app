@@ -170,7 +170,7 @@ struct AddTriggerMenu: View {
             Button("Schedule", systemImage: TriggerType.schedule.symbol) { add(TriggerDraft(type: .schedule)) }
             Button("Webhook", systemImage: TriggerType.webhook.symbol) { add(TriggerDraft(type: .webhook)) }
             Section("When something happens in") {
-                ForEach([EventApp.email, .calendar, .github, .linear], id: \.self) { app in
+                ForEach([EventApp.email, .calendar], id: \.self) { app in
                     Button(app == .email ? String(localized: "Mailbox") : app.addTitle, systemImage: app.symbol) { add(TriggerDraft(event: app)) }
                 }
             }

@@ -594,7 +594,7 @@ struct TemplateCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BlobView(avatar: template.avatar, animated: selected, breathes: true).frame(width: 40, height: 40)
-            Text(template.name).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
+            WrappingName(template.name).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
             Text(template.role).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -296,8 +296,7 @@ private struct AccessTable: View {
         Button { app.openBotSettings(bot.id, .access) } label: {
             VStack(spacing: 4) {
                 BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
-                Text(bot.name).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
-                    .lineLimit(2, reservesSpace: true).multilineTextAlignment(.center).truncationMode(.tail)
+                WrappingName(bot.name, reservesTwoLines: true).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 1)
             .frame(maxWidth: .infinity)

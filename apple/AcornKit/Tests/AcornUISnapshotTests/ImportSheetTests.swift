@@ -9,7 +9,7 @@ struct MemoryImportStepTests {
     private typealias Sheet = MemoryImportSheet
 
     private func list() throws -> MemoryImportList {
-        try AcornJSON.decoder.decode(MemoryImportList.self, from: Data(#"{"items":[{"text":"Likes tea","kind":"fact"},{"text":"Has a dog","kind":"fact"}],"prose":false,"leftOut":0}"#.utf8))
+        try AcornJSON.decoder.decode(MemoryImportList.self, from: Data(#"{"items":[{"text":"Likes tea"},{"text":"Has a dog"}],"prose":false,"leftOut":0}"#.utf8))
     }
 
     @Test func backAndForthKeepsWhatTheUserChanged() throws {

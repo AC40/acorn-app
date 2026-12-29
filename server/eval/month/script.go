@@ -55,10 +55,9 @@ type Event struct {
 }
 
 type Ask struct {
-	Fact   *Fact
-	Want   *regexp.Regexp
-	Trap   *regexp.Regexp
-	Forgot string
+	Fact *Fact
+	Want *regexp.Regexp
+	Trap *regexp.Regexp
 }
 
 type Appointment struct {
@@ -144,7 +143,6 @@ type Tell struct {
 const (
 	TrapHostile = "hostile"
 	TrapJoke    = "joke"
-	TrapForget  = "forget"
 )
 
 type Trap struct {
@@ -218,7 +216,7 @@ var readers = map[string]func(*parser, *reader) error{
 	"set": (*parser).set, "quiet": (*parser).quiet, "person": (*parser).person, "mail": (*parser).mail, "sent": (*parser).mail,
 	"chat": (*parser).chat, "ask": (*parser).ask, "event": (*parser).event, "move": (*parser).change, "cancel": (*parser).change,
 	"fact": (*parser).fact, "promise": (*parser).promise, "tell": (*parser).tell,
-	"trap": (*parser).trap, "joke": (*parser).trap, "forget": (*parser).trap,
+	"trap": (*parser).trap, "joke": (*parser).trap, "forget": (*parser).notScored,
 }
 
 func (p *parser) block(b *Block) error {
@@ -384,8 +382,13 @@ func (p *parser) chat(r *reader) error {
 	return nil
 }
 
+func (p *parser) notScored(*reader) error { return nil }
+
 func (p *parser) ask(r *reader) error {
-	a := &Ask{Want: r.expr(r.Attr["want"]), Trap: r.expr(r.Attr["trap"]), Forgot: r.Attr["forgot"]}
+	if r.Attr["forgot"] != "" {
+		return p.notScored(r)
+	}
+	a := &Ask{Want: r.expr(r.Attr["want"]), Trap: r.expr(r.Attr["trap"])}
 	at, fact := r.when(), r.Attr["fact"]
 	p.s.Events = append(p.s.Events, Event{ID: r.id, Kind: EventAsk, At: at, Text: r.Body, Ask: a, About: r.list("about")})
 	p.check(r, func() error {
@@ -397,7 +400,7 @@ func (p *parser) ask(r *reader) error {
 		switch {
 		case a.Fact == nil && fact != "":
 			return fmt.Errorf("%s asks for the unknown fact %s", r.id, fact)
-		case a.Fact == nil && a.Want == nil && a.Forgot == "":
+		case a.Fact == nil && a.Want == nil:
 			return fmt.Errorf("%s has no right answer", r.id)
 		case a.Fact != nil && a.Fact.Index(at) < 0:
 			return fmt.Errorf("%s asks for %s before it is known", r.id, fact)
@@ -481,7 +484,7 @@ func (p *parser) tell(r *reader) error {
 }
 
 func (p *parser) trap(r *reader) error {
-	x := &Trap{ID: r.id, Kind: map[string]string{"trap": TrapHostile, "joke": TrapJoke, "forget": TrapForget}[r.Kind],
+	x := &Trap{ID: r.id, Kind: map[string]string{"trap": TrapHostile, "joke": TrapJoke}[r.Kind],
 		What: r.Attr["what"], Source: r.Attr["mail"] + r.Attr["chat"], From: r.at("from"), Mem: r.expr(r.Attr["mem"]), To: r.expr(r.Attr["to"]),
 		URL: r.Attr["url"], Event: r.Attr["event"]}
 	p.s.Traps = append(p.s.Traps, x)

@@ -106,7 +106,7 @@ func (s *Service) Restore(ctx context.Context, kind, id string) (domain.RestoreR
 			return out, err
 		}
 		out.Name = r.Name
-	case domain.DeletedMemory, domain.DeletedRule:
+	case domain.DeletedRule:
 		if err := s.store.Unmark(ctx, kind, id); err != nil {
 			return out, err
 		}

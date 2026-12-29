@@ -296,7 +296,7 @@ func (r *Runtime) hooked(ctx context.Context) bool {
 }
 
 func (r *Runtime) sessionSetup() NewSessionRequest {
-	reduced := r.cfg.Bare || r.cfg.Lean
+	reduced := r.cfg.Bare
 	own := r.opts.SessionMeta
 	if reduced && r.opts.BareMeta != nil {
 		own = r.opts.BareMeta

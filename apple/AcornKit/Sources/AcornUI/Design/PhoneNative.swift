@@ -217,20 +217,18 @@ struct ThreadTitle<Picture: View, Status: View>: View {
             }
             .buttonStyle(.plain)
             .frame(maxWidth: 250)
-            .acornFloating(in: Capsule(), interactive: true)
+            .acornFloating(in: Capsule(), holdsButtons: true)
         } else if let onPicture {
             Button(action: onPicture) { whole }
-                .buttonStyle(.plain)
+                .buttonStyle(.acornFloating(in: Capsule()))
                 .accessibilityHint("Shows the details")
                 .accessibilityIdentifier("thread.title")
-        } else { whole }
+        } else { whole.acornFloating(in: Capsule()) }
     }
 
     private var whole: some View {
         HStack(spacing: 8) { face; words }
             .frame(maxWidth: 250, minHeight: 44)
-            .contentShape(Capsule())
-            .acornFloating(in: Capsule(), interactive: true)
             .accessibilityElement(children: .combine)
     }
 

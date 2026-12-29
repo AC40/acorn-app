@@ -1,7 +1,7 @@
 import Foundation
 
 public enum EventApp: String, Sendable {
-    case email, github, linear, calendar
+    case email, calendar
 }
 
 public struct EventConfig: Codable, Hashable, Sendable {
@@ -9,31 +9,20 @@ public struct EventConfig: Codable, Hashable, Sendable {
     public var accountId: String?
     @Lenient public var events: [String]
     public var filters: [EventFilter]?
-    public var repos: [String]?
     public var folder: String?
     public var leadMinutes: Int?
-    public var url: String?
-    public var signed: Bool?
 
-    public init(source: String, accountId: String? = nil, events: [String] = [], filters: [EventFilter]? = nil, repos: [String]? = nil,
+    public init(source: String, accountId: String? = nil, events: [String] = [], filters: [EventFilter]? = nil,
                 folder: String? = nil, leadMinutes: Int? = nil) {
         self.source = source
         self.accountId = accountId
         self.events = events
         self.filters = filters
-        self.repos = repos
         self.folder = folder
         self.leadMinutes = leadMinutes
     }
 
     public var app: EventApp? { EventApp(rawValue: source) }
-
-    public var sent: EventConfig {
-        var c = self
-        c.url = nil
-        c.signed = nil
-        return c
-    }
 }
 
 public enum EventFilterOp: String, OpenEnum, CaseIterable {
@@ -67,7 +56,6 @@ public struct EventAccount: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var name: String
     public var address: String?
     public var host: String?
-    public var secretId: String?
     public var hint: String?
     public var createdAt: Date?
 }
@@ -90,7 +78,6 @@ public struct EventSourceDef: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var events: [EventDef]
     @Lenient public var fields: [EventField]
     @Lenient public var account: String
-    @Lenient public var instant: Bool
 }
 
 public struct EventCatalog: Codable, Hashable, Sendable {
@@ -101,33 +88,8 @@ public struct EventCatalog: Codable, Hashable, Sendable {
     public func accounts(of source: String) -> [EventAccount] { accounts.filter { $0.source == source } }
 }
 
-public struct EventAccountInput: Codable, Hashable, Sendable {
-    public var source: String
-    public var secret: String?
-    public var secretId: String?
-
-    public init(source: String, secret: String? = nil, secretId: String? = nil) {
-        self.source = source
-        self.secret = secret
-        self.secretId = secretId
-    }
-}
-
 public struct EventOptions: Codable, Hashable, Sendable {
-    public var repos: [String]?
     public var folders: [String]?
-    public var teams: [String]?
-    public var states: [String]?
-    public var me: String?
-
-    public func values(for field: String) -> [String] {
-        switch field {
-        case "team": return teams ?? []
-        case "state": return states ?? []
-        case "author", "actor", "assignee", "reviewer": return me.map { [$0] } ?? []
-        default: return []
-        }
-    }
 }
 
 public struct AppEvent: Codable, Hashable, Sendable {

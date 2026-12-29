@@ -76,60 +76,6 @@ public enum FixtureDatabases {
         run(file, s)
     }
 
-    public struct Mail {
-        public var row: Int, subject: String, from: (String, String), to: [(String, String)], date: Date, box: Int, read = true, flagged = false, snippet = "", attachments: [String] = []
-        public var global: Int?, deleted = false
-        public var source: String?, partial = false
-        public init(row: Int, subject: String, from: (String, String), to: [(String, String)] = [("", "me@example.org")], date: Date, box: Int = 1, read: Bool = true, flagged: Bool = false, snippet: String = "", attachments: [String] = [], global: Int? = nil, deleted: Bool = false, source: String? = nil, partial: Bool = false) {
-            (self.row, self.subject, self.from, self.to, self.date, self.box, self.read, self.flagged, self.snippet, self.attachments, self.global, self.deleted, self.source, self.partial) = (row, subject, from, to, date, box, read, flagged, snippet, attachments, global, deleted, source, partial)
-        }
-    }
-
-    public static let account = "0A1B2C3D-0000-4000-8000-000000000001"
-
-    public static func mail(_ folder: URL, accounts: URL, _ mails: [Mail]) {
-        try! FileManager.default.createDirectory(at: folder.appending(path: "MailData"), withIntermediateDirectories: true)
-        let boxes = ["imap://\(account)/INBOX", "imap://\(account)/Archive", "imap://\(account)/Junk", "imap://\(account)/%5BGmail%5D/All%20Mail", "local://0A1B2C3D-0000-4000-8000-000000000002/Old%20Mail"]
-        var s: [(String, [Any?])] = [
-            ("CREATE TABLE messages (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER NOT NULL DEFAULT 0, global_message_id INTEGER NOT NULL, sender INTEGER, subject_prefix TEXT, subject INTEGER NOT NULL, summary INTEGER, date_sent INTEGER, date_received INTEGER, mailbox INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, flagged INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0)", []),
-            ("CREATE TABLE subjects (ROWID INTEGER PRIMARY KEY, subject TEXT)", []),
-            ("CREATE TABLE summaries (ROWID INTEGER PRIMARY KEY, summary TEXT)", []),
-            ("CREATE TABLE addresses (ROWID INTEGER PRIMARY KEY, address TEXT COLLATE NOCASE, comment TEXT)", []),
-            ("CREATE TABLE mailboxes (ROWID INTEGER PRIMARY KEY, url TEXT, total_count INTEGER DEFAULT 0, unread_count INTEGER DEFAULT 0)", []),
-            ("CREATE TABLE recipients (ROWID INTEGER PRIMARY KEY, message INTEGER, address INTEGER, type INTEGER, position INTEGER)", []),
-            ("CREATE TABLE attachments (ROWID INTEGER PRIMARY KEY, message INTEGER, attachment_id TEXT, name TEXT)", []),
-        ]
-        for (i, b) in boxes.enumerated() { s.append(("INSERT INTO mailboxes VALUES (?,?,?,?)", [i + 1, b, mails.filter { $0.box == i + 1 }.count, mails.filter { $0.box == i + 1 && !$0.read }.count])) }
-        var next = 1
-        func address(_ p: (String, String)) -> Int {
-            s.append(("INSERT INTO addresses VALUES (?,?,?)", [next, p.1, p.0]))
-            next += 1
-            return next - 1
-        }
-        for m in mails {
-            let prefix = m.subject.hasPrefix("Re: ") ? "Re: " : ""
-            s.append(("INSERT INTO subjects VALUES (?,?)", [m.row, String(m.subject.dropFirst(prefix.count))]))
-            s.append(("INSERT INTO summaries VALUES (?,?)", [m.row, m.snippet]))
-            s.append(("INSERT INTO messages (ROWID, global_message_id, sender, subject_prefix, subject, summary, date_sent, date_received, mailbox, read, flagged, deleted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                      [m.row, m.global ?? m.row, address(m.from), prefix, m.row, m.row, Int(m.date.timeIntervalSince1970), Int(m.date.timeIntervalSince1970), m.box, m.read ? 1 : 0, m.flagged ? 1 : 0, m.deleted ? 1 : 0]))
-            for (i, t) in m.to.enumerated() { s.append(("INSERT INTO recipients (message, address, type, position) VALUES (?,?,0,?)", [m.row, address(t), i])) }
-            for a in m.attachments { s.append(("INSERT INTO attachments (message, name) VALUES (?,?)", [m.row, a])) }
-            if let source = m.source {
-                let url = URL(string: boxes[m.box - 1])!, digits = m.row >= 1000 ? String(m.row / 1000).reversed().map { "\($0)/" }.joined() : ""
-                let dir = url.path(percentEncoded: false).split(separator: "/").reduce(folder.appending(path: url.host()!)) { $0.appending(path: $1 + ".mbox") }
-                    .appending(path: "5E1F0000-0000-4000-8000-000000000009/Data/\(digits)Messages")
-                try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let body = Data(source.replacingOccurrences(of: "\n", with: "\r\n").utf8)
-                try! (Data("\(body.count)       \n".utf8) + body + Data("<?xml version=\"1.0\"?><plist><dict/></plist>".utf8)).write(to: dir.appending(path: "\(m.row)\(m.partial ? ".partial" : "").emlx"))
-            }
-        }
-        run(folder.appending(path: "MailData/Envelope Index"), s)
-        run(accounts, [
-            ("CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZPARENTACCOUNT INTEGER, ZACCOUNTDESCRIPTION VARCHAR, ZIDENTIFIER VARCHAR, ZUSERNAME VARCHAR)", []),
-            ("INSERT INTO ZACCOUNT VALUES (1, NULL, 'Home', 'PARENT', 'me@example.org'), (2, 1, '', ?, '')", [account]),
-        ])
-    }
-
     public struct Message {
         public var chat: Int, from: String?, text: String, date: Date, read = true, attributed = false, reaction = false, attachment: String?
         public init(chat: Int, from: String?, text: String, date: Date, read: Bool = true, attributed: Bool = false, reaction: Bool = false, attachment: String? = nil) {

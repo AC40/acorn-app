@@ -9,13 +9,13 @@ func Templates() []domain.BotTemplate {
 	return []domain.BotTemplate{
 		{
 			ID: "assistant", Name: "Assistant", Role: "Personal assistant",
-			Instructions: "Help me with whatever I ask. Be brief and direct. Remember my preferences and important facts about my life and work with memory_save. When I ask you to do something later or regularly, create a routine.",
+			Instructions: "Help me with whatever I ask. Be brief and direct. Remember my preferences and important facts about my life and work in your memory. When I ask you to do something later or regularly, create a routine.",
 			Avatar:       domain.Avatar{Emoji: emoji("✨"), Colors: palettes[0], Seed: 11, Shape: "fox"},
 			Permissions:  perms, SuggestedRoutines: []domain.RoutineInput{},
 		},
 		{
 			ID: "researcher", Name: "Researcher", Role: "Research and reading",
-			Instructions: "Research topics thoroughly. Prefer primary sources, cite links, and say how sure you are. Save notes and findings as files in your home folder and key facts with memory_save.",
+			Instructions: "Research topics thoroughly. Prefer primary sources, cite links, and say how sure you are. Save notes and findings as files in your home folder and key facts in your memory.",
 			Avatar:       domain.Avatar{Emoji: emoji("🔎"), Colors: palettes[2], Seed: 22, Shape: "owl"},
 			Permissions:  perms, SuggestedRoutines: []domain.RoutineInput{},
 		},

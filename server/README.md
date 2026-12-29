@@ -41,7 +41,7 @@ For quick isolated instances during development, use [`../tools/testserver.sh`](
 | `internal/approvals` & `internal/outside` | Presets, rules, and second-model safety check |
 | `internal/sandbox` | Isolation per bot: `bubblewrap` on Linux, Seatbelt on macOS |
 | `internal/vault` & `internal/secretrun` | Encrypted secret storage, `{{secret:NAME}}` substitution, output scrubbing |
-| `internal/memory` | Persistent memories and search |
+| `internal/memory` | Memory of the bots: a folder of files, its commands and its place in the prompt |
 | `internal/routines` & `internal/appevents` | Cron/interval schedules and event triggers (email, GitHub, Linear, webhooks) |
 | `internal/meetings` | Attendee integration, local recording ingest, transcription, notes |
 | `internal/voice` | LiveKit + ElevenLabs realtime voice worker |
@@ -51,6 +51,6 @@ For quick isolated instances during development, use [`../tools/testserver.sh`](
 
 ## Evaluation Harnesses
 
-- [`eval/`](eval/README.md) — End-to-end agent performance, simulated 30-day chief-of-staff ([`eval/month/`](eval/month/README.md)), and 6-month memory recall ([`eval/life/`](eval/life/README.md)) benchmarks.
+- [`eval/`](eval/README.md) — End-to-end agent performance, simulated 30 days ([`eval/month/`](eval/month/README.md)), and 6-month memory recall ([`eval/life/`](eval/life/README.md)) benchmarks.
 - [`voicelab/`](voicelab/README.md) — Automated latency, interruption, and approval-safety tests for voice mode.
 - `e2e/` — Tests against a running server with real brains. They and the evals share the client in `eval/acornclient/`.

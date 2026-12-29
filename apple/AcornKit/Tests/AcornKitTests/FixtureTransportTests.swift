@@ -27,7 +27,7 @@ import Testing
         let api = APIClient(baseURL: Fixtures.serverURL, transport: FixtureTransport())
         _ = try await (api.apple(), api.approvalSettings(), api.backups(), api.chatList(), api.eventCatalog(), api.features())
         _ = try await (api.groups(), api.linkPreviewsEnabled(), api.mail(), api.pages(), api.tasks(), api.turnSettings(), api.voiceInfo(), api.voiceTerms())
-        _ = try await (api.learned(bot: "bot_pip"), api.memoryReach(bot: "bot_pip"), api.chief("bot_pip"), api.work("bot_pip"), api.told("bot_pip"))
+        _ = try await api.memory(bot: "bot_pip")
         _ = try await (api.knownAddresses(), api.calendars(), api.deviceSettings(), api.checkServer(), api.detailedLog(), api.ruleSuggestions(), api.voiceServerModels())
         _ = try await (api.serverUpdate(), AcornStore(account: Fixtures.account, transport: FixtureTransport()).priceSettings())
         let _: Spending = try await api.request(.get, "/api/usage/spending")

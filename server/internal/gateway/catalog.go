@@ -74,27 +74,6 @@ func Catalog() []domain.ConnectionTemplate {
 			DocsURL: domain.Ptr("https://github.com/resend/resend-mcp"),
 		},
 		{
-			ID: "imap", Name: "Email (any IMAP mailbox)",
-			Description: "For most people Settings › Connections is better: the address is entered once and several bots can use it. This connection runs a program of its own to search, read, move, archive and draft email in one IMAP mailbox (Gmail, iCloud, Outlook, Fastmail, your own server) with an app password. It moves mail only into folders that already exist; create folders such as Later in your mail app. The server needs Node.js 22.20 or newer.",
-			Input: domain.ConnectionInput{Name: "Email (any IMAP mailbox)", Transport: "stdio", Command: domain.Ptr("npx"), Args: []string{"-y", "imap-mcp@5"},
-				Env: []domain.NameValue{
-					{Name: "IMAP_HOST", Value: domain.Ptr("{{input:host}}")},
-					{Name: "IMAP_PORT", Value: domain.Ptr("{{input:port}}")},
-					{Name: "IMAP_USERNAME", Value: domain.Ptr("{{input:username}}")},
-					{Name: "IMAP_PASSWORD", SecretRef: domain.Ptr("IMAP_PASSWORD")},
-					{Name: "IMAP_USE_SSL", Value: domain.Ptr("true")},
-				}},
-			Auth: "env",
-			Needs: []domain.TemplateNeed{
-				{Kind: "input", ID: domain.Ptr("host"), Label: "IMAP server", Description: "For example imap.gmail.com, imap.mail.me.com or outlook.office365.com."},
-				{Kind: "input", ID: domain.Ptr("port"), Label: "Port", Description: "Usually 993."},
-				{Kind: "input", ID: domain.Ptr("username"), Label: "Email address", Description: "The address you sign in with."},
-				{Kind: "secret", ID: domain.Ptr("IMAP_PASSWORD"), Label: "App password",
-					Description: "Create an app password for your mail account (Gmail: Google Account › Security › App passwords; iCloud: appleid.apple.com) and save it as the secret IMAP_PASSWORD. Your normal password usually does not work."},
-			},
-			DocsURL: domain.Ptr("https://github.com/langmail/imap-mcp"),
-		},
-		{
 			ID: "filesystem", Name: "Files on the server",
 			Description: "Read, write, move and search files inside one folder on the server that you choose.",
 			Input:       domain.ConnectionInput{Name: "Files on the server", Transport: "stdio", Command: domain.Ptr("npx"), Args: []string{"-y", "@modelcontextprotocol/server-filesystem", "{{input:folder}}"}},

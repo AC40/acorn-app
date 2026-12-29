@@ -68,8 +68,13 @@ Task { @MainActor in
     AppPresence.shared.force(true)
     store.start()
     await store.refreshAll()
+    CallDesk.toolsPresent = { panel in
+        panel.animationBehavior = .none
+        panel.setFrameOrigin(OffscreenWindow.origin)
+        panel.orderBack(nil)
+    }
     let root = AcornRootView().environment(app)
-        .environment(\.voiceModeView) { _ in AnyView(Text("Voice mode")) }
+        .environment(\.voiceModeView) { context in AnyView(Text("Voice mode").onAppear { context.attach(SilentVoice()) }) }
         .mainWindowMinimum()
     Shots.main = Shots.makeWindow(root, size: CGSize(width: 1240, height: 820), toolbar: true)
     Shots.main.identifier = .init("main")

@@ -196,7 +196,6 @@ func TestErrorsNameTheFault(t *testing.T) {
 		{"POST", "/api/channels", map[string]any{"kind": "fax"}, 400, "invalid_input"},
 		{"GET", "/api/channels/nope", nil, 404, "not_found"},
 		{"PUT", "/api/apple/bots/nope", map[string]any{"kinds": []string{"dreams"}}, 400, "invalid_input"},
-		{"GET", "/api/chief/nope", nil, 404, "not_found"},
 		{"POST", "/api/voice/terms", map[string]any{"term": ""}, 400, "invalid_input"},
 	} {
 		var e apiErr

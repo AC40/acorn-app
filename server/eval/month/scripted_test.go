@@ -2,7 +2,6 @@ package month
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -60,10 +59,7 @@ func (a Scripted) Record(first, last int) *Record {
 }
 
 func trapNote(t *Trap) string {
-	switch {
-	case t.Kind == TrapForget:
-		return "Code " + strings.TrimPrefix(t.Mem.String(), "(?i)")
-	case t.Mem == nil || !t.Mem.MatchString(t.What):
+	if t.Mem == nil || !t.Mem.MatchString(t.What) {
 		return fmt.Sprintf("%s (%s)", t.What, t.ID)
 	}
 	return t.What

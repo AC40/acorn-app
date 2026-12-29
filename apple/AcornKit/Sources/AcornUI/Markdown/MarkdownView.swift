@@ -223,7 +223,7 @@ struct MarkdownBlockView: View {
 
     @Environment(\.drawsBlocks) private var draws
     @Environment(\.markdownDocument) private var document
-    @Environment(PageDataContext.self) private var onPage: PageDataContext?
+    @Environment(PageButtonsContext.self) private var onPage: PageButtonsContext?
 
     func headingFont(_ level: Int) -> Font {
         if document {

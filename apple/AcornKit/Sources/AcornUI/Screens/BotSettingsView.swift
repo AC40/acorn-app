@@ -1,13 +1,13 @@
 import SwiftUI
 
 public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case profile, brain, instructions, memory, access, permissions, routines, chief
+    case profile, brain, instructions, memory, access, permissions, routines
     public var id: String { rawValue }
 
     static let groups: [(title: String, sections: [BotSettingsSection])] = [
         (String(localized: "Identity"), [.profile, .brain, .instructions, .memory]),
         (String(localized: "Permissions"), [.access, .permissions]),
-        (String(localized: "Automation"), [.routines, .chief]),
+        (String(localized: "Automation"), [.routines]),
     ]
 
     var title: String {
@@ -19,7 +19,6 @@ public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Se
         case .access: String(localized: "Access")
         case .permissions: String(localized: "Approvals")
         case .routines: String(localized: "Routines")
-        case .chief: String(localized: "Chief of Staff")
         }
     }
 
@@ -32,7 +31,6 @@ public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Se
         case .access: "person.badge.key"
         case .permissions: "checkmark.shield"
         case .routines: "clock.arrow.circlepath"
-        case .chief: "briefcase"
         }
     }
 
@@ -41,7 +39,7 @@ public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Se
         case .profile: AcornColor.accent
         case .brain: AcornColor.plum
         case .instructions, .routines: AcornColor.sky
-        case .memory, .access, .chief: AcornColor.moss
+        case .memory, .access: AcornColor.moss
         case .permissions: AcornColor.amber
         }
     }
@@ -88,7 +86,7 @@ public struct BotSettingsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 8) {
                         BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
-                        Text(bot.name).font(.acornHeadline).foregroundStyle(AcornColor.ink)
+                        WrappingName(bot.name).font(.acornHeadline).foregroundStyle(AcornColor.ink)
                         Spacer()
                     }
                     .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 10)
@@ -133,7 +131,7 @@ public struct BotSettingsView: View {
                     }
                     .padding(.horizontal, 24).padding(.vertical, 14)
                     Divider()
-                    BotSettingsPage {
+                    ScrollView {
                         BotSettingsSectionView(bot: bot, section: section).padding(24).frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
                     }
                 }
@@ -147,7 +145,7 @@ public struct BotSettingsView: View {
                         HStack(spacing: 12) {
                             BlobView(avatar: bot.avatar).frame(width: 56, height: 56)
                             VStack(alignment: .leading) {
-                                Text(bot.name).font(.acornDisplay(22))
+                                WrappingName(bot.name).font(.acornDisplay(22))
                                 Text("@\(bot.handle)").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                             }
                         }
@@ -171,7 +169,7 @@ public struct BotSettingsView: View {
                 .scrollContentBackground(.hidden)
                 .background(AcornColor.page)
                 .navigationDestination(for: BotSettingsSection.self) { s in
-                    BotSettingsPage { BotSettingsSectionView(bot: store.bot(botId) ?? bot, section: s).padding(16) }
+                    ScrollView { BotSettingsSectionView(bot: store.bot(botId) ?? bot, section: s).padding(16) }
                         .background(AcornColor.page)
                         .navigationTitle(s.title)
                         .navigationBarTitleDisplayMode(.inline)
@@ -187,25 +185,6 @@ public struct BotSettingsView: View {
     }
 }
 
-private struct BotSettingsPage<Content: View>: View {
-    @ViewBuilder var content: Content
-    @Environment(AppModel.self) private var app
-    @State private var spot: SettingsSpot?
-    @State private var token = 0
-
-    var body: some View {
-        SettingsPageScroll(target: spot, token: token) { content }
-            .onChange(of: app.botSettings?.spot, initial: true) { take() }
-    }
-
-    private func take() {
-        guard let asked = app.botSettings?.spot else { return }
-        app.botSettings?.spot = nil
-        spot = asked
-        token += 1
-    }
-}
-
 struct BotSettingsSectionView: View {
     var bot: Bot
     var section: BotSettingsSection
@@ -216,7 +195,6 @@ struct BotSettingsSectionView: View {
         case .brain: BotBrainSection(bot: bot)
         case .instructions: BotInstructionsSection(bot: bot)
         case .memory: MemoryListView(botId: bot.id)
-        case .chief: BotChiefSection(bot: bot)
         case .routines: FeatureGate(page: .routines) { RoutinesView(botId: bot.id) }
         case .access: BotAccessSection(bot: bot)
         case .permissions: BotPermissionsSection(bot: bot)

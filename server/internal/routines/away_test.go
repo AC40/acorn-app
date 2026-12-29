@@ -142,9 +142,9 @@ func TestAPausedEventTriggerKeepsItsReason(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			r := w.create(t, onIssues())
+			r := w.create(t, onMail())
 			w.check(t, r)
-			w.answer(func(string) (int, string) { return 404, `{"message":"Not Found"}` })
+			w.down = appevents.ErrGone
 			for range maxSignInFailures {
 				w.check(t, r)
 			}
@@ -160,7 +160,7 @@ func TestAfterABackupWatchesAndEventsStartFromNow(t *testing.T) {
 	t.Parallel()
 	w, ctx := newWorld(t), context.Background()
 	w.env.set("one", nil)
-	r := w.create(t, onIssues(), watchTrigger(domain.WatchSource{Kind: domain.WatchCommand, Command: "x"}))
+	r := w.create(t, onMail(), watchTrigger(domain.WatchSource{Kind: domain.WatchCommand, Command: "x"}))
 	check := func() {
 		t.Helper()
 		for _, tr := range r.Triggers {
@@ -169,8 +169,7 @@ func TestAfterABackupWatchesAndEventsStartFromNow(t *testing.T) {
 	}
 	check()
 	w.advance(time.Hour)
-	at := w.clock
-	w.answer(func(string) (int, string) { return 200, issues(at, 7) })
+	w.crash(7)
 	w.env.set("two", nil)
 	w.advance(time.Hour)
 	w.must(t, AfterBackup(ctx, w.st, w.svc.now()))

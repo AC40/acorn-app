@@ -1,5 +1,7 @@
 import AppKit
 import AcornKit
+import AcornUI
+import Observation
 
 /// The texts of our own windows, by the interface VoiceOver uses. For the own
 /// process it needs no permission, and is answered on the calling thread: only
@@ -27,7 +29,7 @@ import AcornKit
 final class SwitchTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _mode = Mode.up
-    enum Mode: String, CaseIterable { case up, offline, refuse, hang, slow }
+    enum Mode: String, CaseIterable { case up, offline, refuse, hang, slow, slowSend, slowAnswerToSend }
     var mode: Mode {
         get { lock.withLock { _mode } }
         set { lock.withLock { _mode = newValue } }
@@ -42,6 +44,13 @@ final class SwitchTransport: HTTPTransport, @unchecked Sendable {
         case .slow where request.url?.path == "/api/uploads":
             try await Task.sleep(for: .seconds(4))
             return try await real.send(request)
+        case .slowSend where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
+            try await Task.sleep(for: .milliseconds(700))
+            return try await real.send(request)
+        case .slowAnswerToSend where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
+            let answer = try await real.send(request)
+            try await Task.sleep(for: .milliseconds(700))
+            return answer
         case .refuse where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
             let body = #"{"error":{"code":"bot_paused","message":"The bot is paused.","hint":"Resume it in its settings, then send the message again."}}"#
             return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!)
@@ -108,4 +117,10 @@ final class ShotWindow: NSWindow {
     override var isKeyWindow: Bool { active || super.isKeyWindow }
     override var isMainWindow: Bool { active || super.isMainWindow }
     override func noResponder(for event: Selector) {}
+}
+
+@MainActor @Observable final class SilentVoice: LiveVoice {
+    var isMuted = false
+    var hasStopped: Bool { false }
+    func stop() {}
 }

@@ -86,6 +86,9 @@ func (s *Service) copyDue(ctx context.Context) {
 }
 
 func (s *Service) dueCopy(ctx context.Context) (string, error) {
+	if err := s.retireS3(ctx); err != nil {
+		return "", err
+	}
 	o, st, err := s.offsiteNow(ctx)
 	if err != nil || !o.On {
 		return "", err

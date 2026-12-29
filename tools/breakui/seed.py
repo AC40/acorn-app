@@ -164,10 +164,8 @@ def note(bot, title, body, ago, read=False, **more):
     put("notifications", id=new("ntf_"), bot_id=bot.id if bot else "", title=title, body=body, created_at=ms(ago), read=int(read), **more)
 
 
-def memory(bot, content, kind="fact", source="bot", pinned=False, ago=DAY, **more):
-    mid = new("mem_")
-    put("memories", id=mid, bot_id=bot.id if bot else None, kind=kind, content=content, pinned=int(pinned), source=source, created_at=ms(ago), updated_at=ms(ago), **more)
-    return mid
+def memory(bot, path, content, ago=DAY):
+    put("memory_files", id=new("mem_"), bot_id=bot.id if bot else None, path=path, content=content, created_at=ms(ago), updated_at=ms(ago))
 
 
 def routine(bot, name, prompt, triggers=(), enabled=True, notify="always", last="ok", last_ago=HOUR, next_in=DAY, by="user", options=None, progress=None, runs=()):
@@ -207,16 +205,6 @@ def page(bot, name, title, content, fmt="markdown", ago=HOUR, versions=1, by="bo
         put("page_versions", page_id=pid, version=v, title=title, format=fmt, content=content, source="write" if v == 1 else "restore" if v % 7 == 0 else "update",
             restored_from=v - 3 if v % 7 == 0 else None, created_at=ms(ago + (versions - v) * 5 * HOUR))
     return pid
-
-
-def collection(pid, bot, name, title, columns, rows, ago=HOUR):
-    """columns: (id, name, type, extra)"""
-    cid = new("col_")
-    cols = [{"id": c[0], "name": c[1], "type": c[2], **(c[3] if len(c) > 3 else {})} for c in columns]
-    put("collections", id=cid, page_id=pid, name=name, title=title, columns=J(cols), rev=1, created_at=ms(30 * DAY), updated_at=ms(ago))
-    db.executemany("INSERT INTO collection_rows (collection_id,id,version,cells,cell_versions,position,created_at,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?)",
-                   [(cid, f"row{i:06d}", 1, J({k: v for k, v in r.items() if v is not None}), "{}", float(i + 1), ms(30 * DAY), ms(ago), J(bot.author())) for i, r in enumerate(rows)])
-    put("collection_changes", id=new("chg_"), collection_id=cid, rev=1, kind="create", author=J(bot.author()), via="", summary=f"Added {len(rows)} rows", row_count=len(rows), ops="[]", created_at=ms(ago))
 
 
 def task(bot, title, state="done", prompt=None, batch=None, worker=None, kind="agent", ago=HOUR, dur=300, result=None, error=None, activity="", steps=3, by="bot", **more):
@@ -279,12 +267,6 @@ def usage(bot, name, days, model, tokens, cost, per_day=3, routine_name="", brai
                 cache_read_tokens=int(tokens * f * 4), cost_usd=cost * f if cost is not None else None, cost_source="reported" if cost is not None else "")
 
 
-def work(bot, what, owner="user", who="", due=None, day_only=False, note_="", mail_from="", state="open", closed="", claim="", claim_mail="", **more):
-    source = lambda mail, other: J({"by": "others", "senders": [mail]} if mail else other)
-    put("work_items", id=new("wrk_"), bot_id=bot.id, what=what, who=who, owner=owner, due_at=ms(-due) if due is not None else None, day_only=int(day_only), note=note_, source=source(mail_from, {"by": "chat"}), state=state,
-        closed=closed, closed_at=ms(HOUR) if state != "open" else None, created_at=ms(5 * DAY), updated_at=ms(HOUR), claim=claim, claim_from=source(claim_mail, {}), **more)
-
-
 def device(name, platform="ios", ago=0.0, computer=None):
     put("devices", id=new("dev_"), name=name, platform=platform, token_hash=uuid.uuid4().hex, created_at=ms(60 * DAY), last_seen_at=ms(ago), computer=J(computer) if computer else None)
 
@@ -336,8 +318,8 @@ def channel(kind, name, bot, state="connected", message=None, enabled=True, tele
     return {"id": new("chn_"), "kind": kind, "name": name, "botId": bot.id, "enabled": enabled, "status": {"state": state, "message": message, "lastMessageAt": iso(HOUR), "checkedAt": iso(60)},
             **({"telegram": {"botUsername": "pip_home_bot", "botName": bot.name, "tokenSecret": "TELEGRAM_BOT_TOKEN", "chats": [], "linkUrl": None, "linkCode": None, "linkExpiresAt": None,
                              "mirrorAll": False, "sendApprovals": True, "sendNotifications": True, "notifyAllBots": False, **telegram}} if telegram is not None else {}),
-            **({"email": {"provider": "zoho", "dataCenter": "eu", "accountAddress": "sam@example.com", "botAddresses": ["pip@example.com"], "matchAll": False, "watchFolder": "Inbox", "folder": "Acorn", "move": True,
-                          "pollSeconds": 60, "allowedSenders": [], "clientId": "1000.X", "clientSecretSecret": "ZOHO_SECRET", "refreshTokenSecret": "ZOHO_REFRESH", "fromAddress": "pip@example.com", "fromNote": None,
+            **({"email": {"provider": "account", "mailAccountId": "mac_1", "accountAddress": "sam@example.com", "botAddresses": ["pip@example.com"], "matchAll": False, "watchFolder": "Inbox", "folder": "Acorn", "move": True,
+                          "pollSeconds": 60, "allowedSenders": [], "fromAddress": "pip@example.com", "fromNote": None,
                           "movedAtStart": 0, "delivered": 12, "skipped": 0, "lastSkippedFrom": None, **email}} if email is not None else {}),
             "createdAt": iso(30 * DAY), "updatedAt": iso(HOUR)}
 
@@ -349,13 +331,13 @@ def voice(state="ready", message="", hint="", detail="", voices=(("George", "War
     overlay["/api/voice/voices"] = [{"id": f"v{i}", "name": n, "category": "premade", "description": d, "previewUrl": None, "labels": {}} for i, (n, d) in enumerate(voices, 1)]
 
 
-def meetings_setup(bot, joiner=None, feeds=(), cal=None, storage=(412_300_000, 9), transcriber=None, **settings):
+def meetings_setup(bot, joiner=None, feeds=(), storage=(412_300_000, 9), transcriber=None, **settings):
     overlay["/api/meetings/setup"] = {
         "settings": {"botId": bot.id, "joinName": "", "autoJoin": False, "autoJoinOnly": "with_others", "writeNotes": True, "notesStyle": "", "language": "", "announce": "", "waitMinutes": 10,
                      "backUpAudio": False, "offerOnMac": True, "allBotsRead": False, **settings},
         "joiner": {"state": "ready", "own": True, "version": "1.4.0", "message": "Ready", "hint": "", "canInstall": True, "command": "acorn meetings setup", "seats": {"total": 2, "busy": 0},
                    "platforms": {"meet": True, "teams": True, "zoom": False, "webex": True}, **(joiner or {})},
-        "transcriber": transcriber or {"state": "ready", "message": "ElevenLabs Scribe"}, "cal": cal or {"connected": False}, "feeds": list(feeds), "storage": {"bytes": storage[0], "meetings": storage[1]}}
+        "transcriber": transcriber or {"state": "ready", "message": "ElevenLabs Scribe"}, "feeds": list(feeds), "storage": {"bytes": storage[0], "meetings": storage[1]}}
 
 
 def event(bot, title, in_, minutes=30, platform="meet", people=(), calendar="Work", **more):

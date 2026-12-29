@@ -1,25 +1,19 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"acorn/internal/appevents"
 	"acorn/internal/appsources"
 	"acorn/internal/domain"
 	"acorn/internal/httpx"
 	"acorn/internal/mailaccounts"
-	"acorn/internal/routines"
 )
 
 func (s *Server) eventSourceRoutes() {
-	s.public("POST /hooks/events/{triggerId}", s.eventWebhook)
 	s.device("GET /api/event-sources", s.eventSources)
 	s.device("POST /api/event-sources/sample", s.eventSample)
-	s.device("POST /api/event-accounts", s.connectEventAccount)
-	s.device("DELETE /api/event-accounts/{id}", s.deleteEventAccount)
 	s.device("GET /api/event-accounts/{id}/options", s.eventOptions)
 }
 
@@ -34,7 +28,6 @@ func (s *Server) eventSources(w http.ResponseWriter, r *http.Request) error {
 
 func sourceErr(err error) error {
 	var bad appsources.InvalidError
-	var limit *appevents.LimitError
 	var mail *mailaccounts.UserError
 	switch {
 	case err == nil:
@@ -47,33 +40,8 @@ func sourceErr(err error) error {
 		return httpx.Err(422, "sign_in", err.Error(), "Connect the account again.")
 	case errors.Is(err, appevents.ErrGone):
 		return httpx.Err(422, "not_found", err.Error(), "Check the name, or connect an account that may see it.")
-	case errors.As(err, &limit):
-		return httpx.Err(429, "rate_limited", err.Error(), "Try again then.")
 	}
 	return httpx.Err(502, "source_failed", err.Error(), "Try again in a moment.")
-}
-
-func (s *Server) connectEventAccount(w http.ResponseWriter, r *http.Request) error {
-	var in appsources.AccountInput
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-	defer cancel()
-	a, err := s.Apps.Connect(ctx, in)
-	if err != nil {
-		return sourceErr(err)
-	}
-	httpx.Write(w, 201, a)
-	return nil
-}
-
-func (s *Server) deleteEventAccount(w http.ResponseWriter, r *http.Request) error {
-	if err := s.Apps.Disconnect(r.Context(), r.PathValue("id")); err != nil {
-		return toNotFound(err, "account")
-	}
-	w.WriteHeader(204)
-	return nil
 }
 
 func (s *Server) eventOptions(w http.ResponseWriter, r *http.Request) error {
@@ -101,24 +69,5 @@ func (s *Server) eventSample(w http.ResponseWriter, r *http.Request) error {
 		return sourceErr(err)
 	}
 	httpx.Write(w, 200, out)
-	return nil
-}
-
-func (s *Server) eventWebhook(w http.ResponseWriter, r *http.Request) error {
-	body, err := readBody(r, 5<<20)
-	if err != nil {
-		return err
-	}
-	err = s.Routines.EventWebhook(r.Context(), r.PathValue("triggerId"), routines.WebhookRequest{Header: r.Header, Body: body})
-	var bad appsources.InvalidError
-	switch {
-	case errors.Is(err, routines.ErrUnauthorized):
-		return httpx.Err(401, "unauthorized", "The signature is missing or wrong.", "Enter the same secret in Acorn and in the app.")
-	case errors.As(err, &bad):
-		return invalidErr(bad.Msg)
-	case err != nil:
-		return toNotFound(err, "webhook")
-	}
-	w.WriteHeader(204)
 	return nil
 }

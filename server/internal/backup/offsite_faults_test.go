@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +24,8 @@ type fakePlace struct {
 	put   chan struct{}
 	held  chan struct{}
 	fails map[string]error
+	spoil bool
+	puts  int
 }
 
 func (p *fakePlace) at(e *env) {
@@ -51,6 +55,7 @@ func (p *fakePlace) Put(_ context.Context, name string, r io.Reader) error {
 	b, err := io.ReadAll(r)
 	if err == nil {
 		p.files[name] = b
+		p.puts++
 	}
 	return err
 }
@@ -60,6 +65,9 @@ func (p *fakePlace) Get(_ context.Context, name string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	b := p.files[name]
+	if p.spoil {
+		b = append(bytes.Clone(b[:len(b)-1]), b[len(b)-1]^1)
+	}
 	return io.NopCloser(io.MultiReader(bytes.NewReader(b[:len(b)/2]), readerFunc(func([]byte) (int, error) {
 		if err := p.stopped("read"); err != nil {
 			return 0, err
@@ -79,12 +87,15 @@ func (p *fakePlace) List(context.Context) ([]Copy, error) {
 func (p *fakePlace) Delete(_ context.Context, name string) error { delete(p.files, name); return nil }
 func (p *fakePlace) Close() error                                { return nil }
 
+func (p *fakePlace) names() []string { return slices.Sorted(maps.Keys(p.files)) }
+
 func TestOffsiteFaultOnTheWayDeletesNoCopy(t *testing.T) {
 	t.Parallel()
-	b := newS3Box(t)
-	e := offsiteEnv(t, b)
+	e := offsiteEnv(t, newFakeBox())
+	p := &fakePlace{files: map[string][]byte{}}
+	p.at(e)
 	e.day()
-	first := b.names()
+	first := p.names()
 	if len(first) != 1 || e.status(t).State != OffsiteOK {
 		t.Fatalf("%v %+v", first, e.status(t))
 	}
@@ -95,27 +106,22 @@ func TestOffsiteFaultOnTheWayDeletesNoCopy(t *testing.T) {
 		}
 		return e.idle(t).Offsite
 	}
-	for _, c := range []struct {
-		cut    bool
-		refuse int
-		code   string
-	}{{cut: true, code: "offsite_failed"}, {refuse: 403, code: "not_allowed"}} {
-		b.mu.Lock()
-		b.cut, b.refuse = c.cut, c.refuse
-		b.mu.Unlock()
-		if st := copyNow(); st.State != OffsiteFailed || st.Code != c.code || !slices.Equal(b.names(), first) {
-			t.Errorf("%+v: %+v, there: %v", c, st, b.names())
+	for call, c := range map[string]struct {
+		err  error
+		code string
+	}{"read": {errors.New("the connection broke"), "offsite_failed"}, "get": {os.ErrPermission, "not_allowed"}} {
+		p.fails = map[string]error{call: c.err}
+		if st := copyNow(); st.State != OffsiteFailed || st.Code != c.code || !slices.Equal(p.names(), first) {
+			t.Errorf("%s: %+v, there: %v", call, st, p.names())
 		}
 	}
-	b.mu.Lock()
-	b.cut, b.refuse = false, 0
-	b.mu.Unlock()
-	if st := copyNow(); st.State != OffsiteOK || b.puts != 1 {
-		t.Errorf("%+v; a good copy was sent %d times", st, b.puts)
+	p.fails = nil
+	if st := copyNow(); st.State != OffsiteOK || p.puts != 1 {
+		t.Errorf("%+v; a good copy was sent %d times", st, p.puts)
 	}
-	b.write(first[0], []byte("half a file"))
-	if st := copyNow(); st.State != OffsiteOK || b.puts != 2 || !Locked(b.read(first[0])) {
-		t.Errorf("%+v; a bad copy was not replaced (%d)", st, b.puts)
+	p.files[first[0]] = []byte("half a file")
+	if st := copyNow(); st.State != OffsiteOK || p.puts != 2 || !Locked(p.files[first[0]]) {
+		t.Errorf("%+v; a bad copy was not replaced (%d)", st, p.puts)
 	}
 }
 
@@ -147,12 +153,12 @@ func TestOffsiteStallEndsTheJob(t *testing.T) {
 	}
 }
 
-type fakeBox struct{ *s3Box }
+type fakeBox struct{ box }
 
 func newFakeBox() fakeBox { return fakeBox{} }
 
 func (fakeBox) patch() OffsitePatch {
-	return OffsitePatch{Kind: domain.Ptr(PlaceS3), Endpoint: domain.Ptr("https://a.example"), Bucket: domain.Ptr("box"), AccessKey: domain.Ptr("AK"), Login: domain.Ptr("secret key")}
+	return OffsitePatch{Host: domain.Ptr("a.example"), User: domain.Ptr("me"), Folder: domain.Ptr("box"), Login: domain.Ptr("box password")}
 }
 
 func heldPlace(e *env) *fakePlace {
@@ -164,8 +170,8 @@ func heldPlace(e *env) *fakePlace {
 func TestOffsiteMoveDuringACopy(t *testing.T) {
 	t.Parallel()
 	for name, move := range map[string]OffsitePatch{
-		"server": {Endpoint: domain.Ptr("https://b.example"), Login: domain.Ptr("other key")},
-		"bucket": {Bucket: domain.Ptr("other")},
+		"server": {Host: domain.Ptr("b.example"), Login: domain.Ptr("other password")},
+		"folder": {Folder: domain.Ptr("other")},
 	} {
 		e := offsiteEnv(t, newFakeBox())
 		p := heldPlace(e)
@@ -197,7 +203,7 @@ func TestOffsiteCopyEndsAfterTheMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-p.put
-	if moved, err := e.changeOffsite(t.Context(), OffsitePatch{Bucket: domain.Ptr("other")}); err != nil || !moved {
+	if moved, err := e.changeOffsite(t.Context(), OffsitePatch{Folder: domain.Ptr("other")}); err != nil || !moved {
 		t.Fatal(moved, err)
 	}
 	close(p.held)

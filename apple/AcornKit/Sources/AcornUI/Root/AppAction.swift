@@ -5,7 +5,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     case joinCall, recordCall
     case nextBot, previousBot, nextUnread, back, forward
     case pinChat, markUnread, muteChat, hideChat, renameChat, duplicateBot, shareBot, exportChat, openWindow
-    case newBot, newGroup, importBot, quickMessage, focusMessage, attach, captureWindow, captureArea, voice, dictate, brain, moreEffort, lessEffort, copyAnswer, readAloud, botSettings, memory, openWork, stop
+    case newBot, newGroup, importBot, quickMessage, focusMessage, attach, captureWindow, captureArea, voice, dictate, brain, moreEffort, lessEffort, copyAnswer, readAloud, botSettings, memory, stop
     case sideQuestion, compact, freshSession
     case find, findNext, findPrevious, previousQuestion, nextQuestion, reply
     case editQueued, steerQueued, sendQueuedNow
@@ -86,7 +86,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .copyAnswer: "Copy Last Answer"
         case .botSettings: "Configure Bot…"
         case .memory: "Memory…"
-        case .openWork: "Open Work…"
         case .stop: "Stop"
         case .sideQuestion: "Ask on the Side…"
         case .compact: "Compact Session"
@@ -171,7 +170,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         // and the press then lands on Settings… (⌘,).
         case .botSettings: KeyCombo(",", [.command, .option])
         case .memory: KeyCombo("e", [.command, .shift])
-        case .openWork: KeyCombo("o", [.command, .option])
         case .stop: KeyCombo(".", .command)
         case .sideQuestion: KeyCombo("s", [.command, .option])
         case .compact: KeyCombo("k", [.command, .option])
@@ -274,7 +272,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .copyAnswer: "doc.on.doc"
         case .botSettings: "slider.horizontal.3"
         case .memory: "books.vertical.fill"
-        case .openWork: "briefcase.fill"
         case .stop: "stop.fill"
         case .sideQuestion: "bubble.left.and.text.bubble.right"
         case .compact: "arrow.down.right.and.arrow.up.left"
@@ -310,12 +307,11 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .recordCall: "meeting talk microphone notes transcript start stop"
         case .tasks: "background jobs running work subagents"
         case .skills: "library instructions"
-        case .pages: "documents reports dashboards trackers library"
+        case .pages: "documents reports dashboards library"
         case .usage: "tokens cost spend limits quota plan billing"
         case .settings: "preferences options"
         case .addMail: "email address inbox imap gmail icloud outlook"
         case .memory: "remember notes knowledge"
-        case .openWork: "chief of staff promises due to do"
         case .sidebar: "bot list navigation"
         case .connections: "settings mcp tools servers mail calendar"
         case .secrets: "settings vault keys passwords"
@@ -382,7 +378,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .pinChat, .markUnread, .muteChat, .hideChat, .renameChat, .openWindow, .botSettings, .details, .stop,
              .focusMessage, .attach, .captureWindow, .captureArea, .dictate, .copyAnswer, .readAloud,
              .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .exportChat: .chat
-        case .duplicateBot, .shareBot, .memory, .openWork, .voice, .brain, .moreEffort, .lessEffort, .sideQuestion, .compact, .freshSession,
+        case .duplicateBot, .shareBot, .memory, .voice, .brain, .moreEffort, .lessEffort, .sideQuestion, .compact, .freshSession,
              .editQueued, .steerQueued, .sendQueuedNow: .bot
         }
     }

@@ -94,12 +94,6 @@ struct UpkeepTests {
         #expect(transport.requests.last?.url?.query(percentEncoded: true)?.contains("q=bud%20get&contents=true") == true)
     }
 
-    @Test func theReachSaysWhatIsLeftOut() throws {
-        let json = #"{"budget":12000,"used":9549,"always":["m1"],"leftOut":[{"id":"m2","botId":"b1","kind":"core","content":"Long","pinned":false,"createdAt":"2026-12-22T03:30:00Z","updatedAt":"2026-12-22T03:30:00Z","size":4000}],"searchOnly":3}"#
-        let r = try AcornJSON.decoder.decode(MemoryReach.self, from: Data(json.utf8))
-        #expect(r.leftOut.first?.id == "m2" && r.leftOut.first?.size == 4000 && r.searchOnly == 3)
-    }
-
     @Test func aVersionNamesItsWriter() throws {
         let json = #"[{"version":2,"text":"b","author":{"kind":"bot","id":"b1","name":"Ada"},"restoredFrom":1,"createdAt":"2026-12-22T03:30:00Z"},{"version":1,"text":"a","author":{"kind":"someone"},"createdAt":"2026-12-22T03:30:00Z"}]"#
         let v = try AcornJSON.decoder.decode([InstructionVersion].self, from: Data(json.utf8))

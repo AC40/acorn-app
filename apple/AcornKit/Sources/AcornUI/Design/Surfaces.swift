@@ -2,15 +2,17 @@ import SwiftUI
 
 extension View {
     @ViewBuilder
-    func acornFloating(in shape: some InsettableShape, tint: Color? = nil, interactive: Bool = false) -> some View {
+    func acornFloating(in shape: some InsettableShape, tint: Color? = nil, holdsButtons: Bool = false, unlessInside anotherGlass: Bool = false) -> some View {
         #if os(macOS)
         background {
-            shape.fill(.ultraThinMaterial.shadow(.drop(color: .black.opacity(0.14), radius: 10, y: 4)))
-            shape.fill(tint ?? AcornColor.floatingTint)
+            if !anotherGlass {
+                shape.fill(.ultraThinMaterial.shadow(.drop(color: .black.opacity(0.14), radius: 10, y: 4)))
+                shape.fill(tint ?? AcornColor.floatingTint)
+            }
         }
-        .overlay(shape.strokeBorder(AcornColor.hairlineStrong).allowsHitTesting(false))
+        .overlay(shape.strokeBorder(anotherGlass ? .clear : AcornColor.hairlineStrong).allowsHitTesting(false))
         #else
-        modifier(FloatingGlass(shape: shape, tint: tint, interactive: interactive))
+        modifier(FloatingGlass(shape: shape, tint: tint, interactive: holdsButtons, isOn: !anotherGlass))
         #endif
     }
 
@@ -227,13 +229,14 @@ private struct FloatingGlass<S: InsettableShape>: ViewModifier {
     var shape: S
     var tint: Color?
     var interactive: Bool
+    var isOn: Bool
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
-            .background { if tint == nil { shape.fill(AcornColor.floatingTint).allowsHitTesting(false) } }
+            .background { if tint == nil, isOn { shape.fill(AcornColor.floatingTint).allowsHitTesting(false) } }
             .environment(\.colorScheme, scheme)
-            .glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+            .glassEffect(isOn ? .regular.tint(tint).interactive(interactive) : .identity, in: shape)
     }
 }
 #endif

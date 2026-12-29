@@ -67,7 +67,6 @@ type Config struct {
 	BinDir                   string
 	Sandbox                  func(botDir string) runtime.WrapFunc
 	Extensions               []Extension
-	Kept                     Kept
 	ResumeDelay, ResumeStart time.Duration
 	LimitReset               func(ctx context.Context, b runtime.Brain) *time.Time
 	BrainReady               func(ctx context.Context, b runtime.Brain) bool
@@ -146,7 +145,7 @@ func New(ref *Ref, d Deps, cfg Config) *Engine {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	e := &Engine{Deps: d, cfg: cfg, evidence: evidence.New(d.Store, d.Files, d.Approvals, cfg.Now),
+	e := &Engine{Deps: d, cfg: cfg, evidence: evidence.New(d.Store, d.Files, d.Approvals),
 		actors: map[domain.Session]*actor{}, groups: map[string]*groupRunner{},
 		siteAsks: siteAsks{open: map[siteKey]*siteAsk{}, refused: dayMarks{}, told: dayMarks{}},
 		resuming: map[string]*input{}, resumeWake: make(chan struct{}, 1),

@@ -76,7 +76,7 @@ private struct ConnectionForm: View {
             HStack(spacing: 12) {
                 ConnectionIcon(template, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(template.name).font(.acornTitle)
+                    WrappingName(template.name).font(.acornTitle)
                     Text(template.description).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
@@ -230,7 +230,7 @@ private struct ConnectionResult: View {
         ScrollView {
             VStack(spacing: 14) {
                 icon
-                Text(name).font(.acornTitle).foregroundStyle(AcornColor.ink)
+                WrappingName(name).font(.acornTitle).foregroundStyle(AcornColor.ink)
                 HStack(spacing: 8) {
                     switch setup.phase {
                     case .form, .checking, .signingIn:

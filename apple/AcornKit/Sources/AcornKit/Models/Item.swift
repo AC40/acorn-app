@@ -102,6 +102,7 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var isLocal: Bool { id.hasPrefix(Self.localPrefix) }
+    public var idKeptWhenSent: String { clientId ?? id }
     static func localId(_ clientId: String) -> String { localPrefix + clientId }
     private static let localPrefix = "local-"
 

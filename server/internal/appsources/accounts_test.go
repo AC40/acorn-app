@@ -11,66 +11,36 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/store"
 	"acorn/internal/store/storetest"
-	"acorn/internal/vault"
 )
 
-func TestOnlyAMissingAccountIsARefusedSignIn(t *testing.T) {
+func TestOnlyAMissingAccountIsCalledMissing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	key, err := vault.GenerateKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealer, err := vault.New(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := storetest.File(t, filepath.Join(t.TempDir(), "acorn.db"))
-	st, err := store.Open(ctx, path, sealer)
+	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "acorn.db")), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if err := st.SaveEventAccount(ctx, domain.EventAccount{ID: "a1", Source: appevents.GitHub, Name: "octo", CreatedAt: domain.Now()}, "token"); err != nil {
+	acc := domain.MailAccount{ID: "a1", Address: "me@home.test", Auth: domain.MailAuthPassword, IMAP: domain.MailServer{Host: "127.0.0.1", Port: 1}, CreatedAt: domain.Now()}
+	if err := st.SaveMailAccount(ctx, acc, []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 	s := New(st, nil, nil)
-	cfg := func(account string) domain.EventConfig {
-		return domain.EventConfig{Source: appevents.GitHub, AccountID: account, Repos: []string{"a/b"}, Events: []string{"issue.opened"}}
+	cfg := func(account string) *domain.EventConfig {
+		return &domain.EventConfig{Source: appevents.Email, AccountID: account, Events: []string{"message.received"}}
 	}
-	if _, err := s.Read(ctx, "", cfg("gone"), nil); !errors.Is(err, appevents.ErrSignIn) || !strings.Contains(err.Error(), "removed") {
+	if err := s.Normalize(ctx, cfg("a1")); err != nil {
+		t.Error(err)
+	}
+	if err := s.Normalize(ctx, cfg("gone")); err == nil || !strings.Contains(err.Error(), "not there any more") {
 		t.Errorf("a missing account: %v", err)
 	}
-	c := cfg("gone")
-	if err := s.Normalize(ctx, &c); err == nil || !strings.Contains(err.Error(), "not there any more") {
-		t.Errorf("a missing account: %v", err)
+	if _, err := s.Options(ctx, "gone"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the folders of a missing account: %v", err)
 	}
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.Read(ended, "", cfg("a1"), nil); !errors.Is(err, context.Canceled) || errors.Is(err, appevents.ErrSignIn) {
+	if err := s.Normalize(ended, cfg("a1")); !errors.Is(err, context.Canceled) {
 		t.Errorf("no answer from the database: %v", err)
-	}
-	c = cfg("a1")
-	if err := s.Normalize(ended, &c); !errors.Is(err, context.Canceled) {
-		t.Errorf("no answer from the database: %v", err)
-	}
-	if _, err := s.Connect(ended, AccountInput{Source: appevents.GitHub, SecretID: "x"}); !errors.Is(err, context.Canceled) {
-		t.Errorf("no answer from the database: %v", err)
-	}
-
-	other, err := vault.GenerateKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sealer, err = vault.New(other); err != nil {
-		t.Fatal(err)
-	}
-	st2, err := store.Open(ctx, path, sealer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st2.Close()
-	if _, err := New(st2, nil, nil).Read(ctx, "", cfg("a1"), nil); !errors.Is(err, appevents.ErrSignIn) || !strings.Contains(err.Error(), "octo") {
-		t.Errorf("a token that cannot be opened: %v", err)
 	}
 }

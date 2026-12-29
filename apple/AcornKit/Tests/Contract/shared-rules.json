@@ -9,7 +9,6 @@
  "maxQuotes": 20,
  "teachVoiceSeconds": 300,
  "toolsWithALastingYes": [
-  "secret_keep",
   "routine_watch_command",
   "routine_event"
  ],

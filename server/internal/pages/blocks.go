@@ -4,17 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"acorn/internal/domain"
 )
-
-var Views = []string{"table", "board", "list", "calendar", "chart"}
-
-var viewKeys = []string{"view", "data", "title", "columns", "filter", "sort", "group", "date", "x", "y", "chart", "limit"}
 
 type blockLine struct{ key, value string }
 
@@ -31,16 +27,6 @@ func (b block) get(key string) string {
 		}
 	}
 	return ""
-}
-
-func (b block) all(key string) []string {
-	var out []string
-	for _, l := range b.lines {
-		if l.key == key && l.value != "" {
-			out = append(out, l.value)
-		}
-	}
-	return out
 }
 
 type lineKind int
@@ -176,7 +162,7 @@ func (s *Service) CheckBlocks(ctx context.Context, p domain.Page) []string {
 	}
 	if p.Format == domain.PageMarkdown {
 		for _, b := range parseBlocks(domain.Deref(p.Content)) {
-			s.checkBlock(ctx, p, b, func(format string, a ...any) {
+			b.check(func(format string, a ...any) {
 				say("block at line %d: "+format, append([]any{b.line}, a...)...)
 			})
 		}
@@ -193,82 +179,13 @@ func (s *Service) CheckBlocks(ctx context.Context, p domain.Page) []string {
 	return out
 }
 
-func (s *Service) checkBlock(ctx context.Context, p domain.Page, b block, say func(string, ...any)) {
+func (b block) check(say func(string, ...any)) {
 	for _, l := range b.bad {
 		say("the line %q is not \"key: value\"", domain.Truncate(l, 40))
 	}
-	view := strings.ToLower(b.get("view"))
-	if b.get("button") != "" {
-		if view != "" {
-			say("a block is a view or buttons, not both")
-		}
-		return
-	}
-	if !slices.Contains(Views, view) {
-		say("give view: %s, or button: <label>", strings.Join(Views, " | "))
-		return
-	}
-	for _, l := range b.lines {
-		if !slices.Contains(viewKeys, l.key) {
-			say("unknown key %q (known: %s)", l.key, strings.Join(viewKeys, ", "))
-		}
-	}
-	c, err := s.FindCollection(ctx, p.ID, b.get("data"))
-	if err != nil {
-		say("%v. data_create makes it", err)
-		return
-	}
-	col := func(key string, types ...string) {
-		ref := b.get(key)
-		if ref == "" || key == "y" && strings.EqualFold(ref, "count") {
-			return
-		}
-		got, err := FindColumn(c.Columns, ref)
-		if err != nil {
-			say("%s: %v", key, err)
-		} else if len(types) > 0 && !slices.Contains(types, got.Type) {
-			say("%s: %q is a %s column; it needs %s", key, got.Name, got.Type, strings.Join(types, " or "))
-		}
-	}
-	for _, n := range strings.Split(b.get("columns"), ",") {
-		if n = strings.TrimSpace(n); n != "" {
-			if _, err := FindColumn(c.Columns, n); err != nil {
-				say("columns: %v", err)
-			}
-		}
-	}
-	for _, f := range b.all("filter") {
-		if _, err := parseCondition(c.Columns, f, time.Now()); err != nil {
-			say("filter: %v", err)
-		}
-	}
-	if _, err := parseSort(c.Columns, b.get("sort")); err != nil {
-		say("sort: %v", err)
-	}
-	hasType := func(t string) bool {
-		return slices.ContainsFunc(liveColumns(c.Columns), func(c domain.Column) bool { return c.Type == t })
-	}
-	switch view {
-	case "board":
-		col("group", domain.ColChoice, domain.ColPerson, domain.ColCheckbox)
-		if b.get("group") == "" && !hasType(domain.ColChoice) {
-			say("a board needs group: <a choice column>")
-		}
-	case "calendar":
-		col("date", domain.ColDate)
-		if b.get("date") == "" && !hasType(domain.ColDate) {
-			say("a calendar needs date: <a date column>")
-		}
-	case "chart":
-		col("x")
-		col("y", domain.ColNumber)
-		if k := b.get("chart"); k != "" && !slices.Contains([]string{"bar", "line", "pie"}, k) {
-			say("chart: is bar, line or pie")
-		}
-		if b.get("x") == "" {
-			say("a chart needs x: <column>")
-		}
-	default:
-		col("group")
+	if b.get("button") == "" {
+		say("give button: <label> and what it does")
 	}
 }
+
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

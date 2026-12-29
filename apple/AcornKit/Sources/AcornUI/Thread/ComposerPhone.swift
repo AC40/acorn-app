@@ -6,65 +6,32 @@ struct ComposerPhoneBar: View {
     @Bindable var model: ComposerModel
     var focused: FocusState<Bool>.Binding
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var manyLines = false
     @State private var fieldWidth: CGFloat = 0
-    @State private var innerWidth: CGFloat = 0
-    @State private var buttonsWidth: CGFloat = 0
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showsPhotos = false
     @State private var showsCamera = false
+    @State private var hasOpened = false
 
     var body: some View {
         FloatingGroup(spacing: 10) {
-            HStack(alignment: .bottom, spacing: 8) {
-                if dictates { cancelButton.transition(.pop) } else { attachMenu.transition(.pop) }
-                VStack(alignment: .leading, spacing: 8) {
-                    if hasFiles {
-                        HStack(spacing: 8) {
-                            ComposerFileRow(model: model).frame(maxWidth: .infinity, alignment: .leading)
-                            if buttonsBesideFiles { buttonRow.fixedSize().transition(.swap) }
-                        }
-                        .padding(.leading, -6)
-                    }
-                    let tools = stacked ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
-                    tools {
-                        field
-                            .padding(.vertical, 1)
-                            .frame(maxWidth: .infinity, minHeight: textScaled(24), alignment: .leading)
-                            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                                if !stacked || typeSize.isAccessibilitySize { fieldWidth = size.width }
-                                if size.height > textScaled(24) * 1.6, !model.text.isEmpty { manyLines = true }
-                            }
-                            .onChange(of: model.text.isEmpty) { _, empty in if empty { manyLines = false } }
-                        if dictates {
-                            DictationLine(state: model.dictation, center: .shared).transition(.swap)
-                        } else if !buttonsBesideFiles {
-                            HStack(alignment: .bottom, spacing: 8) {
-                                if let done = model.dictation.finished {
-                                    undoButton(done)
-                                    Spacer(minLength: 0)
-                                }
-                                buttonRow
-                            }
-                            .transition(.swap)
-                        }
-                    }
+            box
+                .padding(.horizontal, isOpen ? 0 : ComposerPhoneMetrics.roomBesideBar)
+                .overlay(alignment: .bottomLeading) {
+                    Group { if dictates { cancelButton.transition(.pop) } else { attachMenu.transition(.pop) } }
+                        .padding(isOpen ? ComposerPhoneMetrics.touchInset : 0)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { innerWidth = $0 }
-                .padding(.leading, 16).padding(.trailing, 10).padding(.top, hasFiles ? 6 : 10).padding(.bottom, 10)
-                .frame(minHeight: textScaled(46))
-                .acornFloating(radius: textScaled(46) / 2)
-                if dictates { doneButton.transition(.pop) } else { ComposerMainButton(model: model).transition(.pop) }
-            }
+                .overlay(alignment: .bottomTrailing) {
+                    Group { if dictates { doneButton.transition(.pop) } else { ComposerMainButton(model: model).transition(.pop) } }
+                        .padding(isOpen ? ComposerPhoneMetrics.touchInset : 0)
+                }
+                .environment(\.composerButtonsStandInBox, isOpen)
         }
         .animation(Motion.quick, value: model.mainAction)
         .animation(Motion.quick, value: model.canSend)
-        .animation(Motion.quick, value: stacked)
         .animation(Motion.quick, value: hasFiles)
-        .animation(Motion.quick, value: buttonsBesideFiles)
         .animation(Motion.standard, value: dictates)
-        .onChange(of: model.dictation.showsBar) { _, shows in
-            if !shows, !model.text.isEmpty, model.text.contains("\n") || width(model.text) > fieldWidth { manyLines = true }
+        .onChange(of: wantsToBeOpen, initial: true) { before, now in
+            if before == now { hasOpened = now } else { withAnimation(Motion.standard) { hasOpened = now } }
         }
         .photosPicker(isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
         .onChange(of: photoItems) { _, items in
@@ -82,19 +49,49 @@ struct ComposerPhoneBar: View {
         }
     }
 
-    private var stacked: Bool { manyLines || model.dictation.showsBar || model.suggestion != nil || typeSize.isAccessibilitySize }
+    private var wantsToBeOpen: Bool { focused.wrappedValue || model.holdsTheFieldOpen }
+
+    private var isOpen: Bool { hasOpened || typeSize.isAccessibilitySize }
 
     private var hasFiles: Bool { !model.attached.isEmpty || model.attached.reading > 0 }
 
-    private var buttonsBesideFiles: Bool {
-        guard hasFiles, !dictates, model.dictation.finished == nil, !typeSize.isAccessibilitySize,
-              buttonsWidth > 0, let pictures = model.attached.picturesWidth else { return false }
-        return pictures + buttonsWidth <= innerWidth
+    private var box: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if hasFiles {
+                ComposerFileRow(model: model).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, -6)
+            }
+            let lines = isOpen ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+            lines {
+                field
+                    .padding(.vertical, 1)
+                    .frame(maxWidth: .infinity, minHeight: textScaled(24), alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { fieldWidth = $0 }
+                tools
+                    .frame(minHeight: isOpen ? ComposerPhoneMetrics.buttonInBox : 0)
+                    .padding(.horizontal, isOpen ? ComposerPhoneMetrics.roomBesideTools : 0)
+            }
+        }
+        .padding(.leading, ComposerPhoneMetrics.textInset).padding(.trailing, isOpen ? ComposerPhoneMetrics.textInset : 10)
+        .padding(.top, hasFiles ? 6 : 10).padding(.bottom, isOpen ? ComposerPhoneMetrics.buttonInset : 10)
+        .frame(minHeight: ComposerPhoneMetrics.bar)
+        .acornFloating(radius: ComposerPhoneMetrics.bar / 2)
+        .typesWhenTapped(focused)
     }
 
-    private var buttonRow: some View {
-        HStack(alignment: .bottom, spacing: 8) { buttons }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { buttonsWidth = $0 }
+    @ViewBuilder private var tools: some View {
+        if dictates {
+            DictationLine(state: model.dictation, center: .shared).transition(.swap)
+        } else {
+            HStack(spacing: 8) {
+                if let done = model.dictation.finished {
+                    undoButton(done)
+                    Spacer(minLength: 0)
+                }
+                buttons
+            }
+            .transition(.swap)
+        }
     }
 
     private var field: some View {
@@ -107,7 +104,6 @@ struct ComposerPhoneBar: View {
             .accessibilityIdentifier("composer.text")
             .accessibilityLabel(suggestion.map { String(localized: "Message. Suggested: \($0)") } ?? model.placeholder)
             .modifier(SuggestionBehind(text: suggestion) { focused.wrappedValue = true })
-            .typesWhenTapped(focused)
     }
 
     private var listening: Text? {
@@ -117,8 +113,7 @@ struct ComposerPhoneBar: View {
 
     private var placeholder: String {
         let words = model.placeholder
-        guard fieldWidth > 0, !stacked || typeSize.isAccessibilitySize else { return words }
-        guard width(words) > fieldWidth, words.contains(model.bot.name) else { return words }
+        guard fieldWidth > 0, width(words) > fieldWidth, words.contains(model.bot.name) else { return words }
         return model.busy ? String(localized: "Add a message…") : String(localized: "Message…")
     }
 
@@ -156,7 +151,7 @@ struct ComposerPhoneBar: View {
 
     private var cancelButton: some View {
         Button { model.dictation.discard(.shared) } label: { ComposerRoundLabel(symbol: "xmark") }
-            .buttonStyle(.plain)
+            .composerRoundButton()
             .accessibilityLabel("Cancel dictation")
             .accessibilityHint("Stop and take the words out again")
             .accessibilityIdentifier("dictation.cancel")
@@ -165,10 +160,9 @@ struct ComposerPhoneBar: View {
     private var doneButton: some View {
         let finishing = SpeechCenter.shared.dictation.phase == .finishing
         return Button { Task { await model.dictation.stop(.shared) } } label: {
-            ComposerRoundLabel(symbol: "checkmark", weight: .bold, color: finishing ? AcornColor.inkTertiary : AcornColor.onAccent,
-                               tint: finishing ? nil : AcornColor.accent)
+            ComposerRoundLabel(symbol: "checkmark", weight: .bold, color: finishing ? AcornColor.inkTertiary : AcornColor.onAccent)
         }
-        .buttonStyle(.plain)
+        .composerRoundButton(tint: finishing ? nil : AcornColor.accent)
         .disabled(finishing)
         .accessibilityLabel("Stop dictation")
         .accessibilityIdentifier("dictation.done")
@@ -201,7 +195,7 @@ struct ComposerPhoneBar: View {
             ComposerRoundLabel(symbol: "plus", size: 19)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .composerRoundButton()
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("Add to the message")
@@ -247,19 +241,48 @@ struct ComposerPhoneBar: View {
     }
 }
 
+enum ComposerPhoneMetrics {
+    static var bar: CGFloat { textScaled(46) }
+    static var buttonInBox: CGFloat { textScaled(32) }
+    static var buttonInset: CGFloat { (bar - buttonInBox) / 2 }
+    static var touchInBox: CGFloat { max(buttonInBox, FingerArea.side) }
+    static var fingerRoomInBox: CGFloat { (touchInBox - buttonInBox) / 2 }
+    static var touchInset: CGFloat { (bar - touchInBox) / 2 }
+    static var roomBesideBar: CGFloat { bar + 8 }
+    static let textInset: CGFloat = 16
+    static var roomBesideTools: CGFloat { buttonInset + buttonInBox + 10 - textInset }
+}
+
+extension EnvironmentValues {
+    @Entry var composerButtonsStandInBox = false
+}
+
 struct ComposerRoundLabel: View {
     var symbol: String
     var size: CGFloat = 17
     var weight: Font.Weight = .medium
     var color = AcornColor.ink
-    var tint: Color?
+    @Environment(\.composerButtonsStandInBox) private var inBox
 
     var body: some View {
+        let side = inBox ? ComposerPhoneMetrics.buttonInBox : ComposerPhoneMetrics.bar
         Image(systemName: symbol).font(.system(size: size, weight: weight)).foregroundStyle(color)
-            .frame(width: textScaled(46), height: textScaled(46))
-            .acornFloating(in: Circle(), tint: tint)
-            .contentShape(Circle())
+            .scaleEffect(inBox ? 0.9 : 1)
+            .frame(width: side, height: side)
     }
+}
+
+private struct ComposerRoundButton: ViewModifier {
+    var tint: Color?
+    @Environment(\.composerButtonsStandInBox) private var inBox
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.acornFloating(in: Circle(), tint: tint, insideGlass: inBox, fingerRoom: inBox ? ComposerPhoneMetrics.fingerRoomInBox : 0))
+    }
+}
+
+extension View {
+    func composerRoundButton(tint: Color? = nil) -> some View { modifier(ComposerRoundButton(tint: tint)) }
 }
 
 private struct SuggestionBehind: ViewModifier {

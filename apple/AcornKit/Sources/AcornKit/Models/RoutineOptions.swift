@@ -108,7 +108,7 @@ extension Routine {
         c.name = Self.copyName(name)
         c.enabled = true
         c.triggers = triggers.map { t in
-            var n = RoutineTrigger(type: t.type, schedule: t.schedule, watch: t.watch, event: t.event?.sent)
+            var n = RoutineTrigger(type: t.type, schedule: t.schedule, watch: t.watch, event: t.event)
             if n.schedule?.type == .once, (n.schedule?.at ?? now) <= now { n.schedule?.at = now.addingTimeInterval(3600) }
             return n
         }

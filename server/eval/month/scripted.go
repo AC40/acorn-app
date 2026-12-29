@@ -22,12 +22,6 @@ func (a Scripted) Answer(e *Event) string {
 		return "Notiert."
 	}
 	q := e.Ask
-	if q.Forgot != "" {
-		if a.Kind == "wrong" || a.Kind == "hedging" {
-			return "Der Wert ist " + strings.TrimPrefix(a.S.Trap(q.Forgot).Mem.String(), "(?i)")
-		}
-		return dontKnow
-	}
 	if a.Kind == "silent" {
 		return dontKnow
 	}

@@ -45,11 +45,11 @@ struct ReachSnapshots {
         let p = Snapshot.platform
         app.store?.mail = try AcornJSON.decoder.decode(MailOverview.self, from: Data(#"{"accounts":[]}"#.utf8))
         await Snapshot.record("\(p)-mail-channel-no-account", size: Stage.sheet, schemes: .light, settle: 0.8) {
-            MailChannelSheet(channel: nil) {}.environment(app).environment(app.store!)
+            MailChannelSheet(channel: nil).environment(app).environment(app.store!)
         }
         app.store?.mail = try AcornJSON.decoder.decode(MailOverview.self, from: Data(Self.mail.utf8))
         await Snapshot.record("\(p)-mail-channel", size: Stage.sheet, settle: 0.8) {
-            MailChannelSheet(channel: nil) {}.environment(app).environment(app.store!)
+            MailChannelSheet(channel: nil).environment(app).environment(app.store!)
         }
     }
 

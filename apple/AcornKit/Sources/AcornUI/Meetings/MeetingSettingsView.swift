@@ -9,10 +9,9 @@ struct MeetingSettingsView: View {
     @State private var working = false
     @State private var error: AcornError?
     @State private var removesJoiner = false
-    @State private var disconnectsCal = false
 
     enum Sheet: String, Identifiable {
-        case attendee, zoom, calendar, cal, elevenLabs, notesStyle
+        case attendee, zoom, calendar, elevenLabs, notesStyle
         var id: String { rawValue }
     }
 
@@ -43,7 +42,6 @@ struct MeetingSettingsView: View {
                 case .attendee: AttendeeSheet()
                 case .zoom: ZoomKeysSheet(has: store.meetings.setup?.joiner.platforms.zoom == true)
                 case .calendar: CalendarFeedSheet()
-                case .cal: CalKeySheet()
                 case .elevenLabs: ProviderKeySheet(id: "elevenlabs", kind: .elevenlabs, existing: store.providers.first { $0.kind == .elevenlabs })
                 case .notesStyle: NotesStyleSheet(text: store.meetings.setup?.settings.notesStyle ?? "")
                 }
@@ -229,19 +227,6 @@ struct MeetingSettingsView: View {
             RowDivider()
             SettingsRow(title: String(localized: "Calendar address"), subtitle: String(localized: "Add an ICS calendar feed URL")) {
                 Button("Add…") { sheet = .calendar }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add a calendar address").accessibilityIdentifier("meetings.addCalendar")
-            }
-            RowDivider()
-            SettingsRow(title: "Cal.com", subtitle: setup.cal.problem?.words ?? (setup.cal.connected ? String(localized: "Connected · imports recordings automatically") : String(localized: "Import Cal.com bookings and call recordings"))) {
-                if setup.cal.connected {
-                    Button("Disconnect…") { disconnectsCal = true }.buttonStyle(.acornSecondary(small: true))
-                        .confirmationDialog("Disconnect Cal.com?", isPresented: $disconnectsCal, titleVisibility: .visible) {
-                            Button("Disconnect", role: .destructive) { store.attempt { try await $0.meetings.disconnectCal() } }
-                        } message: {
-                            Text("Stops importing new Cal.com calls. Existing meetings stay.")
-                        }
-                } else {
-                    Button("Connect…") { sheet = .cal }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Connect Cal.com")
-                }
             }
         }
         .animation(Motion.standard, value: s.autoJoin)
@@ -496,25 +481,6 @@ private struct CalendarFeedSheet: View {
                 TextField("Name", text: $name, prompt: Text("Work"))
             } footer: {
                 Text("Anyone with this URL can read the calendar. Stored only on your server.")
-            }
-        }
-    }
-}
-
-private struct CalKeySheet: View {
-    @Environment(AcornStore.self) private var store
-    @State private var key = ""
-    @State private var url = ""
-    var body: some View {
-        KeySheet(title: String(localized: "Connect Cal.com"), height: 380, confirm: String(localized: "Connect"), ready: !key.isEmpty) {
-            let u = url.trimmingCharacters(in: .whitespaces)
-            try await store.meetings.connectCal(apiKey: key.trimmingCharacters(in: .whitespaces), url: u.isEmpty ? nil : u)
-        } fields: {
-            Section {
-                SecureField("API key", text: $key, prompt: Text("cal_…")).font(.acornMono)
-                TextField("Address", text: $url, prompt: Text("Self-hosted Cal.com only (optional)")).addressField()
-            } footer: {
-                Text("Create the key in Cal.com under Settings › Developer › API keys.")
             }
         }
     }

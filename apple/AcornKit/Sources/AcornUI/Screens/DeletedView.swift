@@ -20,7 +20,7 @@ struct DeletedView: View {
             }
             if let things = store.deletedThings {
                 if things.isEmpty {
-                    EmptyStateView(symbol: "trash", title: String(localized: "Nothing deleted"), message: String(localized: "Deleted bots, groups, routines, meetings, memories, rules, and notes appear here."))
+                    EmptyStateView(symbol: "trash", title: String(localized: "Nothing deleted"), message: String(localized: "Deleted bots, groups, routines, meetings, rules, and notes appear here."))
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
                 } else {
                     VStack(spacing: 0) {
@@ -130,7 +130,6 @@ private extension DeletedKind {
         case .bot: String(localized: "Bot")
         case .group: String(localized: "Group")
         case .routine: String(localized: "Routine")
-        case .memory: String(localized: "Memory (one)", defaultValue: "Memory")
         case .rule: String(localized: "Rule")
         case .secret: String(localized: "Secret")
         case .notification: String(localized: "Note")
@@ -144,7 +143,6 @@ private extension DeletedKind {
         case .bot: "bubble.left"
         case .group: "person.2.fill"
         case .routine: "clock.arrow.circlepath"
-        case .memory: "books.vertical.fill"
         case .rule: "checkmark.shield"
         case .secret: "key.fill"
         case .notification: "bell.fill"

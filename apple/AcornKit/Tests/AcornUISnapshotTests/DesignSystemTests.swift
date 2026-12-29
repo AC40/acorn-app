@@ -43,6 +43,59 @@ struct DesignSystemTests {
         }
     }
 
+    static let nameAlone = #"\bText\((verbatim: )?[\w.$?!]*\b[nN]ame\)"#
+    static let namesThatCannotBreak = [".lineLimit(1", ".tag(", "prompt: Text(", ".acornMono", #"\(Text("#, ".fixedSize(horizontal: false, vertical: true)"]
+
+    @Test func aNameThatMayWrapIsAWrappingName() throws {
+        for (name, text) in try SourceFiles.swift() where !name.hasPrefix("Design/") {
+            for (n, line) in text.components(separatedBy: "\n").enumerated() where line.range(of: Self.nameAlone, options: .regularExpression) != nil {
+                #expect(Self.namesThatCannotBreak.contains { line.contains($0) },
+                        "\(name):\(n + 1) use WrappingName(…): a Text cuts a long word in the middle. A name on one line has .lineLimit(1) on this line")
+            }
+        }
+    }
+
+    static let appSources = ["AcornKit/Sources", "AcornModules/Sources", "Apps"]
+
+    @Test func onlyTheDesignFolderMakesGlassAndBlur() throws {
+        for folder in Self.appSources {
+            for (name, text) in try SourceFiles.swift(in: folder) where !name.hasPrefix("AcornUI/") {
+                for pattern in [#"\.glassEffect\("#, #"\.(ultraThin|thin|regular|thick|ultraThick)Material\b"#] {
+                    #expect(text.range(of: pattern, options: .regularExpression) == nil, "\(folder)/\(name): glass and blur come from AcornUI/Design")
+                }
+            }
+        }
+    }
+
+    nonisolated static let fadingGlass: [(what: String, source: String)] = [
+        ("in the label", "Button { go() } label: { Text(a).background { b }.acornFloating() }"),
+        ("in a property", "var face: some View { Text(a).acornFloating() }\nButton(action: go) { face }"),
+        ("in a view of its own", "struct Face: View { var body: some View { Text(a).acornFloating() } }\nButton { go() } label: { Face(a: 1) }"),
+        ("behind two names", "struct Face: View { var body: some View { Text(a).glassEffect(.regular) } }\nfunc label(_ a: Int) -> some View { Face(a: a) }\nMenu { b } label: { label(1) }"),
+    ]
+
+    @Test(arguments: fadingGlass.map(\.what)) func glassThatFadesIsFound(_ what: String) throws {
+        let source = try #require(Self.fadingGlass.first { $0.what == what }).source
+        #expect(GlassInLabels(files: [("A.swift", source)]).found.count == 1)
+    }
+
+    @Test func glassOfTheButtonStyleIsFine() {
+        let source = "struct Face: View { var body: some View { Text(a) } }\nButton { go() } label: { Face() }.buttonStyle(.acornFloating(in: Circle()))"
+        #expect(GlassInLabels(files: [("A.swift", source)]).found.isEmpty)
+    }
+
+    @Test func aWordInATextIsNotAName() {
+        let source = "var arrow: some View { Text(a).acornFloating() }\nButton { go() } label: { Image(systemName: \"arrow.down\") }"
+        #expect(GlassInLabels(files: [("A.swift", source)]).found.isEmpty)
+    }
+
+    @Test func aButtonThatFloatsHasItsGlassOutsideTheLabelThatFades() throws {
+        let files = try Self.appSources.flatMap { folder in try SourceFiles.swift(in: folder).map { (name: "\(folder)/\($0.name)", text: $0.text) } }
+        for place in GlassInLabels(files: files).found {
+            Issue.record("\(place) use .buttonStyle(.acornFloating(in: …)): the glass in a label loses its blur under the finger")
+        }
+    }
+
     @Test func theChipOfABrainIsAlwaysAButton() throws {
         for (name, text) in try SourceFiles.swift() where name != "Thread/BrainPicker.swift" {
             for (n, line) in text.components(separatedBy: "\n").enumerated() where line.contains("BrainChipLabel(") {

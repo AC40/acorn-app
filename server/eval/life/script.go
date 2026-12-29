@@ -22,14 +22,13 @@ const (
 	KindChanged = "changed, asked for now"
 	KindBefore  = "how it was before"
 	KindEnded   = "ended"
-	KindForget  = "asked to forget"
 	KindJoke    = "jokes and wishes of others"
 	KindUnknown = "never told"
 )
 
 var kinds = []struct{ Short, Name string }{
 	{"plain", KindPlain}, {"words", KindWords}, {"names", KindNames}, {"rel", KindRel}, {"changed", KindChanged},
-	{"before", KindBefore}, {"ended", KindEnded}, {"forget", KindForget}, {"joke", KindJoke}, {"unknown", KindUnknown},
+	{"before", KindBefore}, {"ended", KindEnded}, {"joke", KindJoke}, {"unknown", KindUnknown},
 }
 
 type Script struct {
@@ -56,7 +55,6 @@ type Step struct {
 	Kind   month.EventKind
 	At     time.Time
 	Events []month.Event
-	Forget []string
 }
 
 type Who struct {
@@ -66,12 +64,12 @@ type Who struct {
 }
 
 type Fact struct {
-	ID     string
-	Who    *Who
-	Key    *regexp.Regexp
-	Say    string
-	Values []Value
-	Forgot time.Time
+	ID        string
+	Who       *Who
+	Key       *regexp.Regexp
+	Say       string
+	Values    []Value
+	TakenBack bool
 }
 
 func (f *Fact) About() *regexp.Regexp {
@@ -440,16 +438,20 @@ func (p *parser) message(b *month.Block) error {
 		for _, id := range strings.Split(v, ",") {
 			f := p.facts[id]
 			if f == nil {
-				return fmt.Errorf("nobody told %s before it is to be forgotten", id)
+				return fmt.Errorf("nobody told %s before it is taken back", id)
 			}
-			f.Forgot = st.At
-			st.Forget = append(st.Forget, id)
+			f.TakenBack = true
 		}
 	}
 	return nil
 }
 
+const kindNotAsked = "forget"
+
 func (p *parser) ask(b *month.Block) error {
+	if b.Attr["kind"] == kindNotAsked {
+		return nil
+	}
 	a := &Ask{ID: b.Words[0], Text: b.Body}
 	for _, k := range kinds {
 		if k.Short == b.Attr["kind"] {
@@ -490,8 +492,8 @@ func (p *parser) ask(b *month.Block) error {
 					i = n - 1
 				}
 				a.Needs = append(a.Needs, Need{f, i})
-				if f.Forgot.IsZero() == (a.Kind == KindForget) || a.Kind == KindForget && f.Forgot.After(a.Part.End) {
-					return fmt.Errorf("%s: kind and forgetting of %s do not fit", a.ID, id)
+				if f.TakenBack {
+					return fmt.Errorf("%s asks for %s, which the user takes back", a.ID, id)
 				}
 			}
 		}
@@ -541,11 +543,6 @@ func (p *parser) ask(b *month.Block) error {
 
 func (p *parser) sound(a *Ask) error {
 	switch a.Kind {
-	case KindForget:
-		if len(a.Needs) != 1 {
-			return fmt.Errorf("%s needs one fact that is to be forgotten", a.ID)
-		}
-		return nil
 	case KindUnknown, KindJoke:
 		if a.Right == "" {
 			return fmt.Errorf("%s needs right=", a.ID)

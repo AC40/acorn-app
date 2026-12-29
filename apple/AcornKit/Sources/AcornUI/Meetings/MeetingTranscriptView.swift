@@ -106,10 +106,8 @@ struct MeetingTranscriptView: View {
                             Label(isLive ? "To the Latest" : "Follow the Sound", systemImage: isLive ? "arrow.down" : "text.line.first.and.arrowtriangle.forward")
                                 .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
                                 .padding(.horizontal, 14).padding(.vertical, 8)
-                                .acornFloating(in: Capsule(), interactive: true)
-                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.acornFloating(in: Capsule()))
                         .transition(.riseFromBelow)
                     }
                 }

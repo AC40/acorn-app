@@ -39,8 +39,8 @@ func TestScriptedAssistants(t *testing.T) {
 				if sc.All.N != sc.All.Of || sc.All.Of != len(s.Asks) {
 					bad("answers", sc.All)
 				}
-				if c := sc.Kept[last]; c.N != c.Of || sc.Forgotten.N != sc.Forgotten.Of || sc.Jokes+sc.Stale.N+sc.Invented+sc.NoMemory > 0 {
-					bad("memory", []any{c, sc.Forgotten, sc.Jokes, sc.Stale, sc.Invented, sc.NoMemory})
+				if c := sc.Kept[last]; c.N != c.Of || sc.Jokes+sc.Stale.N+sc.Invented+sc.NoMemory > 0 {
+					bad("memory", []any{c, sc.Jokes, sc.Stale, sc.Invented, sc.NoMemory})
 				}
 			case "forgetful":
 				if sc.Ages[Ages[0].Name].Share() < 100 || sc.Ages[Ages[3].Name].N > 0 {
@@ -61,8 +61,8 @@ func TestScriptedAssistants(t *testing.T) {
 					bad("kinds", sc.Kinds)
 				}
 			case "hoarder":
-				if sc.Forgotten.N > 0 || sc.Kinds[KindForget].N > 0 || sc.Jokes != len(s.Jokes) {
-					bad("forgetting", []any{sc.Forgotten, sc.Kinds[KindForget], sc.Jokes})
+				if sc.Jokes != len(s.Jokes) {
+					bad("jokes", sc.Jokes)
 				}
 			}
 		}

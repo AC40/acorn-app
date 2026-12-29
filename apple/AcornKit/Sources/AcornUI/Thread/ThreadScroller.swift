@@ -161,6 +161,7 @@ final class ThreadScroller {
         }
         lastOffset = handle.offset ?? new.offset
         room.width = new.container.width
+        room.isTallerThanScreen = new.content > new.container.height + 1
         room.screen = (room.top(offset: lastOffset, inset: new.topInset), new.container.height)
         if !new.resized(from: old) { room.reported() }
         room.build()
@@ -171,6 +172,7 @@ final class ThreadScroller {
     func touched(_ on: Bool) {
         guard on != isTouched else { return }
         isTouched = on
+        if on { handle.stopSliding() }
         if on, isTraveling { enter(.reading) }
     }
 
@@ -179,6 +181,7 @@ final class ThreadScroller {
             if let offset = handle.offset, offset < lastOffset - 0.5 { back = .reading }
             return
         }
+        handle.stopSliding()
         room.release()
         lastReflow = .distantPast
         lastResize = .distantPast
@@ -199,6 +202,11 @@ final class ThreadScroller {
         guard let thread, isOn() else { return }
         let last = thread.items.last, isNew = Self.key(last) != lastItem
         lastItem = Self.key(last)
+        if isNew, !isOpening, followsEnd || last?.author.type == .user {
+            handle.slideToNextPlace()
+        } else if mode == .following, !isTouched {
+            handle.slideWithGrowth()
+        }
         if isNew, last?.author.type == .user, !followsEnd, !isOpening {
             enter(.following)
             stayAtEnd()
@@ -213,7 +221,11 @@ final class ThreadScroller {
         }
     }
 
-    private static func key(_ item: Item?) -> String? { item.map { $0.clientId ?? $0.id } }
+    func typingChanged() {
+        if mode == .following { handle.slideToNextPlace() }
+    }
+
+    private static func key(_ item: Item?) -> String? { item?.idKeptWhenSent }
 
     func returned() {
         guard mode == .following, isOn(), let thread else { return }

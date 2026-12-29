@@ -74,7 +74,7 @@ struct BotSwitches<Control: View>: View {
                 row(bot) {
                     BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
+                        WrappingName(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
                         if let note = botNote(bot) { Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                     }
                 }

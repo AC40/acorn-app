@@ -25,7 +25,7 @@ func TestCheckTool(t *testing.T) {
 		{Tool: "Bash", ID: "2", Input: in("git push origin main")},
 		{Tool: "Bash", ID: "3", Input: in("bash -i")},
 		{Tool: "update_plan", ID: "4", Input: json.RawMessage(`{}`)},
-		{Tool: "mcp__acorn__memory_save", ID: "5", Input: json.RawMessage(`{}`)},
+		{Tool: "mcp__acorn__memory", ID: "5", Input: json.RawMessage(`{}`)},
 		{Tool: "apply_patch", ID: "6", Cwd: "/w", Input: in("*** Begin Patch\n*** Add File: a.txt\n+x\n*** Delete File: old/b.txt\n*** End Patch")},
 	}
 	e = newEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {

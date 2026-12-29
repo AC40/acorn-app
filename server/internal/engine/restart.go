@@ -90,7 +90,7 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 	for _, c := range cut {
 		in, start := e.cutInput(ctx, c)
 		if in != nil {
-			in.apart = e.apartOf(ctx, c, cut)
+			in.apart = apartOf(c, cut)
 		}
 		if c.turn.Trigger == domain.TurnByTaskResults && in != nil {
 			con := e.restartOf(ctx, c)
@@ -111,11 +111,11 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 	}
 }
 
-func (e *Engine) apartOf(ctx context.Context, c cutTurn, cut []cutTurn) []string {
+func apartOf(c cutTurn, cut []cutTurn) []string {
 	var out []string
 	for _, o := range cut {
 		if o.turn.ID != c.turn.ID && o.bot.ID == c.bot.ID && o.turn.ThreadID == c.turn.ThreadID && o.item != nil {
-			if text := e.askedIn(ctx, c.bot.ID, *o.item); text != "" {
+			if text := askedIn(*o.item); text != "" {
 				out = append(out, text)
 			}
 		}

@@ -4,10 +4,10 @@ import Testing
 
 @Suite struct AppleDataTests {
     @Test func overviewAndUnknownValues() throws {
-        let json = #"{"devices":[{"deviceId":"d","name":"Mac","platform":"macos","online":true,"awake":true,"lastSeenAt":"2026-03-04T09:00:00Z","kinds":{"mail":{"on":true,"permission":"granted"},"photos":{"on":true,"permission":"granted"},"notes":{"on":true,"permission":"a_new_word"}}}],"bots":{"b":["mail","photos"]}}"#
+        let json = #"{"devices":[{"deviceId":"d","name":"Mac","platform":"macos","online":true,"awake":true,"lastSeenAt":"2026-03-04T09:00:00Z","kinds":{"messages":{"on":true,"permission":"granted"},"photos":{"on":true,"permission":"granted"},"notes":{"on":true,"permission":"a_new_word"}}}],"bots":{"b":["messages","mail","photos"]}}"#
         let o = try AcornJSON.decoder.decode(AppleOverview.self, from: Data(json.utf8))
-        #expect(o.kinds(of: "b") == [.mail] && o.kinds(of: "x").isEmpty)
-        #expect(o.devices(with: .mail).map(\.name) == ["Mac"] && o.devices(with: .notes).isEmpty && !o.devices[0][.health].on)
+        #expect(o.kinds(of: "b") == [.messages] && o.kinds(of: "x").isEmpty)
+        #expect(o.devices(with: .messages).map(\.name) == ["Mac"] && o.devices(with: .notes).isEmpty && !o.devices[0][.health].on)
     }
 
     @Test func messages() throws {

@@ -82,7 +82,7 @@ func (r *Runtime) Open(ctx context.Context, cfg runtime.SessionConfig, host runt
 			return "", false, err
 		}
 	}
-	if !cfg.Bare && !cfg.Lean {
+	if !cfg.Bare {
 		web := r.opts.HTTPClient
 		if cfg.WebClient != nil {
 			web = cfg.WebClient(web)

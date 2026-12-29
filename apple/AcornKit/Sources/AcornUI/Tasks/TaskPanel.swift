@@ -338,7 +338,6 @@ struct PhoneTask: View {
             .accessibilityLabel("Task actions")
             .accessibilityIdentifier("task.menu")
         }
-        .sharedBackgroundVisibility(.hidden)
     }
 }
 #endif

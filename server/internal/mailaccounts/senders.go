@@ -2,13 +2,11 @@ package mailaccounts
 
 import (
 	"context"
-	"fmt"
 	"net/mail"
 	"slices"
 	"strings"
 	"time"
 
-	"acorn/internal/domain"
 	"acorn/internal/mailbox"
 )
 
@@ -83,54 +81,10 @@ func (s *Service) Named(ctx context.Context, name string, before time.Time) (out
 	return out
 }
 
-func (s *Service) SentFolder(ctx context.Context, id string) (name string, err error) {
-	err = s.with(ctx, id, func(c *mailbox.Conn) error {
-		n, ok, err := roleFolder(c, mailbox.RoleSent)
-		if ok {
-			name = n
-		}
-		return err
-	})
-	return name, err
-}
-
 func (s *Service) HoldsSent(ctx context.Context, account, folder string) (yes bool) {
 	if folder == "" {
 		return false
 	}
 	_ = s.copy.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM folders WHERE account = ? AND name = ? AND role = ?)`, account, folder, mailbox.RoleSent).Scan(&yes)
 	return yes
-}
-
-func (s *Service) hidden(ctx context.Context, botID string) (func(m *storedMail), error) {
-	clean, err := s.Hidden(ctx, botID)
-	return func(m *storedMail) { m.Subject, m.Text = clean(m.At, m.Subject), clean(m.At, m.Text) }, err
-}
-
-func (s *Service) Since(ctx context.Context, botID string, since time.Time, limit int) ([]domain.Letter, error) {
-	accounts, err := s.ForBot(ctx, botID)
-	if err != nil || len(accounts) == 0 {
-		return nil, err
-	}
-	l, err := s.copy.query(ctx, `SELECT `+mailCols+` FROM mails m WHERE m.account IN (SELECT value FROM json_each(?)) AND m.at >= ?
-		AND `+cameOrWent+` ORDER BY m.at DESC, m.n DESC LIMIT ?`, js(ids(accounts)), unix(since), limit)
-	if err != nil {
-		return nil, err
-	}
-	hide, err := s.hidden(ctx, botID)
-	if err != nil {
-		return nil, err
-	}
-	slices.Reverse(l)
-	out := make([]domain.Letter, 0, len(l))
-	for _, m := range l {
-		hide(&m)
-		x := domain.Letter{ID: m.ID, From: strings.Join(m.From, ", "), To: strings.Join(append(m.To, m.Cc...), ", "), Subject: m.Subject, Text: m.Text, At: m.At, Forged: m.Forged}
-		x.Sent = slices.ContainsFunc(m.Places, func(p place) bool { return p.Role == mailbox.RoleSent })
-		if n := len(m.Files); n > 0 {
-			x.Text += fmt.Sprintf(" (%d attachments)", n)
-		}
-		out = append(out, x)
-	}
-	return out, nil
 }

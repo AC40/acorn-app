@@ -119,7 +119,7 @@ public struct GroupInspector: View {
     private var card: some View {
         VStack(spacing: 10) {
             GroupAvatar(group: group, size: 104)
-            Text(group.name).font(.acornDisplay(26)).multilineTextAlignment(.center).heroName()
+            WrappingName(group.name).font(.acornDisplay(26)).multilineTextAlignment(.center).heroName()
             if let status = GroupStatusText.text(group, store: store) {
                 Text(status).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             } else {

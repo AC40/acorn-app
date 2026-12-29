@@ -66,6 +66,22 @@ struct ComposerModelTests {
         m.store.apply(.botStatus(BotStatusEvent(botId: m.bot.id, status: BotStatus(state: .working))))
     }
 
+    @Test func onlyADraftHoldsTheFieldOpen() async throws {
+        let m = try await model("fern")
+        #expect(!m.holdsTheFieldOpen)
+        type(m, "Hi")
+        #expect(m.holdsTheFieldOpen)
+        type(m, "")
+        #expect(!m.holdsTheFieldOpen)
+        m.addPaste("A long text")
+        #expect(m.holdsTheFieldOpen)
+        m.attached.remove(try #require(m.attached.list.first), store: m.store)
+        #expect(!m.holdsTheFieldOpen)
+        type(m, "Look at the second offer")
+        m.send()
+        #expect(!m.holdsTheFieldOpen)
+    }
+
     @Test func aSentMessageLeavesTheFieldAndStandsInTheThread() async throws {
         let m = try await model("fern")
         type(m, "  Look at the second offer ")

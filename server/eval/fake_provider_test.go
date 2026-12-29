@@ -18,7 +18,7 @@ const chatRequest = `{"stream":STREAM,"messages":[
 	{"role":"assistant","tool_calls":[{"id":"b"},{"id":"c"}]},
 	{"role":"tool","content":"saved"},
 	{"role":"tool","content":[{"type":"text","text":"found"}]}],
-	"tools":[{"function":{"name":"acorn__memory_save"}},{"function":{"name":"shell"}}]}`
+	"tools":[{"function":{"name":"acorn__memory"}},{"function":{"name":"shell"}}]}`
 
 func postChat(t *testing.T, p *fakeProvider, stream string) string {
 	t.Helper()
@@ -50,7 +50,7 @@ func TestFakeProviderHandsOverTheChat(t *testing.T) {
 	}
 	defer p.Stop()
 	postChat(t, p, "false")
-	want := chat{System: "Be kind.", User: "Remember\nthe milk\n", Results: "saved\nfound\n\n", Calls: 2, Tools: []string{"acorn__memory_save", "shell"}}
+	want := chat{System: "Be kind.", User: "Remember\nthe milk\n", Results: "saved\nfound\n\n", Calls: 2, Tools: []string{"acorn__memory", "shell"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
@@ -58,7 +58,7 @@ func TestFakeProviderHandsOverTheChat(t *testing.T) {
 
 func TestFakeProviderCallsToolsByTheirFullName(t *testing.T) {
 	p, err := startFakeProvider(func(chat) (string, []toolUse) {
-		return "Noted.", []toolUse{{"memory_save", map[string]any{"content": "milk"}}, {"shell", nil}, {"mail_send", nil}}
+		return "Noted.", []toolUse{{"memory", map[string]any{"command": "view"}}, {"shell", nil}, {"mail_send", nil}}
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestFakeProviderCallsToolsByTheirFullName(t *testing.T) {
 		if m.Content != "Noted." || end != "tool_calls" || len(m.ToolCalls) != 3 {
 			t.Fatalf("%+v, %s", m, end)
 		}
-		if f := m.ToolCalls[0].Function; f.Name != "acorn__memory_save" || f.Arguments != `{"content":"milk"}` {
+		if f := m.ToolCalls[0].Function; f.Name != "acorn__memory" || f.Arguments != `{"command":"view"}` {
 			t.Errorf("%+v", f)
 		}
 		if m.ToolCalls[1].Function.Name != "shell" || m.ToolCalls[0].ID == m.ToolCalls[1].ID {

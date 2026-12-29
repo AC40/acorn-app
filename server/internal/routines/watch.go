@@ -152,7 +152,7 @@ func (s *Service) check(ctx context.Context, r domain.Routine, t domain.Trigger)
 		return
 	}
 	t.State.LastChangeAt = &now
-	if !r.Enabled || t.Paused || s.featureOff(ctx, r) {
+	if !r.Enabled || t.Paused || s.featureOff(ctx) {
 		_ = s.saveState(ctx, t)
 		return
 	}

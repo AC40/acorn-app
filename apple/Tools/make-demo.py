@@ -244,9 +244,10 @@ skills = fix("skills")
 get["/api/skills"] = skills
 for s in skills:
     get["/api/skills/" + s["name"]] = {**s, "content": f"---\nname: {s['name']}\ndescription: {s['description']}\n---\n\n# Steps\n\n1. Ask what is not clear.\n2. Do the work.\n3. Say what you did, in three lines.\n"}
-memories = fix("memories")
+memory = fix("memory-files")
 for b in bots:
-    get[f"/api/bots/{b['id']}/memories"] = [m for m in memories if m["botId"] == b["id"]]
+    known = [m for m in memory if m["shared"] or m.get("botId") == b["id"]]
+    get[f"/api/bots/{b['id']}/memory"] = {"limit": 24000, "used": sum(len(m["content"].encode()) for m in known), "files": known}
     get[f"/api/bots/{b['id']}/commands"] = []
 plan = "# Thursday\n\n- 09:30 Design review\n- 13:00 Lunch with Sam\n- 19:30 Dinner at Trattoria Lume, table for four\n"
 get["/api/files?path=/&root=bot:bot_pip"] = [
@@ -271,13 +272,10 @@ get["/api/bot-limits"] = {"kind": "systemd", "can": ["memory", "processes", "cpu
                           "defaults": {"memory": 10 << 30, "processes": 4096, "cpu": 0, "disk": 128 << 30, "diskStop": False}, "all": {}, "usage": {}}
 for b in bots:
     get[f"/api/bots/{b['id']}/side"] = {"side": None}
-    get[f"/api/chief/{b['id']}"] = {"botId": b["id"], "on": False}
-    get[f"/api/chief/{b['id']}/work"] = {"open": [], "closed": []}
-    get[f"/api/chief/{b['id']}/told"] = {"told": []}
 get["/api/search"] = {"hits": [], "hasMore": False}
 get["/api/meetings?q"] = {"hits": [], "more": False}
 get["/api/files/search"] = {"hits": [], "truncated": False}
-get["/api/memories/search"] = {"memories": [], "hasMore": False}
+get["/api/memory-files/search"] = {"files": [], "hasMore": False}
 files = {"/thursday-plan.md": plan, "/notes/copenhagen.md": trip}
 
 os.makedirs(OUT, exist_ok=True)

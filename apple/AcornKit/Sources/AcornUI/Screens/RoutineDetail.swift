@@ -53,7 +53,7 @@ struct RoutineDetail: View {
                     BlobView(avatar: bot.avatar, animated: false).frame(width: 36, height: 36)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(r.name).font(.acornTitle).foregroundStyle(AcornColor.ink)
+                    WrappingName(r.name).font(.acornTitle).foregroundStyle(AcornColor.ink)
                     Text(store.bot(r.botId)?.name ?? "").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
                 Spacer()

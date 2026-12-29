@@ -78,11 +78,6 @@ func wordsOf(s string) map[string]bool {
 	return out
 }
 
-func (s *Service) UserWrote(ctx context.Context, botID, turnID string, what *regexp.Regexp) bool {
-	said := s.Engine.TurnInfo(ctx, botID, turnID, "").UserSaid
-	return slices.ContainsFunc(said[max(0, len(said)-2):], what.MatchString)
-}
-
 var mailAddress = regexp.MustCompile(`[^\s<>()"',;:“”]+@[^\s<>()"',;:“”]+`)
 
 func (s *Service) NamesOthersAddress(ctx context.Context, botID, turnID, text string) bool {

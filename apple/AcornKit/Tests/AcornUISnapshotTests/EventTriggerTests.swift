@@ -7,10 +7,9 @@ import Foundation
 @MainActor
 struct EventTriggerTests {
     @Test func configKeepsWhatItWas() throws {
-        let json = #"{"source":"github","accountId":"a1","events":["issue.opened"],"filters":[{"field":"label","op":"is","values":["bug","crash"]}],"repos":["acme/site"],"url":"/hooks/events/t1","signed":true}"#
+        let json = #"{"source":"email","accountId":"a1","events":["message.received"],"filters":[{"field":"subject","op":"is","values":["bug","crash"]}],"folder":"Work"}"#
         let c = try AcornJSON.decoder.decode(EventConfig.self, from: Data(json.utf8))
-        #expect(EventDraft(c).config == c.sent)
-        #expect(c.url != nil && c.sent.url == nil && c.sent.signed == nil)
+        #expect(EventDraft(c).config == c)
     }
 
     @Test func emptyFiltersAreLeftOut() {
@@ -40,15 +39,6 @@ struct EventTriggerTests {
         #expect(ask.isOpen(old))
         #expect(!ask.isOpen(try state("2026-12-17T09:41:00Z")))
         #expect(CheckAsk(after: nil).isOpen(nil))
-    }
-
-    @Test func aTypedRepositoryCounts() {
-        var d = EventDraft(.github)
-        #expect(d.missing("GitHub") != nil)
-        d.repo = "https://github.com/acme/site/issues"
-        #expect(d.config.repos == ["acme/site"] && d.missing("GitHub") == nil)
-        #expect(EventDraft.repoName("git@github.com:acme/site.git") == "acme/site")
-        #expect(EventDraft.repoName("acme") == nil)
     }
 
     @Test func privateAddresses() {

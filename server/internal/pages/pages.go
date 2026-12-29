@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"acorn/internal/domain"
@@ -29,30 +28,12 @@ const (
 
 type InvalidError struct {
 	Message string
-	ForBot  string
 }
 
-func (e *InvalidError) Error() string {
-	if e.ForBot == "" {
-		return e.Message
-	}
-	return e.Message + " (" + e.ForBot + ")"
-}
+func (e *InvalidError) Error() string { return e.Message }
 
 func invalid(format string, a ...any) *InvalidError {
 	return &InvalidError{Message: fmt.Sprintf(format, a...)}
-}
-
-func (e *InvalidError) forBot(text string) *InvalidError {
-	e.ForBot = text
-	return e
-}
-
-func inRow(n int, err error) error {
-	if bad, ok := errors.AsType[*InvalidError](err); ok {
-		return invalid("row %d: %s", n, bad.Message).forBot(bad.ForBot)
-	}
-	return err
 }
 
 type Service struct {
@@ -61,7 +42,6 @@ type Service struct {
 	Writer *threads.Writer
 	log    *slog.Logger
 
-	dataMu  sync.Mutex
 	runners map[string]ActionRunner
 	poke    chan struct{}
 }

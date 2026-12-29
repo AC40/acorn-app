@@ -11,7 +11,7 @@ Acorn can capture meetings, transcribe who said what, and have a bot write struc
    On Mac, Acorn captures both system call audio and your microphone with no guest joining the call—ideal for Cal.com Video, Slack huddles, Discord, FaceTime, or browser calls. On iPhone, Acorn records in-room conversations using the microphone.
 
 3. **Import audio**
-   Upload any audio file, or pull recordings directly from your Cal.com account.
+   Upload any audio file.
 
 All three land in **Meetings** with audio playback, a speaker-labeled transcript, chapters, notes, and actionable follow-ups.
 

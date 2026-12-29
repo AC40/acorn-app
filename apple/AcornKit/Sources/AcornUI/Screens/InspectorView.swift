@@ -46,14 +46,6 @@ public struct BotInspector: View {
                 }
                 InspectorSection(String(localized: "Session")) { SessionRows(bot: bot) }
                 #endif
-                if store.chiefs[bot.id]?.settings.on == true && store.chiefs[bot.id]?.settings.hasWorkList == true {
-                    let count = store.chiefs[bot.id]?.work.open.count ?? 0
-                    let all = { app.botSettings = .init(botId: bot.id, section: .chief) }
-                    InspectorSection(String(localized: "Open Work"), link: store.setUp(PanelLink(String(localized: "All"), help: String(localized: "Show all open work"), run: all)),
-                                     fold: PanelFold(id: "work", count: count, whenEmpty: String(localized: "Nothing open"))) {
-                        InspectorWork(bot: bot, all: store.setUp(PanelLink(String(localized: "All"), help: String(localized: "Show All \(count)"), run: all))).id(bot.id)
-                    }
-                }
                 if store.has(.routines) {
                     let list = store.routines(for: bot.id)
                     let all = { app.botSettings = .init(botId: bot.id, section: .routines) }
@@ -63,10 +55,10 @@ public struct BotInspector: View {
                     }
                 }
                 if store.maySetUp {
-                    let allMemories = { app.botSettings = .init(botId: bot.id, section: .memory) }
-                    InspectorSection(String(localized: "Memory"), link: PanelLink(String(localized: "All"), help: String(localized: "Show all memories"), run: allMemories),
-                                     fold: PanelFold(id: "memory", count: memoryCount, whenEmpty: String(localized: "No memories yet"))) {
-                        MemoryListView(partOf: bot.id, all: PanelLink(String(localized: "All"), help: String(localized: "Show All \(memoryCount ?? 0)"), run: allMemories)) { memoryCount = $0 }.id(bot.id)
+                    let allMemory = { app.botSettings = .init(botId: bot.id, section: .memory) }
+                    InspectorSection(String(localized: "Memory"), link: PanelLink(String(localized: "All"), help: String(localized: "Show the whole memory"), run: allMemory),
+                                     fold: PanelFold(id: "memory", count: memoryCount, whenEmpty: String(localized: "Nothing remembered yet"))) {
+                        MemoryListView(partOf: bot.id, all: PanelLink(String(localized: "All"), help: String(localized: "Show All \(memoryCount ?? 0)"), run: allMemory)) { memoryCount = $0 }.id(bot.id)
                     }
                     InspectorSection(String(localized: "Files"), link: PanelLink(String(localized: "Open"), help: String(localized: "Open the files"), run: openFiles),
                                      fold: PanelFold(id: "files", count: filesError == nil ? files?.count : nil, whenEmpty: String(localized: "No files yet"))) {
@@ -104,9 +96,8 @@ public struct BotInspector: View {
         #endif
         .filePreview($previewURL)
         .onChange(of: bot.id) { files = nil; filesError = nil; memoryCount = nil }
-        .onChange(of: store.memoriesTick) { memoryCount = nil }
+        .onChange(of: store.memoryTick(of: bot.id)) { if memoryCount == 0 { memoryCount = nil } }
         .loads(id: "\(bot.id) \(bot.status.state.isBusy)") {
-            if store.chiefs[bot.id] == nil { try? await store.refreshChief(bot.id) }
             await loadFiles()
         }
     }
@@ -249,7 +240,7 @@ public struct BotInspector: View {
     private var card: some View {
         VStack(spacing: 10) {
             BlobView(avatar: bot.avatar, mood: BlobMood(bot.status), touch: true).frame(width: 104, height: 104)
-            Text(bot.name).font(.acornDisplay(26)).heroName()
+            WrappingName(bot.name).font(.acornDisplay(26)).heroName()
             if !bot.role.isEmpty {
                 Text(bot.role).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center).lineLimit(3)
             }

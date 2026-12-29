@@ -15,7 +15,7 @@ extension Feature {
 
     var whenOff: String {
         switch self {
-        case .routines: String(localized: "Routines are paused and bots can’t create new ones. Chief of Staff keeps running.")
+        case .routines: String(localized: "Routines are paused and bots can’t create new ones.")
         case .meetings: String(localized: "Bots won’t join calls and recording is disabled.")
         case .tasks: String(localized: "Bots handle one request at a time in chat.")
         case .pages: String(localized: "Bots can’t create pages. Existing pages stay accessible from chat.")

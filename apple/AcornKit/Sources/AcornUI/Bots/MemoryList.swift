@@ -6,18 +6,15 @@ public struct MemoryListView: View {
     var all: PanelLink?
     var onCount: ((Int) -> Void)?
     @Environment(AcornStore.self) private var store
-    @State private var memories: [Memory] = []
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.undoHost) private var undoHost
+    @State private var folder: MemoryFolder?
+    @State private var shownBot: String?
     @State private var query = ""
     @State private var newText = ""
-    @State private var loading = true
     @State private var error: AcornError?
-    @State private var editing: Memory?
-    @State private var reach: MemoryReach?
-    @State private var learned: [Learned] = []
-    @State private var forgets = false
+    @State private var editing: MemoryFile?
+    @State private var deleting: MemoryFile?
     @State private var imports = false
 
     public init(botId: String) {
@@ -32,82 +29,84 @@ public struct MemoryListView: View {
         isPart = true
     }
 
+    private struct Version: Equatable {
+        var bot: String
+        var tick: Int
+    }
+
+    private var botName: String { store.bot(botId)?.name ?? String(localized: "the bot") }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !isPart {
-                Text("What this bot remembers across conversations and brains. It saves memories itself; you can add, pin and forget them.")
-                    .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).acornPageNote()
-                if let reach, !reach.leftOut.isEmpty, let bot = store.bot(botId) {
-                    MemoryReachCard(botName: bot.name, reach: reach, memories: memories, onPin: pin, onEdit: { editing = $0 }, onSearchOnly: searchOnly, onForget: delete) {
-                        app.open(bot: bot.id)
-                        app.composerTypeAhead = MemoryReachCard.request(reach.leftOut.count)
-                        app.composerFocusToken += 1
-                        app.botSettings = nil
-                        dismiss()
-                    }
-                }
-                if !learned.isEmpty, query.isEmpty, let bot = store.bot(botId) {
-                    LearnedCard(botName: bot.name, learned: learned, onEdit: { editing = $0 }, onForget: delete)
-                }
-                #if os(macOS)
-                SearchField(String(localized: "Search memories"), text: $query)
-                #endif
-                HStack {
-                    TextField("Teach \(store.bot(botId)?.name ?? String(localized: "the bot")) something…", text: $newText).textFieldStyle(.plain).onSubmit(add)
-                    Button("Add", action: add).buttonStyle(.acornPrimary(small: true)).disabled(newText.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                .groupRow(vertical: 9)
-                .acornField()
-            }
+            if !isPart { top }
             if let error { ErrorMessageView(error) }
-            if loading && memories.isEmpty {
+            if let folder {
+                if isPart { lines(folder.files) } else { notes(folder.files) }
+            } else if error == nil {
                 SkeletonRows(count: 3, avatar: false)
-            } else if memories.isEmpty {
-                Text(query.isEmpty ? "No memories yet." : "Nothing matches.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
-            } else {
-                if isPart {
-                    PanelList(items: memories, all: all, dividerInset: Self.partDivider) { m in
-                        MemoryRow(memory: m, compact: true) { pin(m) } onEdit: { editing = m } onDelete: { delete(m) }
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(memories.enumerated()), id: \.element.id) { idx, m in
-                            if idx > 0 { RowDivider(inset: 34) }
-                            MemoryRow(memory: m, compact: false, isLeftOut: reach?.leftOut.contains { $0.id == m.id } ?? false) { pin(m) } onEdit: { editing = m } onDelete: { delete(m) }
-                        }
-                    }
-                    .acornGroup()
-                }
             }
-            if !isPart {
-                ViewThatFits(in: .horizontal) { HStack(spacing: 8) { ends }; VStack(alignment: .leading, spacing: 8) { ends } }
+            if !isPart, store.maySetUp {
+                Button("Import From Another Assistant…") { imports = true }.buttonStyle(.acornSecondary(small: true))
+                    .accessibilityIdentifier("memory.importButton")
             }
         }
         #if os(iOS)
-        .modifier(PageSearch(isOn: !isPart, text: $query, prompt: String(localized: "Search memories")))
+        .modifier(PageSearch(isOn: !isPart, text: $query, prompt: String(localized: "Search memory")))
         #endif
         .onAppear { if !isPart, let q = app.memoryQuery { query = q; app.memoryQuery = nil } }
-        .loads(id: botId + "\n" + query) {
-            if memories.first.map({ $0.botId != nil && $0.botId != botId }) ?? false { memories = []; loading = true }
-            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
-            await load()
+        .loads(id: Version(bot: botId, tick: store.memoryTick(of: botId))) { await load() }
+        .sheet(item: $editing) { file in
+            TextEditorSheet(title: String(localized: "Edit \(file.titled.title)"), text: file.content,
+                            note: String(localized: "You can use Markdown. A first line that starts with # is the title.")) {
+                try await store.saveMemoryFile(file, $0, bot: botId)
+            }
         }
-        .onChange(of: store.bot(botId)?.status.state.isBusy) { _, busy in
-            if busy == false { Task { await load() } }
-        }
-        .onChange(of: store.memoriesTick) { Task { await load() } }
-        .sheet(item: $editing) { m in MemoryEditSheet(memory: m) { updated in replace(updated) } }
         .sheet(isPresented: $imports) { MemoryImportSheet(botId: botId) }
-        .sheet(isPresented: $forgets) { ForgetSheet(botId: botId, botName: store.bot(botId)?.name ?? String(localized: "The bot")) { Task { await load() } } }
     }
 
-    @ViewBuilder private var ends: some View {
-        if store.maySetUp {
-            Button("Import From Another Assistant…") { imports = true }.buttonStyle(.acornSecondary(small: true))
-                .accessibilityIdentifier("memory.importButton")
+    @ViewBuilder private var top: some View {
+        Text("What this bot remembers across conversations and brains. It keeps these notes itself. You can read, change and delete them.")
+            .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).acornPageNote()
+        #if os(macOS)
+        SearchField(String(localized: "Search memory"), text: $query)
+        #endif
+        HStack {
+            TextField("Teach \(botName) something…", text: $newText).textFieldStyle(.plain).onSubmit(add)
+            Button("Add", action: add).buttonStyle(.acornPrimary(small: true)).disabled(newText.trimmed.isEmpty)
         }
-        Button("Forget Something…") { forgets = true }.buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
-            .accessibilityHint("Takes words out of all that this bot reads")
+        .groupRow(vertical: 9)
+        .acornField()
+        if let folder, MemoryRoomCard.isNeeded(folder), MemorySearch(query).isEmpty {
+            MemoryRoomCard(botName: botName, folder: folder, onAsk: askToTidyUp)
+        }
+    }
+
+    @ViewBuilder private func notes(_ files: [MemoryFile]) -> some View {
+        let search = MemorySearch(query)
+        let groups = MemoryGroup.groups(of: files.filter(search.matches))
+        if groups.isEmpty {
+            Text(search.isEmpty ? "Nothing remembered yet." : "Nothing matches.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).acornPageNote()
+        }
+        ForEach(groups) { group in
+            SettingsGroup(group.title) {
+                ForEach(Array(group.files.enumerated()), id: \.element.id) { i, file in
+                    if i > 0 { RowDivider() }
+                    asksToDelete(file, MemoryNoteRow(file: file, botName: botName, query: query) { actions(file) })
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func lines(_ files: [MemoryFile]) -> some View {
+        if files.isEmpty {
+            Text("Nothing remembered yet.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
+        } else {
+            PanelList(items: MemoryGroup.groups(of: files).flatMap(\.files), all: all, dividerInset: Self.partDivider) { file in
+                asksToDelete(file, Button { all?.run() } label: { MemoryNoteLine(file: file) }
+                    .buttonStyle(.acornRow)
+                    .contextMenu { actions(file) })
+            }
+        }
     }
 
     #if os(iOS)
@@ -116,139 +115,137 @@ public struct MemoryListView: View {
     private static let partDivider: CGFloat? = nil
     #endif
 
-    func load() async {
+    @ViewBuilder private func actions(_ file: MemoryFile) -> some View {
+        Button("Edit…", systemImage: "pencil") { editing = file }
+        Divider()
+        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = file }
+    }
+
+    private func asksToDelete(_ file: MemoryFile, _ row: some View) -> some View {
+        row.confirmationDialog("Delete “\(file.titled.title)”?", isPresented: $deleting.holds(file), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { delete(file) }
+        } message: {
+            Text(file.shared ? "All your bots lose what it says. This cannot be undone." : "\(botName) loses what it says. This cannot be undone.")
+        }
+    }
+
+    private func load() async {
+        if shownBot != botId { folder = nil }
         do {
-            let list = try await store.api.memories(bot: botId, query: query)
-            memories = list.sorted { ($0.pinned ? 0 : 1, $0.kind == .core ? 0 : 1, $1.updatedAt) < ($1.pinned ? 0 : 1, $1.kind == .core ? 0 : 1, $0.updatedAt) }
-            onCount?(memories.count)
-            loading = false
+            let now = try await store.api.memory(bot: botId)
+            guard !Task.isCancelled else { return }
+            if now != folder { folder = now }
+            shownBot = botId
+            onCount?(now.files.count)
             error = nil
-            await loadReach()
         } catch {
-            let e = AcornError.from(error)
-            if e.code == "cancelled" { return }
-            self.error = e
-            loading = false
+            show(error)
         }
     }
 
-    private func loadReach() async {
-        guard !isPart else { return }
-        do {
-            let (now, new) = try await (store.api.memoryReach(bot: botId), store.api.learned(bot: botId))
-            if now != reach { reach = now }
-            if new != learned { learned = new }
-        } catch {
-            let e = AcornError.from(error)
-            if e.code != "cancelled" { self.error = e }
-        }
+    private func show(_ error: any Error) {
+        let e = AcornError.from(error)
+        if e.code != "cancelled" { self.error = e }
     }
 
-    func searchOnly(_ m: Memory) {
-        Task {
-            do { replace(try await store.api.updateMemory(m.id, MemoryPatch(pinned: false, kind: .fact))) } catch { self.error = AcornError.from(error) }
-        }
-    }
-
-    func add() {
-        let text = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func add() {
+        let text = newText.trimmed
         guard !text.isEmpty else { return }
         newText = ""
         Task {
-            do { _ = try await store.api.addMemory(bot: botId, MemoryInput(content: text, kind: .fact)) } catch {
-                self.error = AcornError.from(error)
-                return
+            do {
+                try await store.teach(bot: botId, text)
+                Haptics.success()
+            } catch {
+                if newText.isEmpty { newText = text }
+                show(error)
             }
-            Haptics.success()
-            await load()
         }
     }
 
-    func pin(_ m: Memory) {
+    private func delete(_ file: MemoryFile) {
         Task {
-            do { replace(try await store.api.updateMemory(m.id, MemoryPatch(pinned: !m.pinned))) } catch { self.error = AcornError.from(error) }
+            do { try await store.deleteMemoryFile(file, bot: botId) } catch { show(error) }
         }
     }
 
-    func delete(_ m: Memory) {
-        Task {
-            do { try await app.delete(.memory(m), host: undoHost); memories.removeAll { $0.id == m.id }; await loadReach() } catch { self.error = AcornError.from(error) }
-        }
-    }
-
-    func replace(_ m: Memory) {
-        if let i = memories.firstIndex(where: { $0.id == m.id }) { memories[i] = m }
-        Task { await loadReach() }
+    private func askToTidyUp() {
+        app.open(bot: botId)
+        app.composerTypeAhead = MemoryRoomCard.request
+        app.composerFocusToken += 1
+        app.botSettings = nil
+        dismiss()
     }
 }
 
-struct MemoryRow: View {
-    @Environment(AcornStore.self) private var store: AcornStore?
-    var memory: Memory
-    var compact: Bool
-    var isLeftOut = false
-    var onPin: () -> Void
-    var onEdit: () -> Void
-    var onDelete: () -> Void
-
-    private var reach: String {
-        guard memory.pinned || memory.kind == .core else { return memory.kind == .episode ? String(localized: "What happened, found by search") : String(localized: "Found by search") }
-        return isLeftOut ? String(localized: "No room, found by search") : memory.pinned ? String(localized: "Pinned, always there") : String(localized: "Key memory, always there")
+private extension MemoryGroup {
+    var title: String? {
+        switch place {
+        case .top: nil
+        case .folder(let name): name
+        case .shared: String(localized: "Shared with all bots")
+        }
     }
+}
+
+struct MemoryNoteRow<Actions: View>: View {
+    var file: MemoryFile
+    var botName: String
+    var query: String
+    @ViewBuilder var actions: Actions
+    @State private var isOpen = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: compact ? PanelMetrics.rowGap : 10) {
-            Image(systemName: memory.pinned ? "pin.fill" : memory.kind == .core ? "star.fill" : memory.kind == .episode ? "calendar" : "circle.fill")
-                .font(.system(size: memory.kind == .fact && !memory.pinned ? 5 : 10))
-                .foregroundStyle(memory.pinned ? AcornColor.accent : memory.kind == .core ? AcornColor.amber : AcornColor.inkTertiary)
-                .frame(width: textScaled(compact ? PanelMetrics.rowIcon : 14), height: textScaled(16))
-            VStack(alignment: .leading, spacing: 3) {
-                let words = MarkdownCache.shared.attributed(memory.content)
-                Group {
-                    if compact { Text(words).lineLimit(2).fixedSize(horizontal: false, vertical: true) } else { FoldingText(words) }
-                }
-                .font(.acornCallout).foregroundStyle(AcornColor.ink)
-                if !compact {
-                    Text("\(reach) · \(memory.savedBy(store?.bot(memory.botId)?.name)) · \(memory.updatedAt.shortRelative)")
-                        .font(.acornMicro).foregroundStyle(isLeftOut ? AcornColor.amber : AcornColor.inkSecondary)
-                }
+        let note = file.titled, head = FoldedText.head(note.body, .note), search = MemorySearch(query)
+        let isFoundBelow = head.map { !search.matches(note.title + "\n" + $0) } ?? false
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                WrappingName(note.title).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Space.s)
+                Menu { actions } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize().fingerMenu()
+                    .accessibilityLabel("More for \(note.title)")
             }
-            Spacer(minLength: 0)
+            if !note.body.isEmpty {
+                MarkdownView(isOpen || isFoundBelow ? note.body : head ?? note.body, size: .callout)
+                    .environment(\.selectsTextInPlace, false)
+                    .environment(\.searchMarks, search.isEmpty ? nil : SearchQuery(query))
+            }
+            if head != nil, !isFoundBelow {
+                Button(isOpen ? "Show Less" : "Show More") { Motion.toggle(opening: !isOpen) { isOpen.toggle() } }.buttonStyle(.acornLink)
+            }
+            Text(facts).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
         }
-        .groupRow(vertical: compact ? PanelMetrics.rowRoom : 9)
+        .groupRow(vertical: 12)
         .contentShape(Rectangle())
-        .contextMenu {
-            Button(memory.pinned ? "Unpin" : "Pin", systemImage: "pin", action: onPin)
-            Button("Edit…", systemImage: "pencil", action: onEdit)
-            Divider()
-            Button("Forget", systemImage: "trash", role: .destructive, action: onDelete)
-        }
+        .contextMenu { actions }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var facts: String {
+        let changed = String(localized: "Changed \(file.updatedAt.ago())")
+        return file.inPrompt ? changed : changed + " · " + String(localized: "not in front of \(botName) all the time")
     }
 }
 
-struct MemoryEditSheet: View {
-    var memory: Memory
-    var onSave: (Memory) -> Void
-    @Environment(AcornStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var error: AcornError?
+struct MemoryNoteLine: View {
+    var file: MemoryFile
 
     var body: some View {
-        SheetScaffold(String(localized: "Edit Memory"), size: CGSize(width: 520, height: 400),
-                      confirm: SheetConfirm(String(localized: "Save"), disabled: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-            Task {
-                do { onSave(try await store.api.updateMemory(memory.id, MemoryPatch(content: text))); dismiss() } catch { self.error = AcornError.from(error) }
+        let note = file.titled
+        HStack(alignment: .firstTextBaseline, spacing: PanelMetrics.rowGap) {
+            Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(AcornColor.inkSecondary).accessibilityHidden(true)
+                .frame(width: textScaled(PanelMetrics.rowIcon))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(note.title).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
+                if let words = note.firstWords {
+                    Text(words).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+                }
             }
-        }) {
-            Form {
-                FormTextArea(String(localized: "Memory (one)", defaultValue: "Memory"), text: $text, lines: 3...10)
-                Text(text.count == memory.content.count ? "\(text.count.formatted()) characters" : "\(text.count.formatted()) characters, before \(memory.content.count.formatted())")
-                    .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                if let error { ErrorMessageView(error) }
-            }
-            .formStyle(.grouped)
-            .onAppear { text = memory.content }
+            Spacer(minLength: Space.s)
+            RelativeTime(file.updatedAt).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
         }
+        .groupRow(vertical: PanelMetrics.rowRoom)
+        .contentShape(Rectangle())
     }
 }

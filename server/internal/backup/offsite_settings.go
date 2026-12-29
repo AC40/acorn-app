@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -14,10 +13,7 @@ import (
 
 type PlaceKind string
 
-const (
-	PlaceSFTP PlaceKind = "sftp"
-	PlaceS3   PlaceKind = "s3"
-)
+const PlaceSFTP PlaceKind = "sftp"
 
 type SignIn string
 
@@ -36,11 +32,6 @@ type Offsite struct {
 	Port   int    `json:"port"`
 	User   string `json:"user"`
 	SignIn SignIn `json:"signIn"`
-
-	Endpoint  string `json:"endpoint"`
-	Region    string `json:"region"`
-	Bucket    string `json:"bucket"`
-	AccessKey string `json:"accessKey"`
 }
 
 type OffsitePatch struct {
@@ -52,10 +43,6 @@ type OffsitePatch struct {
 	Port          *int       `json:"port"`
 	User          *string    `json:"user"`
 	SignIn        *SignIn    `json:"signIn"`
-	Endpoint      *string    `json:"endpoint"`
-	Region        *string    `json:"region"`
-	Bucket        *string    `json:"bucket"`
-	AccessKey     *string    `json:"accessKey"`
 	Password      *string    `json:"password"`
 	Login         *string    `json:"login"`
 	ForgetHostKey bool       `json:"forgetHostKey"`
@@ -79,13 +66,39 @@ func readJSON[T any](v string, err error, into *T) error {
 	return json.Unmarshal([]byte(v), into)
 }
 
-func (s *Service) offsite(ctx context.Context) (Offsite, error) {
+func (s *Service) storedOffsite(ctx context.Context) (Offsite, error) {
 	o := Offsite{Kind: PlaceSFTP, Folder: "acorn-backups", Keep: 14, Port: 22, SignIn: SignInPassword}
 	v, err := s.Store.Setting(ctx, offsiteKey)
 	if err := readJSON(v, err, &o); err != nil {
 		return Offsite{}, fmt.Errorf("read where the copies go: %w", err)
 	}
 	return o, nil
+}
+
+func (s *Service) offsite(ctx context.Context) (Offsite, error) {
+	o, err := s.storedOffsite(ctx)
+	if err == nil && o.Kind != PlaceSFTP {
+		o.Kind, o.On = PlaceSFTP, false
+	}
+	return o, err
+}
+
+func (s *Service) retireS3(ctx context.Context) error {
+	s.offMu.Lock()
+	defer s.offMu.Unlock()
+	was, err := s.storedOffsite(ctx)
+	if err != nil || was.Kind == PlaceSFTP {
+		return err
+	}
+	now, err := s.offsite(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.SetSetting(ctx, offsiteKey, toJSON(now)); err != nil || !was.On {
+		return err
+	}
+	s.note(ctx, "Offsite backups are off", "Acorn does not copy backups to S3 storage any more. The copies there stay. Settings › Backups sets up an SFTP server.")
+	return nil
 }
 
 func (s *Service) offsiteSecrets(ctx context.Context) (offsiteSecrets, error) {
@@ -99,11 +112,11 @@ func (s *Service) offsiteSecrets(ctx context.Context) (offsiteSecrets, error) {
 }
 
 func (o Offsite) sameSignIn(p Offsite) bool {
-	return o.Kind == p.Kind && o.Host == p.Host && o.Port == p.Port && o.User == p.User && o.Endpoint == p.Endpoint && o.AccessKey == p.AccessKey
+	return o.Kind == p.Kind && o.Host == p.Host && o.Port == p.Port && o.User == p.User
 }
 
 func (o Offsite) samePlace(p Offsite) bool {
-	return o.sameSignIn(p) && o.Bucket == p.Bucket && o.Folder == p.Folder
+	return o.sameSignIn(p) && o.Folder == p.Folder
 }
 
 func set[T any](to *T, v *T) {
@@ -121,16 +134,8 @@ func (o Offsite) with(in OffsitePatch) Offsite {
 	set(&o.Port, in.Port)
 	set(&o.User, in.User)
 	set(&o.SignIn, in.SignIn)
-	set(&o.Endpoint, in.Endpoint)
-	set(&o.Region, in.Region)
-	set(&o.Bucket, in.Bucket)
-	set(&o.AccessKey, in.AccessKey)
-	for _, p := range []*string{&o.Folder, &o.Host, &o.User, &o.Endpoint, &o.Region, &o.Bucket, &o.AccessKey} {
+	for _, p := range []*string{&o.Folder, &o.Host, &o.User} {
 		*p = strings.TrimSpace(*p)
-	}
-	o.Endpoint = strings.TrimRight(o.Endpoint, "/")
-	if o.Endpoint != "" && !strings.Contains(o.Endpoint, "://") {
-		o.Endpoint = "https://" + o.Endpoint
 	}
 	return o
 }
@@ -146,7 +151,7 @@ func (sec offsiteSecrets) with(in OffsitePatch, old, o Offsite) (offsiteSecrets,
 		}
 		sec.Password = *in.Password
 	}
-	if o.Kind == PlaceSFTP && o.SignIn == SignInKey && sec.Key == "" {
+	if o.SignIn == SignInKey && sec.Key == "" {
 		var err error
 		if sec.Key, err = newSSHKey(); err != nil {
 			return sec, err
@@ -210,11 +215,11 @@ func toJSON(v any) string {
 func (o Offsite) check(sec offsiteSecrets) error {
 	bad := func(m string) error { return &Problem{"invalid_input", m, "Check the fields and try again."} }
 	switch {
-	case o.Kind != PlaceSFTP && o.Kind != PlaceS3:
-		return bad("Choose SFTP or S3.")
+	case o.Kind != PlaceSFTP:
+		return bad("Acorn copies backups only to an SFTP server. Update the app to set one up.")
 	case o.Keep < 1 || o.Keep > 365:
 		return bad("Keep from 1 to 365 copies.")
-	case strings.ContainsAny(o.Folder+o.Host+o.User+o.Bucket+o.Region, "\x00\r\n") || slices.Contains(strings.Split(o.Folder, "/"), ".."):
+	case strings.ContainsAny(o.Folder+o.Host+o.User, "\x00\r\n") || slices.Contains(strings.Split(o.Folder, "/"), ".."):
 		return bad("The folder is not valid.")
 	case o.Port < 1 || o.Port > 65535:
 		return bad("The port is not valid.")
@@ -222,13 +227,6 @@ func (o Offsite) check(sec offsiteSecrets) error {
 		return bad("Enter the server without a user or a folder, like nas.local.")
 	case o.SignIn != SignInPassword && o.SignIn != SignInKey:
 		return bad("Choose a password or a key.")
-	case strings.Contains(o.Bucket, "/"):
-		return bad("The name of the bucket has no slash. A folder has its own field.")
-	}
-	if o.Endpoint != "" {
-		if u, err := url.Parse(o.Endpoint); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Path != "" {
-			return bad("The address of the storage must look like https://s3.eu-central-1.amazonaws.com.")
-		}
 	}
 	if !o.On {
 		return nil
@@ -243,24 +241,13 @@ func (o Offsite) complete(sec offsiteSecrets) error {
 	missing := func(what string) error {
 		return &Problem{"invalid_input", "Enter " + what + ".", "Without it Acorn cannot reach the offsite storage."}
 	}
-	if o.Kind == PlaceSFTP {
-		switch {
-		case o.Host == "":
-			return missing("the server")
-		case o.User == "":
-			return missing("the user name")
-		case o.SignIn == SignInPassword && sec.Login == "":
-			return missing("the password of the user")
-		}
-		return nil
-	}
 	switch {
-	case o.Endpoint == "":
-		return missing("the address of the storage")
-	case o.Bucket == "":
-		return missing("the name of the bucket")
-	case o.AccessKey == "" || sec.Login == "":
-		return missing("the access key and the secret key")
+	case o.Host == "":
+		return missing("the server")
+	case o.User == "":
+		return missing("the user name")
+	case o.SignIn == SignInPassword && sec.Login == "":
+		return missing("the password of the user")
 	}
 	return nil
 }

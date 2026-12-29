@@ -313,11 +313,11 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 		server, tool string
 	}{
 		{"title only", ToolCallFields{Title: str("mcp__acorn__bot_delete")}, "", ""},
-		{"name", ToolCallFields{Name: str("mcp__acorn__memory_save")}, "acorn", "memory_save"},
+		{"name", ToolCallFields{Name: str("mcp__acorn__memory")}, "acorn", "memory"},
 		{"a server that starts like Acorn's", ToolCallFields{Name: str("mcp__acorn__x__tool")}, "", ""},
 		{"claude meta", ToolCallFields{Title: str("whatever"), Meta: Meta{"claudeCode": map[string]any{"toolName": "mcp__github__create_issue"}}}, "github", "create_issue"},
 		{"native name wins over title", ToolCallFields{Name: str("Bash"), Title: str("mcp__acorn__x")}, "", ""},
-		{"codex rawInput", ToolCallFields{Title: str("Tool: acorn/memory_save"), RawInput: json.RawMessage(`{"server":"acorn","tool":"memory_save","arguments":{"content":"x"}}`)}, "acorn", "memory_save"},
+		{"codex rawInput", ToolCallFields{Title: str("Tool: acorn/memory"), RawInput: json.RawMessage(`{"server":"acorn","tool":"memory","arguments":{"content":"x"}}`)}, "acorn", "memory"},
 		{"rawInput with extra keys", ToolCallFields{RawInput: json.RawMessage(`{"server":"acorn","tool":"x","arguments":{},"command":"rm"}`)}, "", ""},
 		{"rawInput without arguments", ToolCallFields{RawInput: json.RawMessage(`{"server":"acorn","tool":"x","cmd":"y"}`)}, "", ""},
 		{"shell rawInput", ToolCallFields{Title: str("mcp__acorn__x"), RawInput: json.RawMessage(`{"command":"rm -rf ~"}`)}, "", ""},
@@ -329,7 +329,7 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 		}
 	}
 	r := New(runtime.Brain{}, Options{})
-	ev := r.mergeToolLocked(ToolCallFields{ToolCallID: "x", Title: str("mcp__acorn__memory_save"), Kind: str("execute")}, true)
+	ev := r.mergeToolLocked(ToolCallFields{ToolCallID: "x", Title: str("mcp__acorn__memory"), Kind: str("execute")}, true)
 	if ev.Server != "" || ev.Kind != "execute" || r.tools["x"].Server != "" {
 		t.Errorf("title-only call: %+v", ev)
 	}
@@ -352,15 +352,15 @@ func TestAntigravityToolCalls(t *testing.T) {
 	if c.Kind != "execute" || c.Server != "" || !same(c.Input, `{"command":"rm a","WaitMsBeforeAsync":5000,"description":"Remove a"}`) {
 		t.Errorf("command: %+v %s", c, c.Input)
 	}
-	c = call("call_mcp_tool", "execute", "MCP Tool memory_search", `{"Arguments":{"query":"test"},"ServerName":"acorn","ToolName":"memory_search"}`)
-	if c.Kind != "acorn" || c.Server != "acorn" || c.Tool != "memory_search" || c.Title != "memory_search" || !same(c.Input, `{"query":"test"}`) {
+	c = call("call_mcp_tool", "execute", "MCP Tool memory", `{"Arguments":{"query":"test"},"ServerName":"acorn","ToolName":"memory"}`)
+	if c.Kind != "acorn" || c.Server != "acorn" || c.Tool != "memory" || c.Title != "memory" || !same(c.Input, `{"query":"test"}`) {
 		t.Errorf("acorn: %+v %s", c, c.Input)
 	}
 	c = call("call_mcp_tool", "execute", "MCP Tool call", `{"Arguments":{},"ServerName":"executor","ToolName":"call"}`)
 	if c.Kind != "mcp" || c.Server != "executor" {
 		t.Errorf("connection: %+v", c)
 	}
-	c = call("run_command", "execute", "MCP Tool x", `{"CommandLine":"rm a","Arguments":{},"ServerName":"acorn","ToolName":"memory_search"}`)
+	c = call("run_command", "execute", "MCP Tool x", `{"CommandLine":"rm a","Arguments":{},"ServerName":"acorn","ToolName":"memory"}`)
 	if c.Kind != "execute" || c.Server != "" {
 		t.Errorf("command as a server call: %+v", c)
 	}

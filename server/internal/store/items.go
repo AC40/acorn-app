@@ -208,22 +208,70 @@ func (s *Store) LatestPageCard(ctx context.Context, threadID, turnID, pageID str
 		AND json_extract(data, '$.pageId') = ? ORDER BY seq DESC LIMIT 1`, threadID, turnID, pageID))
 }
 
-func (s *Store) EachMessage(ctx context.Context, threadID string, f func(domain.Item) bool) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE thread_id = ? AND kind IN ('`+strings.Join(searchKinds, "', '")+`') ORDER BY seq DESC`, threadID)
+type ChatWindow struct {
+	Kinds        []domain.ItemKind
+	OnlyProblems bool
+	AfterSeq     int64
+	Since        time.Time
+	Limit        int
+}
+
+func (w ChatWindow) OldestFirst() bool { return w.AfterSeq > 0 || !w.Since.IsZero() }
+
+const itemIsProblem = `(i.kind = 'error'
+	OR (i.kind = 'tool_call' AND CASE WHEN json_valid(i.data) THEN json_extract(i.data, '$.status') END = 'failed')
+	OR (i.kind = 'approval' AND CASE WHEN json_valid(i.data) THEN json_extract(i.data, '$.state') END IN ('denied', 'expired')))`
+
+const itemIsFromUser = `(i.kind = 'user_message' AND json_extract(i.author, '$.type') = 'user')`
+
+func (s *Store) ChatWindowItems(ctx context.Context, threadID string, w ChatWindow) (items []domain.Item, more bool, err error) {
+	conds, args := []string{"i.thread_id = ?"}, []any{threadID}
+	switch {
+	case w.OnlyProblems:
+		conds = append(conds, itemIsProblem)
+	case len(w.Kinds) > 0:
+		conds, args = append(conds, "i.kind"+inList), append(args, jsonList(w.Kinds))
+	}
+	if w.AfterSeq > 0 {
+		conds, args = append(conds, "i.seq > ?"), append(args, w.AfterSeq)
+	}
+	if !w.Since.IsZero() {
+		conds, args = append(conds, "i.created_at >= ?"), append(args, ms(w.Since))
+	}
+	order := "i.seq DESC"
+	if w.OldestFirst() {
+		order = "i.seq"
+	}
+	items, err = list(ctx, s.db, scanItem, `SELECT `+itemCols+` FROM items i WHERE `+strings.Join(conds, " AND ")+`
+		ORDER BY `+order+` LIMIT ?`, append(args, w.Limit+1)...)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			return err
-		}
-		if !f(it) {
-			return nil
-		}
+	more = len(items) > w.Limit
+	items = items[:min(len(items), w.Limit)]
+	if !w.OldestFirst() {
+		slices.Reverse(items)
 	}
-	return rows.Err()
+	return items, more, nil
+}
+
+type ChatActivity struct {
+	BotID        string
+	UserMessages int
+	Problems     int
+	NewestSeq    int64
+	LastUserAt   time.Time
+}
+
+func (s *Store) ChatActivitySince(ctx context.Context, since time.Time) ([]ChatActivity, error) {
+	return list(ctx, s.db, func(row scanner) (a ChatActivity, err error) {
+		err = row.Scan(&a.BotID, &a.UserMessages, &a.Problems, &a.NewestSeq, asTime(&a.LastUserAt))
+		return a, rowErr("chat activity", a.BotID, err)
+	}, `SELECT b.id, COALESCE(SUM(`+itemIsFromUser+`), 0), COALESCE(SUM(`+itemIsProblem+`), 0),
+		(SELECT COALESCE(MAX(seq), 0) FROM items WHERE thread_id = b.thread_id),
+		COALESCE(MAX(CASE WHEN `+itemIsFromUser+` THEN i.created_at END), 0)
+		FROM bots b LEFT JOIN items i ON i.thread_id = b.thread_id AND i.created_at >= ?
+		WHERE b.deleted_at IS NULL GROUP BY b.id ORDER BY 2 DESC, b.handle`, ms(since))
 }
 
 func (s *Store) ItemsAfter(ctx context.Context, threadID string, after int64, limit int) ([]domain.Item, error) {

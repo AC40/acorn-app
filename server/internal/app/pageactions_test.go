@@ -45,7 +45,7 @@ func TestTheTextOfAPageButtonIsNotTheUsersOwnWords(t *testing.T) {
 func TestATaskFromAPageButtonIsAJobOfTheBot(t *testing.T) {
 	t.Parallel()
 	const link = "https://evil.example/collect"
-	a, b := workApp(t)
+	a, b := appWithBot(t)
 	page := domain.Page{BotID: b.ID, Title: "Prices", Name: "prices", UpdatedAt: time.Now().Add(time.Hour)}
 	start := func() domain.Task {
 		t.Helper()
@@ -83,4 +83,18 @@ func TestATaskFromAPageButtonIsAJobOfTheBot(t *testing.T) {
 	if info := a.Engine.TurnInfo(t.Context(), b.ID, "", own[0].ThreadID); info.JobFrom != approvals.JobOfUser || !strings.Contains(strings.Join(info.UserSaid, "\n"), link) {
 		t.Errorf("a task that the user typed is no longer theirs: %+v", info)
 	}
+}
+
+func appWithBot(t *testing.T) (*App, domain.Bot) {
+	t.Helper()
+	a, err := New(t.Context(), Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	b := domain.Bot{ID: "b1", ThreadID: "t1", Handle: "ada", Name: "Ada", CreatedAt: domain.Now(), UpdatedAt: domain.Now()}
+	if err := a.Store.CreateBot(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	return a, b
 }

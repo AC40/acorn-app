@@ -5,22 +5,22 @@ import Testing
 @Suite("Contract with the server")
 struct ContractTests {
     static let unused: Set<String> = [
-        "CalendarAccount.createdAt", "ChiefLesson.createdAt", "Connection.createdAt", "MailAccount.createdAt", "MailAccount.updatedAt", "PageCollection.createdAt",
-        "PageCollection.updatedAt", "PageDataRow.createdAt", "Routine.createdAt", "Routine.updatedAt", "RoutineTrigger.createdAt",
-        "WorkItem.createdAt", "WorkItem.updatedAt", "ApprovalRequest.decidedAt", "HelloEvent.serverTime", "TriggerState.groupUntil",
-        "TriggerState.lastFiredAt", "WorkItem.closedAt",
-        "AutoDecision.turnId", "BotMessageData.peerItemId", "ChiefLesson.botId", "PageDataChange.collectionId", "PageDataEvent.botId",
-        "PageDeletedEvent.name", "Subagent.parent", "Told.botId", "Told.workId", "TurnEvent.inputItemId", "WorkItem.botId",
+        "CalendarAccount.createdAt", "Connection.createdAt", "MailAccount.createdAt", "MailAccount.updatedAt",
+        "Routine.createdAt", "Routine.updatedAt", "RoutineTrigger.createdAt",
+        "ApprovalRequest.decidedAt", "HelloEvent.serverTime", "TriggerState.groupUntil",
+        "TriggerState.lastFiredAt",
+        "AutoDecision.turnId", "BotMessageData.peerItemId",
+        "PageDeletedEvent.name", "Subagent.parent", "TurnEvent.inputItemId",
         "BotMessageData.replyToItemId", "MessageSource.channelId", "MessageSource.messageId", "TasksCardData.startedBy", "ToolCallData.toolCallId",
         "ApprovalReview.ms", "BackupManifest.bytes", "BackupManifest.dataDir", "BackupManifest.format", "BackupManifest.keyId", "BackupManifest.kind",
-        "BackupManifest.schemaVersion", "EventAccount.port", "EventAccount.user", "APIClient.KnownAddress.kind", "MailAccount.hint", "MeetingSpeaker.kind", "MeetingSpeaker.label",
+        "BackupManifest.schemaVersion", "APIClient.KnownAddress.kind", "MailAccount.hint", "MeetingSpeaker.kind", "MeetingSpeaker.label",
         "Recovery.turns", "RuleEnds.from", "RuleSuggestion.choice", "RuleSuggestion.match", "SkillOrigin.hash", "TaskResultsData.source", "UserMessageData.prepared",
-        "BackupOutcome.backupId", "BackupOutcome.safetyId", "EmailInfo.refreshTokenSecret", "MailOverview.channels", "ServerInfo.can", "ServerInfo.dataDir", "ServerInfo.setupComplete",
+        "BackupOutcome.backupId", "BackupOutcome.safetyId", "MailOverview.channels", "ServerInfo.can", "ServerInfo.dataDir", "ServerInfo.setupComplete",
         "ApprovalRequest.answers", "ApprovalRequest.edited", "AutoDecision.input", "BotMessageData.behind", "BotTask.report", "BotTask.resumes",
-        "BotTask.timeoutMinutes", "BotTask.withChat", "Learned.over", "Memory.over", "MeetingCardData.joinAt", "MeetingCardData.notes", "MeetingSpeaker.named",
-        "RoutineNoticeData.count", "RoutineRun.missed", "Told.actBy", "Told.reminder", "UserMessageData.call", "UserMessageData.others",
-        "WorkItem.claim", "WorkItem.claimFrom", "WorkItem.claimState", "ApprovalRequest.noRule", "AutoDecision.noRule", "LimitWindow.windowMinutes",
-        "PageDataChange.undoOf", "BotImport.Need.everyBot", "BotSpending.usesFallback", "OffsiteStatus.lastTryAt", "RemoteCalendar.shared",
+        "BotTask.timeoutMinutes", "BotTask.withChat", "MeetingCardData.joinAt", "MeetingCardData.notes", "MeetingSpeaker.named",
+        "RoutineNoticeData.count", "RoutineRun.missed", "UserMessageData.call", "UserMessageData.others",
+        "ApprovalRequest.noRule", "AutoDecision.noRule", "LimitWindow.windowMinutes",
+        "BotImport.Need.everyBot", "BotSpending.usesFallback", "OffsiteStatus.kind", "OffsiteStatus.lastTryAt", "RemoteCalendar.shared",
         "SlackInfo.appTokenSecret", "SlackInfo.botTokenSecret",
     ]
 
@@ -29,7 +29,6 @@ struct ContractTests {
     ]
 
     static let notInSamples: Set<String> = [
-        "PageDataEvent.kept",
         "RoutineInput.schedule",
         "UserMessageData.local",
         "UserMessageData.side",
@@ -38,9 +37,7 @@ struct ContractTests {
     static let unusedWords: Set<String> = [
         "Always", "Controls", "Deletes", "Hides", "Moves", "Person", "Reads", "Remembers", "RunsShell", "Sends", "Steers", "Works",
         "MailSendingNow", "ReportAll",
-        "OpAdd",
-        "ClaimAsked", "ClaimedDone", "SpeakerPerson",
-        "ChangeCreate", "ChangedByChat", "DecidedByReviewer", "EndHour", "PurposeBrain", "SessionMark", "TurnByUser", "TurnRunning", "WorkByChat",
+        "SpeakerPerson", "DecidedByReviewer", "EndHour", "PurposeBrain", "SessionMark", "TurnByUser", "TurnRunning",
     ]
 
     static func data(_ name: String) throws -> Data {
@@ -58,7 +55,6 @@ struct ContractTests {
             guard let v = answers.removeValue(forKey: route) else { Issue.record("no sample of \(route)"); return }
             _ = report.read(type, v, from: route)
         }
-        struct Told_: Decodable { var told: [Told] }
         struct Received: Decodable { var received: Int }
         struct Checks: Decodable { var checks: [ServerCheck] }
         struct Addresses: Decodable { var addresses: [APIClient.KnownAddress] }
@@ -76,8 +72,8 @@ struct ContractTests {
         check("GET /api/bots/{}/internet", BotInternetState.self)
         check("GET /api/bots/{}/commands", [AgentCommand].self)
         check("GET /api/bots/{}/instructions/history", [InstructionVersion].self)
-        check("GET /api/bots/{}/memories", [Memory].self)
-        check("GET /api/bots/{}/memory-reach", MemoryReach.self)
+        check("GET /api/bots/{}/memory", MemoryFolder.self)
+        check("POST /api/bots/{}/memory/notes", MemoryFile.self)
         check("GET /api/bots/{}/side", SideEnvelope.self)
         check("GET /api/bot-templates", [BotTemplate].self)
         check("GET /api/groups", [BotGroup].self)
@@ -88,14 +84,12 @@ struct ContractTests {
         check("GET /api/items/{}", Item.self)
         for route in answers.keys where route.hasPrefix("GET /api/items/{} ") { check(route, Item.self) }
         check("GET /api/search", SearchPage.self)
-        check("GET /api/memories/recent", [Learned].self)
         check("GET /api/tasks", [BotTask].self)
         check("GET /api/tasks/{}", BotTask.self)
         check("GET /api/tasks/{} full", BotTask.self)
-        check("GET /api/memories/recent full", [Learned].self)
         check("GET /api/search full", SearchPage.self)
         check("GET /api/meetings?q= full", MeetingHits.self)
-        check("GET /api/pages/{}/data full", PageDataOverview.self)
+        check("GET /api/pages/{}/data full", PageActionList.self)
         check("GET /api/decisions/{} full", AutoDecision.self)
         check("GET /api/routines", [Routine].self)
         check("GET /api/routines/week", RoutineWeek.self)
@@ -132,15 +126,13 @@ struct ContractTests {
         check("GET /api/pages/{}", Page.self)
         check("GET /api/pages/{}/versions", [PageVersion].self)
         check("GET /api/pages/{}/versions/{}", PageVersion.self)
-        check("GET /api/pages/{}/data", PageDataOverview.self)
-        check("GET /api/pages/{}/data/{}", PageCollectionContent.self)
-        check("GET /api/pages/{}/data/{}/changes", [PageDataChange].self)
+        check("GET /api/pages/{}/data", PageActionList.self)
         check("GET /api/files", [FileEntry].self)
         check("GET /api/files/search", FileSearchPage.self)
         check("GET /api/files/search all", FileMatches.self)
         check("POST /api/files/move", Moved.self)
         check("POST /api/files/folder", FileEntry.self)
-        check("GET /api/memories/search", FoundMemories.self)
+        check("GET /api/memory-files/search", FoundMemoryFiles.self)
         check("GET /api/skills", [Skill].self)
         check("GET /api/skills/{}", Skill.self)
         check("GET /api/skills/{} imported", Skill.self)
@@ -179,9 +171,6 @@ struct ContractTests {
         check("GET /api/meetings/{}/audio/{}", Received.self)
         check("GET /api/meetings/setup", MeetingSetup.self)
         check("GET /api/meetings/upcoming", UpcomingMeetings.self)
-        check("GET /api/chief/{}", ChiefOfStaff.self)
-        check("GET /api/chief/{}/work", WorkLists.self)
-        check("GET /api/chief/{}/told", Told_.self)
         check("GET /api/mail", MailOverview.self)
         check("GET /api/apple", AppleOverview.self)
         #expect(answers.isEmpty, "samples that nothing here reads: \(answers.keys.sorted())")
@@ -231,12 +220,10 @@ struct ContractTests {
         check("BecauseRule", ApprovalBecause.Kind.self)
         check("ByRule", AutoDecider.self)
         check("CauseSignedOut", RecoveryCause.self)
-        check("ColText", PageColumnType.self)
         check("DeletedBot", DeletedKind.self)
         check("DoingReading", BotDoing.self)
         check("EndedDate", RoutineEnd.self)
         check("FallbackDefault", FallbackMode.self)
-        check("FeedbackNotUseful", ToldFeedback.self, except: ["note"])
         check("HandoffNative", HandoffMode.self)
         check("ItemQueued", ItemStatus.self)
         check("KindUserMessage", ItemKind.self)
@@ -245,8 +232,6 @@ struct ContractTests {
         check("MailTLS", MailSecurity.self, except: ["none"])
         check("MeetingBot", MeetingSource.self)
         check("MeetingScheduled", MeetingState.self)
-        check("MemoryCore", MemoryKind.self)
-        check("SourceBot", MemorySource.self)
         check("MentionBot", MentionKind.self)
         check("MissedRunOnce", MissedPolicy.self)
         check("NoticeMissed", RoutineNoticeEvent.self)
@@ -265,14 +250,11 @@ struct ContractTests {
         check("SuggestionOpen", SuggestionState.self)
         check("TaskQueued", TaskState.self)
         check("TaskAgent", TaskKind.self)
-        check("ToldSent", ToldState.self)
         check("TranscriptScribe", MeetingTranscript.Source.self)
         check("TriggerSchedule", TriggerType.self, except: ["manual"])
         check("TriggerSchedule", RunTrigger.self)
         check("WarnIrreversible", ApprovalWarning.Kind.self)
         check("WatchURL", WatchKind.self)
-        check("WorkOfUser", OpenWorkOwner.self)
-        check("WorkOpen", OpenWorkState.self)
         check("RightsAll", DeviceRights.self)
         check("InternetAll", InternetAccess.self)
         check("MailSendingUnknown", MailSending.self)

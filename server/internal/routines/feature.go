@@ -3,12 +3,11 @@ package routines
 import (
 	"context"
 
-	"acorn/internal/domain"
 	"acorn/internal/features"
 )
 
-func (s *Service) featureOff(ctx context.Context, r domain.Routine) bool {
-	return r.CreatedBy != domain.CreatedByChief && !features.On(ctx, s.store, features.Routines)
+func (s *Service) featureOff(ctx context.Context) bool {
+	return !features.On(ctx, s.store, features.Routines)
 }
 
 func (s *Service) FeatureOn(ctx context.Context) error {
@@ -21,7 +20,7 @@ func (s *Service) FeatureOn(ctx context.Context) error {
 	}
 	now := s.now()
 	for _, r := range list {
-		if !r.Enabled || r.CreatedBy == domain.CreatedByChief {
+		if !r.Enabled {
 			continue
 		}
 		if err := s.settleLocked(ctx, r, now, rest{watchesToo: true}); err != nil {

@@ -32,7 +32,7 @@ func (p *Provider) pageTools() []tools.Tool {
 	return []tools.Tool{
 		p.gated(tools.Tool{
 			Name: "page_write", Class: works, Answer: tools.Clean,
-			Description: "Create a page, or replace one of yours with the same name. A page is a document you keep up to date for the user: a report, tracker, dashboard or plan. The user opens it from a card in the chat and from Library › Pages, and an open page reloads when you change it. format \"markdown\" (tables and code blocks work) or \"html\" (a full page; it runs in a sandbox with scripts but without network: put all data, CSS and JS inline, and images as data: URLs). A link acorn://action?text=<url-encoded text> in a page is a button: after the user confirms, that text comes to you as their message. For data that lives on (a tracker, a list of deals or tasks) put a table on the page with data_create and show it with an acorn block, instead of a Markdown table. Use the same name to change a page instead of making a new one. Every change keeps the earlier version (the last 20), and the user can restore one.",
+			Description: "Create a page, or replace one of yours with the same name. A page is a document you keep up to date for the user: a report, table, dashboard or plan. The user opens it from a card in the chat and from Library › Pages, and an open page reloads when you change it. format \"markdown\" (tables and code blocks work) or \"html\" (a full page; it runs in a sandbox with scripts but without network: put all data, CSS and JS inline, and images as data: URLs). A link acorn://action?text=<url-encoded text> in a page is a button: after the user confirms, that text comes to you as their message. A Markdown page can also have buttons that do something at once: a fenced code block of the language acorn with button: <label> and one of routine: <routine name>, message: <text to you> or task: <work for you in the background>, and style: primary for the main one. An html page lists its buttons in <script type=\"application/json\" id=\"acorn-actions\">{\"key\": {\"label\": \"…\", \"routine\": \"…\"}}</script> and runs one with await acorn.action(\"key\"), which gives {state: done | failed | cancelled}. Use the same name to change a page instead of making a new one. Every change keeps the earlier version (the last 20), and the user can restore one.",
 			InputSchema: tools.Schema(tools.Props{
 				"name":    tools.Str("Short id of the page, lowercase with hyphens, like \"open-deals\"."),
 				"title":   tools.Str("Title shown to the user."),
@@ -124,7 +124,7 @@ func (p *Provider) pageTools() []tools.Tool {
 		},
 		p.gated(tools.Tool{
 			Name: "page_delete", Title: "Delete page", Class: deletes, Answer: tools.Clean,
-			Description: "Delete one of your pages with its history and its data, for good. Cards in the chat then show it as deleted.",
+			Description: "Delete one of your pages with its history, for good. Cards in the chat then show it as deleted.",
 			InputSchema: tools.Schema(tools.Props{"name": tools.Str("The page name.")}, "name"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a nameArgs) (tools.Result, error) {
 				pg, err := p.ownPage(ctx, call.BotID, a.Name)
@@ -146,4 +146,16 @@ func (p *Provider) ownPage(ctx context.Context, botID, name string) (domain.Page
 		return pg, fmt.Errorf("you have no page named %q (page_list shows your pages)", name)
 	}
 	return pg, err
+}
+
+func (p *Provider) blockNotes(ctx context.Context, botID, page string) string {
+	pg, err := p.Store.PageByName(ctx, botID, strings.TrimSpace(page))
+	if err != nil {
+		return ""
+	}
+	notes := p.Pages.CheckBlocks(ctx, pg)
+	if len(notes) == 0 {
+		return ""
+	}
+	return "\nTo fix on the page:\n- " + strings.Join(notes, "\n- ")
 }

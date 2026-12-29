@@ -48,6 +48,9 @@ public struct VoiceModeView: View {
                                 hasError: session.error != nil)
             ZStack {
                 VoiceBackdrop(colors: colors, frozenTime: frozenTime)
+                    #if os(macOS)
+                    .gesture(WindowDragGesture())
+                    #endif
 
                 VStack(spacing: 0) {
                     header
@@ -56,7 +59,7 @@ public struct VoiceModeView: View {
                     avatar(maxSize: layout.avatar)
                         .frame(maxHeight: .infinity)
                         .layoutPriority(-1)
-                    transcript
+                    transcript(isSmallWindow: layout.isSmallWindow)
                         .frame(maxWidth: 620)
                         .frame(height: session.error == nil ? layout.transcript : 0, alignment: .top)
                         .clipped()
@@ -109,7 +112,9 @@ public struct VoiceModeView: View {
         .task {
             if autoStart && !session.isActive && session.error == nil { await session.start() }
         }
+        #if os(iOS)
         .onDisappear { session.stop() }
+        #endif
         .onChange(of: session.endedOutside) { _, ended in if ended { onEnd() } }
     }
 
@@ -141,6 +146,11 @@ public struct VoiceModeView: View {
             Text(botName)
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
+                #if os(macOS)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 72)
+                #endif
             StatusPill(text: statusText, color: statusColor,
                        pulsing: session.state == .listening && !session.isMuted && !session.isOnHold && !atRest && frozenTime == nil)
         }
@@ -163,7 +173,7 @@ public struct VoiceModeView: View {
     }
 
     @ViewBuilder
-    private var transcript: some View {
+    private func transcript(isSmallWindow: Bool) -> some View {
         VStack(spacing: 14) {
             switch session.state {
             case _ where session.isOnHold:
@@ -177,15 +187,16 @@ public struct VoiceModeView: View {
                     .accessibilityIdentifier("voice.resume")
             case .speaking:
                 if let last = session.turns.last(where: { $0.role == .user }) {
-                    userLine(last.text, dim: true)
+                    userLine(last.text, dim: true, small: isSmallWindow)
                 }
                 Text(session.replyText)
-                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .font(.system(size: isSmallWindow ? 17 : 22, weight: .medium, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(4)
                     .truncationMode(.head)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
+                    .layoutPriority(isSmallWindow ? 1 : 0)
             case .thinking:
                 if let last = session.turns.last(where: { $0.role == .user }) {
                     userLine(last.text, dim: false)
@@ -257,11 +268,11 @@ public struct VoiceModeView: View {
             .accessibilityIdentifier("voice.activity")
     }
 
-    private func userLine(_ text: String, dim: Bool, large: Bool = false) -> some View {
+    private func userLine(_ text: String, dim: Bool, large: Bool = false, small: Bool = false) -> some View {
         Text(text)
-            .font(.system(size: large ? 24 : 17, weight: .regular, design: .rounded))
+            .font(.system(size: large ? 24 : small ? 13 : 17, weight: .regular, design: .rounded))
             .foregroundStyle(.white.opacity(dim ? 0.42 : (large ? 0.85 : 0.6)))
-            .lineLimit(large ? 4 : 2)
+            .lineLimit(large ? 4 : small ? 1 : 2)
             .truncationMode(.head)
             .multilineTextAlignment(.center)
     }
@@ -284,6 +295,8 @@ public struct VoiceModeView: View {
             Text(session.inputMode.keyHints)
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .foregroundStyle(.white.opacity(0.32))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
             #endif
         }
     }
@@ -315,11 +328,15 @@ public struct VoiceModeView: View {
         var bottom: CGFloat
         var transcript: CGFloat
         var avatar: CGFloat
+        var isSmallWindow = false
 
         init(size: CGSize, safeTop: CGFloat, safeBottom: CGFloat, pushToTalk: Bool, hasError: Bool) {
             top = max(24, safeTop + 12)
             bottom = max(24, safeBottom + 14)
-            transcript = min(176, max(96, size.height * 0.2))
+            #if os(macOS)
+            isSmallWindow = size.width < 480
+            #endif
+            transcript = min(176, max(96, size.height * (isSmallWindow ? 0.24 : 0.2)))
             #if os(macOS)
             let hint: CGFloat = 32
             #else

@@ -36,13 +36,12 @@ def demo(S):
     S.routine(pip, "Morning briefing", "Check my calendar and inbox.", [S.cron("0 8 * * 1-5")], runs=[(H, 40, "ok", "schedule", None, None), (25 * H, 35, "ok", "schedule", None, None)])
     S.routine(scout, "News digest", "Read the news.", [S.cron("0 18 * * *")])
     S.note(scout, "Table found", "Lume has a table at 19:30.", 600); S.note(juniper, "Inbox sorted", "Three mails need an answer.", 3 * H, True)
-    S.memory(pip, "Prefers short answers.", "core", "user", True); S.memory(pip, "Lena likes pasta."); S.memory(None, "Lives in Berlin.")
+    S.memory(pip, "notes.md", "# Notes\n\n- Prefers short answers.\n"); S.memory(pip, "people/lena.md", "# Lena\n\n- Likes pasta.\n"); S.memory(None, "home.md", "# Home\n\n- Lives in Berlin.\n")
     S.connection("GitHub", url="https://api.example.com/mcp", tools=[("list_issues", "List issues", True, False)])
     S.connection("Notion", url="https://notion.example.com/mcp", tools=[("search", "Search pages", True, False)])
     S.secret("NAS_PASSWORD", "NAS", uses=4, used_ago=H)
     S.rule(None, {"kind": "read"}, "allow", "Reading files is fine", 12)
-    pid = S.page(pip, "trips", "Trips", "# Trips\n\nWhere we go next.\n\n```acorn\nview: table\ndata: trips\n```\n")
-    S.collection(pid, pip, "trips", "Trips", [("c1", "City", "text"), ("c2", "Nights", "number")], [{"c1": "Lisbon", "c2": 4}, {"c1": "Oslo", "c2": 2}])
+    S.page(pip, "trips", "Trips", "# Trips\n\nWhere we go next.\n\n| City | Nights |\n| --- | ---: |\n| Lisbon | 4 |\n| Oslo | 2 |\n")
     S.page(scout, "reading", "Reading list", "# Reading list\n\n- One\n- Two\n", ago=D)
     S.write("shared/notes.md", "# Notes\n", H); S.write("shared/photo.png", S.photo(400, 300), D); S.write(f"bots/{pip.handle}/home/plan.txt", "a\nb\nc\n", H)
     S.task(scout, "Compare three hotels", "done", result="Hotel Mira is best.")
@@ -80,15 +79,13 @@ def one(S):
     jo.status("waiting_approval", "List files", queueLength=1, beside=[{"routineId": "x", "routineName": "R", "runId": "r", "turnId": "t"}], )
     S.overlay["context"] = {jo.id: {"usedTokens": 1, "windowTokens": 1000000, "at": S.iso(60)}}
     S.routine(jo, "R", "Check.", [("schedule", {"type": "interval", "everySeconds": 3600})], runs=[(H, 1, "ok", "schedule", None, None)], progress={"runCount": 1, "reportCount": 1, "missedRuns": {"count": 1, "first": S.iso(D), "last": S.iso(D)}}, options={"maxRuns": 1})
-    S.note(jo, "1", "1", 61); S.memory(jo, "1", "core", "user", True)
+    S.note(jo, "1", "1", 61); S.memory(jo, "1", "1")
     S.connection("X", url="https://x.example.com", tools=[("a", "A", True, False)], bots=[jo]); S.secret("X", "X", bots=[jo], uses=1, used_ago=61)
     S.rule(jo, {"kind": "read"}, "allow", "", 1); S.decision(jo, "Read a", 61, outside=["1 page"])
-    pid = S.page(jo, "p", "P", "```acorn\nview: table\ndata: d\n```\n", ago=61)
-    S.collection(pid, jo, "d", "D", [("c1", "A", "text")], [{"c1": "1"}])
+    S.page(jo, "p", "P", "```acorn\nbutton: x\nmessage: x\n```\n", ago=61)
     S.write("shared/a.txt", b"1", 61)
     S.meeting(jo, "M", minutes=1, people=("You",), ago=H, card=True, segments=[("s1", 0, 1, "Hi")], notes={"state": "ready", "summary": "1", "actions": [{"id": "a", "text": "Go", "owner": "", "due": "", "done": False}], "chapters": [{"atMs": 0, "title": "A"}]})
     S.usage(jo, "Jo", 1, "claude-opus-5-5", 1, 0.004, 1)
-    S.api("PUT", f"/chief/{jo.id}", {"on": True, "budget": 1}, ok=False); S.work(jo, "Go", due=61)
     S.api("POST", "/skills", {"content": "---\nname: a\ndescription: A\n---\nA\n"})
     S.api("POST", "/voice/terms", {"term": "A"}, ok=False)
     gone = S.Bot("K", ago=D); S.api("DELETE", f"/bots/{gone.id}")
@@ -120,7 +117,7 @@ def huge(S):
         b.says(f"Update {i}", b.ago); b.unread(i % 3); b.status("working" if i % 17 == 0 else "idle", "Reading" if i % 17 == 0 else None)
     for i in range(1500): S.note(bots[i % 120], f"Note {i}", S.PARA[:80 + i % 90], 60 + i * 900, i > 1000)
     for i in range(400): S.routine(bots[i % 120], f"Routine {i}", "Check it.", [S.cron(f"{i % 60} {i % 24} * * *")], enabled=i % 5 != 0, last=["ok", "error", "skipped", None][i % 4])
-    for i in range(2500): S.memory(main if i % 3 else None, f"Fact {i}: {FIRST[i % 26]} likes {LAST[i % 16]}.", ["core", "fact", "episode"][i % 3], ago=i * 3000)
+    for i in range(250): S.memory(main if i % 3 else None, f"people/{i}.md", f"# {FIRST[i % 26]} {i}\n\n" + "".join(f"- Fact {i * 10 + k}: likes {LAST[k]}.\n" for k in range(10)), i * 30000)
     for i in range(300): S.connection(f"Service {i}", ["ok", "needs_auth", "error"][i % 3], url=f"https://s{i}.example.com/mcp", tools=[(f"tool_{k}", "Does it", True, False) for k in range(100 if i == 0 else 4)], error="Timed out" if i % 3 == 2 else None)
     for i in range(500): S.rule(bots[i % 120], {"kind": "execute", "pattern": f"cmd{i} *"}, "allow", f"Rule {i}", i)
     for i in range(1500): S.decision(bots[i % 120], f"Run command {i}", i * 600, ["review", "rule", "preset"][i % 3], reason="It only reads.")
@@ -131,18 +128,14 @@ def huge(S):
     long = [(f"s{1 + i % 12}", i * 6, 5, S.PARA[: 40 + (i * 37) % 180]) for i in range(2400)]
     S.meeting(main, "All hands", ago=H * 5, minutes=242, people=("You", *(f"{a} {b}" for a, b in zip(FIRST[:11], LAST))), segments=long, notes={"state": "ready", "summary": S.PARA, "markdown": "\n\n".join(f"## Part {i}\n\n{S.PARA}" for i in range(60)),
               "actions": [{"id": f"a{i}", "text": f"Do thing {i}", "owner": FIRST[i % 26], "due": "", "done": i % 4 == 0} for i in range(80)], "chapters": [{"atMs": i * 240000, "title": f"Part {i}"} for i in range(60)]})
-    pid = S.page(main, "crm", "Customers", "# Customers\n\n```acorn\nview: table\ndata: crm\n```\n\n```acorn\nview: board\ndata: crm\ngroup: Stage\n```\n\n```acorn\nview: chart\ndata: crm\nchart: bar\nx: Name\ny: Value\n```\n", ago=30)
-    opts = [{"id": f"o{i}", "name": f"Stage {i}", "color": ["blue", "green", "yellow", "purple", "red", "gray"][i % 6]} for i in range(24)]
-    cols = [("c0", "Name", "text"), ("c1", "Stage", "choice", {"options": opts}), ("c2", "Value", "number", {"unit": "€"})] + [(f"c{i}", f"Column {i}", "text") for i in range(3, 40)]
-    S.collection(pid, main, "crm", "Customers", cols, [{"c0": f"{FIRST[i % 26]} {LAST[i % 16]}", "c1": f"o{i % 24}", "c2": i * 13.5, **{f"c{k}": f"v{i}-{k}" for k in range(3, 40)}} for i in range(5000)])
+    head = "| Name | Stage | Value |" + "".join(f" Column {i} |" for i in range(3, 40)) + "\n|" + " --- |" * 40 + "\n"
+    S.page(main, "crm", "Customers", "# Customers\n\n" + head + "".join(f"| {FIRST[i % 26]} {LAST[i % 16]} | Stage {i % 24} | {i * 13.5} |" + "".join(f" v{i}-{k} |" for k in range(3, 40)) + "\n" for i in range(500)), ago=30)
     for i in range(2000): S.write(f"shared/export/file-{i:05d}.csv", b"a,b\n", i * 60)
     S.write("shared/big.log", "".join(f"2026-12-24T10:{i % 60:02d}:00Z INFO line {i} of a log that somebody opens to look for one word\n" for i in range(60000)))
     for i in range(150): S.api("POST", "/skills", {"content": f"---\nname: skill-{i}\ndescription: Does thing {i}.\n---\nDo it.\n"})
     for i in range(120): S.secret(f"KEY_{i}", f"Key {i}")
     for i in range(6): S.usage(bots[i], bots[i].name, 60, f"claude-model-{i}", 4_000_000, 14, 6)
     for i in range(30): S.device(f"Device {i}", ago=i * D)
-    S.api("PUT", f"/chief/{main.id}", {"on": True}, ok=False)
-    for i in range(300): S.work(main, f"Thing {i} to do for {FIRST[i % 26]}", ["user", "other", "bot"][i % 3], due=(i - 40) * D if i % 4 else None)
     for i in range(50): S.api("POST", "/chat-list/sections", {"name": f"Section {i}", "chatIds": [b.id for b in bots[i * 2 + 10:i * 2 + 12]]})
     main.status("working", "Reading 1,284 files", queueLength=40)
     o = S.overlay
@@ -468,9 +461,10 @@ def worst_knowledge(S, p):
     alex, jo, nur, chris = p.alex, p.jo, p.nur, p.chris
     bots = [*vars(p).values()]
     PARA = S.PARA
-    old = S.memory(alex, PARA * 14, "core", "user", True)
-    S.memory(alex, S.LONG_URL, "fact", "outside", said_by="a mail from Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement) <" + S.LONG_MAIL + ">", over_id=old, past=S.J([["", "", PARA * 2]])); S.memory(alex, "x"); S.memory(alex, "نور تفضل البريد الإلكتروني.", "core"); S.memory(alex, S.GERMAN * 4, "episode"); S.memory(None, "**Bold** <b>shared</b> &amp;\n\nwith lines", "core", "user", True)
-    for i in range(12): S.memory(alex, f"{i}. " + PARA * 8, "core", "bot", ago=i * D)
+    S.memory(alex, "notes.md", "# Notes\n\n- " + PARA * 14 + "\n- " + S.LONG_URL + " (says a mail from Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement) <" + S.LONG_MAIL + ">, 2026-12-01)\n")
+    S.memory(alex, "x", "x"); S.memory(alex, "empty.md", ""); S.memory(alex, "نور.md", "# نور\n\nنور تفضل البريد الإلكتروني."); S.memory(alex, "/".join(["northwind-industries-holdings"] * 12) + "/" + S.GERMAN.replace("/", "-") + ".md", "# " + S.GERMAN * 4)
+    S.memory(None, "shared.md", "**Bold** <b>shared</b> &amp;\n\nwith lines"); S.memory(alex, "long.md", "# Long\n\n" + ("- " + S.GERMAN + "\n") * (99_000 // (len(S.GERMAN) + 3)))
+    for i in range(12): S.memory(alex, f"projects/{i}.md", f"# {i}. " + PARA + "\n\n" + PARA * 8, ago=i * D)
     tools = [("search_pages_by_label_and_owner_with_pagination_and_archived_results", PARA, None, None), ("x", "", False, True)] + [(f"tool_{i}", "Does it", True, False) for i in range(60)]
     S.connection("Northwind Industries Holdings Internal Wiki & Document Management", "error", url="https://mcp.internal-wiki.eu-central-1.northwind-industries-holdings.example.com/v1/sse?workspace=" + S.UUID, tools=tools, error="dial tcp: lookup mcp.internal-wiki.eu-central-1.northwind-industries-holdings.example.com on 127.0.0.53:53: no such host " + PARA, bots=bots, headers=[{"name": "X-Northwind-Workspace-Identifier", "value": S.UUID}])
     S.connection("X", "ok", "none", command="/usr/local/lib/node_modules/@northwind-industries-holdings/notification-settings-mcp-server/bin/run", args=["--workspace", S.UUID, "--config", "/home/sam/.config/northwind/notification settings/config.production.json"], bots=[]); S.connection("GitHub", "needs_auth", url="https://api.example.com/mcp", tools=tools[2:3]); S.connection("GitHub", "unknown", url="https://api2.example.com/mcp")
@@ -482,28 +476,13 @@ def worst_knowledge(S, p):
     S.api("PATCH", f"/bots/{alex.id}", {"instructions": PARA}); S.api("PATCH", f"/bots/{alex.id}", {"instructions": (PARA + "\n\n") * 14})
 
 
-def worst_chief(S, p):
-    """What the chief of staff keeps."""
-    alex, nur = p.alex, p.nur
-    PARA = S.PARA
-    S.api("PUT", f"/chief/{alex.id}", {"on": True, "budget": 10}, ok=False)
-    S.work(alex, PARA, "other", PEOPLE[3], -40 * D, note_=PARA * 2, mail_from=S.LONG_MAIL, claim="Bartholomew says it is done", claim_mail=S.LONG_MAIL, claim_state="done"); S.work(alex, "x", due=30); S.work(alex, S.GERMAN * 2, "bot", "J", 400 * D, True); S.work(alex, "راجعي العقد", "user", nur.name); S.work(alex, "Old one", state="done", closed=PARA)
-    for st, r in (("sent", ""), ("held", PARA), ("brief", "x")): S.put("told", id=S.new("tld_"), bot_id=alex.id, title="Northwind Industries Holdings: " + S.GERMAN * 2, text=PARA * 2, why_now=PARA, work_id="", state=st, reason=r, reminder=0, item_id="", at=S.ms(H))
-    S.put("lessons", id=S.new("les_"), bot_id=alex.id, kind="note", text=PARA * 2, created_at=S.ms(D))
-
-
 def worst_pages(S, p):
-    """Pages with data."""
+    """Pages with buttons."""
     alex, jo, ger = p.alex, p.jo, p.ger
     PARA = S.PARA
-    blocks = "\n".join(f"```acorn\n{b}\n```\n" for b in ("view: table\ndata: deals", "view: board\ndata: deals\ngroup: Status der Vertragsverlängerung", "view: list\ndata: deals", "view: calendar\ndata: deals\ndate: Fällig", "view: chart\ndata: deals\nchart: bar\nx: Kunde\ny: Umsatz", "view: chart\ndata: deals\nchart: pie\nx: Kunde\ny: Umsatz", "view: table\ndata: leer", "view: table\ndata: gibtesnicht",
+    blocks = "\n".join(f"```acorn\n{b}\n```\n" for b in ("view: table\ndata: deals",
               "button: Die Benachrichtigungseinstellungen aller Kunden jetzt neu berechnen und mir das Ergebnis schicken\nmessage: " + PARA[:150] + "\nstyle: primary\nbutton: x\nroutine: gibt es nicht"))
-    dp = S.page(alex, "deals", "Deals", "# Deals\n\n" + blocks, ago=8)
-    opt = [{"id": "o1", "name": "Wartet auf die Datenschutzfolgenabschätzung", "color": "yellow"}, {"id": "o2", "name": "x", "color": "red"}, {"id": "o3", "name": "نشط", "color": "green"}] + [{"id": f"p{i}", "name": f"Phase {i}", "color": "gray"} for i in range(9)]
-    S.collection(dp, alex, "deals", "Deals", [("c1", "Kunde", "text"), ("c2", "Status der Vertragsverlängerung", "choice", {"options": opt}), ("c3", "Umsatz", "number", {"unit": "€"}), ("c4", "Fällig", "date"), ("c5", "Erledigt", "checkbox"), ("c6", "Ansprechpartner", "person"), ("c7", "Link", "link"), ("c8", "Benachrichtigungseinstellungen und Datenschutzfolgenabschätz."[:60], "text")], [
-        {"c1": "Northwind Industries Holdings", "c2": "o1", "c3": 12345678.9, "c4": S.iso(-3 * D)[:10], "c5": True, "c6": PEOPLE[3], "c7": S.LONG_URL, "c8": PARA * 6}, {"c1": "J", "c3": -42.5}, {"c1": "", "c2": "o2", "c3": 0.1 + 0.2, "c4": "1970-01-01"},
-        {"c1": "نور الهدى عبد الرحمن", "c2": "o3", "c3": 0, "c4": S.iso(-3 * D)[:10] + "T23:30", "c6": "J"}, {"c1": S.GERMAN * 2, "c2": "o1", "c3": 1e15, "c4": S.iso(-3 * D)[:10], "c7": "x"}, {"c1": "Line one\nLine two", "c3": 1284, "c4": S.iso(-3 * D)[:10]}, {}])
-    S.collection(dp, alex, "leer", "Leer", [("c1", "Kunde", "text")], [])
+    S.page(alex, "deals", "Deals", "# Deals\n\n" + blocks, ago=8)
     S.page(jo, "x", "x", "", ago=3 * 365 * D); S.page(ger, "html", S.GERMAN * 2, "<h1>Hallo</h1><table style='width:1800px'><tr><td>" + PARA + "</td><td>" + S.LONG_URL + "</td></tr></table>", "html", 40 * D)
 
 
@@ -536,9 +515,8 @@ def worst_rest(S, p):
     S.disk(500 * 10**9, 1_200_000_000, "critical", [S.backup("auto", 9 * H, 128 * 10**9, "aleksandras-homeserver.eu-central-1.northwind-industries-holdings.example.com", 1284, 1284000), S.backup("uploaded", 400 * D, 12, locked=True), S.backup("safety", 60, 0, problem="It was made by a newer version of Acorn (0.9.0-preview.20261224). " + PARA)], "weekly",
            {"kind": "backup", "step": "Copying the files of Christopher Alexander Montgomery III", "progress": 0.004, "startedAt": S.iso(3 * H), "canCancel": True}, {"kind": "auto", "at": S.iso(9 * H), "ok": False, "message": "There was no room: " + PARA, "skipped": ["bots/" + alex.handle + "/home/" + S.FILE_PDF] * 6}, {"agents": 128 * 10**9, "database": 1, "uploads": 40 * 10**9, "backups": 300 * 10**9, "a-kind-from-a-newer-server": 9 * 10**9}, 60)
     S.overlay["/api/channels"] = [S.channel("telegram", "Telegram @northwind_industries_holdings_bot", alex, "error", "409 Conflict: terminated by other getUpdates request; " + PARA, telegram={"botUsername": "northwind_industries_holdings_bot", "chats": [{"id": "1", "name": x, "linkedAt": S.iso(D)} for x in (PEOPLE[1], "J", nur.name, S.GERMAN * 2)], "linkUrl": "https://t.me/northwind_industries_holdings_bot?start=K7Q2M9XD", "linkCode": "K7Q2M9XD", "linkExpiresAt": S.iso(-20)}),
-                          S.channel("email", S.LONG_MAIL, nur, "needs_signin", "Sign in again: Zoho no longer accepts the stored sign-in.", email={"accountAddress": S.LONG_MAIL, "botAddresses": [S.LONG_MAIL, "a@b.co"] * 4, "fromNote": PARA, "delivered": 128400, "skipped": 1284, "lastSkippedFrom": S.LONG_MAIL, "watchFolder": "Posteingang/Kunden/Northwind Industries Holdings/" + S.GERMAN, "allowedSenders": [S.LONG_MAIL] * 5}), S.channel("telegram", "", jo, "off", enabled=False, telegram={})]
+                          S.channel("email", S.LONG_MAIL, nur, "needs_signin", "The mail server does not accept the password any more.", email={"accountAddress": S.LONG_MAIL, "botAddresses": [S.LONG_MAIL, "a@b.co"] * 4, "fromNote": PARA, "delivered": 128400, "skipped": 1284, "lastSkippedFrom": S.LONG_MAIL, "watchFolder": "Posteingang/Kunden/Northwind Industries Holdings/" + S.GERMAN, "allowedSenders": [S.LONG_MAIL] * 5}), S.channel("telegram", "", jo, "off", enabled=False, telegram={})]
     gone = S.Bot("Christopher Alexander Montgomery III (alt)", PARA[:200], ago=D); S.api("DELETE", f"/bots/{gone.id}")
-    S.db.execute("UPDATE memories SET deleted_at=? WHERE id IN (SELECT id FROM memories WHERE content LIKE '3. %')", (S.ms(29.5 * D),))
 
 
 def worst(S):
@@ -555,7 +533,6 @@ def worst(S):
     worst_inbox(S, p)
     worst_routines(S, p)
     worst_knowledge(S, p)
-    worst_chief(S, p)
     worst_pages(S, p)
     worst_files(S, p)
     worst_rest(S, p)

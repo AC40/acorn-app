@@ -114,13 +114,13 @@ struct TravelTests {
         let list = try await store.api.readMemoryImport("x", bot: nil)
         let drafts = MemoryImportSheet.drafts(list)
         #expect(drafts.map(\.on) == [true, true, true, false, false, true])
-        #expect(MemoryImportSheet.summary(drafts, leftOut: 3) == "6 things found. 2 are unticked, see why below them. 3 more did not fit: import them in a second round. A star means the bot always has it in mind.")
+        #expect(MemoryImportSheet.summary(drafts, leftOut: 3) == "6 things found. 2 are unticked, see why below them. 3 more did not fit: import them in a second round.")
         var empty = drafts[0]
         empty.item.text = " \n"
         #expect(!empty.isSaved)
-        let tick = store.memoriesTick
+        let tick = store.memoryTick(of: "bot_pip")
         try await store.saveMemoryImport(list.items, bot: nil)
-        #expect(store.memoriesTick != tick)
+        #expect(store.memoryTick(of: "bot_pip") != tick)
     }
 }
 

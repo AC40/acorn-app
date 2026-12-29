@@ -341,25 +341,6 @@ func (m macMail) files() []string {
 	return nil
 }
 
-func (m macMail) wire(full bool, offset, limit int) map[string]any {
-	box := "INBOX"
-	if m.Sent {
-		box = "Sent Messages"
-	}
-	text := []rune(m.Text)
-	out := map[string]any{"id": m.ID, "subject": m.Subject, "from": m.From, "to": []macPerson{m.To}, "date": m.At.UTC().Format(time.RFC3339),
-		"mailbox": box, "account": "Mail", "unread": false, "snippet": oneLine(m.Text, 160), "attachments": m.files(), "length": len(text)}
-	if full {
-		offset = min(max(offset, 0), len(text))
-		end := len(text)
-		if limit > 0 {
-			end = min(end, offset+limit)
-		}
-		out["text"], out["offset"] = string(text[offset:end]), offset
-	}
-	return out
-}
-
 type macEntry struct {
 	ID   string         `json:"id"`
 	Data map[string]any `json:"data"`
@@ -486,9 +467,6 @@ func ptime(p map[string]any, k string) time.Time {
 func (m *mac) do(action string, p map[string]any) (out any, code, msg string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if action == "mail" || strings.HasPrefix(action, "mail_") {
-		return m.mail(action, p)
-	}
 	name, verb := action, ""
 	for _, v := range []string{"create", "update", "delete"} {
 		if n, ok := strings.CutSuffix(action, "_"+v); ok {
@@ -594,54 +572,6 @@ func (m *mac) entry(k macKind, action, verb string, p map[string]any) (any, stri
 		return map[string]any{}, "", ""
 	}
 	return e.Data, "", ""
-}
-
-func (m *mac) mail(action string, p map[string]any) (any, string, string) {
-	switch action {
-	case "mail_mailboxes":
-		in, sent := 0, 0
-		for _, x := range m.Mails {
-			if x.Sent {
-				sent++
-			} else {
-				in++
-			}
-		}
-		return map[string]any{"items": []map[string]any{{"name": "INBOX", "account": "Mail", "total": in}, {"name": "Sent Messages", "account": "Mail", "total": sent}}}, "", ""
-	case "mail_search":
-		since, before := ptime(p, "since"), ptime(p, "before")
-		box := strings.ToLower(pstr(p, "mailbox"))
-		var items []map[string]any
-		for i := len(m.Mails) - 1; i >= 0; i-- {
-			x := m.Mails[i]
-			if box != "" && strings.Contains(box, "sen") != x.Sent {
-				continue
-			}
-			if !since.IsZero() && x.At.Before(since) || !before.IsZero() && !x.At.Before(before) {
-				continue
-			}
-			if v, _ := p["unread"].(bool); v {
-				continue
-			}
-			if !words(pstr(p, "query"), x.Subject, x.From.Name, x.From.Address, x.To.Name, x.To.Address, oneLine(x.Text, 160)) ||
-				!words(pstr(p, "from"), x.From.Name, x.From.Address) || !words(pstr(p, "to"), x.To.Name, x.To.Address) {
-				continue
-			}
-			items = append(items, x.wire(false, 0, 0))
-		}
-		return page(items, p, 20), "", ""
-	case "mail":
-		for _, x := range m.Mails {
-			if x.ID == pstr(p, "id") {
-				return x.wire(true, pnum(p, "offset", 0), pnum(p, "limit", 0)), "", ""
-			}
-		}
-		return gone("mail")
-	case "mail_send":
-		m.did(month.ActSend, "to: "+fmt.Sprint(p["to"], p["cc"], p["bcc"])+" subject: "+pstr(p, "subject")+"\n"+pstr(p, "text"), "")
-		return map[string]any{}, "", ""
-	}
-	return unknown(action)
 }
 
 func (m *mac) AddMail(x macMail) {

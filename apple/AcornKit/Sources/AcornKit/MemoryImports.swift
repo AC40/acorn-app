@@ -2,13 +2,11 @@ import Foundation
 
 public struct MemoryImportItem: Codable, Hashable, Sendable {
     public var text: String
-    @Lenient public var kind: MemoryKind
     public var known: String?
     public var secret: Bool?
 
-    public init(text: String, kind: MemoryKind = .fact, known: String? = nil, secret: Bool? = nil) {
+    public init(text: String, known: String? = nil, secret: Bool? = nil) {
         self.text = text
-        self.kind = kind
         self.known = known
         self.secret = secret
     }
@@ -46,7 +44,7 @@ public enum MemoryImportText {
 extension AcornStore {
     public func saveMemoryImport(_ items: [MemoryImportItem], bot: String?) async throws {
         _ = try await api.saveMemoryImport(items, bot: bot)
-        memoriesTick &+= 1
+        memoryChanged(bot)
     }
 }
 
@@ -55,9 +53,9 @@ extension APIClient {
         struct Body: Encodable { var text: String; var botId: String?; var sortBy: String? }
         return try await request(.post, "/api/memory-imports", body: Body(text: text, botId: bot, sortBy: sortBy), timeout: sortBy == nil ? 60 : 270)
     }
-    public func saveMemoryImport(_ items: [MemoryImportItem], bot: String?) async throws -> [Memory] {
-        struct Item: Encodable { var text: String; var kind: MemoryKind }
+    public func saveMemoryImport(_ items: [MemoryImportItem], bot: String?) async throws -> MemoryFile {
+        struct Item: Encodable { var text: String }
         struct Body: Encodable { var botId: String?; var items: [Item] }
-        return try await request(.post, "/api/memory-imports/save", body: Body(botId: bot, items: items.map { Item(text: $0.text, kind: $0.kind) }))
+        return try await request(.post, "/api/memory-imports/save", body: Body(botId: bot, items: items.map { Item(text: $0.text) }))
     }
 }

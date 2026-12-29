@@ -24,7 +24,7 @@ func TestToolsOfFeaturesThatAreOff(t *testing.T) {
 		}
 		return false
 	}
-	all := map[string][]string{features.Routines: {"routine_", "event_sources"}, features.Tasks: {"task_"}, features.Pages: {"page_", "data_"},
+	all := map[string][]string{features.Routines: {"routine_", "event_sources"}, features.Tasks: {"task_"}, features.Pages: {"page_"},
 		features.Skills: {"skill_", "skills_"}, features.Meetings: {"meeting_"}}
 	for f, names := range all {
 		for _, on := range []bool{false, true} {
@@ -36,7 +36,7 @@ func TestToolsOfFeaturesThatAreOff(t *testing.T) {
 					t.Errorf("%s on=%v: %s", f, on, n)
 				}
 			}
-			if !has("memory_") || !has("attach_file") {
+			if !has("memory") || !has("attach_file") {
 				t.Errorf("%s took other tools away", f)
 			}
 		}

@@ -28,6 +28,8 @@ func TestClassify(t *testing.T) {
 		{"Not now.", "", VerdictLater}, {"No, not now.", "", VerdictLater}, {"Später.", "", VerdictLater},
 		{"Yes to all.", "", VerdictAll}, {"Yes, all of them.", "", VerdictAll}, {"Approve everything.", "", VerdictAll}, {"Ja, alles erlauben.", "", VerdictAll},
 		{"Always.", "", VerdictAlways}, {"Yes, always allow it.", "", VerdictAlways}, {"Yes, from now on.", "", VerdictAlways},
+		{"Read it out.", "", VerdictRead}, {"Read it to me, please.", "", VerdictRead}, {"Lies es bitte vor.", "", VerdictRead}, {"Lies es vor.", "", VerdictRead},
+		{"Yes, send it.", "", VerdictYes}, {"Don't send it.", "", VerdictNo}, {"Ja, schick es ab.", "", VerdictYes}, {"Schick es nicht ab.", "", VerdictNo},
 		{"By the way, how is the weather in Lisbon this week?", "", VerdictOther},
 	}
 	for _, c := range cases {

@@ -16,7 +16,7 @@ extension BotAbility {
         case .shell: String(localized: "Runs inside the bot’s server folder.")
         case .network: String(localized: "Read web pages. With “Run commands” on, commands can use the internet too.")
         case .messageBots: String(localized: "Send and receive messages from other bots.")
-        case .manageBots: String(localized: "Create, edit, and delete other bots.")
+        case .manageBots: String(localized: "Create, edit, and delete other bots, and read their chats.")
         case .computer: String(localized: "View the screen, click, and type. Always asks first.")
         }
     }
@@ -79,7 +79,7 @@ extension AcornStore {
         case .ability(let a): a.title
         case .mail(let id): mail?.account(id)?.title ?? String(localized: "Mail account")
         case .calendars(let id): calendarAccounts?.account(id)?.name ?? String(localized: "Calendar account")
-        case .apple(let k): k == .mail ? String(localized: "Mail app") : AppleKindInfo.of(k).title
+        case .apple(let k): AppleKindInfo.of(k).title
         case .connection(let id): connections.first { $0.id == id }?.name ?? String(localized: "Connection")
         case .secret(let id): secrets.first { $0.id == id }?.name ?? String(localized: "Secret")
         }

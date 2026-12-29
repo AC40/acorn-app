@@ -40,28 +40,17 @@ VOICES = """
 The app tells voices apart. Words marked "[another person (1) speaks]" and overheard lines that begin with "another person (1):" are not from the user; each number is one person. "the user:" is the user. A line without a name can be from anybody. When you sum up what was said, say who said what, with a real name only when the talk makes it clear ("somebody else" is fine otherwise). Do not take the wishes, plans or facts of another person for the user's own. Never read out these marks.
 """
 
-def _mel_bank(bins: int = 80, size: int = 512, low: float = 20.0) -> np.ndarray:
-    mel = lambda f: 1127.0 * np.log(1.0 + np.asarray(f) / 700.0)  # noqa: E731
-    points = np.linspace(mel(low), mel(RATE / 2), bins + 2)
-    at = mel(np.arange(size // 2) * RATE / size)[None, :]
-    left, mid, right = points[:-2, None], points[1:-1, None], points[2:, None]
-    bank = np.maximum(0.0, np.minimum((at - left) / (mid - left), (right - at) / (right - mid)))
-    return np.pad(bank, ((0, 0), (0, 1))).astype(np.float32)
-
-
-_WINDOW = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(400) / 399)).astype(np.float32) ** 0.85
-_BANK = _mel_bank()
-
-
 def features(x: np.ndarray) -> np.ndarray:
-    """The features the model was trained on: Kaldi's log mel filter bank (80
-    bands, 25 ms, every 10 ms), less the mean of each band."""
-    n = 1 + (len(x) - 400) // 160
-    f = np.lib.stride_tricks.sliding_window_view(x, 400)[::160][:n].astype(np.float32)
-    f = f - f.mean(axis=1, keepdims=True)
-    f = np.concatenate([f[:, :1] * 0.03, f[:, 1:] - 0.97 * f[:, :-1]], axis=1) * _WINDOW
-    power = np.abs(np.fft.rfft(f, 512, axis=1)).astype(np.float32) ** 2
-    out = np.log(np.maximum(power @ _BANK.T, np.finfo(np.float32).eps))
+    """The features the model was trained on: Kaldi's log mel filter bank, less
+    the mean of each band."""
+    import kaldi_native_fbank as knf
+
+    options = knf.FbankOptions()
+    options.frame_opts.dither = 0
+    options.mel_opts.num_bins = 80
+    bank = knf.OnlineFbank(options)
+    bank.accept_waveform(RATE, x)
+    out = np.stack([bank.get_frame(i) for i in range(bank.num_frames_ready)])
     return out - out.mean(axis=0, keepdims=True)
 
 

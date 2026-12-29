@@ -35,7 +35,6 @@ import (
 	"acorn/internal/calendars"
 	"acorn/internal/channels"
 	"acorn/internal/chatlist"
-	"acorn/internal/chief"
 	"acorn/internal/computer"
 	"acorn/internal/connections"
 	"acorn/internal/diag"
@@ -55,7 +54,6 @@ import (
 	"acorn/internal/native"
 	"acorn/internal/notify"
 	"acorn/internal/ntfy"
-	"acorn/internal/outside"
 	"acorn/internal/pages"
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
@@ -146,7 +144,6 @@ type App struct {
 
 	Calendars *calendars.Service
 	Mail      *mailaccounts.Service
-	Chief     *chief.Service
 	Sandbox   *sandbox.Sandbox
 	BotLimits *botlimits.Service
 	Sites     *sites.Service
@@ -280,7 +277,7 @@ func (a *App) buildCore(ctx context.Context, eng *engine.Ref) error {
 	}
 	a.Writer = threads.New(st, a.Bus)
 	a.Approvals = approvals.New(approvals.Deps{Store: st, Bus: a.Bus, Writer: a.Writer, Engine: eng, Scrub: scrubAll(st, o.Log), Log: o.Log})
-	a.Memory = memory.New(st, a.Writer)
+	a.Memory = memory.New(st, a.Bus)
 	a.Notify = notify.New(st, a.Bus)
 	a.Files = files.New(o.DataDir)
 	a.Computer = computer.New(a.Hub, st, o.Log)
@@ -307,10 +304,6 @@ func (a *App) buildHelpers(ctx context.Context, eng *engine.Ref) error {
 	var err error
 	a.Mail, err = mailaccounts.New(ctx, mailaccounts.Deps{Store: st, Bus: a.Bus, Notify: a.Notify, Approvals: a.Approvals, Engine: eng, Files: a.Files,
 		DataDir: o.DataDir, Log: o.Log,
-		Hidden: func(ctx context.Context, botID string) (func(time.Time, string) string, error) {
-			h, err := a.Memory.Hidden(ctx, botID)
-			return h.Text, err
-		},
 		Arrived: func(id string) {
 			a.loops.Go(func() { a.Routines.EventsArrived(context.WithoutCancel(ctx), id) })
 			a.Channels.MailArrived(id)
@@ -324,14 +317,6 @@ func (a *App) buildHelpers(ctx context.Context, eng *engine.Ref) error {
 		Sender: func(ctx context.Context, account string, c domain.EventConfig, e appevents.Event) string {
 			return look.Look(ctx, senders.Mail{Key: e.Key, From: e.Actor, To: e.Fields["to"], At: e.At, Account: account, Sent: a.Mail.HoldsSent(ctx, c.AccountID, c.Folder), Forged: e.Forged})
 		}})
-	a.Chief = chief.New(chief.Deps{Store: st, Engine: eng, Routines: a.Routines, Mail: a.Mail, Notify: a.Notify, Writer: a.Writer, Bus: a.Bus, Log: o.Log,
-		Calendar: a.Apple.MayReadCalendar,
-		Reading:  a.Approvals.Reading, Partner: look.Partner, Wrote: look.Wrote, FamiliarEnoughToAsk: look.FamiliarEnoughToAsk, MailDoes: a.mailDoes, UserMeans: a.userMeans, StillForgotten: a.Memory.StillForgotten, Marker: a.Approvals,
-		MarkKept: func(ctx context.Context, botID, turnID, label string) {
-			if _, ok := a.Approvals.ReadOutside(ctx, botID); ok {
-				a.Approvals.MarkOutside(ctx, outside.Source{Kind: "history", Label: label, BotID: botID, TurnID: turnID})
-			}
-		}})
 	a.Meetings = a.newMeetings(eng)
 	return nil
 }
@@ -343,7 +328,7 @@ func (a *App) buildEngine(eng *engine.Ref) error {
 			o.Log.Warn("limits: tell the user", "err", err)
 		}
 	}})
-	cfg := engine.Config{Factories: o.Factories, Kept: a.Chief, BaseURL: o.BaseURL, ReviewDir: filepath.Join(o.DataDir, "review"), Extensions: []engine.Extension{a.Apple, a.Mail, a.Meetings, a.Chief}}
+	cfg := engine.Config{Factories: o.Factories, BaseURL: o.BaseURL, ReviewDir: filepath.Join(o.DataDir, "review"), Extensions: []engine.Extension{a.Apple, a.Mail, a.Meetings}}
 	if err := a.buildSandbox(&cfg); err != nil {
 		return err
 	}
@@ -407,7 +392,7 @@ func (a *App) buildAroundEngine() {
 		Routines: a.Routines, Apps: a.Apps, Notify: a.Notify, Approvals: a.Approvals, Computer: a.Computer, Files: a.Files, Skills: a.Skills,
 		Threads: a.Writer, Usage: a.Usage, Limits: a.Limits, Pages: a.Pages,
 		Extra: tools.Join(a.Channels.Tools(), a.Apple, a.Mail, a.Meetings)})
-	a.BotTools = a.Tools.Guard(chief.Provider{S: a.Chief, Inner: a.Tools})
+	a.BotTools = a.Tools.Guard(a.Tools)
 }
 
 func (a *App) buildAPI() {
@@ -418,7 +403,7 @@ func (a *App) buildAPI() {
 	opts := api.Options{Store: a.Store, Bus: a.Bus, Hub: a.Hub, Engine: a.Engine, Bots: a.Bots, Groups: a.Groups, Approvals: a.Approvals,
 		Memory: a.Memory, Routines: a.Routines, Apps: a.Apps, Notify: a.Notify, Files: a.Files, Computer: a.Computer, BotTokens: a.Tokens, Skills: a.Skills,
 		Usage: a.Usage, Limits: a.Limits, BotLimits: a.BotLimits, Sites: a.Sites, Pages: a.Pages, ChatList: a.ChatList, Trash: a.Trash, Backups: a.Backups,
-		Links:       linkpreview.New(a.Store, filepath.Join(o.DataDir, "link-previews"), evidence.New(a.Store, a.Files, a.Approvals, domain.Now).LinkIsPublic, o.Log),
+		Links:       linkpreview.New(a.Store, filepath.Join(o.DataDir, "link-previews"), evidence.New(a.Store, a.Files, a.Approvals).LinkIsPublic, o.Log),
 		Voice:       a.voice,
 		Doctor:      a.newDoctor(),
 		Updates:     a.newUpdates(),
@@ -434,13 +419,12 @@ func (a *App) buildAPI() {
 	chh := a.Channels.Handler()
 	a.API.MountDevice("/api/channels", chh)
 	a.API.MountDevice("/api/channels/", chh)
-	a.API.MountDevice("/api/apple", a.pokesChief(a.Apple.Handler()))
-	a.API.MountDevice("/api/apple/", a.pokesChief(a.Apple.Handler()))
-	a.API.MountDevice("/api/mail", a.pokesChief(a.Mail.Handler()))
-	a.API.MountDevice("/api/mail/", a.pokesChief(a.Mail.Handler()))
-	a.API.MountDevice("/api/calendars", a.pokesChief(a.Calendars.Handler()))
-	a.API.MountDevice("/api/calendars/", a.pokesChief(a.Calendars.Handler()))
-	a.API.MountDevice("/api/chief/", a.Chief.Handler())
+	a.API.MountDevice("/api/apple", a.Apple.Handler())
+	a.API.MountDevice("/api/apple/", a.Apple.Handler())
+	a.API.MountDevice("/api/mail", a.Mail.Handler())
+	a.API.MountDevice("/api/mail/", a.Mail.Handler())
+	a.API.MountDevice("/api/calendars", a.Calendars.Handler())
+	a.API.MountDevice("/api/calendars/", a.Calendars.Handler())
 	mh := a.Meetings.Handler()
 	a.API.MountDevice("/api/meetings", mh)
 	a.API.MountDevice("/api/meetings/", mh)
@@ -581,10 +565,13 @@ func (a *App) Start(ctx context.Context) error {
 	if a.Opts.Full && a.Sandbox.Kind() == sandbox.ModeSeatbelt {
 		a.serveKeychain(ctx)
 	}
+	if err := a.exportTrackers(ctx); err != nil {
+		a.Opts.Log.Error("app: a tracker is not a file yet; the next start tries again", "err", err)
+	}
 	loops := []func(context.Context){
 		func(ctx context.Context) { a.Routines.Run(ctx, started) },
 		func(ctx context.Context) { a.Notify.Run(ctx, a.Opts.Log) },
-		a.Calendars.Run, a.Chief.Run, a.Trash.Run, a.Meetings.Run, a.Ntfy.Run, a.Approvals.RunSafety, a.Pages.FollowActions,
+		a.Calendars.Run, a.Trash.Run, a.Meetings.Run, a.Ntfy.Run, a.Approvals.RunSafety, a.Pages.FollowActions,
 	}
 	if a.Opts.Full {
 		loops = append(loops, a.AgentSvc.CheckInstalled, a.AgentSvc.RunUpdates, a.API.Updates.Run, a.BotLimits.Run, a.Sandbox.RunSignIns,

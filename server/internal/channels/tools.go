@@ -3,7 +3,6 @@ package channels
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -154,13 +153,7 @@ func (t emailTools) reply(ctx context.Context, call tools.Call, a struct {
 		}
 	}
 	title := "Reply by email to " + strings.Join(m.To, ", ") + ": " + m.Subject
-	if r.Email.Provider == ProviderAccount {
-		return s.sendFromAccount(ctx, call, r, title, a.Reason, m, src), nil
-	}
-	return s.sendMail(ctx, call, r.ID, title, a.Reason, m,
-		func(c *zohoClient, account string, out zohoOutgoing) error {
-			return c.reply(ctx, account, src.Ref, out)
-		})
+	return s.sendFromAccount(ctx, call, r, title, a.Reason, m, src), nil
 }
 
 func (t emailTools) send(ctx context.Context, call tools.Call, a struct {
@@ -191,50 +184,10 @@ func (t emailTools) send(ctx context.Context, call tools.Call, a struct {
 	}
 	m := approvals.Email{To: to, Cc: cc, Subject: strings.TrimSpace(a.Subject), Text: a.Text}
 	title := "Send an email to " + strings.Join(to, ", ") + ": " + m.Subject
-	if r.Email.Provider == ProviderAccount {
-		return s.sendFromAccount(ctx, call, r, title, a.Reason, m, nil), nil
-	}
-	return s.sendMail(ctx, call, r.ID, title, a.Reason, m,
-		func(c *zohoClient, account string, out zohoOutgoing) error { return c.send(ctx, account, out) })
+	return s.sendFromAccount(ctx, call, r, title, a.Reason, m, nil), nil
 }
 
 const changedMeanwhile = "The email channel was changed or removed meanwhile, so the email was not sent."
-
-func (s *Service) sendMail(ctx context.Context, call tools.Call, channelID, title, reason string, m approvals.Email,
-	send func(c *zohoClient, account string, out zohoOutgoing) error) (tools.Result, error) {
-	cannot := func(err error) (tools.Result, error) {
-		if again := signInProblem(err); again != "" {
-			s.setStatus(channelID, StateNeedsSignIn, again)
-		}
-		return tools.Error("The email channel cannot send: " + err.Error()), nil
-	}
-	r, _, err := s.openMailbox(ctx, channelID)
-	if err != nil {
-		return cannot(err)
-	}
-	m.From = r.Email.FromAddress
-	a, why := s.approve(ctx, call, title, reason, m, nil)
-	if why != "" {
-		return tools.Text(why), nil
-	}
-	r, c, err := s.openMailbox(ctx, channelID)
-	if err != nil {
-		return cannot(err)
-	}
-	if !r.Enabled || r.Email.FromAddress != m.From {
-		return tools.Error(changedMeanwhile), nil
-	}
-	m = a.mail
-	if err := send(c, r.Email.AccountID, zohoOutgoing{FromAddress: m.From, ToAddress: strings.Join(m.To, ","),
-		CcAddress: strings.Join(m.Cc, ","), Subject: m.Subject, Content: m.Text, MailFormat: "plaintext"}); err != nil {
-		return cannot(err)
-	}
-	what := "Email"
-	if call.Tool.Name == "email_reply" {
-		what = "Reply"
-	}
-	return tools.Text(fmt.Sprintf("%s sent from %s to %s.", what, m.From, m.Recipients()) + a.changed), nil
-}
 
 func replySubject(s string) string {
 	s = strings.TrimSpace(s)

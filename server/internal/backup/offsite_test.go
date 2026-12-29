@@ -5,20 +5,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
-	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -158,170 +151,6 @@ func (b *sftpBox) write(name string, d []byte) {
 
 func (b *sftpBox) setBroken(v bool) { b.mu.Lock(); b.broken = v; b.mu.Unlock() }
 
-type s3Box struct {
-	t      *testing.T
-	srv    *httptest.Server
-	mu     sync.Mutex
-	broken bool
-	spoil  bool
-	refuse int
-	once   bool
-	cut    bool
-	puts   int
-	files  map[string][]byte
-	parts  map[string]map[int][]byte
-	open   int
-}
-
-func newS3Box(t *testing.T) *s3Box {
-	b := &s3Box{t: t, files: map[string][]byte{}, parts: map[string]map[int][]byte{}}
-	b.srv = httptest.NewServer(b)
-	t.Cleanup(b.srv.Close)
-	return b
-}
-
-func (b *s3Box) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	body, _ := io.ReadAll(r.Body)
-	fail := func(status int, code string) {
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, "<Error><Code>"+code+"</Code><Message>No</Message></Error>")
-	}
-	if b.broken {
-		fail(403, "AccessDenied")
-		return
-	}
-	sum := sha256.Sum256(body)
-	again := r.Clone(context.Background())
-	again.URL.Host = r.Host
-	again.Header = http.Header{}
-	if v := r.Header.Get("Content-Md5"); v != "" {
-		again.Header.Set("Content-Md5", v)
-	}
-	at, _ := time.Parse("20060102T150405Z", r.Header.Get("X-Amz-Date"))
-	signer := newS3(Offsite{AccessKey: "AK", Region: "eu-test-1"}, "secret key")
-	signer.now = func() time.Time { return at }
-	signer.sign(again, r.URL.RawQuery, body)
-	if r.Header.Get("X-Amz-Content-Sha256") != hex.EncodeToString(sum[:]) || again.Header.Get("Authorization") != r.Header.Get("Authorization") {
-		fail(403, "SignatureDoesNotMatch")
-		return
-	}
-	bucket, key, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if bucket != "box" {
-		fail(404, "NoSuchBucket")
-		return
-	}
-	q := r.URL.Query()
-	id := q.Get("uploadId")
-	switch {
-	case r.Method == "GET" && key == "":
-		var keys []string
-		for k := range b.files {
-			if strings.HasPrefix(k, q.Get("prefix")) && k > q.Get("continuation-token") {
-				keys = append(keys, k)
-			}
-		}
-		slices.Sort(keys)
-		more := len(keys) > 2
-		_, _ = io.WriteString(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`)
-		for _, k := range keys[:min(2, len(keys))] {
-			_, _ = io.WriteString(w, "<Contents><Key>"+k+"</Key><Size>"+strconv.Itoa(len(b.files[k]))+"</Size></Contents>")
-		}
-		if more {
-			_, _ = io.WriteString(w, "<NextContinuationToken>"+keys[1]+"</NextContinuationToken>")
-		}
-		_, _ = io.WriteString(w, "<IsTruncated>"+strconv.FormatBool(more)+"</IsTruncated></ListBucketResult>")
-	case r.Method == "GET":
-		d, ok := b.files[key]
-		if !ok {
-			fail(404, "NoSuchKey")
-			return
-		}
-		if status := b.refuse; status != 0 {
-			if b.once {
-				b.refuse = 0
-			}
-			fail(status, map[int]string{403: "AccessDenied", 503: "SlowDown"}[status])
-			return
-		}
-		if b.cut {
-			w.Header().Set("Content-Length", strconv.Itoa(len(d)))
-			_, _ = w.Write(d[:len(d)/2])
-			panic(http.ErrAbortHandler)
-		}
-		if b.spoil {
-			d = append(bytes.Clone(d[:len(d)-1]), d[len(d)-1]^1)
-		}
-		_, _ = w.Write(d)
-	case r.Method == "POST" && q.Has("uploads"):
-		b.open++
-		id = "up" + strconv.Itoa(len(b.parts))
-		b.parts[id] = map[int][]byte{}
-		_, _ = io.WriteString(w, "<InitiateMultipartUploadResult><UploadId>"+id+"</UploadId></InitiateMultipartUploadResult>")
-	case r.Method == "PUT" && id != "":
-		n, _ := strconv.Atoi(q.Get("partNumber"))
-		b.parts[id][n] = body
-		w.Header().Set("ETag", `"e`+strconv.Itoa(n)+`"`)
-	case r.Method == "POST" && id != "":
-		var done struct {
-			Part []struct {
-				PartNumber int
-				ETag       string
-			}
-		}
-		if err := xml.Unmarshal(body, &done); err != nil {
-			b.t.Error(err)
-		}
-		var all []byte
-		for _, p := range done.Part {
-			if p.ETag != `"e`+strconv.Itoa(p.PartNumber)+`"` {
-				b.t.Errorf("part %+v", p)
-			}
-			all = append(all, b.parts[id][p.PartNumber]...)
-		}
-		b.files[key] = all
-		b.open--
-	case r.Method == "DELETE" && id != "":
-		b.open--
-	case r.Method == "PUT":
-		b.puts++
-		b.files[key] = body
-	case r.Method == "DELETE":
-		delete(b.files, key)
-		w.WriteHeader(204)
-	}
-}
-
-func (b *s3Box) patch() OffsitePatch {
-	return OffsitePatch{Kind: domain.Ptr(PlaceS3), Endpoint: domain.Ptr(b.srv.URL), Region: domain.Ptr("eu-test-1"), Bucket: domain.Ptr("box"),
-		Folder: domain.Ptr("/my copies/"), AccessKey: domain.Ptr("AK"), Login: domain.Ptr("secret key")}
-}
-
-func (b *s3Box) names() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := []string{}
-	for k := range b.files {
-		out = append(out, strings.TrimPrefix(k, "my copies/"))
-	}
-	slices.Sort(out)
-	return out
-}
-
-func (b *s3Box) read(name string) []byte {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.files["my copies/"+name]
-}
-
-func (b *s3Box) write(name string, d []byte) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.files["my copies/"+name] = d
-}
-func (b *s3Box) setBroken(v bool) { b.mu.Lock(); b.broken = v; b.mu.Unlock() }
-
 func offsiteEnv(t *testing.T, b box) *env {
 	t.Helper()
 	e := setup(t)
@@ -348,14 +177,10 @@ func (e *env) day() {
 	e.copyDue(context.Background())
 }
 
-func eachBox(t *testing.T, f func(t *testing.T, b box)) {
-	t.Run("sftp", func(t *testing.T) { f(t, newSFTPBox(t)) })
-	t.Run("s3", func(t *testing.T) { f(t, newS3Box(t)) })
-}
-
 func TestOffsiteCopies(t *testing.T) {
 	t.Parallel()
-	eachBox(t, func(t *testing.T, b box) {
+	{
+		b := newSFTPBox(t)
 		ctx := context.Background()
 		e := offsiteEnv(t, b)
 		if st := e.status(t); st.State != OffsiteWaiting {
@@ -434,7 +259,7 @@ func TestOffsiteCopies(t *testing.T) {
 		if err := e.Fetch(ctx, "holiday.jpg"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("a file that is no copy: %v", err)
 		}
-	})
+	}
 }
 
 func (e *env) idle(t *testing.T) Overview {
@@ -449,7 +274,8 @@ func (e *env) idle(t *testing.T) Overview {
 
 func TestOffsiteFailures(t *testing.T) {
 	t.Parallel()
-	eachBox(t, func(t *testing.T, b box) {
+	{
+		b := newSFTPBox(t)
 		ctx := context.Background()
 		e := offsiteEnv(t, b)
 		b.setBroken(true)
@@ -484,13 +310,13 @@ func TestOffsiteFailures(t *testing.T) {
 		if len(e.notes.titles) != 3 {
 			t.Fatalf("notes: %v", e.notes.titles)
 		}
-	})
+	}
 }
 
 func TestOffsiteLateWithoutBackups(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	e := offsiteEnv(t, newS3Box(t))
+	e := offsiteEnv(t, newFakeBox())
 	c, err := e.Settings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -509,12 +335,31 @@ func TestOffsiteLateWithoutBackups(t *testing.T) {
 
 func TestOffsiteSpoiledCopyIsNoCopy(t *testing.T) {
 	t.Parallel()
-	b := newS3Box(t)
-	e := offsiteEnv(t, b)
-	b.spoil = true
+	e := offsiteEnv(t, newFakeBox())
+	p := &fakePlace{files: map[string][]byte{}, spoil: true}
+	p.at(e)
 	e.day()
-	if st := e.status(t); st.State != OffsiteFailed || st.Code != "damaged" || len(b.names()) != 0 {
-		t.Fatalf("%+v %v", st, b.names())
+	if st := e.status(t); st.State != OffsiteFailed || st.Code != "damaged" || len(p.files) != 0 {
+		t.Fatalf("%+v %v", st, p.files)
+	}
+}
+
+func TestCopiesToS3StopAndTheUserHearsItOnce(t *testing.T) {
+	t.Parallel()
+	e := offsiteEnv(t, newFakeBox())
+	if err := e.Store.SetSetting(t.Context(), offsiteKey, `{"on":true,"kind":"s3","folder":"acorn","keep":5,"port":22,"signIn":"password","endpoint":"https://s3.example.com","bucket":"mine","accessKey":"AK"}`); err != nil {
+		t.Fatal(err)
+	}
+	e.day()
+	e.day()
+	if st := e.status(t); st.State != OffsiteOff || st.Kind != PlaceSFTP || !slices.Equal(e.notes.titles, []string{"Offsite backups are off"}) {
+		t.Fatalf("%+v, notes %v", st, e.notes.titles)
+	}
+	if err := e.SetOffsite(t.Context(), OffsitePatch{On: domain.Ptr(true), Host: domain.Ptr("nas.local"), User: domain.Ptr("me"), Login: domain.Ptr("box password")}); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.status(t); st.State != OffsiteWaiting || st.Kind != PlaceSFTP {
+		t.Fatalf("%+v", st)
 	}
 }
 
@@ -597,7 +442,7 @@ func TestOffsiteKeepsItsSecrets(t *testing.T) {
 		t.Fatalf("the sign-in moved along: %+v", st)
 	}
 	for _, bad := range []OffsitePatch{{Host: domain.Ptr("a@b")}, {Folder: domain.Ptr("../x")}, {Keep: domain.Ptr(0)}, {Password: domain.Ptr("short")},
-		{Endpoint: domain.Ptr("ftp://x")}, {On: domain.Ptr(true)}, {Kind: domain.Ptr(PlaceKind("floppy"))}} {
+		{On: domain.Ptr(true)}, {Kind: domain.Ptr(PlaceKind("floppy"))}, {Kind: domain.Ptr(PlaceKind("s3")), On: domain.Ptr(true)}} {
 		var p *Problem
 		if err := e.SetOffsite(ctx, bad); !errors.As(err, &p) {
 			t.Errorf("accepted %+v", bad)
@@ -612,58 +457,6 @@ func TestOffsiteStaysAwayFromCloudKeys(t *testing.T) {
 		if _, err := offsiteDialer().Dial("tcp", a); !errors.As(err, &p) {
 			t.Errorf("%s was not refused: %v", a, err)
 		}
-	}
-}
-
-func TestS3Parts(t *testing.T) {
-	t.Parallel()
-	b := newS3Box(t)
-	p := newS3(Offsite{Endpoint: b.srv.URL, Region: "eu-test-1", Bucket: "box", AccessKey: "AK"}, "secret key")
-	p.part = 1000
-	for _, n := range []int{0, 999, 1000, 1001, 3000, 3500} {
-		in := bytes.Repeat([]byte("0123456789"), 400)[:n]
-		if err := p.Put(context.Background(), "f", bytes.NewReader(in)); err != nil {
-			t.Fatal(n, err)
-		}
-		if !bytes.Equal(b.files["f"], in) {
-			t.Errorf("%d bytes came as %d", n, len(b.files["f"]))
-		}
-	}
-	p.pause, b.refuse, b.once = 0, 503, true
-	r, err := p.Get(context.Background(), "f")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := io.ReadAll(r); err != nil || len(got) != 3500 {
-		t.Errorf("read %d bytes, %v", len(got), err)
-	}
-	r.Close()
-	broken := io.MultiReader(bytes.NewReader(make([]byte, 2500)), iotestErr{})
-	if err := p.Put(context.Background(), "g", broken); err == nil || b.open != 0 || b.files["g"] != nil {
-		t.Errorf("broken off: %v, %d open", err, b.open)
-	}
-}
-
-type iotestErr struct{}
-
-func (iotestErr) Read([]byte) (int, error) { return 0, errors.New("the disk is gone") }
-
-// The example "GET Object" of the AWS documentation for Signature Version 4.
-func TestS3Signature(t *testing.T) {
-	p := newS3(Offsite{AccessKey: "AKIA" + "IOSFODNN7EXAMPLE", Region: "us-east-1"}, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
-	p.now = func() time.Time { return time.Date(2013, 5, 24, 0, 0, 0, 0, time.UTC) }
-	req, _ := http.NewRequest("GET", "https://examplebucket.s3.amazonaws.com/test.txt", nil)
-	req.Header.Set("Range", "bytes=0-9")
-	p.sign(req, "", nil)
-	if got := req.Header.Get("Authorization"); !strings.HasSuffix(got, "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41") {
-		t.Fatal(got)
-	}
-}
-
-func TestS3NeverUsesAProxyPastTheAddressCheck(t *testing.T) {
-	t.Parallel()
-	if tr := newS3(Offsite{}, "").client.Transport.(*http.Transport); tr.Proxy != nil || tr.DialContext == nil {
-		t.Error("a connection can go past the address check")
 	}
 }
 

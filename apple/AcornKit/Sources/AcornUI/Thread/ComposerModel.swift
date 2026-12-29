@@ -66,6 +66,7 @@ final class ComposerModel {
     var showsFileImporter = false
     var showsVoice = false
     var preparesCall = false
+    var asksToSwitchCall = false
 
     var highlighted: String?
     private var dismissed: String?
@@ -104,6 +105,10 @@ final class ComposerModel {
     var canSend: Bool { current.canSend && attached.reading == 0 }
     var hasDraft: Bool { !current.isEmpty || attached.reading > 0 }
 
+    var holdsTheFieldOpen: Bool {
+        !text.isEmpty || !attached.isEmpty || attached.reading > 0 || dictation.showsBar || suggestion != nil
+    }
+
     var primary: BusyDelivery {
         switch kind {
         case .chat: around.busyEnter.effective(canSteer: bot.status.canSteer)
@@ -117,8 +122,11 @@ final class ComposerModel {
     var mainAction: MainAction {
         if canSend { return .send }
         if busy { return .stop }
+        if answerIsStarting { return .send }
         return canCall && edit == nil && attached.reading == 0 ? .call : .send
     }
+
+    private var answerIsStarting: Bool { bot.status.queueLength > 0 || thread.items.last?.localSend?.stage == .sending }
 
     var answer: Item? {
         guard around.suggests, !busy, kind.isChat, edit == nil else { return nil }
@@ -471,6 +479,20 @@ final class ComposerModel {
     }
 
     private func call() {
+        switch app.botOnCall?.id {
+        case nil: startCall()
+        case bot.id: app.showCall()
+        case _ where app.hasLiveCall: asksToSwitchCall = true
+        default: endOtherCallAndStart()
+        }
+    }
+
+    func endOtherCallAndStart() {
+        app.root.endCall()
+        startCall()
+    }
+
+    private func startCall() {
         let center = SpeechCenter.shared
         Task {
             let known = center.status(store)

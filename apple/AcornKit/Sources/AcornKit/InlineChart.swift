@@ -57,6 +57,15 @@ public struct InlineChart: Hashable, Sendable {
         self.unit = unit
     }
 
+    public static func text(_ n: Double, unit: String?) -> String {
+        let s = n.formatted(.number.precision(.fractionLength(0...4)))
+        guard let unit, !unit.isEmpty else { return s }
+        if let code = ["$": "USD", "£": "GBP", "€": "EUR", "¥": "JPY", "EUR": "EUR", "USD": "USD"][unit] {
+            return n.formatted(.currency(code: code).presentation(.narrow).precision(.fractionLength(n.rounded() == n ? 0 : 2)))
+        }
+        return unit == "%" ? s + "%" : s + " " + unit
+    }
+
     public var table: (header: [String], rows: [[String]]) {
         ([axis] + series.map(\.name), labels.indices.map { i in
             [labels[i]] + series.map { s in s.values[i].map { $0.formatted(.number.grouping(.never).precision(.fractionLength(0...6)).locale(Locale(identifier: "en_US_POSIX"))) } ?? "" }

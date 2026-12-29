@@ -24,6 +24,7 @@ type Snapshot struct {
 	Part   int      `json:"part"`
 	Store  string   `json:"store"`
 	Items  []string `json:"items"`
+	Bytes  int      `json:"bytes,omitempty"`
 	Beside bool     `json:"beside,omitempty"`
 }
 

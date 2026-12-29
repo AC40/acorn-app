@@ -584,11 +584,6 @@ public final class MeetingStore {
         do { try await api.removeJoiner() } catch { throw AcornError.from(error) }
         await loadSetup()
     }
-    public func connectCal(apiKey: String, url: String?) async throws { try await setting { try await api.connectCal(apiKey: apiKey, url: url) } }
-    public func disconnectCal() async throws {
-        do { try await api.disconnectCal() } catch { throw AcornError.from(error) }
-        await loadSetup()
-    }
     public func addFeed(url: String, name: String?) async throws {
         try await setting { try await api.addCalendarFeed(url: url, name: name) }
         await loadUpcoming(refresh: true)

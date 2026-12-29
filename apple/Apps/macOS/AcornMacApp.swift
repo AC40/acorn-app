@@ -79,7 +79,6 @@ struct AcornMacApp: App {
 
         MenuBarExtra(isInserted: MenuBarItem.inserted($showsMenuBar)) {
             MenuBarContent().environment(app)
-                .acornVoiceMode()
         } label: {
             MenuBarLabel().environment(app)
         }
@@ -103,6 +102,14 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated { Self.open(urls) }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        MainActor.assumeIsolated {
+            guard let app = Self.app, app.botOnCall != nil, !sender.windows.contains(where: { Self.isMainWindow($0) && $0.isVisible }) else { return true }
+            app.showMainWindow?()
+            return false
+        }
     }
 
     @MainActor static func open(_ urls: [URL]) {

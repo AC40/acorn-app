@@ -364,7 +364,7 @@ func (f *fakeAgent) prompt(id json.RawMessage, text string) {
 			{"type": "diff", "path": path, "oldText": nil, "newText": "hello\nworld\n"}}})
 		outp := f.call("terminal/output", map[string]any{"sessionId": "s1", "terminalId": tr.TerminalID})
 		f.call("terminal/release", map[string]any{"sessionId": "s1", "terminalId": tr.TerminalID})
-		f.notify(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "mcp__acorn__memory_save", "kind": "other", "status": "completed"})
+		f.notify(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "mcp__acorn__memory", "kind": "other", "status": "completed"})
 		f.notify(map[string]any{"sessionUpdate": "usage_update", "used": 1234, "size": 200000})
 		f.say(fmt.Sprintf("write=%s read=%s bad=%s out=%s", werr, rd, bad, outp))
 		f.reply(id, map[string]any{"stopReason": "end_turn", "usage": map[string]any{"inputTokens": 10, "outputTokens": 5, "totalTokens": 15}})

@@ -67,7 +67,6 @@ public nonisolated struct FixtureTransport: HTTPTransport {
         "/api/link-previews/settings": #"{"enabled":true}"#,
         "/api/log": #"{"detailed":false}"#,
         "/api/mail": #"{"accounts":[]}"#,
-        "/api/memories/recent": "[]",
         "/api/pages": "[]",
         "/api/rule-suggestions": "[]",
         "/api/tasks": "[]",
@@ -155,9 +154,11 @@ public nonisolated struct FixtureTransport: HTTPTransport {
             }
             return respond(Data(#"{"items":[],"hasMore":false}"#.utf8))
         }
-        if method == "GET", parts.count == 4, parts[1] == "bots", parts[3] == "memories" {
-            let all = try JSONSerialization.jsonObject(with: Fixtures.data("memories")) as! [[String: Any]]
-            return respond(try JSONSerialization.data(withJSONObject: all.filter { $0["botId"] as? String == parts[2] }))
+        if method == "GET", parts.count == 4, parts[1] == "bots", parts[3] == "memory" {
+            let all = try JSONSerialization.jsonObject(with: Fixtures.data("memory-files")) as! [[String: Any]]
+            let files = all.filter { $0["shared"] as? Bool == true || $0["botId"] as? String == parts[2] }
+            let used = files.reduce(0) { $0 + ($1["content"] as? String ?? "").utf8.count }
+            return respond(try JSONSerialization.data(withJSONObject: ["limit": 24_000, "used": used, "files": files] as [String: Any]))
         }
         if method == "GET", parts.count == 4, parts[1] == "bots", parts[3] == "commands" {
             return respond(Fixtures.data("commands"))
@@ -171,23 +172,12 @@ public nonisolated struct FixtureTransport: HTTPTransport {
             if parts[2] == "trip-planner" { skill.merge(try JSONSerialization.jsonObject(with: Data(Self.skillFolder.utf8)) as! [String: Any]) { $1 } }
             return respond(try JSONSerialization.data(withJSONObject: skill))
         }
-        if method == "GET", parts.count >= 3, parts[1] == "chief" {
-            switch parts.dropFirst(3).first {
-            case nil: return respond(Data(#"{"botId":"\#(parts[2])","on":false}"#.utf8))
-            case "work": return respond(Data(#"{"open":[],"closed":[]}"#.utf8))
-            case "told": return respond(Data(#"{"told":[]}"#.utf8))
-            default: break
-            }
-        }
-        if method == "GET", parts.count == 4, parts[1] == "bots", parts[3] == "memory-reach" {
-            return respond(Data(#"{"budget":8000,"used":0,"always":[],"leftOut":[],"searchOnly":0}"#.utf8))
-        }
         if method == "POST", path == "/api/skill-imports" || path.hasSuffix("/check-update") { return respond(Data(Self.skillImport.utf8), 201) }
         if method == "GET", parts.last == "file", path.contains("/skill") {
             return respond(Data(##"{"text":"# Trip planner\n\n1. Ask where and when.\n2. Look for trains first.\n","before":"# Trip planner\n\n1. Ask where.\n2. Look for trains first.\n"}"##.utf8))
         }
         if method == "POST", path == "/api/memory-imports" { return respond(Data(Self.memoryImport.utf8)) }
-        if method == "POST", path == "/api/memory-imports/save" { return respond(Data("[]".utf8), 201) }
+        if method == "POST", path == "/api/memory-imports/save" { return respond(Data(Self.savedImport.utf8), 201) }
         if parts.last == "share" { return respond(Data(Self.botShare.utf8)) }
         if method == "POST", path == "/api/bot-imports" { return respond(Data(Self.botImport.utf8), 201) }
         if method == "POST", path == "/api/bot-imports/link" || path == "/api/bot-imports/text" { return respond(Data(Self.botImportElsewhere.utf8), 201) }
@@ -264,10 +254,11 @@ public nonisolated struct FixtureTransport: HTTPTransport {
      "source":{"kind":"grok","url":"https://grok.com/marketplace/bots/desk-owl","author":"Mira Stone"},
      "memories":["The desk opens at nine.","Invoices go to Mira.","Say “we”, not “I”.","A request without a date is due on Friday.","The team writes in English and German.","Nobody is asked twice on the same day.","Old threads are closed after two weeks.","The owner of a task is the one who wrote it down."]}
     """#
+    static let savedImport = ##"{"id":"mfl_9","path":"/memories/imported.md","shared":false,"content":"# Imported\n\n- Is vegetarian.\n","updatedAt":"2026-12-17T09:41:00Z","inPrompt":true}"##
     static let memoryImport = #"""
-    {"items":[{"text":"Answers should be short, without an introduction.","kind":"core"},{"text":"Lives in Leipzig with Mira and two children.","kind":"core"},
-      {"text":"Bakes sourdough on Saturdays; the starter is called Bruno.","kind":"fact"},{"text":"Is vegetarian.","kind":"fact","known":"You eat no meat."},
-      {"text":"The Wi-Fi password at home is acorn-1234.","kind":"fact","secret":true},{"text":"Works as an architect and is planning a school in Halle until June 2027, with Jonas as the site manager.","kind":"fact"}],
+    {"items":[{"text":"Answers should be short, without an introduction."},{"text":"Lives in Leipzig with Mira and two children."},
+      {"text":"Bakes sourdough on Saturdays; the starter is called Bruno."},{"text":"Is vegetarian.","known":"You eat no meat."},
+      {"text":"The Wi-Fi password at home is acorn-1234.","secret":true},{"text":"Works as an architect and is planning a school in Halle until June 2027, with Jonas as the site manager."}],
      "prose":true,"leftOut":0}
     """#
 }

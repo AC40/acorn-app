@@ -38,6 +38,7 @@ final class RowRoom {
     @ObservationIgnored private var later: Task<Void, Never>?
     @ObservationIgnored var onBuilt: (() -> Void)?
     @ObservationIgnored var screen: (top: CGFloat, height: CGFloat) = (0, 0)
+    @ObservationIgnored var isTallerThanScreen = false
     @ObservationIgnored var width: CGFloat = 0 { didSet { if oldValue > 0, abs(width - oldValue) > 0.5 { reflow() } } }
 
     @ObservationIgnored private var anchor: (id: String, y: CGFloat)?
@@ -316,8 +317,14 @@ struct ThreadRows: View {
                      seen: seen.flatMap { row.lastSeq > $0 ? $0 : nil }, thread: thread, place: place, room: room)
                 .equatable()
                 .id(row.id)
+                .transition(transition(of: row))
         }
         space(built.upperBound..<rows.count)
+    }
+
+    private func transition(of row: ThreadRow) -> AnyTransition {
+        if row.isFromUser { return .riseFromMessageField(startsBehindIt: room.isTallerThanScreen) }
+        return row.takesThePlaceOfTheDots ? .thereAtOnce : .opacity
     }
 
     @ViewBuilder
@@ -353,13 +360,85 @@ private struct BuiltRow: View, Equatable {
 }
 
 @MainActor
+struct SlideToNextPlace {
+    static let longest = RowRoom.near
+    static let wait = 0.25
+
+    struct Room: Equatable {
+        var size: CGSize
+        var top: CGFloat
+        var bottom: CGFloat
+    }
+
+    enum Cause: Equatable {
+        case newRow
+        case growth(in: Room)
+    }
+
+    private var until = 0.0
+    private var place: CGFloat?
+    private var cause = Cause.newRow
+
+    private var isArmed: Bool { CACurrentMediaTime() < until }
+
+    mutating func arm(at offset: CGFloat?) {
+        guard !Motion.reduced else { return }
+        cause = .newRow
+        place = offset
+        until = CACurrentMediaTime() + Self.wait
+    }
+
+    mutating func armForGrowth(at offset: CGFloat?, in room: Room) {
+        guard !Motion.reduced, !isArmed || cause != .newRow else { return }
+        if !isArmed || cause != .growth(in: room) { place = offset }
+        cause = .growth(in: room)
+        until = CACurrentMediaTime() + Self.wait
+    }
+
+    mutating func disarm() { until = 0 }
+
+    static func slides(_ cause: Cause, in room: Room, fromEnd: CGFloat) -> Bool {
+        guard case .growth(let before) = cause else { return true }
+        return before == room && abs(fromEnd) <= 1
+    }
+
+    mutating func moved(to offset: CGFloat, fromEnd: CGFloat, in room: Room, content: CALayer?, down: CGFloat) {
+        guard isArmed, let from = place, abs(offset - from) > 0.5 else { return }
+        guard Self.slides(cause, in: room, fromEnd: fromEnd) else { return disarm() }
+        place = offset
+        let way = min(max(offset - from, -Self.longest), Self.longest)
+        guard let content else { return }
+        let slide = CASpringAnimation(perceptualDuration: Motion.slideTime, bounce: 0)
+        slide.keyPath = "position.y"
+        slide.isAdditive = true
+        slide.fromValue = way * down
+        slide.toValue = 0
+        slide.duration = slide.settlingDuration
+        slide.fillMode = .backwards
+        content.add(slide, forKey: nil)
+    }
+}
+
+@MainActor
 final class ScrollHandle {
     static let glideTime = 0.3
     var onReader: (() -> Void)?
+    private var slides = SlideToNextPlace()
+
+    func slideToNextPlace() { slides.arm(at: offsetOnScreen ?? offset) }
+
+    func slideWithGrowth() {
+        guard let room else { return }
+        slides.armForGrowth(at: offset, in: room)
+    }
+
+    func stopSliding() { slides.disarm() }
+
     #if os(macOS)
     fileprivate weak var probe: NSView?
     private var watch: (view: NSScrollView, token: any NSObjectProtocol)?
     private var keyWatch: Any?
+    private var placeWatch: (any NSObjectProtocol)?
     private static let scrollKeyCodes: Set<UInt16> = [49, 115, 116, 119, 121, 125, 126]
 
     func attach(_ view: NSView) {
@@ -373,6 +452,10 @@ final class ScrollHandle {
         watch = (scroll, NotificationCenter.default.addObserver(forName: NSScrollView.didLiveScrollNotification, object: scroll, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.onReader?() }
         })
+        if let placeWatch { NotificationCenter.default.removeObserver(placeWatch) }
+        placeWatch = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.placeChanged() }
+        }
         if keyWatch == nil {
             keyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 MainActor.assumeIsolated {
@@ -389,7 +472,20 @@ final class ScrollHandle {
     isolated deinit {
         if let watch { NotificationCenter.default.removeObserver(watch.token) }
         if let keyWatch { NSEvent.removeMonitor(keyWatch) }
+        if let placeWatch { NotificationCenter.default.removeObserver(placeWatch) }
     }
+
+    private var offsetOnScreen: CGFloat? { probe?.enclosingScrollView?.contentView.layer?.presentation()?.bounds.origin.y }
+
+    private func placeChanged() {
+        guard let content = probe?.enclosingScrollView?.documentView, let offset, let room else { return }
+        slides.moved(to: offset, fromEnd: range.upperBound - offset, in: room, content: content.layer, down: content.isFlipped ? 1 : -1)
+    }
+
+    private var room: SlideToNextPlace.Room? {
+        probe?.enclosingScrollView.map { .init(size: $0.contentView.bounds.size, top: $0.contentInsets.top, bottom: $0.contentInsets.bottom) }
+    }
+
     /// Where the view is now. SwiftUI reports a shift only after a layout or
     /// two; with the old place the wrong row was held then.
     var offset: CGFloat? { probe?.enclosingScrollView?.contentView.bounds.origin.y }
@@ -426,13 +522,39 @@ final class ScrollHandle {
         try? await Task.sleep(for: .seconds(Self.glideTime + 0.05))
     }
     #else
-    fileprivate weak var probe: UIView?
+    fileprivate weak var probe: UIView? { didSet { if probe !== oldValue { placeWatch = nil } } }
+    private var placeWatch: NSKeyValueObservation?
     private var scroll: UIScrollView? {
         var view = probe?.superview
         while let v = view, !(v is UIScrollView) { view = v.superview }
         return view as? UIScrollView
     }
     var offset: CGFloat? { scroll?.contentOffset.y }
+
+    private var offsetOnScreen: CGFloat? { scroll?.layer.presentation()?.bounds.origin.y }
+
+    fileprivate func listen() {
+        guard placeWatch == nil, let scroll else { return }
+        placeWatch = scroll.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.placeChanged() }
+        }
+    }
+
+    private func placeChanged() {
+        guard let scroll, let room, !scroll.isTracking, !scroll.isDecelerating else { return slides.disarm() }
+        slides.moved(to: scroll.contentOffset.y, fromEnd: range.upperBound - scroll.contentOffset.y, in: room, content: contentLayer, down: 1)
+    }
+
+    private var room: SlideToNextPlace.Room? {
+        scroll.map { .init(size: $0.bounds.size, top: $0.adjustedContentInset.top, bottom: $0.adjustedContentInset.bottom) }
+    }
+
+    private var contentLayer: CALayer? {
+        var view = probe
+        while let v = view, !(v.superview is UIScrollView) { view = v.superview }
+        return view?.layer
+    }
+
     func move(by d: CGFloat) {
         // The property, not `setContentOffset(_:animated:)`: a drag or its
         // momentum goes on.
@@ -469,8 +591,13 @@ struct ScrollProbe: NSViewRepresentable {
 #else
 struct ScrollProbe: UIViewRepresentable {
     var handle: ScrollHandle
-    func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; handle.probe = v; return v }
+    func makeUIView(context: Context) -> UIView { let v = Probe(); v.isUserInteractionEnabled = false; v.handle = handle; handle.probe = v; return v }
     func updateUIView(_ view: UIView, context: Context) { handle.probe = view }
+
+    private final class Probe: UIView {
+        weak var handle: ScrollHandle?
+        override func didMoveToWindow() { super.didMoveToWindow(); handle?.listen() }
+    }
 }
 #endif
 

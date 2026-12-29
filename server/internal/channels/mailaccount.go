@@ -35,7 +35,7 @@ const accountGone = "The mail account of this channel was removed. Choose anothe
 // sender. The mail goes out from the account itself: most servers refuse, or
 // quietly change, a sender that is only an alias.
 func (e *emailConfig) answersTo() string {
-	if e.Provider != ProviderAccount || e.MatchAll {
+	if e.FromAddress == "" || e.MatchAll {
 		return ""
 	}
 	i := slices.IndexFunc(e.BotAddresses, func(a string) bool { return !strings.ContainsAny(a, "*?") })
@@ -166,26 +166,34 @@ func (s *Service) accountMail(ctx context.Context, id string, m mailbox.Message,
 			return err
 		}
 	}
-	if err := s.markHandledBeforeMove(ctx, id, m.Key, from, skip, func(e *emailConfig) { e.UnmovedMails = append(e.UnmovedMails, mailNumber{validity, m.UID}) }); err != nil {
+	if err := s.markHandledBeforeMove(ctx, id, m.Key, from, skip, mailNumber{validity, m.UID}); err != nil {
 		return err
 	}
 	return s.moveFromAccount(ctx, id, folder)
 }
 
 func (s *Service) moveFromAccount(ctx context.Context, id, folder string) error {
-	to := ""
-	return moveMails(ctx, s, id, func(e *emailConfig) *[]mailNumber { return &e.UnmovedMails }, func(e *emailConfig, m mailNumber) (err error) {
-		if to == "" {
-			to, err = s.Mail.ChannelFolder(ctx, e.MailAccountID, e.Folder, true)
-		}
+	r, ok := s.get(id)
+	if !ok || len(r.Email.UnmovedMails) == 0 {
+		return nil
+	}
+	e := r.Email
+	to, err := s.Mail.ChannelFolder(ctx, e.MailAccountID, e.Folder, true)
+	for _, m := range e.UnmovedMails {
 		if err == nil {
 			err = s.Mail.ChannelMove(ctx, e.MailAccountID, folder, m.Validity, m.UID, to)
 		}
 		if err != nil && !errors.Is(err, mailaccounts.ErrMoved) {
 			return fmt.Errorf("%w to %q: %w", errNotMoved, e.Folder, err)
 		}
-		return nil
-	})
+		if _, err = s.update(ctx, id, false, func(r *record) bool {
+			r.Email.UnmovedMails = slices.DeleteFunc(r.Email.UnmovedMails, func(x mailNumber) bool { return x == m })
+			return true
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func plainAddrs(l []string) []string {

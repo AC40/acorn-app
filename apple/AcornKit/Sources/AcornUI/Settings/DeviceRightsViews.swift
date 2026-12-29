@@ -334,7 +334,7 @@ extension AppAction {
     var needsEverything: Bool {
         switch self {
         case .files, .usage, .connections, .secrets, .addMail, .newBot, .newGroup, .duplicateBot, .shareBot, .importBot, .renameChat, .brain, .moreEffort, .lessEffort,
-             .botSettings, .memory, .openWork: true
+             .botSettings, .memory: true
         default: false
         }
     }

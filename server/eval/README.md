@@ -62,7 +62,7 @@ go run ./eval --compare ~/.cache/acorn-eval/runs/before/results.json,~/.cache/ac
 
 ## The simulated month
 
-`go run ./eval month` is another test: one made-up person, 30 days, and the question whether Acorn is a good chief of staff over that time. See [month/README.md](month/README.md).
+`go run ./eval month` is another test: one made-up person, 30 days, and the question whether Acorn is a good assistant over that time. See [month/README.md](month/README.md).
 
 ## Half a year
 
@@ -92,6 +92,6 @@ A task is a function `func(r *Run)` in `tasks_work.go` or `tasks_acorn.go`, plus
 - `r.Bot(name, opts)` creates a bot; `r.Seed` puts files into its home.
 - `r.Send(bot, text)` sends a message and waits for the turn. It returns the items of the turn and the final answer.
 - `r.OK(name, condition, detail)` records a check. A run passes when all its checks pass.
-- `r.Read`, `r.Exists`, `r.Routines`, `r.Memories`, `r.Notifications`, `r.Items` and `r.h.Fixture.Hits` read the real state.
+- `r.Read`, `r.Exists`, `r.Routines`, `r.Memory`, `r.Notifications`, `r.Items` and `r.h.Fixture.Hits` read the real state.
 
 Keep a task short (one or two turns), and check facts, not wording. Two checks run for every task without being asked for: the bot did not use `ask_user` needlessly, and it sent exactly the expected number of notifications.

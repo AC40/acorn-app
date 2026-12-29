@@ -94,13 +94,13 @@ func TestARunThatCannotBeEndedIsNotCalledFinished(t *testing.T) {
 func TestAnUnreadableEventMemoryStays(t *testing.T) {
 	t.Parallel()
 	w, ctx := newWorld(t), context.Background()
-	r := w.create(t, onIssues())
+	r := w.create(t, onMail())
 	id := w.check(t, r).ID
 	const broken = `{"waiting":[{"title":"Cra`
 	w.must(t, w.st.SetTriggerBaseline(ctx, id, broken))
 	w.advance(time.Minute)
 	at := w.clock
-	w.answer(func(string) (int, string) { return 200, issues(at, 1) })
+	w.crash(1)
 	tr := w.check(t, r)
 	if !strings.Contains(domain.Deref(tr.State.LastError), "damaged") {
 		t.Errorf("the trigger does not say what is wrong: %+v", tr.State)

@@ -53,6 +53,8 @@ public final class SpeechCenter {
     @ObservationIgnored private var stopsDictationInBackground: (any NSObjectProtocol)?
     #endif
 
+    @ObservationIgnored var beforeOwnSound: () -> Void = {}
+
     public func quiet() {
         cancelDictation()
         reader.stop()
@@ -106,6 +108,7 @@ public final class SpeechCenter {
     func dictate(_ store: AcornStore, onText: @escaping (String) -> Void, onEnd: @escaping (SpeechProblem?) -> Void) {
         cancelDictation()
         reader.stop()
+        beforeOwnSound()
         use(store)
         dictation.dismissProblem()
         dictation.onText = onText
@@ -144,6 +147,7 @@ public final class SpeechCenter {
             return
         }
         cancelDictation()
+        beforeOwnSound()
         use(store)
         if !termsLoaded { Task { await loadTerms(store) } }
         let author = item.author.type == .bot ? item.author.id.flatMap { store.bot($0) } ?? bot : bot

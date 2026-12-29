@@ -117,7 +117,7 @@ func (s *Service) offer(ctx context.Context, c contents) (Import, error) {
 		return Import{}, invalid("the bot in the file has no name")
 	}
 	in.Source.Author = line(in.Source.Author, 79)
-	in.Memories = known(c.memories, func(m string) string { return line(m, memory.MaxContent-1) }, &in.Notes)
+	in.Memories = known(c.memories, func(m string) string { return line(m, memory.MaxLine-1) }, &in.Notes)
 	in.Notes = append(in.Notes, c.notes...)
 	if in.Source.Kind != SourceAcorn {
 		atLocalTime(c.Routines, s.zone(ctx))
@@ -199,20 +199,24 @@ func (s *Service) offer(ctx context.Context, c contents) (Import, error) {
 	return in, nil
 }
 
-const maxMemories = 200
+const (
+	maxMemories    = 200
+	maxMemoryBytes = memory.MaxFile / 2
+)
 
 func known(all []string, line func(string) string, notes *[]string) []string {
-	out, secrets, over := []string{}, 0, 0
+	out, secrets, over, size := []string{}, 0, 0, 0
 	for _, m := range all {
 		m = line(m)
 		switch {
 		case m == "" || slices.Contains(out, m):
 		case HoldsSecret(m):
 			secrets++
-		case len(out) == maxMemories:
+		case len(out) == maxMemories || size+len(m) > maxMemoryBytes:
 			over++
 		default:
 			out = append(out, m)
+			size += len(m)
 		}
 	}
 	if secrets > 0 {
@@ -430,11 +434,7 @@ func (s *Service) fill(ctx context.Context, botID string, o *offer, yes Install)
 		}
 	}
 	if yes.Memories && len(o.Memories) > 0 {
-		items := make([]memory.ImportItem, len(o.Memories))
-		for i, m := range o.Memories {
-			items[i] = memory.ImportItem{Text: m, Kind: domain.MemoryCore}
-		}
-		if _, err := s.deps.Memory.SaveImport(ctx, botID, items); err != nil {
+		if _, err := s.deps.Memory.Teach(ctx, botID, o.Memories...); err != nil {
 			return err
 		}
 	}

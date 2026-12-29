@@ -37,7 +37,6 @@ public final class AppleDataController: AppleDataHost {
         let permissions = SystemPermissions()
         #if os(macOS)
         s.notes = NotesDatabase()
-        s.mail = MailDatabase()
         let names = ContactNames(contacts: contacts) { await MainActor.run { sharesContacts(.standard, permissions) } }
         s.messages = MessagesDatabase(name: { await names.name($0) })
         return AppleDataController(kinds: AppleKind.onMac, sources: s, permissions: permissions)

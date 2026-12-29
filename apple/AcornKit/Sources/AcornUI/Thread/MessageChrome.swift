@@ -55,7 +55,7 @@ struct MessageChrome: ViewModifier {
             }
         }
         #if os(macOS)
-        .environment(\.isMessageText, item.isMessage)
+        .environment(\.isMessageText, item.isSentOrUnsentMessage)
         .environment(\.quoteSource, item.isMessage && item.unsentId == nil ? QuoteSource(item) : nil)
         .overlay(alignment: .topLeading) { pickBar }
         .coordinateSpace(.named(TextPick.space))
@@ -148,7 +148,7 @@ struct MessageChrome: ViewModifier {
         item.isMessage && item.unsentId == nil && item.kind != .routineRun
     }
 
-    private var hasLineBelow: Bool { takesActions && !continues && gapBelow > 0 }
+    private var hasLineBelow: Bool { item.isSentOrUnsentMessage && item.kind != .routineRun && !continues && gapBelow > 0 }
     private var showsActions: Bool { takesActions && hovering }
 
     @State private var pickBarWidth: CGFloat = 140

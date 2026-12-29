@@ -18,10 +18,6 @@ final class DraftFiles {
     @ObservationIgnored var onError: (AcornError) -> Void = { _ in }
 
     var isEmpty: Bool { list.isEmpty }
-    var picturesWidth: CGFloat? {
-        guard list.allSatisfy(\.isImage) else { return nil }
-        return CGFloat(list.count + min(reading, 1)) * (DraftFileRow.pictureSide + DraftFileRow.spacing)
-    }
 
     func set(_ files: [DraftFile], store: AcornStore) {
         list = files
@@ -142,11 +138,10 @@ struct DraftFileRow: View {
     @Environment(AcornStore.self) private var store
     @State private var preview: URL?
     static let pictureSide: CGFloat = PlatformTouch.isTouch ? 48 : 56
-    static let spacing: CGFloat = 8
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Self.spacing) {
+            HStack(spacing: 8) {
                 ForEach(files.list) { f in
                     Group { if f.isImage { picture(f) } else { chip(f) } }
                         .transition(.pop)

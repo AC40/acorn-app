@@ -27,7 +27,7 @@ func newSafetyEnv(t testing.TB) *safetyEnv {
 	t.Helper()
 	ref := new(Ref)
 	e := approvalstest.NewEnv(t, ref)
-	return &safetyEnv{Env: e, Engine: New(ref, Deps{Store: e.Store, Bus: e.Bus, Writer: e.Writer, Files: e.Files, Memory: memory.New(e.Store, e.Writer), Approvals: e.Approvals,
+	return &safetyEnv{Env: e, Engine: New(ref, Deps{Store: e.Store, Bus: e.Bus, Writer: e.Writer, Files: e.Files, Memory: memory.New(e.Store, e.Bus), Approvals: e.Approvals,
 		Tokens: auth.NewBotTokens([]byte("k"), e.Store), Skills: skills.New(filepath.Join(e.Dir, "skills"), e.Bus, http.DefaultClient), Notify: notify.New(e.Store, e.Bus),
 		Routines: struct{ RoutineSink }{}, Usage: struct{ UsageRecorder }{},
 		Sites: enginetest.OpenSites{}, Spending: enginetest.NoLimits{}, LimitNote: enginetest.NoNote}, Config{})}

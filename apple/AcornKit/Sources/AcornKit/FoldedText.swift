@@ -6,6 +6,7 @@ public enum FoldedText {
         public var lines: Int
         public static let message = Limit(characters: 1600, lines: 24)
         public static let answer = Limit(characters: 9000, lines: 200)
+        public static let note = Limit(characters: 700, lines: 10)
     }
 
     public static func head(_ text: String, _ limit: Limit) -> String? {

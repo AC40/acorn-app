@@ -37,7 +37,6 @@ struct ConnectionsPage: View {
             CalendarAccountsGroup { sheet = .calendars($0) }
             apple
             services
-            EventAccountsGroup()
             MailOptionsGroup { sheet = .microsoft }
             AppleRecentGroup()
         }
@@ -101,7 +100,6 @@ struct ConnectionsPage: View {
 
     private func note(_ kind: AppleKind) -> String? {
         let off = store.state(of: .apple(kind)).level == .off
-        if kind == .mail, off, store.mail?.accounts.isEmpty == false { return String(localized: "Off · Accounts above work without this Mac") }
         if kind == .calendar, off, store.calendarAccounts?.accounts.isEmpty == false { return String(localized: "Off · Calendars above work without this device") }
         return off ? String(localized: "Off") : nil
     }
@@ -153,7 +151,6 @@ enum ConnectionSheet: Identifiable {
     case mail(MailAccount?)
     case calendars(CalendarAccount?)
     case apple(AppleKindRequest)
-    case event(EventApp)
 
     var id: String {
         switch self {
@@ -165,7 +162,6 @@ enum ConnectionSheet: Identifiable {
         case .mail(let a): "mail." + (a?.id ?? "")
         case .calendars(let a): "calendars." + (a?.id ?? "")
         case .apple(let r): "apple." + r.id
-        case .event(let a): "event." + a.rawValue
         }
     }
 }
@@ -184,7 +180,6 @@ private struct ConnectionSheetView: View {
         case .mail(let a): if let a { EditMailAccountSheet(account: a) } else { AddMailAccountSheet() }
         case .calendars(let a): CalendarAccountSheet(account: a)
         case .apple(let r): AppleTurnOnSheet(kind: r.kind, botId: r.botId)
-        case .event(let a): if let account = a.account { EventAccountSheet(account) { _ in } }
         }
     }
 }
@@ -270,13 +265,8 @@ private struct ConnectionGallery: View {
         var list = [Tile(id: "mail", title: String(localized: "Mail account"), text: String(localized: "iCloud, Gmail, Outlook, or IMAP. Syncs on the server 24/7."), icon: .symbol("envelope", AcornColor.sky), sheet: .mail(nil)),
                     Tile(id: "calendars", title: String(localized: "Calendar account"), text: String(localized: "iCloud, Fastmail, Nextcloud, or CalDAV. Syncs 24/7."), icon: .symbol("calendar", AcornColor.moss), sheet: .calendars(nil))]
         for kind in store.appleHost?.kinds ?? [] where store.appleHost?.report[kind].on == false {
-            if kind == .mail { continue }
             let info = AppleKindInfo.of(kind)
             list.append(Tile(id: kind.rawValue, title: store.title(of: .apple(kind)), text: info.can.first ?? "", icon: .symbol(info.symbol, info.tint), sheet: .apple(AppleKindRequest(kind: kind))))
-        }
-        for kind in [EventApp.github, .linear] where store.eventCatalog?.accounts.contains(where: { $0.source == kind.rawValue }) != true {
-            list.append(Tile(id: "event." + kind.rawValue, title: String(localized: "\(kind.addTitle) events"), text: String(localized: "Trigger routines from new issues or pull requests."),
-                             icon: .service(name: kind.addTitle, address: nil), sheet: .event(kind)))
         }
         return list
     }
@@ -384,7 +374,7 @@ struct ConnectionDetail: View {
                         HStack(spacing: 12) {
                             ConnectionIcon(c, size: 40)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(c.name).font(.acornTitle)
+                                WrappingName(c.name).font(.acornTitle)
                                 Text(c.input.address)
                                     .font(.acornMono).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
                             }
@@ -507,7 +497,7 @@ struct BotAccessPicker: View {
             })) {
                 HStack(spacing: 8) {
                     BlobView(avatar: bot.avatar, animated: false).frame(width: 20, height: 20)
-                    Text(bot.name)
+                    WrappingName(bot.name)
                 }
             }
             .tint(AcornColor.moss)

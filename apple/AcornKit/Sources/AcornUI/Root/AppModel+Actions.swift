@@ -11,6 +11,7 @@ extension AppModel {
         if action == .feedback { return !isLocked }
         if action == .whatsNew { return !isLocked && ReleaseNotes.current != nil }
         guard let store, !isOnboarding, !isLocked, !action.isApprovalKey, action.worksHere else { return false }
+        if action == .voice, botOnCall != nil { return true }
         if let parent, !action.staysInChatWindow { return parent.canPerform(action) }
         if action.needsEverything, !store.maySetUp { return false }
         if let f = action.feature, !store.has(f), !(action == .recordCall && recordings.isRecording) { return false }
@@ -92,6 +93,7 @@ extension AppModel {
             composerCaptureKind = action == .captureWindow ? .window : .area
             composerCaptureToken += 1
             #endif
+        case .voice where botOnCall != nil: showCall()
         case .voice: composerVoiceToken += 1
         case .dictate: composerDictateToken += 1
         case .readAloud: return readLastAnswer()
@@ -102,7 +104,6 @@ extension AppModel {
         case .lessEffort: stepEffort(by: -1)
         case .copyAnswer: copyLastAnswer()
         case .memory: botSettings = selectedBot.map { .init(botId: $0.id, section: .memory) }
-        case .openWork: botSettings = selectedBot.map { .init(botId: $0.id, section: .chief) }
         case .approve, .allowAlways, .deny, .denyWithNote: return false
         case .sidebar: sidebarToggleToken += 1
         case .stop:

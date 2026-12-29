@@ -1,10 +1,10 @@
 import AcornKit
-import AcornUI
+@_spi(Tools) import AcornUI
 import AppKit
 import OffscreenWindow
 import SwiftUI
 
-enum WindowName: String, CaseIterable { case main, settings, settingsSheet, sheet, popover, chat, chatSheet, quick, page }
+enum WindowName: String, CaseIterable { case main, settings, settingsSheet, sheet, popover, chat, chatSheet, quick, page, call }
 
 @MainActor enum Shots {
     static let net = SwitchTransport()
@@ -45,6 +45,7 @@ enum WindowName: String, CaseIterable { case main, settings, settingsSheet, shee
         case .chatSheet: chat?.attachedSheet
         case .page: page
         case .quick: quick
+        case .call: app.calls.window
         }
         guard let w else { throw Problem("the window \"\(name.rawValue)\" is not open") }
         return w

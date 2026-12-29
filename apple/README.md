@@ -80,4 +80,4 @@ The checks of `AcornKit` have short lists of known exceptions with a reason. A l
 
 ## UI Conventions
 
-Shared surfaces, corners, menus, and settings layout rules live in [`docs/DESIGN.md`](../docs/DESIGN.md) and are enforced automatically by `DesignSystemTests` and `MenuTests`.
+`DesignSystemTests` and `MenuTests` hold the rules for shared surfaces, corners, menus, and settings. The parts are in `AcornKit/Sources/AcornUI/Design`.

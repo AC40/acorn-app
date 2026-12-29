@@ -20,7 +20,6 @@ func TestCheckSealedKnowsEverySealedValue(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
 	now := domain.Now()
-	b := newBot(t, s, "ada")
 	key := "sk-made-up"
 	must := func(err error) {
 		t.Helper()
@@ -48,11 +47,7 @@ func TestCheckSealedKnowsEverySealedValue(t *testing.T) {
 	check()
 	must(s.SetTriggerSigningSecret(ctx, "t", "x"))
 	check()
-	must(s.SaveEventAccount(ctx, domain.EventAccount{ID: "e", Source: "github", CreatedAt: now}, "x"))
-	check()
 	must(s.SaveMailAccount(ctx, domain.MailAccount{ID: "m", CreatedAt: now, UpdatedAt: now}, []byte("x")))
-	check()
-	must(s.AddForgotten(ctx, Forgotten{ID: "f", BotID: b.ID, Words: []string{"5093"}, At: now}))
 	check()
 	for _, k := range []string{"meetings_joiner", "meetings_feeds", "meetings_cal", "ntfy_token", "voice_print", "calendar_account:a", "backup:offsite_secrets"} {
 		must(s.SealSetting(ctx, k, "x"))

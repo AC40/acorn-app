@@ -28,7 +28,6 @@ type sealedKey string
 const (
 	keyRemote sealedKey = "meetings_joiner"
 	keyFeeds  sealedKey = "meetings_feeds"
-	keyCal    sealedKey = "meetings_cal"
 )
 
 func seal(ctx context.Context, st *store.Store, key sealedKey, value string) error {
@@ -146,10 +145,6 @@ type Setup struct {
 		State   string `json:"state"`
 		Message string `json:"message"`
 	} `json:"transcriber"`
-	Cal struct {
-		Connected bool            `json:"connected"`
-		Problem   *domain.Problem `json:"problem,omitempty"`
-	} `json:"cal"`
 	Feeds   []CalendarSource `json:"feeds"`
 	Storage Storage          `json:"storage"`
 }
@@ -172,11 +167,6 @@ func (s *Service) Setup(ctx context.Context) Setup {
 	case out.Joiner.Own && out.Joiner.State == "ready" && !s.setup.reachesAcorn():
 		out.Transcriber.Message = "During a call the captions are used, because the program that joins calls cannot reach Acorn. ElevenLabs writes the transcript when the call is over."
 	}
-	cal, err := s.calAccount(ctx)
-	out.Cal.Connected = err != nil || cal.Key != ""
-	s.setup.mu.Lock()
-	out.Cal.Problem = s.setup.calProblem
-	s.setup.mu.Unlock()
 	dates, err := s.calendar(ctx)
 	if err != nil {
 		s.Log.Error("meetings: read the calendar", "err", err)

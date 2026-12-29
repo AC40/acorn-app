@@ -19,6 +19,7 @@ import (
 
 	"acorn/eval/acornclient"
 	"acorn/internal/domain"
+	"acorn/internal/memory"
 )
 
 var (
@@ -240,22 +241,20 @@ func TestB_Memory(t *testing.T) {
 	bot := newBot(t, "Memory", nil)
 	r := cl.Send(t, bot, "Please remember that my favourite colour is teal. Save it to your memory.")
 	t.Logf("save turn: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
-	if !r.UsedTool("memory_save") {
-		t.Fatalf("memory_save was not used\n%s", describe(r))
+	if !r.UsedTool("memory") {
+		t.Fatalf("the memory tool was not used\n%s", describe(r))
 	}
-	var mems []domain.Memory
-	cl.Must(t, "GET", "/api/bots/"+bot.ID+"/memories?q=teal", nil, &mems)
-	if len(mems) == 0 {
-		t.Fatal("no memory with teal stored")
+	var folder memory.Folder
+	cl.Must(t, "GET", "/api/bots/"+bot.ID+"/memory", nil, &folder)
+	at := slices.IndexFunc(folder.Files, func(f memory.File) bool { return strings.Contains(strings.ToLower(f.Content), "teal") })
+	if at < 0 {
+		t.Fatalf("no memory file with teal: %+v", folder.Files)
 	}
-	t.Logf("memory %s: %q (kind %s, source %s)", mems[0].ID, mems[0].Content, mems[0].Kind, mems[0].Source)
+	t.Logf("memory %s: %q", folder.Files[at].Path, folder.Files[at].Content)
 
 	cl.Must(t, "POST", "/api/bots/"+bot.ID+"/session/fresh", nil, nil)
-	r = cl.Send(t, bot, "What is my favourite colour? Check your memory with memory_search before you answer.")
+	r = cl.Send(t, bot, "What is my favourite colour?")
 	t.Logf("recall turn: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
-	if !r.UsedTool("memory_search") && !r.UsedTool("memory_list") {
-		t.Errorf("no memory tool used on recall\n%s", describe(r))
-	}
 	mustContain(t, "recall answer", r.Final, "teal")
 }
 
@@ -515,12 +514,12 @@ func TestE_ProviderSwitch(t *testing.T) {
 			mustContain(t, "turn summary brain", string(it.Data), `"provider":"e2e-cpa"`)
 		}
 	}
-	r = cl.Send(t, bot, `Use your Acorn tools: first memory_save the fact "The E2E switch bot likes kiwis", then call memory_search with the query "kiwis" and tell me what it returned.`)
+	r = cl.Send(t, bot, `Use your Acorn tools: first create the memory file /memories/kiwis.md with the text "The E2E switch bot likes kiwis", then view that file with the memory tool and tell me what it returned.`)
 	t.Logf("API brain tools: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
-	if !r.UsedTool("memory_save") || !r.UsedTool("memory_search") {
+	if !r.UsedTool("memory") {
 		t.Fatalf("Acorn tools did not work under the API brain\n%s", describe(r))
 	}
-	mustContain(t, "memory_search answer", r.Final, "kiwi")
+	mustContain(t, "memory view answer", r.Final, "kiwi")
 
 	items = switchBrain(t, bot, claude("opus"))
 	for _, it := range items {

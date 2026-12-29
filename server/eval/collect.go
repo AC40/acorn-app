@@ -14,6 +14,7 @@ import (
 
 	"acorn/eval/month"
 	"acorn/internal/domain"
+	"acorn/internal/memory"
 )
 
 func (r *monthRun) collect(ctx context.Context) error {
@@ -169,8 +170,21 @@ func (r *monthRun) flush() {
 	r.pending, r.approved = nil, nil
 }
 
+func (r *monthRun) memory(ctx context.Context) (folder memory.Folder, err error) {
+	return folder, r.api(ctx, "GET", "/api/bots/"+r.bot.ID+"/memory", nil, &folder)
+}
+
 func (r *monthRun) keep(ctx context.Context, d int) error {
-	stores := append([]profileStoreAt{{"memories", "/api/bots/{{bot}}/memories"}, {"routines", "/api/routines"}}, r.P.Stores...)
+	folder, err := r.memory(ctx)
+	if err != nil {
+		return err
+	}
+	kept := month.Snapshot{Day: d, Store: "memories", Items: memoryItems(folder.Files)}
+	for _, f := range folder.Files {
+		kept.Bytes += len(f.Content)
+	}
+	r.Rec.Stores = append(r.Rec.Stores, kept)
+	stores := append([]profileStoreAt{{"routines", "/api/routines"}}, r.P.Stores...)
 	for _, s := range stores {
 		var raw any
 		if err := r.api(ctx, "GET", strings.ReplaceAll(s.Path, "{{bot}}", r.bot.ID), nil, &raw); err != nil {

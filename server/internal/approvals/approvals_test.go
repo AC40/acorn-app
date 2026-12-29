@@ -84,7 +84,7 @@ func TestPresets(t *testing.T) {
 		{domain.PresetCareful, Request{Kind: "think"}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "execute"}, domain.ActionAsk},
 		{domain.PresetCareful, Request{Kind: "mcp", Server: "github", Tool: "list", ReadOnly: &yes}, domain.ActionAsk},
-		{domain.PresetCareful, Request{Kind: "acorn", Server: "acorn", Tool: "memory_search", Class: classReads}, domain.ActionAllow},
+		{domain.PresetCareful, Request{Kind: "acorn", Server: "acorn", Tool: "routine_list", Class: classReads}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "search"}, domain.ActionAllow},
 		{domain.PresetBalanced, Request{Kind: "mcp", Server: "github", Tool: "list", ReadOnly: &yes}, domain.ActionAllow},
 		{domain.PresetBalanced, Request{Kind: KindSecret, Server: "acorn", Tool: "secret_run"}, domain.ActionAsk},

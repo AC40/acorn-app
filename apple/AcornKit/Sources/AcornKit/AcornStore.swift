@@ -16,7 +16,8 @@ public final class AcornStore {
     public internal(set) var notifications: [AcornNotification] = []
     public internal(set) var chatList = ChatList()
     public internal(set) var deletedThings: [DeletedThing]?
-    public internal(set) var memoriesTick = 0
+    var memoryTicks: [String: Int] = [:]
+    var sharedMemoryTick = 0
     public internal(set) var backups: BackupOverview?
     public internal(set) var disk: ServerDisk?
     @ObservationIgnored var restoreId: String??
@@ -80,7 +81,6 @@ public final class AcornStore {
     public internal(set) var apple: AppleOverview?
     public internal(set) var mail: MailOverview?
     public internal(set) var calendarAccounts: CalendarOverview?
-    public internal(set) var chiefs: [String: ChiefPage] = [:]
     @ObservationIgnored var appleTasks: [String: Task<Void, Never>] = [:]
 
     @ObservationIgnored private(set) var stream: EventStream?
@@ -257,11 +257,11 @@ public final class AcornStore {
         await refreshAll()
         if mail != nil { try? await refreshMail() }
         if calendarAccounts != nil { await refreshCalendars() }
-        for bot in chiefs.keys { try? await refreshChief(bot) }
         sides = sides.filter { bot($0.key) != nil }
         for botId in sides.keys { await loadSide(botId: botId) }
         for thread in threads.values { await thread.catchUp() }
         await meetings.resync()
+        memoryChanged(nil)
     }
 
     public func report(_ error: any Error) {
@@ -299,7 +299,7 @@ public final class AcornStore {
         loginFlows = [:]
         sides = [:]
         tasks = []
-        memoriesTick += 1
+        memoryChanged(nil)
         if let dir = threadCacheDirectory { try? FileManager.default.removeItem(at: dir) }
         for thread in threads.values { thread.forgetForRestore() }
         meetings.forgetForRestore()

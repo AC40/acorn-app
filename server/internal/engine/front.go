@@ -281,7 +281,7 @@ func (a *actor) frontNote(ctx context.Context, bot domain.Bot, in *input) string
 }
 
 func (e *Engine) recentTalk(ctx context.Context, bot domain.Bot, before int64, most int, want func(domain.Item) bool) (lines []string, cut bool) {
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, before, most+20)
+	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, handoffKinds, before, most+20)
 	if err != nil {
 		return nil, false
 	}
@@ -429,7 +429,7 @@ func (e *Engine) waitsForContinue(ctx context.Context, bot domain.Bot, in *input
 			continue
 		}
 		if asked, err := e.Store.Item(ctx, t.InputItemID); err == nil {
-			if text := e.askedIn(ctx, bot.ID, asked); text != "" {
+			if text := askedIn(asked); text != "" {
 				out = append(out, text)
 			}
 		}
@@ -437,11 +437,11 @@ func (e *Engine) waitsForContinue(ctx context.Context, bot domain.Bot, in *input
 	return out
 }
 
-func (e *Engine) askedIn(ctx context.Context, botID string, it domain.Item) string {
+func askedIn(it domain.Item) string {
 	if it.Kind != domain.KindUserMessage {
 		return ""
 	}
-	return domain.Truncate(oneLine(e.oneSeen(ctx, botID, it)), 300)
+	return domain.Truncate(oneLine(domain.Deref(it.Text)), 300)
 }
 
 func (a *actor) markFronts(ctx context.Context, bot domain.Bot) {

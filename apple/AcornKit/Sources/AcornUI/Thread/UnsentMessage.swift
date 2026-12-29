@@ -7,6 +7,8 @@ extension Item {
         guard unsentId != nil, case .userMessage(let d) = payload else { return nil }
         return d.local
     }
+
+    var isHeldBack: Bool { localSend?.stage == .waiting || localSend?.stage == .uploading }
 }
 
 struct UnsentFooter: View {

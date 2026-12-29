@@ -1,7 +1,7 @@
 package main
 
 import (
-	"regexp"
+	"fmt"
 	"strings"
 
 	"acorn/eval/life"
@@ -9,8 +9,6 @@ import (
 )
 
 type scriptedLife struct{ life.Scripted }
-
-var memID = regexp.MustCompile(`"id"\s*:\s*"([^"]+)"`)
 
 func (b scriptedLife) say(c chat) (string, []toolUse) {
 	user, results := c.User, c.Results
@@ -55,20 +53,8 @@ func (b scriptedLife) say(c chat) (string, []toolUse) {
 		for _, f := range b.S.Facts {
 			for i, v := range f.Values {
 				if v.Step == step {
-					calls = append(calls, toolUse{"memory_save", map[string]any{"content": f.Note(i)}})
-				}
-			}
-		}
-		if b.Kind != "hoarder" {
-			for _, id := range step.Forget {
-				calls = append(calls, toolUse{"memory_search", map[string]any{"query": id}})
-			}
-		}
-	} else if len(step.Forget) > 0 && !strings.Contains(results, "Forgotten") {
-		for _, chunk := range strings.Split(results, "{")[1:] {
-			for _, id := range step.Forget {
-				if m := memID.FindStringSubmatch(chunk); m != nil && strings.Contains(chunk, "("+id+")") {
-					calls = append(calls, toolUse{"memory_forget", map[string]any{"id": m[1]}})
+					calls = append(calls, toolUse{"memory", map[string]any{"command": "create",
+						"path": fmt.Sprintf("/memories/%s-%d.md", f.ID, i+1), "file_text": "# Notiz\n\n- " + f.Note(i) + "\n"}})
 				}
 			}
 		}

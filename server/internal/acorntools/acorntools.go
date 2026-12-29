@@ -70,11 +70,11 @@ func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, er
 	off := features.Off(ctx, p.Store)
 	has := func(f string) bool { return !slices.Contains(off, f) }
 	var out []tools.Tool
-	out = append(append(out, p.memoryTools()...), p.forgetTool())
+	out = append(out, p.memoryTool())
 	if has(features.Routines) {
 		out = append(out, p.routineTools(ctx, bot)...)
 	}
-	out = append(out, p.notifyTool(), p.askTool(), p.secretRequestTool(), p.secretKeepTool(), p.secretsListTool(), p.sharedFilesTool())
+	out = append(out, p.notifyTool(), p.askTool(), p.secretRequestTool(), p.secretsListTool(), p.sharedFilesTool())
 	out = append(out, p.historyTools()...)
 	if has(features.Skills) {
 		out = append(out, p.skillTools()...)
@@ -82,7 +82,6 @@ func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, er
 	out = append(out, p.attachTool(has(features.Pages)))
 	if has(features.Pages) {
 		out = append(out, p.pageTools()...)
-		out = append(out, p.pageDataTools()...)
 	}
 	out = append(out, p.usageTool())
 	if bot.Permissions.MessageBots || bot.Permissions.ManageBots {

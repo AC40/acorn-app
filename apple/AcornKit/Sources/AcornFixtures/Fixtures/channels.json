@@ -74,8 +74,7 @@
       "checkedAt": "2026-12-17T09:41:00.000000Z"
     },
     "email": {
-      "provider": "zoho",
-      "dataCenter": "eu",
+      "provider": "account",
       "accountAddress": "me@example.com",
       "botAddresses": [
         "bot@example.com"
@@ -86,15 +85,12 @@
       "move": true,
       "pollSeconds": 60,
       "allowedSenders": null,
-      "clientId": "1000.ABCDEF",
-      "clientSecretSecret": "ZOHO_CLIENT_SECRET",
-      "refreshTokenSecret": "ZOHO_REFRESH_TOKEN",
       "fromAddress": "me@example.com",
-      "fromNote": "Zoho does not let this account send from the bot address, so mail from the bot is sent from me@example.com. Add the bot address as an alias in Zoho Mail to send from it (the Zoho API cannot set Reply-To).",
-      "movedAtStart": 3,
+      "fromNote": "Mail from the bot is sent from me@example.com. Answers to it come back to bot@example.com.",
       "delivered": 12,
       "skipped": 0,
-      "lastSkippedFrom": null
+      "lastSkippedFrom": null,
+      "mailAccountId": "mac_1"
     },
     "createdAt": "2026-12-10T08:00:00.000000Z",
     "updatedAt": "2026-12-17T09:41:00.000000Z"
@@ -107,13 +103,12 @@
     "enabled": true,
     "status": {
       "state": "needs_signin",
-      "message": "Sign in again: Zoho no longer accepts the sign-in (invalid_code).",
+      "message": "The mail server does not accept the password any more. Enter it again in Settings › Connections.",
       "lastMessageAt": null,
       "checkedAt": "2026-12-17T09:30:00.000000Z"
     },
     "email": {
-      "provider": "zoho",
-      "dataCenter": "eu",
+      "provider": "account",
       "accountAddress": "juniper@example.com",
       "botAddresses": [],
       "matchAll": true,
@@ -124,15 +119,12 @@
       "allowedSenders": [
         "*@example.com"
       ],
-      "clientId": "1000.XYZ",
-      "clientSecretSecret": "ZOHO_CLIENT_SECRET_2",
-      "refreshTokenSecret": "ZOHO_REFRESH_TOKEN_2",
       "fromAddress": "juniper@example.com",
       "fromNote": null,
-      "movedAtStart": 0,
       "delivered": 0,
       "skipped": 2,
-      "lastSkippedFrom": "news@shop.example.org"
+      "lastSkippedFrom": "news@shop.example.org",
+      "mailAccountId": "mac_1"
     },
     "createdAt": "2026-12-12T08:00:00.000000Z",
     "updatedAt": "2026-12-17T09:30:00.000000Z"

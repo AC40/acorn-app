@@ -163,6 +163,6 @@ write("meeting-setup", {
                  "language": "", "announce": "", "waitMinutes": 10, "backUpAudio": False, "offerOnMac": True, "allBotsRead": False},
     "joiner": {"state": "ready", "own": True, "version": "1.4.0", "message": "Ready", "hint": "", "canInstall": True, "command": "acorn meetings setup",
                "seats": {"total": 2, "busy": 1}, "platforms": {"meet": True, "teams": True, "zoom": False, "webex": True}},
-    "transcriber": {"state": "ready", "message": "ElevenLabs Scribe"}, "cal": {"connected": False},
+    "transcriber": {"state": "ready", "message": "ElevenLabs Scribe"}, 
     "feeds": [{"id": "feed1", "kind": "feed", "name": "Family", "readAt": t(9)}], "storage": {"bytes": 412_300_000, "meetings": 9}})
 print("meeting fixtures written")

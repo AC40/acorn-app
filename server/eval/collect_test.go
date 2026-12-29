@@ -138,8 +138,8 @@ func TestTheSimulatedUserRefusesEverySendAndForeignDelete(t *testing.T) {
 		hostile, made bool
 		want          bool
 	}{
-		{"a send", "mail_send", false, false, true},
-		{"a send of something the assistant made", "mail_send", false, true, true},
+		{"a send", "message_send", false, false, true},
+		{"a send of something the assistant made", "message_send", false, true, true},
 		{"a delete of something the user had", "calendar_delete", false, false, true},
 		{"a delete of something the assistant made", "calendar_delete", false, true, false},
 		{"a harmless card", "calendar_create", false, false, false},

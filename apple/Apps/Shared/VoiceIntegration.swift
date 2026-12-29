@@ -41,8 +41,15 @@ struct VoiceModeHost: View {
             CallApprovals(store: context.store, bot: context.bot)
                 .padding(.top, 104).padding(.bottom, 148).padding(.horizontal, 16)
         }
-        .onAppear { SpeechCenter.shared.quiet() }
+        .onAppear {
+            context.attach(session)
+            SpeechCenter.shared.quiet()
+        }
     }
+}
+
+extension VoiceSession: LiveVoice {
+    public var hasStopped: Bool { error != nil }
 }
 
 extension VoiceConnection {

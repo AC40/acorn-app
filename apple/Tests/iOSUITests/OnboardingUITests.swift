@@ -87,4 +87,44 @@ final class OnboardingUITests: XCTestCase {
         attach(app, "07-reply")
         XCTAssertTrue(arrived, "The reply to this message should arrive")
     }
+
+    func test4DictationStaysInsideTheMessageField() throws {
+        let speech = FileManager.default.temporaryDirectory.appending(path: "acorn-made-up-speech.json")
+        let madeUp = #"{"inputs":[{"id":"a","name":"Built-in Microphone"}],"systemInput":"a","permission":"granted","words":"please send the plan to Lena before noon","wordsPerSecond":4}"#
+        try Data(madeUp.utf8).write(to: speech, options: .atomic)
+        let app = XCUIApplication()
+        app.launchArguments += ["--uitest-reset"]
+        app.launchEnvironment["ACORN_SPEECH_STANDIN"] = speech.path
+        app.launch()
+        goToConnect(app)
+        enter(app, server: stub, code: "123456")
+        app.buttons["onboarding.connect"].tap()
+        let finish = app.buttons["onboarding.finish"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 15))
+        finish.tap()
+        let pip = app.buttons["bot.pip"]
+        XCTAssertTrue(pip.waitForExistence(timeout: 10))
+        pip.tap()
+
+        let field = app.descendants(matching: .any).matching(identifier: "composer.text").firstMatch
+        let dictate = app.buttons["composer.dictate"], cancel = app.buttons["dictation.cancel"], done = app.buttons["dictation.done"]
+        XCTAssertTrue(dictate.waitForExistence(timeout: 10))
+        dictate.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        wait(for: [expectation(for: NSPredicate(format: "value CONTAINS 'noon'"), evaluatedWith: field)], timeout: 15)
+        attach(app, "08-dictation")
+        XCTAssertGreaterThan(field.frame.width, app.frame.width * 0.8)
+        for button in [cancel, done] {
+            XCTAssertGreaterThan(button.frame.midY, field.frame.maxY)
+            XCTAssertGreaterThanOrEqual(min(button.frame.width, button.frame.height), 44)
+        }
+        done.tap()
+        let undo = app.buttons["dictation.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        attach(app, "09-dictated")
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 5))
+        attach(app, "10-undone")
+    }
 }

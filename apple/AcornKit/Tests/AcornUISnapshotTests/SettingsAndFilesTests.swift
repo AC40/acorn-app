@@ -69,12 +69,14 @@ struct SettingsCatalogTests {
         #expect(SettingsSection.named(in: "Nothing") == nil)
     }
 
+    #if os(macOS)
     @Test func theArrowsGoThroughThePages() {
         var h = SettingsHistory()
         h.leave(.general)
         #expect(h.goBack(from: .server) == .general && h.goBack(from: .general) == nil)
         #expect(h.goForward(from: .general) == .server && h.back == [.general])
     }
+    #endif
 
     @Test func oldDevicesAreFolded() throws {
         let now = Date.now
@@ -93,7 +95,7 @@ struct SettingsCatalogTests {
         for e in SettingsCatalog.entries(mac: true) + SettingsCatalog.entries(mac: false) {
             let (page, titles) = switch e.place {
             case .settings(let t): (t.section.rawValue, [t.group, t.row])
-            case .bot(let s, let row): (s.rawValue, [row])
+            case .bot(let s): (s.rawValue, [])
             }
             for title in titles.compactMap({ $0 }) {
                 let exists = text.contains("\"\(title)\"") || page == "shortcuts" && text.contains("\"\(title)…\"")
@@ -134,7 +136,7 @@ struct SettingsCatalogTests {
         let known = Set((SettingsCatalog.entries(mac: true) + SettingsCatalog.entries(mac: false)).flatMap { e -> [String] in
             switch e.place {
             case .settings(let t): return [e.title, t.row, t.group].compactMap { $0 }
-            case .bot(_, let row): return [row].compactMap { $0 }
+            case .bot: return []
             }
         })
         let files = try SourceFiles.swift()
@@ -245,11 +247,6 @@ struct TextChangesTests {
         }
         let list = await InstructionHistoryGroup.Entry.list([version(3, "a", restored: 1), version(2, "a\nb"), version(1, "a")])
         #expect(list.map(\.change) == ["Brought back version 1", "1 line added", "First version"])
-    }
-
-    @Test func aMemoryThatStartsWithUntilIsNotADate() {
-        #expect(LearnedCard.words(.memory("until noon the office is closed")) == "Before: until noon the office is closed")
-        #expect(LearnedCard.words(.past("until 3 Mar 2027: ends at 15:00")) == "Until 3 Mar 2027: ends at 15:00")
     }
 
     @Test func nothingIsLost() {
@@ -619,11 +616,7 @@ struct SettingsScrollTests {
 
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             guard isUp else { throw URLError(.cannotConnectToHost) }
-            let path = request.url!.path
-            guard path.hasPrefix("/api/chief/") else { return try await FixtureTransport().send(request) }
-            let body = path.hasSuffix("/work") ? #"{"open":[],"closed":[]}"# : path.hasSuffix("/told") ? #"{"told":[]}"#
-                : #"{"botId":"b","on":true,"briefAt":"06:30","budget":3,"quietFrom":"22:00","quietTo":"07:00","mail":0,"calendar":false,"open":0,"lessons":[]}"#
-            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return try await FixtureTransport().send(request)
         }
     }
 
@@ -633,24 +626,6 @@ struct SettingsScrollTests {
         window.contentView = NSHostingView(rootView: view)
         window.contentView?.layoutSubtreeIfNeeded()
         return window
-    }
-
-    @Test func aHitInABotsSettingsScrollsToItsRow() async throws {
-        let store = AcornStore(account: Fixtures.account, transport: Server())
-        await store.refreshAll()
-        let app = AppModel(store: store)
-        #expect(app.openSetting(matching: String(localized: "Quiet hours")))
-        let asked = try #require(app.botSettings)
-        #expect(asked.section == .chief && asked.spot == SettingsSpot(row: String(localized: "Quiet hours")))
-        let size = CGSize(width: 860, height: 420)
-        let window = show(BotSettingsView(botId: asked.botId, section: asked.section).environment(app).environment(store).environment(\.macWindowSize, size), size)
-        defer { window.close() }
-        func moved(_ v: NSView) -> Bool { ((v as? NSScrollView)?.documentVisibleRect.minY ?? 0) > 100 || v.subviews.contains(where: moved) }
-        try await until("the page has left its top") {
-            window.contentView?.layoutSubtreeIfNeeded()
-            return window.contentView.map(moved) == true
-        }
-        #expect(app.botSettings?.spot == nil, "taken once, so the page does not jump again")
     }
 
     @Test func theBackupPageLoadsAgainWhenTheConnectionIsBack() async throws {

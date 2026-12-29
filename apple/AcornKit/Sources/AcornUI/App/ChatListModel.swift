@@ -30,7 +30,7 @@ public enum SectionNaming: Hashable, Sendable {
 }
 
 public enum Deletion: Hashable, Sendable {
-    case bot(Bot), group(BotGroup), routine(Routine), memory(Memory), rule(ApprovalRule), secret(Secret), notes([AcornNotification]), meeting(Meeting)
+    case bot(Bot), group(BotGroup), routine(Routine), rule(ApprovalRule), secret(Secret), notes([AcornNotification]), meeting(Meeting)
 
     static func chat(_ chat: ChatEntry) -> Deletion {
         switch chat {
@@ -44,7 +44,6 @@ public enum Deletion: Hashable, Sendable {
         case .bot: .bot
         case .group: .group
         case .routine: .routine
-        case .memory: .memory
         case .rule: .rule
         case .secret: .secret
         case .notes: .notification
@@ -57,7 +56,6 @@ public enum Deletion: Hashable, Sendable {
         case .bot(let x): x.id
         case .group(let x): x.id
         case .routine(let x): x.id
-        case .memory(let x): x.id
         case .rule(let x): x.id
         case .secret(let x): x.id
         case .notes(let x): x.first?.id ?? ""
@@ -70,7 +68,6 @@ public enum Deletion: Hashable, Sendable {
         case .bot(let b): String(localized: "Deleted \(b.name)")
         case .group(let g): String(localized: "Deleted \(g.name)")
         case .routine(let r): String(localized: "Deleted \(r.name)")
-        case .memory: String(localized: "Forgot the memory")
         case .rule: String(localized: "Deleted the rule")
         case .secret(let s): String(localized: "Deleted \(s.name)")
         case .notes(let n): n.count == 1 ? String(localized: "Deleted the note") : String(localized: "Deleted \(n.count) notes")
@@ -283,7 +280,6 @@ extension AppModel {
         case .bot(let b): try await store.deleteBot(b.id)
         case .group(let g): try await store.deleteGroup(g.id)
         case .routine(let r): try await store.deleteRoutine(r.id)
-        case .memory(let m): try await store.api.deleteMemory(m.id)
         case .rule(let r): try await store.deleteRule(r.id)
         case .secret(let s): try await store.deleteSecret(s.id)
         case .notes(let list):

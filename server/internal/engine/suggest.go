@@ -91,7 +91,7 @@ func (e *Engine) SuggestNext(ctx context.Context, bot domain.Bot, threadID strin
 }
 
 func (e *Engine) suggestChat(ctx context.Context, bot domain.Bot, threadID string) (chat, said, itemID string) {
-	items, err := e.itemsSeen(ctx, bot.ID, threadID, suggestKinds, 0, suggestMessages)
+	items, err := e.Store.ItemsByKind(ctx, threadID, suggestKinds, 0, suggestMessages)
 	if err != nil || len(items) == 0 {
 		return "", "", ""
 	}

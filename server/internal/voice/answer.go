@@ -13,6 +13,7 @@ const (
 	VerdictNo      Verdict = "no"
 	VerdictWhy     Verdict = "why"
 	VerdictAgain   Verdict = "again"
+	VerdictRead    Verdict = "read"
 	VerdictLater   Verdict = "later"
 	VerdictAlways  Verdict = "always"
 	VerdictAll     Verdict = "all"
@@ -22,21 +23,23 @@ const (
 )
 
 type words struct {
-	yes, soft, no, why, again, later, always, all, filler []string
+	yes, soft, no, why, again, read, later, always, all, filler []string
 }
 
 var spoken = map[string]words{
 	"en": {
 		yes: []string{"yes", "yeah", "yep", "yup", "yes sir", "go ahead", "do it", "do that", "allow it", "allow that", "allow", "approve", "approve it",
-			"approved", "i approve", "i allow it", "you can", "you may", "you can do it", "you can do that", "go for it", "yes you can", "yes you may", "absolutely", "definitely"},
+			"approved", "i approve", "i allow it", "you can", "you may", "you can do it", "you can do that", "go for it", "yes you can", "yes you may", "absolutely", "definitely", "send it", "send that", "delete it", "run it", "open it", "buy it"},
 		soft: []string{"okay", "ok", "sure", "fine", "alright", "all right", "good", "that's fine", "that's okay", "that's good", "sounds good", "of course"},
 		no: []string{"no", "nope", "nah", "don't", "do not", "don't do it", "don't do that", "don't allow it", "don't allow that", "don't allow", "do not allow it", "do not allow that",
 			"don't approve it", "don't approve that", "do not approve", "not allowed", "stop", "cancel", "cancel it", "deny", "deny it", "reject", "reject it",
-			"never", "never mind", "no way", "absolutely not", "definitely not", "forget it", "leave it"},
+			"never", "never mind", "no way", "absolutely not", "definitely not", "forget it", "leave it",
+			"don't send it", "do not send it", "don't send that", "don't delete it", "do not delete it", "don't run it", "don't open it", "don't buy it"},
 		why: []string{"why", "why that", "what for", "what is that", "what's that", "what is it", "what does that mean", "what does it do", "what does that do", "what happens then",
 			"tell me more", "more details", "explain", "explain that", "what exactly", "how come", "why do you ask", "why do you need that", "why do you need to", "why do you want to", "why do you want that"},
 		again: []string{"again", "say again", "say that again", "repeat", "repeat that", "can you repeat that", "could you repeat that", "one more time", "what", "sorry", "sorry what", "pardon",
 			"what was that", "what did you say", "i didn't hear you", "i didn't catch that", "come again"},
+		read: []string{"read it", "read it out", "read it to me", "read it out loud", "read it aloud", "read all of it", "read all", "read everything", "read the whole thing", "read me all of it", "all the text"},
 		later: []string{"later", "not now", "not yet", "maybe later", "ask me later", "skip", "skip it", "skip that", "wait", "hold on", "one moment", "leave it for now",
 			"i'll do it later", "i'll look at it later", "i'll do it on the screen", "i'll look at it", "let me look", "let me think"},
 		always: []string{"always", "always allow", "always allow it", "always allow that", "every time", "from now on", "don't ask again", "don't ask me again", "stop asking"},
@@ -45,13 +48,14 @@ var spoken = map[string]words{
 	},
 	"de": {
 		yes: []string{"ja", "jawohl", "jep", "jo", "ja bitte", "mach das", "mach es", "mach mal", "erlauben", "erlaube es", "erlaub es", "erlaubt", "genehmigt", "du darfst", "darfst du",
-			"ja darfst du", "ja mach das", "ja mach", "leg los", "ja klar", "auf jeden fall", "tu das", "tu es"},
+			"ja darfst du", "ja mach das", "ja mach", "leg los", "ja klar", "auf jeden fall", "tu das", "tu es", "schick es", "schick es ab", "schick das ab", "abschicken", "lösch es", "lösche es", "führ es aus", "kauf es"},
 		soft: []string{"klar", "gut", "in ordnung", "passt", "gerne", "gern", "natürlich", "okay", "ok"},
 		no: []string{"nein", "nee", "nö", "ne", "nicht", "lass es", "lass das", "nicht erlauben", "erlaube das nicht", "erlaub das nicht", "nicht erlaubt", "mach das nicht", "mach es nicht", "tu das nicht", "auf keinen fall", "abbrechen", "ablehnen",
-			"abgelehnt", "niemals", "bloß nicht", "vergiss es", "stopp"},
+			"abgelehnt", "niemals", "bloß nicht", "vergiss es", "stopp", "schick es nicht", "schick es nicht ab", "schick das nicht ab", "nicht abschicken", "lösch es nicht", "lösche es nicht", "führ es nicht aus", "kauf es nicht"},
 		why: []string{"warum", "wieso", "weshalb", "wofür", "wozu", "was ist das", "was heißt das", "was macht das", "was genau", "erklär das", "erklär mir das", "warum fragst du",
 			"warum brauchst du das", "mehr details"},
 		again:  []string{"nochmal", "noch mal", "noch einmal", "bitte nochmal", "wie bitte", "was", "wiederhole das", "wiederholen", "was hast du gesagt", "sag das nochmal", "sag das noch mal", "kannst du das wiederholen"},
+		read:   []string{"lies vor", "lies es vor", "lies es bitte vor", "lies bitte vor", "lies es mir bitte vor", "lies es mir vor", "lies mir vor", "lies alles vor", "lies alles", "lies das vor", "vorlesen", "alles vorlesen"},
 		later:  []string{"später", "jetzt nicht", "noch nicht", "nicht jetzt", "warte", "warte mal", "moment", "einen moment", "überspringen", "ich schau es mir an", "ich schaue es mir an", "frag später"},
 		always: []string{"immer", "immer erlauben", "ab jetzt immer", "jedes mal", "frag nicht mehr", "frag nicht nochmal", "ab jetzt"},
 		all:    []string{"alle", "alles", "zu allem", "zu allen", "beide", "beides", "alle erlauben", "alles erlauben", "erlaube alles", "erlaube alle"},
@@ -139,6 +143,7 @@ func Classify(text, lang string, names ...string) Verdict {
 		add(VerdictNo, l.no)
 		add(VerdictWhy, l.why)
 		add(VerdictAgain, l.again)
+		add(VerdictRead, l.read)
 		add(VerdictLater, l.later)
 		add(VerdictAlways, l.always)
 		add(VerdictAll, l.all)
@@ -189,6 +194,8 @@ func Classify(text, lang string, names ...string) Verdict {
 		return VerdictAlways
 	case found[soft] > 0 && only() && !asks:
 		return VerdictSoft
+	case found[VerdictRead] > 0 && only(VerdictRead):
+		return VerdictRead
 	case found[VerdictLater] > 0 && only(VerdictLater, VerdictNo):
 		return VerdictLater
 	case found[VerdictNo] > 0 && found[VerdictYes] == 0 && !asks && (only(VerdictNo) || first == VerdictNo && !hedged(ws)):

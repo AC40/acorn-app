@@ -3,7 +3,6 @@ package acorntools
 import (
 	"cmp"
 	"context"
-	"time"
 
 	"acorn/internal/outside"
 	"acorn/internal/tools"
@@ -31,15 +30,6 @@ func (p *Provider) guarded(t tools.Tool) tools.Tool {
 		res, err := inner(ctx, call)
 		if err != nil {
 			return res, err
-		}
-		if t.Answer.Cleaned() {
-			h, err := p.Memory.Hidden(ctx, call.BotID)
-			if err != nil {
-				return tools.Result{}, err
-			}
-			for i := range res.Content {
-				res.Content[i].Text = h.Text(time.Time{}, res.Content[i].Text)
-			}
 		}
 		if t.Answer.Marked() && !res.IsError && !marked() {
 			src := outside.Source{Kind: "tool", Label: cmp.Or(t.Title, t.Name), BotID: call.BotID, TurnID: p.Engine.TurnOf(ctx, call)}

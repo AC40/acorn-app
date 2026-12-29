@@ -9,6 +9,7 @@ import (
 	"acorn/internal/approvals"
 	"acorn/internal/approvals/evidence"
 	"acorn/internal/domain"
+	"acorn/internal/memory"
 	"acorn/internal/outside"
 )
 
@@ -143,12 +144,12 @@ func (a *actor) markInput(ctx context.Context, bot domain.Bot, in *input, turnID
 	if a.RoutineID() != "" && a.rt == nil && in.kind == domain.TurnByRoutine && in.again == nil {
 		s.ClearMarksOfEmptySession(ctx, a.Session)
 	}
-	by, err := a.e.Memory.Others(ctx, bot.ID)
+	remembered, err := a.e.Memory.SourcesInPrompt(ctx, bot.ID)
 	if err != nil {
-		by = []string{"others"}
+		remembered = memory.SourcesUnknown()
 	}
-	for _, who := range by {
-		mark("memory", "What it remembers from "+who)
+	for _, from := range remembered {
+		mark(from.Kind, from.Label)
 	}
 	if in.again != nil {
 		a.markAgain(ctx, bot, in.again.Turns, mark)

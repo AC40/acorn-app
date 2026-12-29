@@ -124,7 +124,6 @@ extension AcornStore {
         case .rule: await loadRules()
         case .secret: await refreshSecrets()
         case .notification: await refreshNotifications()
-        case .memory: memoriesTick &+= 1
         case .meeting: await meetings.returned(id)
         case .unknown: break
         }

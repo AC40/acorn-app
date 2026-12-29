@@ -7,7 +7,6 @@ import (
 	"path"
 	"regexp"
 	"strings"
-	"time"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
@@ -25,18 +24,16 @@ type Finder struct {
 	store     *store.Store
 	files     *files.Manager
 	approvals *approvals.Service
-	now       func() time.Time
 }
 
-func New(st *store.Store, f *files.Manager, a *approvals.Service, now func() time.Time) *Finder {
-	return &Finder{store: st, files: f, approvals: a, now: now}
+func New(st *store.Store, f *files.Manager, a *approvals.Service) *Finder {
+	return &Finder{store: st, files: f, approvals: a}
 }
 
 func (f *Finder) Thread(ctx context.Context, info *approvals.TurnInfo, thread string) {
 	info.Pressed = f.userPressed(ctx, thread)
 	info.Seen = f.seenLink(ctx, thread)
 	info.Label = f.clickLabel(ctx, thread)
-	info.Move = f.mayMove(ctx, thread)
 	info.Before = f.wroteBefore(ctx, thread)
 }
 

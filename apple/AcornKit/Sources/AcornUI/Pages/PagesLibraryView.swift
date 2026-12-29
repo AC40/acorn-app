@@ -36,7 +36,7 @@ public struct PagesLibraryView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
-                PageHeader(String(localized: "Pages"), String(localized: "Documents your bots keep up to date: reports, trackers, plans. Ask a bot for one, like “Make me a page with my open deals and keep it current.”"))
+                PageHeader(String(localized: "Pages"), String(localized: "Documents your bots keep up to date: reports, lists, plans. Ask a bot for one, like “Make me a page with my open deals and keep it current.”"))
                 if !store.pages.isEmpty {
                     filters
                 }

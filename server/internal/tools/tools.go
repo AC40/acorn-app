@@ -34,10 +34,7 @@ const (
 	HandledByTool Answer = "handled_by_tool"
 	Kept          Answer = "kept"
 	Others        Answer = "others"
-	OthersNow     Answer = "others_now"
 )
-
-func (a Answer) Cleaned() bool { return a != Clean && a != HandledByTool && a != OthersNow }
 
 func (a Answer) Marked() bool { return a != Clean && a != HandledByTool && a != Kept }
 

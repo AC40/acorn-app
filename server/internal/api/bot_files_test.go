@@ -13,7 +13,6 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/pages"
 	"acorn/internal/skills"
-	"acorn/internal/store"
 )
 
 func zipText(t *testing.T, data []byte) string {
@@ -52,7 +51,7 @@ func TestABotTravelsWithoutPrivateThings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.do("POST", "/api/bots/"+b.ID+"/memories", map[string]any{"kind": "fact", "content": "Lives in Oldtown"}, 201, nil)
+	h.teach(b.ID, "Lives in Oldtown")
 
 	var look botfile.Share
 	h.do("GET", "/api/bots/"+b.ID+"/share", nil, 200, &look)
@@ -132,8 +131,8 @@ func TestABotTravelsWithoutPrivateThings(t *testing.T) {
 	if ps, _ := h.app.Pages.Store.CountPages(ctx, made.ID); ps != 1 {
 		t.Fatal("no page")
 	}
-	if ms, _ := h.app.Store.Memories(ctx, store.MemoryFilter{BotID: made.ID}); len(ms) != 0 {
-		t.Fatalf("%+v", ms)
+	if in := h.memory(made.ID); len(in.Files) != 0 {
+		t.Fatalf("%+v", in)
 	}
 	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{"brain": brain}, 410, nil)
 
@@ -191,10 +190,8 @@ func TestABotFromElsewhereIsOffered(t *testing.T) {
 	if b.Name != "Atlas" || b.Instructions != "Be brief." || b.Permissions.Shell {
 		t.Fatalf("%+v", b)
 	}
-	var known []domain.Memory
-	h.do("GET", "/api/bots/"+b.ID+"/memories", nil, 200, &known)
-	if len(known) != 1 || known[0].Content != "Likes window seats" || known[0].Source != domain.SourceImported {
-		t.Fatalf("%+v", known)
+	if in := h.memory(b.ID); len(in.Files) != 1 || in.Files[0].Content != "# Notes\n\n- Likes window seats\n" {
+		t.Fatalf("%+v", in)
 	}
 	h.do("POST", "/api/bot-imports/text", map[string]any{"text": "I am a bot."}, 400, nil)
 	h.do("POST", "/api/bot-imports/link", map[string]any{"url": "https://example.com/bots/atlas"}, 400, nil)

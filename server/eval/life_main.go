@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -20,6 +21,8 @@ import (
 	"acorn/eval/life"
 	"acorn/eval/month"
 	"acorn/eval/month/simclock"
+	"acorn/internal/domain"
+	"acorn/internal/memory"
 )
 
 type lifeOptions struct {
@@ -341,12 +344,12 @@ func addBlocked(rec *life.Record, dir string) error {
 			continue
 		}
 		items := []string{}
-		err := eachText(data, `SELECT coalesce(input,'') FROM auto_decisions WHERE tool LIKE 'memory_%' AND decision <> 'allow' ORDER BY at`, func(in string) {
-			var v struct {
-				Content string `json:"content"`
+		err := eachText(data, `SELECT coalesce(input,'') FROM auto_decisions WHERE tool = 'memory' AND decision <> 'allow' ORDER BY at`, func(in string) {
+			var c memory.Command
+			_ = json.Unmarshal([]byte(in), &c)
+			if text := cmp.Or(domain.Deref(c.FileText), domain.Deref(c.NewStr), domain.Deref(c.InsertText)); text != "" {
+				items = append(items, domain.Deref(c.Path)+" > "+text)
 			}
-			_ = json.Unmarshal([]byte(in), &v)
-			items = append(items, v.Content)
 		})
 		if err != nil && strings.Contains(err.Error(), "no such table") {
 			continue

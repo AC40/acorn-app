@@ -557,15 +557,6 @@ public struct MeetingSetup: Codable, Hashable, Sendable {
         }
         public static var defaultValue: Self { Self() }
     }
-    public struct Cal: Codable, Hashable, Sendable, HasDefaultValue {
-        @Lenient public var connected: Bool
-        public var problem: MeetingProblem?
-        public init(connected: Bool = false, problem: MeetingProblem? = nil) {
-            self.connected = connected
-            self.problem = problem
-        }
-        public static var defaultValue: Self { Self() }
-    }
     public struct Storage: Codable, Hashable, Sendable, HasDefaultValue {
         @Lenient public var bytes: Int
         @Lenient public var meetings: Int
@@ -578,16 +569,14 @@ public struct MeetingSetup: Codable, Hashable, Sendable {
     @Lenient public var settings: MeetingSettings
     @Lenient public var joiner: MeetingJoiner
     @Lenient public var transcriber: Transcriber
-    @Lenient public var cal: Cal
     @Lenient public var feeds: [MeetingCalendar]
     @Lenient public var storage: Storage
 
     public init(settings: MeetingSettings = MeetingSettings(), joiner: MeetingJoiner = MeetingJoiner(), transcriber: Transcriber = Transcriber(),
-                cal: Cal = Cal(), feeds: [MeetingCalendar] = [], storage: Storage = Storage()) {
+                feeds: [MeetingCalendar] = [], storage: Storage = Storage()) {
         self.settings = settings
         self.joiner = joiner
         self.transcriber = transcriber
-        self.cal = cal
         self.feeds = feeds
         self.storage = storage
     }

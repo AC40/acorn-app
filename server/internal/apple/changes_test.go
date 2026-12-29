@@ -14,7 +14,7 @@ import (
 func (w *world) lastCard() approvals.Request { return w.a.reqs[len(w.a.reqs)-1] }
 
 func TestWhatTheAppsGetForAChange(t *testing.T) {
-	w := newWorld(t, "Europe/Berlin", "calendar", "reminders", "contacts", "notes", "mail")
+	w := newWorld(t, "Europe/Berlin", "calendar", "reminders", "contacts", "notes")
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) {
 		return m{"id": "X", "title": "Old", "name": "Old", "start": "2026-03-05T13:00:00Z", "end": "2026-03-05T13:45:00Z"}, nil
 	}
@@ -177,7 +177,6 @@ func TestNoToolChangesAnythingWithoutAYes(t *testing.T) {
 		"contact_create":        {"givenName": "Mila"},
 		"contact_update":        {"id": id, "jobTitle": "Chef"},
 		"note_create":           {"title": "Ideas", "text": "a"},
-		"mail_send":             {"to": []string{"anna@example.org"}, "subject": "Hi", "text": "a"},
 		"message_send":          {"to": "+49 30 1234567", "text": "a"},
 	}
 	ts, err := w.s.ToolsFor(w.ctx, w.bot.ID)

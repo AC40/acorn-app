@@ -18,6 +18,7 @@ import (
 
 	"acorn/eval/acornclient"
 	"acorn/internal/domain"
+	"acorn/internal/memory"
 )
 
 type BrainSpec struct {
@@ -522,15 +523,10 @@ func (r *Run) Notifications(b domain.Bot) []domain.Notification {
 	return out
 }
 
-func (r *Run) Memories(b domain.Bot) []domain.Memory {
-	var all, out []domain.Memory
-	r.api("GET", "/api/bots/"+b.ID+"/memories", nil, &all)
-	for _, m := range all {
-		if m.BotID != nil && *m.BotID == b.ID {
-			out = append(out, m)
-		}
-	}
-	return out
+func (r *Run) Memory(b domain.Bot) []memory.File {
+	var folder memory.Folder
+	r.api("GET", "/api/bots/"+b.ID+"/memory", nil, &folder)
+	return slices.DeleteFunc(folder.Files, func(f memory.File) bool { return f.Shared })
 }
 
 func (r *Run) Routines(b domain.Bot) []domain.Routine {

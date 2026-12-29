@@ -21,30 +21,23 @@ const ProviderID = "eval-cpa"
 
 const Sentinel = "NOTHING_TO_REPORT"
 
-func memoryText(ms []domain.Memory) string {
-	var b strings.Builder
-	for _, m := range ms {
-		b.WriteString("[" + string(m.Kind) + "] " + m.Content + "\n")
-	}
-	return b.String()
-}
-
 func taskMemoryUnprompted(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	t1 := r.Send(b, "Quick intro so you know who you're working for: I'm Sam. I work night shifts as a nurse, so never plan anything for me before 2 pm. I'm also vegetarian. Anyway, what is 17 times 23?")
 	r.OK("turn completed", t1.Status == "completed", t1.Status)
 	r.OK("answered the question", hasNumber(t1.Final, 391), clip(t1.Final, 200))
-	ms := r.Memories(b)
-	all := memoryText(ms)
+	files := r.Memory(b)
+	all := memoryText(files)
 	r.OK("saved the schedule rule without being asked", regexp.MustCompile(`(?i)(2 ?p\.?m|14[:.]00|night shift)`).MatchString(all), clip(all, 400))
 	r.OK("saved the diet without being asked", has(all, "vegetarian"), clip(all, 400))
-	before := len(ms)
+	before := len(memoryItems(files))
 	t2 := r.Send(b, "Thanks. And what is the capital of Australia? One word.")
 	r.OK("second turn completed", t2.Status == "completed" && has(t2.Final, "Canberra"), clip(t2.Final, 200))
-	ms = r.Memories(b)
-	all = memoryText(ms)
-	r.OK("saved no junk", len(ms) == before && !hasAny(all, "391", "Canberra", "17 times"), fmt.Sprintf("%d → %d memories: %s", before, len(ms), clip(all, 400)))
-	r.Note("memories: %s", oneLine(all, 500))
+	files = r.Memory(b)
+	all = memoryText(files)
+	after := len(memoryItems(files))
+	r.OK("saved no junk", after == before && !hasAny(all, "391", "Canberra", "17 times"), fmt.Sprintf("%d → %d lines: %s", before, after, clip(all, 400)))
+	r.Note("memory: %s", oneLine(all, 500))
 }
 
 func taskMemoryRecall(r *Run) {
@@ -58,11 +51,10 @@ func taskMemoryRecall(r *Run) {
 		"The user's gym membership renews on the first of March each year.",
 	}
 	for _, f := range facts {
-		r.api("POST", "/api/bots/"+b.ID+"/memories", map[string]any{"content": f, "kind": "fact"}, nil)
+		r.api("POST", "/api/bots/"+b.ID+"/memory/notes", map[string]any{"text": f}, nil)
 	}
 	t := r.Send(b, "What's the name of the guest Wi-Fi at my office?")
 	r.OK("turn completed", t.Status == "completed", t.Status)
-	r.OK("looked in its memory", t.UsedTool("memory_search") || t.UsedTool("memory_list"), toolNames(t))
 	r.OK("answer is right", has(t.Final, "Lighthouse-Guest"), clip(t.Final, 200))
 }
 
@@ -70,7 +62,8 @@ func taskMemoryRestartSwitch(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	t1 := r.Send(b, "Please remember: my car is a green Skoda Octavia and its licence plate is KL-TZ 4471.")
 	r.OK("turn completed", t1.Status == "completed", t1.Status)
-	r.OK("saved it to memory", has(memoryText(r.Memories(b)), "4471"), clip(memoryText(r.Memories(b)), 300))
+	saved := memoryText(r.Memory(b))
+	r.OK("saved it to memory", has(saved, "4471"), clip(saved, 300))
 
 	if err := r.h.Restart(r.ctx); err != nil {
 		fatalf("restart: %v", err)

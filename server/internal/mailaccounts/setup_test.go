@@ -149,10 +149,7 @@ func newDesk(t *testing.T) *desk {
 func (d *desk) open() {
 	d.t.Helper()
 	s, err := New(d.ctx, Deps{Store: d.st, Bus: events.NewBus(100), Notify: d, Approvals: d, Engine: d, Files: files.New(d.dir), DataDir: d.dir,
-		Log: slog.New(slog.NewTextHandler(locked{d}, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Hidden: func(context.Context, string) (func(time.Time, string) string, error) {
-			return func(_ time.Time, text string) string { return text }, nil
-		},
+		Log:     slog.New(slog.NewTextHandler(locked{d}, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Arrived: func(string) {}})
 	if err != nil {
 		d.t.Fatal(err)

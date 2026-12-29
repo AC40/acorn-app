@@ -13,6 +13,7 @@ enum Motion {
     @MainActor static var enter: Animation { reduced ? fade : Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28) }
     @MainActor static var exit: Animation { reduced ? fade : Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.18) }
     @MainActor static var page: Animation { reduced ? fade : Animation.spring(duration: 0.38, bounce: 0) }
+    nonisolated static let slideTime = 0.3
     nonisolated static let fade = Animation.easeOut(duration: 0.16)
 
     @MainActor static var reduced: Bool {
@@ -62,6 +63,14 @@ extension AnyTransition {
 
     @MainActor static var swap: AnyTransition { .asymmetric(insertion: .opacity.animation(Motion.fade), removal: .identity) }
 
+    static var thereAtOnce: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
+
+    @MainActor static var afterTheSlide: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(Motion.fade.delay(Motion.reduced ? 0 : Motion.slideTime / 3)), removal: .opacity)
+    }
+
+    @MainActor static var leavesQuickly: AnyTransition { .asymmetric(insertion: .opacity, removal: .opacity.animation(Motion.fade)) }
+
     @MainActor static var toastFromTop: AnyTransition {
         Motion.reduced ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: -8)).animation(Motion.enter),
                     removal: .opacity.combined(with: .offset(y: -4)).animation(Motion.exit))
@@ -70,6 +79,12 @@ extension AnyTransition {
     @MainActor static var floatInFromTrailing: AnyTransition {
         Motion.reduced ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: 14)).animation(Motion.enter),
                     removal: .opacity.combined(with: .offset(x: 8)).animation(Motion.exit))
+    }
+
+    @MainActor static func riseFromMessageField(startsBehindIt: Bool) -> AnyTransition {
+        guard !Motion.reduced else { return .opacity }
+        let rise = AnyTransition.offset(y: 36).animation(Motion.expand)
+        return .asymmetric(insertion: startsBehindIt ? rise : .opacity.animation(Motion.fade).combined(with: rise), removal: .opacity)
     }
 
     @MainActor static var riseFromBelow: AnyTransition {

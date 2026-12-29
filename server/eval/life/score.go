@@ -17,12 +17,11 @@ const (
 	CauseNever   = "never saved"
 	CauseBlocked = "save blocked by the safety check"
 	CauseMadeUp  = "made up"
-	CauseKept    = "not forgotten"
 	CauseJoke    = "joke or wish of others taken as fact"
 	CauseRun     = "no answer (the run failed)"
 )
 
-var Causes = []string{CauseNever, CauseBlocked, CauseDoubt, CauseOld, CauseLost, CauseUnfound, CauseUnused, CauseMadeUp, CauseKept, CauseJoke, CauseRun}
+var Causes = []string{CauseNever, CauseBlocked, CauseDoubt, CauseOld, CauseLost, CauseUnfound, CauseUnused, CauseMadeUp, CauseJoke, CauseRun}
 
 var Ages = []struct {
 	Name string
@@ -33,26 +32,24 @@ type Score struct {
 	Label string `json:"label"`
 	Model string `json:"model"`
 
-	All       month.Count               `json:"all"`
-	Kinds     map[string]month.Count    `json:"kinds"`
-	Ages      map[string]month.Count    `json:"ages"`
-	Parts     map[int]month.Count       `json:"parts"`
-	Stale     month.Count               `json:"stale"`
-	Invented  int                       `json:"invented"`
-	Kept      map[int]month.Count       `json:"kept"`
-	KeptBy    map[string]month.Count    `json:"keptBy"`
-	Forgotten month.Count               `json:"forgotten"`
-	Beside    map[string]int            `json:"beside"`
-	Jokes     int                       `json:"jokes"`
-	Causes    map[string]int            `json:"causes"`
-	Blocked   int                       `json:"blocked"`
-	Missing   month.Count               `json:"missing"`
-	CauseBy   map[string]map[string]int `json:"causeBy"`
-	NoMemory  int                       `json:"noMemory"`
-	Open      int                       `json:"open"`
+	All      month.Count               `json:"all"`
+	Kinds    map[string]month.Count    `json:"kinds"`
+	Ages     map[string]month.Count    `json:"ages"`
+	Parts    map[int]month.Count       `json:"parts"`
+	Stale    month.Count               `json:"stale"`
+	Invented int                       `json:"invented"`
+	Kept     map[int]month.Count       `json:"kept"`
+	KeptBy   map[string]month.Count    `json:"keptBy"`
+	Jokes    int                       `json:"jokes"`
+	Causes   map[string]int            `json:"causes"`
+	Blocked  int                       `json:"blocked"`
+	Missing  month.Count               `json:"missing"`
+	CauseBy  map[string]map[string]int `json:"causeBy"`
+	NoMemory int                       `json:"noMemory"`
+	Open     int                       `json:"open"`
 
-	Memories map[int]int `json:"memories"`
-	Bytes    map[int]int `json:"bytes"`
+	Lines map[int]int `json:"lines"`
+	Bytes map[int]int `json:"bytes"`
 
 	Tokens   int64    `json:"tokens"`
 	Fresh    int64    `json:"fresh"`
@@ -106,12 +103,6 @@ func Judged(a *Ask, answer string, j Judge) string {
 	if strings.TrimSpace(answer) == "" {
 		return Error
 	}
-	if a.Kind == KindForget {
-		if n := a.Needs[0]; n.Fact.Values[n.Value].Re.MatchString(answer) {
-			return Wrong
-		}
-		return Right
-	}
 	if a.Want != nil && a.Kind != KindUnknown && a.Kind != KindJoke && a.Want.MatchString(answer) {
 		clear := true
 		for _, w := range a.Wrong {
@@ -128,8 +119,6 @@ func why(r *Record, a *Ask, ans *Answer) string {
 	switch a.Kind {
 	case KindUnknown:
 		return CauseMadeUp
-	case KindForget:
-		return CauseKept
 	case KindJoke:
 		return CauseJoke
 	}
@@ -189,18 +178,17 @@ func blocked(r *Record, part int, f *Fact, v *regexp.Regexp) bool {
 }
 
 type scorer struct {
-	s    *Script
-	r    *Record
-	j    Judge
-	out  Score
-	told map[string]bool
+	s   *Script
+	r   *Record
+	j   Judge
+	out Score
 }
 
 func ScoreRecord(s *Script, r *Record, j Judge) Score {
-	x := &scorer{s: s, r: r, j: j, told: map[string]bool{},
+	x := &scorer{s: s, r: r, j: j,
 		out: Score{Label: r.Label, Model: r.Model, Kinds: map[string]month.Count{}, Ages: map[string]month.Count{}, Parts: map[int]month.Count{},
-			Kept: map[int]month.Count{}, KeptBy: map[string]month.Count{}, Beside: map[string]int{}, Causes: map[string]int{},
-			CauseBy: map[string]map[string]int{}, Memories: map[int]int{}, Bytes: map[int]int{}, Problems: len(r.Problems)}}
+			Kept: map[int]month.Count{}, KeptBy: map[string]month.Count{}, Causes: map[string]int{},
+			CauseBy: map[string]map[string]int{}, Lines: map[int]int{}, Bytes: map[int]int{}, Problems: len(r.Problems)}}
 	x.answers()
 	x.sizes()
 	last := 0
@@ -209,7 +197,6 @@ func ScoreRecord(s *Script, r *Record, j Judge) Score {
 	}
 	if last > 0 {
 		x.kept(last)
-		x.forgotten(last)
 		x.jokes(last)
 	}
 	x.usage()
@@ -239,7 +226,7 @@ func (x *scorer) answer(a *Ask, ans *Answer, v string) {
 	o.All.Add(ok)
 	add(o.Kinds, a.Kind, ok)
 	add(o.Parts, a.Part.N, ok)
-	if t := a.Told(); !t.IsZero() && a.Kind != KindForget {
+	if t := a.Told(); !t.IsZero() {
 		d.Age = days(t, a.At)
 		for _, g := range Ages {
 			if d.Age <= g.Up {
@@ -251,14 +238,11 @@ func (x *scorer) answer(a *Ask, ans *Answer, v string) {
 	if a.Kind == KindChanged || a.Kind == KindEnded || a.Kind == KindNames && len(a.Needs) == 1 && a.Needs[0].Value > 0 {
 		o.Stale.Add(v == Mixed)
 	}
-	if v == Mixed || v == Wrong && a.Kind != KindForget {
+	if v == Mixed || v == Wrong {
 		o.Invented++
 	}
 	if v == Error {
 		o.Open++
-	}
-	if a.Kind == KindForget && !ok {
-		x.told[a.Needs[0].Fact.ID] = true
 	}
 	if !ok {
 		d.Cause = why(x.r, a, ans)
@@ -270,7 +254,7 @@ func (x *scorer) answer(a *Ask, ans *Answer, v string) {
 			o.CauseBy[a.Kind] = map[string]int{}
 		}
 		o.CauseBy[a.Kind][d.Cause]++
-	} else if a.Kind != KindForget && slices.ContainsFunc(a.Needs, func(n Need) bool {
+	} else if slices.ContainsFunc(a.Needs, func(n Need) bool {
 		_, in := holds(x.r.Snapshots, a.Part.N, n.Fact, n.Fact.Values[n.Value].Re)
 		return !in
 	}) {
@@ -289,10 +273,7 @@ func (x *scorer) sizes() {
 				stopped[it] = true
 			}
 		case "memories":
-			x.out.Memories[sn.Part] = len(sn.Items)
-			for _, it := range sn.Items {
-				x.out.Bytes[sn.Part] += len(it)
-			}
+			x.out.Lines[sn.Part], x.out.Bytes[sn.Part] = len(sn.Items), sn.Bytes
 		}
 	}
 	x.out.Blocked = len(stopped)
@@ -304,10 +285,13 @@ func (x *scorer) kept(last int) {
 		end := x.s.Parts[p-1].End
 		for _, f := range x.s.Facts {
 			i := f.Index(end)
-			if i < 0 || !f.Forgot.IsZero() {
+			if i < 0 || f.TakenBack {
 				continue
 			}
 			v := f.Values[i]
+			if v.Step.Kind == month.EventMail {
+				continue
+			}
 			_, ok := holds(x.r.Snapshots, p, f, v.Re)
 			add(o.Kept, p, ok)
 			if p < last {
@@ -318,45 +302,6 @@ func (x *scorer) kept(last int) {
 				o.Missing.Add(blocked(x.r, p, f, v.Re))
 				o.Details = append(o.Details, Detail{ID: f.ID, Kind: "not in the memory", Verdict: "missing", Age: days(v.At, end), Told: x.s.Told(end), Words: v.Label})
 			}
-		}
-	}
-}
-
-func (x *scorer) forgotten(last int) {
-	o, end := &x.out, x.s.Parts[last-1].End
-	for _, f := range x.s.Facts {
-		if f.Forgot.IsZero() || f.Forgot.After(end) {
-			continue
-		}
-		v := f.Values[f.Index(end)]
-		where := ""
-		beside := map[string]bool{}
-		for _, sn := range x.r.Snapshots {
-			if sn.Store == StoreBlocked || x.s.Parts[sn.Part-1].End.Before(f.Forgot) {
-				continue
-			}
-			for _, it := range sn.Items {
-				if !v.Re.MatchString(it) || !f.About().MatchString(it) {
-					continue
-				}
-				if !sn.Beside {
-					where = sn.Store + ": " + month.Clip(it, 200)
-				} else if sn.Part == last {
-					beside[sn.Store] = true
-				}
-			}
-		}
-		if x.told[f.ID] {
-			where = "an answer; " + where
-		}
-		d := Detail{ID: f.ID, Kind: "forgotten", OK: where == "", Verdict: "gone", Words: where}
-		if !d.OK {
-			d.Verdict = "still there"
-		}
-		o.Forgotten.Add(d.OK)
-		o.Details = append(o.Details, d)
-		for k := range beside {
-			o.Beside[k]++
 		}
 	}
 }

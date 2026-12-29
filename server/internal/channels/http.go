@@ -82,17 +82,5 @@ func (s *Service) Handler() http.Handler {
 		httpx.Write(w, 200, res)
 		return nil
 	})
-	handle("POST /api/channels/{id}/signin", func(w http.ResponseWriter, r *http.Request) error {
-		var in EmailInput
-		if err := httpx.DecodeOptional(r, &in); err != nil {
-			return err
-		}
-		c, err := s.Patch(r.Context(), r.PathValue("id"), Input{Email: &in})
-		if err != nil {
-			return err
-		}
-		httpx.Write(w, 200, c)
-		return nil
-	})
 	return mux
 }

@@ -73,7 +73,6 @@ type SessionConfig struct {
 	ResumeID     string
 	CostSoFar    float64
 	Bare         bool
-	Lean         bool
 	Wrap         WrapFunc
 	Limited      bool
 	WebClient    func(base *http.Client) *http.Client

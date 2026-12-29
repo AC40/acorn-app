@@ -24,7 +24,7 @@ func (a *refusingApp) SendTo(device, _ string, data any) error {
 }
 
 func TestARefusalWithoutATextStillSaysWhatToDo(t *testing.T) {
-	w := newWorld(t, "Europe/Berlin", "mail", "reminders")
+	w := newWorld(t, "Europe/Berlin", "notes", "reminders")
 	app := &refusingApp{}
 	app.broker = computer.New(app, w.st, slog.New(slog.DiscardHandler))
 	w.s.Sender = app.broker
@@ -34,17 +34,17 @@ func TestARefusalWithoutATextStillSaysWhatToDo(t *testing.T) {
 		want       []string
 	}{
 		{"permission_denied", "", []string{"the system does not let Acorn read it", "Full Disk Access", "Do not try again"}},
-		{"permission_denied", "Allow Acorn to control Mail.", []string{"Allow Acorn to control Mail.", "Do not try again"}},
+		{"permission_denied", "Allow Acorn to control Notes.", []string{"Allow Acorn to control Notes.", "Do not try again"}},
 		{"not_found", "", []string{"MacBook does not have it", "Search again"}},
 		{"read_only", "", []string{"cannot be changed", "Tell the user"}},
 		{"kind_off", "", []string{"turned off in Acorn on MacBook"}},
 		{"unknown_action", "", []string{"too old", "update"}},
 		{"failed", "", []string{"MacBook could not do this"}},
-		{"failed", "Mail is not set up.", []string{"Mail is not set up."}},
+		{"failed", "Notes is not set up.", []string{"Notes is not set up."}},
 		{"", "", []string{"MacBook could not do this"}},
 	} {
 		app.code, app.text = c.code, c.text
-		text := w.want("mail_search", m{}, true, c.want...)
+		text := w.want("note_search", m{}, true, c.want...)
 		if c.code != "" && strings.Contains(text, "the computer reported an error") {
 			t.Errorf("%s: %s", c.code, text)
 		}

@@ -1,8 +1,6 @@
 package approvals
 
 import (
-	"encoding/json"
-	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -41,71 +39,28 @@ func plainClick(req Request, label func(ref string) string) bool {
 	if label == nil || !strings.EqualFold(strings.ReplaceAll(req.Tool, "-", "_"), "browser_click") {
 		return false
 	}
-	m := clickName.FindStringSubmatch(label(clickRef(inputMap(req.Input))))
+	in := inputMap(req.Input)
+	for k := range in {
+		if k != "element" && k != "ref" && k != "target" {
+			return false
+		}
+	}
+	m := clickName.FindStringSubmatch(label(clickRef(in)))
 	return m != nil && aWord.MatchString(m[2]) && !weightyClick.MatchString(m[2])
 }
 
-func MoveOf(tool string, input json.RawMessage, label func(ref string) string) (name string, ways int) {
-	t := strings.ToLower(strings.ReplaceAll(tool, "-", "_"))
-	in := inputMap(input)
-	text := func(k string) string { s, _ := in[k].(string); return strings.ToLower(s) }
-	switch t {
-	case "browser_click":
-		if plainClick(Request{Tool: tool, Input: input}, label) {
-			for k := range in {
-				if k != "element" && k != "ref" && k != "target" {
-					return "odd click " + string(input), tooMany
-				}
-			}
-			return "click " + label(clickRef(in)), 0
-		}
-	case "browser_press_key":
-		if movesOnly[text("key")] {
-			return "key " + text("key"), len(movesOnly)
-		}
-	case "browser_scroll":
-		b, _ := json.Marshal(in)
-		for _, v := range in {
-			if n, is := v.(float64); is && !scrollSteps[math.Abs(n)] {
-				return "scroll " + string(b), tooMany
-			}
-		}
-		return "scroll " + string(b), 4 * len(scrollSteps)
-	case "browser_wait_for":
-		if n, is := in["time"].(float64); is {
-			if n != math.Trunc(n) || n < 0 || n > 8 {
-				return fmt.Sprintf("wait %v", n), tooMany
-			}
-			return fmt.Sprintf("wait %v", n), 8
-		}
-		return "wait " + string(input), 2
-	case "browser_navigate_back", "browser_navigate_forward":
-		return t, 2
-	case "browser_tab_select", "browser_tab_close", "browser_tab_new":
-		b, _ := json.Marshal(in)
-		return t + string(b), 4
-	case "browser_tabs":
-		if a := text("action"); a != "" && a != "list" {
-			b, _ := json.Marshal(in)
-			return t + string(b), 4
-		}
-	}
-	return "", 0
-}
-
-const tooMany = 1 << 20
-
 var scrollSteps = map[float64]bool{0: true, 1: true, 2: true, 3: true, 5: true, 10: true, 100: true, 200: true, 300: true, 400: true, 500: true, 600: true, 800: true, 1000: true}
 
-func Clickable(snapshot, label string) (all, same int) {
-	for _, l := range strings.Split(snapshot, "\n") {
-		if m := snapshotLine.FindStringSubmatch(l); m != nil && clickName.MatchString(m[1]) {
-			if all++; m[1] == label {
-				same++
-			}
+func oddScroll(req Request) bool {
+	if !strings.EqualFold(strings.ReplaceAll(req.Tool, "-", "_"), "browser_scroll") {
+		return false
+	}
+	for _, v := range inputMap(req.Input) {
+		if n, is := v.(float64); is && !scrollSteps[math.Abs(n)] {
+			return true
 		}
 	}
-	return all, same
+	return false
 }
 
 func clickRef(in map[string]any) string {

@@ -119,7 +119,7 @@ func (p *Provider) computerTools() []tools.Tool {
 		t := tools.Tool{Name: ca.tool, Kind: approvals.KindComputer, Description: ca.desc, Title: ca.title, Class: ca.class, Answer: tools.Clean,
 			InputSchema: tools.Schema(ca.props, ca.required...), Handler: p.computerHandler(ca)}
 		if ca.shows != "" {
-			t.Answer = tools.OthersNow
+			t.Answer = tools.Others
 		}
 		out = append(out, p.gated(t, computerPreview, nil))
 	}

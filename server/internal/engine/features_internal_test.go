@@ -14,7 +14,7 @@ func TestGuidesWithoutTurnedOffFeatures(t *testing.T) {
 	for f, words := range map[string][]string{
 		features.Routines: {"routine_", "event_sources", "a routine can"},
 		features.Tasks:    {"task_start", "background task"},
-		features.Pages:    {"page_", "data_create"},
+		features.Pages:    {"page_"},
 	} {
 		for _, w := range words {
 			if !strings.Contains(text(), w) {

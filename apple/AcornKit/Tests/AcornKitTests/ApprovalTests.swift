@@ -72,7 +72,7 @@ struct ApprovalTests {
         let groups = ApprovalGroup.groups([bb, q, other, a, s, group, done])
         #expect(groups.map { $0.requests.map(\.id) } == [["a", "bb"], ["ccc"], ["e"], ["dddd"], ["f"], ["g"]])
         #expect(ApprovalGroup.groups([a]).map(\.id) == ["a"])
-        let mail = req("h", ["kind": "apple", "tool": "mail_send"]), bots = req("i", ["editable": "email"])
+        let mail = req("h", ["kind": "apple", "tool": "message_send"]), bots = req("i", ["editable": "email"])
         #expect(ApprovalGroup.groups([a, mail, bots, bb]).map { $0.requests.count } == [2, 1, 1])
     }
 

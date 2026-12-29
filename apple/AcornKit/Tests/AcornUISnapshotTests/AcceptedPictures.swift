@@ -83,6 +83,16 @@ struct AcceptedPictures {
     private static let parts: [Shot] = [
         Shot("parts", 620, 640, Look.all) { PartsPicture() },
         Shot("parts-list", 620, 560, Look.all) { await page { PartsListPicture(store: $0.store!) } },
+        Shot("call-row", 260, 170, [.glassDark]) {
+            await page { app in
+                VStack(spacing: 8) {
+                    ForEach(0..<3) { state in
+                        LiveCallRow(bot: app.store!.bot("pip")!, isMuted: state == 1, hasStopped: state == 2, show: {}, toggleMute: {}, hangUp: {})
+                    }
+                }
+                .padding(10)
+            }
+        },
         Shot("answer", 620, 660, [.acorn, .quietDark, .glass]) {
             MarkdownView(CalmAnswerTests.answer).padding(20).frame(maxHeight: .infinity, alignment: .top)
         },

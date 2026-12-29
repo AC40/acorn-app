@@ -206,8 +206,7 @@ func TestDeletedBotComesBackWhole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "notes.txt"), []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var m domain.Memory
-	h.do("POST", "/api/bots/"+a.ID+"/memories", map[string]any{"content": "likes blue"}, 201, &m)
+	h.teach(a.ID, "likes blue")
 	var r domain.Routine
 	h.do("POST", "/api/routines", map[string]any{"botId": a.ID, "name": "Hourly", "prompt": "Look.", "enabled": true,
 		"triggers": []map[string]any{{"type": "schedule", "schedule": map[string]any{"type": "interval", "everySeconds": 3600}}}}, 201, &r)
@@ -270,11 +269,10 @@ func TestDeletedBotComesBackWhole(t *testing.T) {
 		t.Fatalf("missed runs ran after the restore: %+v", runs)
 	}
 	h.do("GET", "/api/approval-rules", nil, 200, &rules)
-	var ms []domain.Memory
-	h.do("GET", "/api/bots/"+a.ID+"/memories", nil, 200, &ms)
+	files := h.memory(a.ID).Files
 	h.do("GET", "/api/groups/"+g.ID, nil, 200, &g)
-	if len(rules) != 1 || len(ms) != 1 || strings.Join(g.MemberIDs, ",") != a.ID+","+b.ID {
-		t.Fatalf("rules %d memories %d members %v", len(rules), len(ms), g.MemberIDs)
+	if len(rules) != 1 || len(files) != 1 || strings.Join(g.MemberIDs, ",") != a.ID+","+b.ID {
+		t.Fatalf("rules %d memory files %d members %v", len(rules), len(files), g.MemberIDs)
 	}
 	h.say(back, "still there?")
 }
@@ -286,7 +284,7 @@ func TestPurge(t *testing.T) {
 	a, b := h.createBot("Ada", nil), h.createBot("Bob", nil)
 	for _, x := range []domain.Bot{a, b} {
 		h.say(x, "the purple elephant")
-		h.do("POST", "/api/bots/"+x.ID+"/memories", map[string]any{"content": "elephant"}, 201, nil)
+		h.teach(x.ID, "elephant")
 	}
 	var r domain.Routine
 	h.do("POST", "/api/routines", map[string]any{"botId": a.ID, "name": "Bills", "prompt": "Look.", "notify": "always", "enabled": true,
@@ -297,11 +295,8 @@ func TestPurge(t *testing.T) {
 		h.do("GET", "/api/routines/"+r.ID+"/reports", nil, 200, &reps)
 		return len(reps) == 1
 	})
-	page, _, err := h.app.Pages.Write(ctx, pages.WriteInput{BotID: a.ID, Name: "deals", Title: "Deals", Format: "html", Content: "<p>Deals</p>"})
+	_, _, err := h.app.Pages.Write(ctx, pages.WriteInput{BotID: a.ID, Name: "deals", Title: "Deals", Format: "html", Content: "<p>Deals</p>"})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.app.Pages.CreateCollection(ctx, page, pages.NewCollection{Name: "deals", Columns: []pages.ColumnInput{{Name: "who", Type: "text"}}}, pages.UserActor("")); err != nil {
 		t.Fatal(err)
 	}
 	h.do("DELETE", "/api/deleted/bot/"+a.ID, nil, 404, nil)
@@ -313,9 +308,9 @@ func TestPurge(t *testing.T) {
 	if n := h.app.Trash.Sweep(ctx); n != 1 {
 		t.Fatalf("swept %d, want 1", n)
 	}
-	for _, q := range []string{`SELECT COUNT(*) FROM bots WHERE id = ?1`, `SELECT COUNT(*) FROM memories WHERE bot_id = ?1`,
+	for _, q := range []string{`SELECT COUNT(*) FROM bots WHERE id = ?1`, `SELECT COUNT(*) FROM memory_files WHERE bot_id = ?1`,
 		`SELECT COUNT(*) FROM routines WHERE bot_id = ?1`, `SELECT COUNT(*) FROM routine_reports WHERE ?1 != ''`,
-		`SELECT COUNT(*) FROM pages WHERE bot_id = ?1`, `SELECT COUNT(*) FROM collections WHERE ?1 != ''`,
+		`SELECT COUNT(*) FROM pages WHERE bot_id = ?1`,
 		`SELECT COUNT(*) FROM turns WHERE bot_id = ?1`, `SELECT COUNT(*) FROM threads WHERE bot_id = ?1`,
 		`SELECT COUNT(*) FROM items WHERE thread_id = '` + a.ThreadID + `' AND ?1 != ''`} {
 		var n int
@@ -327,10 +322,8 @@ func TestPurge(t *testing.T) {
 		t.Fatalf("archive still has %d folders", len(des))
 	}
 	h.waitItems(b.ThreadID, hasKind(domain.KindUserMessage, 1))
-	var ms []domain.Memory
-	h.do("GET", "/api/bots/"+b.ID+"/memories?q=elephant", nil, 200, &ms)
-	if len(ms) != 1 {
-		t.Fatalf("bob remembers %d things", len(ms))
+	if n := len(h.memory(b.ID).Files); n != 1 {
+		t.Fatalf("bob has %d memory files", n)
 	}
 	if len(h.deleted()) != 0 {
 		t.Fatal("still listed")
@@ -406,21 +399,6 @@ func TestUndoSmallThings(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	b := h.createBot("Ada", nil)
-	var m domain.Memory
-	h.do("POST", "/api/bots/"+b.ID+"/memories", map[string]any{"content": "a green fish"}, 201, &m)
-	h.do("DELETE", "/api/memories/"+m.ID, nil, 204, nil)
-	var ms []domain.Memory
-	h.do("GET", "/api/bots/"+b.ID+"/memories?q=fish", nil, 200, &ms)
-	if len(ms) != 0 {
-		t.Fatal("a deleted memory is found")
-	}
-	h.do("PATCH", "/api/memories/"+m.ID, map[string]any{"content": "x"}, 404, nil)
-	h.do("POST", "/api/deleted/memory/"+m.ID+"/restore", nil, 200, nil)
-	h.do("GET", "/api/bots/"+b.ID+"/memories?q=fish", nil, 200, &ms)
-	if len(ms) != 1 {
-		t.Fatal("the memory did not come back")
-	}
-
 	var x domain.Secret
 	h.do("POST", "/api/secrets", map[string]any{"name": "TOKEN", "value": "s3cr3t-value"}, 201, &x)
 	h.do("DELETE", "/api/secrets/"+x.ID, nil, 204, nil)
@@ -481,7 +459,7 @@ func TestDuplicateBot(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
 	a := h.createBot("Ada", map[string]any{"instructions": "Be brief.", "role": "Writer", "approvalPreset": "careful"})
-	h.do("POST", "/api/bots/"+a.ID+"/memories", map[string]any{"content": "likes tea"}, 201, nil)
+	h.teach(a.ID, "likes tea")
 	h.do("POST", "/api/approval-rules", map[string]any{"botId": a.ID, "action": "allow", "match": map[string]any{"kind": "fetch"}}, 201, nil)
 	var x domain.Secret
 	h.do("POST", "/api/secrets", map[string]any{"name": "KEY", "value": "abcdefgh", "botIds": []string{a.ID}}, 201, &x)
@@ -492,10 +470,8 @@ func TestDuplicateBot(t *testing.T) {
 		t.Fatalf("copies %+v %+v", c, d)
 	}
 	for id, want := range map[string]int{c.ID: 0, d.ID: 1} {
-		var ms []domain.Memory
-		h.do("GET", "/api/bots/"+id+"/memories", nil, 200, &ms)
-		if len(ms) != want {
-			t.Fatalf("memories %d, want %d", len(ms), want)
+		if n := len(h.memory(id).Files); n != want {
+			t.Fatalf("memory files %d, want %d", n, want)
 		}
 	}
 	var rules []domain.ApprovalRule

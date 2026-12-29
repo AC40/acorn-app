@@ -129,9 +129,8 @@ func (a *actor) openTurn(promptCtx context.Context, stop context.CancelFunc, bot
 	host := &turnHost{a: a, bot: *bot, turnID: turnID, ctx: permCtx, tools: map[string]*toolCall{}}
 	if in.runID != "" {
 		host.filter = &sentinelFilter{}
-		host.kept = e.isKept(in.routine)
 		if r := in.routine; r != nil {
-			host.quiet = r.Notify == domain.NotifyOnFindings || host.kept && r.Notify == domain.NotifyNever
+			host.quiet = r.Notify == domain.NotifyOnFindings
 			if a.RoutineID() != "" {
 				host.routine = &domain.AnswerRoutine{ID: r.ID, Name: r.Name}
 			}
@@ -311,10 +310,7 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 			return
 		}
 		if a.RoutineID() != "" {
-			final = e.noteBeside(ctx, bot, in, t.host, final)
-		}
-		if e.cfg.Kept != nil && a.isChat() && in.kind == domain.TurnByUser && final != "" {
-			e.cfg.Kept.Answered(ctx, bot.ID, final)
+			e.noteBeside(ctx, bot, in, final)
 		}
 	}
 	if in.runID != "" {
@@ -364,14 +360,8 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 		a.e.readCall(ctx, bot, in, a.rtHolds)
 	}
 	in.front = a.isFront()
-	if in.kind == domain.TurnByRoutine && a.e.isKept(in.routine) {
-		var err error
-		if in.kept, err = a.e.cfg.Kept.RunContext(ctx, bot, *in.routine, in.runTurn); err != nil {
-			return runtime.TurnResult{}, fmt.Errorf("Acorn could not read what this run needs: %w", err)
-		}
-	}
 	content, told := a.e.promptContent(ctx, bot, in)
-	req := runtime.PromptRequest{Content: a.addBesideNews(ctx, bot, in, a.addKeptNews(ctx, bot, in, content))}
+	req := runtime.PromptRequest{Content: a.addBesideNews(ctx, bot, in, content)}
 	req.Content = a.addFrontTalk(ctx, bot, in, req.Content)
 	req.Content = a.e.addContinuation(ctx, bot, in, req.Content)
 	req.Content = a.addApart(ctx, bot, in, req.Content)
@@ -511,7 +501,6 @@ type turnHost struct {
 	filter   *sentinelFilter
 	held     string
 	quiet    bool
-	kept     bool
 	lastItem *domain.Item
 	routine  *domain.AnswerRoutine
 
@@ -568,16 +557,6 @@ func (h *turnHost) unquietLast(ctx context.Context) {
 	}
 	h.lastItem.Data = h.answerData(false)
 	h.wroteLocked(h.a.e.Writer.Promote(context.WithoutCancel(ctx), h.lastItem))
-}
-
-func (h *turnHost) rewriteLast(ctx context.Context, text string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.lastItem == nil {
-		return
-	}
-	h.lastText, h.lastItem.Text = text, &text
-	h.wroteLocked(h.a.e.Writer.Update(context.WithoutCancel(ctx), h.lastItem))
 }
 
 func (h *turnHost) wroteLocked(err error) bool {
@@ -974,9 +953,6 @@ func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []
 	if server == "acorn" || h.a.e.isGatewayServer(h.bg(), h.bot, server) {
 		allowed = true
 		return pickOption(options, true)
-	}
-	if h.kept {
-		return pickOption(options, false)
 	}
 	bot, err := h.a.e.Store.Bot(h.bg(), h.bot.ID)
 	if err != nil {

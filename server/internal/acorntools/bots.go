@@ -111,6 +111,7 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 			})
 	}
 	if self.Permissions.ManageBots {
+		out = append(out, p.botChatTools()...)
 		out = append(out,
 			p.gated(tools.Tool{
 				Name: "bot_create", Class: steers, Answer: tools.Clean,

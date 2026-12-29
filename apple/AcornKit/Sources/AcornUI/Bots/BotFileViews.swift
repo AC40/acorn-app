@@ -612,7 +612,7 @@ struct BotFileReview: View {
     @ViewBuilder private var memories: some View {
         if !offer.memories.isEmpty {
             let shown = showsAllMemories ? offer.memories : Array(offer.memories.prefix(Self.memoriesShown))
-            SettingsGroup(String(localized: "What It Knows"), footer: String(localized: "Saved as memories of the bot. You can change them later.")) {
+            SettingsGroup(String(localized: "What It Knows"), footer: String(localized: "Saved in the memory of the bot. You can change it later.")) {
                 BotFileSwitch(icon: "books.vertical.fill", tint: AcornColor.plum, title: offer.memories.count == 1 ? String(localized: "Add 1 memory") : String(localized: "Add its \(offer.memories.count) memories"), isOn: $yes.memories)
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, m in
                     RowDivider(inset: 12)
@@ -635,7 +635,7 @@ struct BotFileReview: View {
                 ForEach(Array(offer.routines.enumerated()), id: \.offset) { _, r in
                     RowDivider(inset: 12)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(r.name).font(.acornBody).foregroundStyle(AcornColor.ink)
+                        WrappingName(r.name).font(.acornBody).foregroundStyle(AcornColor.ink)
                         if !r.when.isEmpty { Text(r.when).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                         FoldingText(r.prompt, lines: 4).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         if let problem = r.problem { CautionNote(text: String(localized: "Skipped: \(problem).")) }

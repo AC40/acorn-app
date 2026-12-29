@@ -29,12 +29,12 @@ func TestTurnFromEventsAndThread(t *testing.T) {
 	say := func(turn, text string) domain.Item {
 		return domain.Item{TurnID: &turn, Kind: domain.KindAssistantMessage, Text: &text}
 	}
-	tool := domain.Item{TurnID: new("t1"), Kind: domain.KindToolCall, Data: []byte(`{"tool":"memory_save","status":"failed"}`)}
+	tool := domain.Item{TurnID: new("t1"), Kind: domain.KindToolCall, Data: []byte(`{"tool":"memory","status":"failed"}`)}
 	turn := NewTurn([]domain.Item{say("t0", "old"), say("t1", "Working"), tool, say("t1", "Done"), say("t1", " ")}, "t1", "completed")
 	if turn.Final != "Done" || len(turn.Texts) != 2 || len(turn.Items) != 4 {
 		t.Fatalf("%+v", turn)
 	}
-	if len(turn.Tools()) != 1 || turn.UsedTool("memory_save") {
+	if len(turn.Tools()) != 1 || turn.UsedTool("memory") {
 		t.Fatal("a failed call counts as a use")
 	}
 }

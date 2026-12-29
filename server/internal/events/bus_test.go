@@ -86,7 +86,7 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 func TestWhatCannotBeEncodedIsNotSent(t *testing.T) {
 	b := NewBus(4)
 	sub, _, _, _ := b.Subscribe(0, 4)
-	b.Publish(TypePageData, math.NaN())
+	b.Publish(TypePageAction, math.NaN())
 	b.Publish(TypeBotUpdated, 1)
 	if ev := <-sub.C; ev.Type != TypeBotUpdated || ev.Seq != 1 {
 		t.Fatalf("%+v %s", ev, ev.Data)

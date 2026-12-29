@@ -105,7 +105,7 @@ func (s *Service) saveCopyLocked(ctx context.Context, c calendarCopy) error {
 func (s *Service) runCalendar(ctx context.Context) {
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
-	calAt := time.Time{}
+	staleAt := time.Time{}
 	var reading sync.Mutex
 	for {
 		on := s.on(ctx)
@@ -117,11 +117,8 @@ func (s *Service) runCalendar(ctx context.Context) {
 		if on {
 			s.sendDue(ctx)
 		}
-		if time.Since(calAt) > 10*time.Minute {
-			calAt = time.Now()
-			if on {
-				s.spawn(s.importCal)
-			}
+		if time.Since(staleAt) > 10*time.Minute {
+			staleAt = time.Now()
 			s.closeStale(ctx)
 		}
 		select {

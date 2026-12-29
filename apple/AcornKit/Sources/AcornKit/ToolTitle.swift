@@ -32,7 +32,7 @@ public enum ToolTitle {
     }
 
     static func acornAction(_ tool: String) -> String {
-        if let title = appleTools[tool] ?? mailTools[tool] { return title }
+        if let title = appleTools[tool] ?? mailTools[tool] ?? botChatTools[tool] { return title }
         let parts = tool.split(separator: "_").map(String.init)
         guard parts.count == 2, verbs.contains(parts[1]) else { return humanize(tool) }
         return humanize(parts[1] + "_" + parts[0])
@@ -54,6 +54,7 @@ public enum ToolTitle {
 
     private static let acronyms: Set<String> = ["ui", "url", "id", "mcp", "api", "pdf", "html", "sql", "ssh", "imap", "smtp", "dns", "ip"]
     private static let verbs: Set<String> = ["create", "list", "delete", "update", "save", "search", "get", "send", "message", "run", "read", "write", "set", "forget", "pin", "notify"]
+    private static let botChatTools: [String: String] = ["bot_chat_read": String(localized: "Read the chat of a bot"), "bot_chat_search": String(localized: "Search the chats of your bots")]
     private static let builtIn: [String: String] = ["ToolSearch": String(localized: "Find tools"), "TodoWrite": String(localized: "Update plan")]
 }
 

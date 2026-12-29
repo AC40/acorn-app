@@ -75,19 +75,6 @@ extension AcornStore {
         await refresh({ try await self.api.eventCatalog() }) { self.eventCatalog = $0 }
     }
 
-    public func connectEventAccount(_ input: EventAccountInput) async throws -> EventAccount {
-        let a = try await api.connectEventAccount(input)
-        await refreshEventCatalog()
-        return a
-    }
-
-    public func deleteEventAccount(_ id: String) async throws {
-        try await api.deleteEventAccount(id)
-        eventCatalog?.accounts.removeAll { $0.id == id }
-    }
-
-    public func fullURL(_ path: String) -> String { ServerAddress.full(path, server: account.serverURL) }
-
     public func webhookURL(_ info: WebhookInfo) -> String { info.fullURL(server: account.serverURL) }
 
     func mergeRun(_ run: RoutineRun) {

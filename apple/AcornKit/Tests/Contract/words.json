@@ -47,42 +47,12 @@
   "interrupted",
   "unknown"
  ],
- "ChangeCreate": [
-  "create",
-  "add",
-  "update",
-  "delete",
-  "columns",
-  "drop",
-  "undo"
- ],
- "ChangedByChat": [
-  "chat",
-  "user",
-  "run"
- ],
- "ClaimAsked": [
-  "asked"
- ],
- "ClaimedDone": [
-  "done"
- ],
- "ColText": [
-  "text",
-  "number",
-  "date",
-  "choice",
-  "checkbox",
-  "person",
-  "link"
- ],
  "Controls": [
   "controls"
  ],
  "CreatedByUser": [
   "user",
-  "bot",
-  "chief"
+  "bot"
  ],
  "DecidedByReviewer": [
   "Safety check"
@@ -97,7 +67,6 @@
   "bot",
   "group",
   "routine",
-  "memory",
   "rule",
   "notification",
   "secret",
@@ -125,12 +94,6 @@
   "default",
   "off",
   "own"
- ],
- "FeedbackNotUseful": [
-  "not_useful",
-  "sooner",
-  "always",
-  "note"
  ],
  "HandoffNative": [
   "native",
@@ -224,11 +187,6 @@
   "failed",
   "cancelled"
  ],
- "MemoryCore": [
-  "core",
-  "fact",
-  "episode"
- ],
  "MentionBot": [
   "bot",
   "file",
@@ -253,15 +211,6 @@
   "always",
   "on_findings",
   "never"
- ],
- "OpAdd": [
-  "add",
-  "cells",
-  "delete",
-  "restore",
-  "columns",
-  "drop",
-  "undrop"
  ],
  "OpIs": [
   "is",
@@ -380,12 +329,6 @@
   "done",
   "dismissed"
  ],
- "SourceBot": [
-  "bot",
-  "outside",
-  "user",
-  "imported"
- ],
  "SourceTelegram": [
   "telegram",
   "email",
@@ -424,11 +367,6 @@
   "done",
   "failed",
   "stopped"
- ],
- "ToldSent": [
-  "sent",
-  "held",
-  "brief"
  ],
  "TranscriptScribe": [
   "scribe",
@@ -471,22 +409,6 @@
   "command",
   "file",
   "mcp"
- ],
- "WorkByChat": [
-  "chat",
-  "user",
-  "chat_facts",
-  "others"
- ],
- "WorkOfUser": [
-  "user",
-  "other",
-  "bot"
- ],
- "WorkOpen": [
-  "open",
-  "done",
-  "dropped"
  ],
  "Works": [
   "works"

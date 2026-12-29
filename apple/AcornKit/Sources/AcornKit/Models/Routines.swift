@@ -75,7 +75,7 @@ public enum RunStatus: String, OpenEnum {
 }
 
 public enum CreatedBy: String, OpenEnum {
-    case user, bot, chief
+    case user, bot
     public static var unknownValue: Self { .user }
 }
 

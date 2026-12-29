@@ -58,7 +58,7 @@ struct PieChart: View {
 
     private func row(_ s: Slice, _ total: Double) -> some View {
         let name = Text(s.name.replacingOccurrences(of: "\n", with: " ")).font(.acornCaption).foregroundStyle(AcornColor.ink)
-        let value = Text(DataCells.number(s.value, unit: unit)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
+        let value = Text(InlineChart.text(s.value, unit: unit)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
         let share = Text(Self.share(s.value, of: total)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary)
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Circle().fill(s.tint).frame(width: 8, height: 8)

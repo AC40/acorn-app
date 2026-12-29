@@ -56,61 +56,6 @@ import AppleFixtures
         #expect { try Database(dir.appending(path: "bad")).all("SELECT 1 FROM message") { $0.int(0) } } throws: { ($0 as? AppleDataError)?.code == .failed }
     }
 
-    private func mail(_ mails: [FixtureDatabases.Mail], scripts: RecordingScripts = RecordingScripts()) -> MailDatabase {
-        FixtureDatabases.mail(dir.appending(path: "V10"), accounts: dir.appending(path: "acc"), mails)
-        return MailDatabase(folder: dir.appending(path: "V10"), accounts: dir.appending(path: "acc"), scripts: scripts)
-    }
-
-    @Test func mailSearchAndRead() async throws {
-        let scripts = RecordingScripts()
-        let db = mail([
-            .init(row: 12345, subject: "Re: Größe", from: ("Anna", "anna@example.org"), to: [("", "me@example.org"), ("Bo", "bo@example.org")], date: now, read: false, snippet: "short", source: "Content-Type: text/plain\n\nthe whole text"),
-            .init(row: 12346, subject: "Copy", from: ("Anna", "anna@example.org"), date: now - 5, global: 7),
-            .init(row: 12347, subject: "Copy", from: ("Anna", "anna@example.org"), date: now - 5, box: 4, global: 7, source: "Content-Type: text/plain\n\nfrom all mail"),
-            .init(row: 9, subject: "Spam", from: ("X", "x@example.org"), date: now - 6, box: 3),
-            .init(row: 10, subject: "Old one", from: ("Y", "y@example.org"), date: now - 90000, box: 5, flagged: true, source: "Content-Type: application/pdf; name=a.pdf\n\nx", partial: true),
-            .init(row: 13, subject: "Photo", from: ("Z", "z@example.org"), date: now - 90001, box: 5, source: "Content-Type: image/jpeg; name=b.jpg\n\nx"),
-            .init(row: 11, subject: "Deleted", from: ("Y", "y@example.org"), date: now, deleted: true),
-        ], scripts: scripts)
-        func ids(_ change: (inout MailQuery) -> Void) throws -> [String] {
-            var q = MailQuery()
-            change(&q)
-            return try db.search(q).items.map(\.id)
-        }
-        #expect(try ids { _ in } == ["12345", "7", "10", "13"])
-        #expect(try ids { $0.words = "größe anna" } == ["12345"])
-        #expect(try ids { $0.to = "bo@" } == ["12345"])
-        #expect(try ids { $0.from = "y@example" } == ["10"])
-        #expect(try ids { $0.unread = true } == ["12345"] && ids { $0.flagged = true } == ["10"])
-        #expect(try ids { $0.mailbox = "junk" } == ["9"] && ids { $0.mailbox = "all mail" } == ["7"])
-        #expect(try ids { $0.account = "home" } == ["12345", "7"] && ids { $0.account = "On My Mac" } == ["10", "13"])
-        #expect(try ids { $0.since = now - 5; $0.before = now } == ["7"])
-        #expect(throws: AppleDataError.self) { try ids { $0.mailbox = "nope" } }
-        let a = try #require(try db.mail("12345"))
-        #expect(a.subject == "Re: Größe" && a.text == "the whole text" && !a.partial && a.to.map(\.address) == ["me@example.org", "bo@example.org"] && a.unread && a.account == "Home" && a.mailbox == "INBOX")
-        #expect(try db.mail("7")?.text == "from all mail")
-        let p = try #require(try db.mail("10"))
-        #expect(p.partial && p.attachments == ["a.pdf"])
-        let photo = try #require(try db.mail("13"))
-        #expect(!photo.partial && photo.attachments == ["b.jpg"] && photo.text == "")
-        #expect(try db.mail("999") == nil && db.mail("x") == nil)
-        #expect(try db.mailboxes().map(\.name) == ["Archive", "INBOX", "Junk", "[Gmail]/All Mail", "Old Mail"])
-        try await db.send(MailDraft(from: "", to: ["a@example.org"], cc: ["b@example.org"], bcc: ["c@example.org"], subject: "S", text: "T"))
-        #expect(await scripts.sent.first?.arguments == ["", "S", "T", "1", "1", "a@example.org", "b@example.org", "c@example.org"])
-    }
-
-    @Test func mailPaging() throws {
-        let db = mail((1...45).map { .init(row: $0, subject: "s\($0)", from: ("A", "a@example.org"), date: now - Double($0 / 3)) })
-        var q = MailQuery(), seen: [String] = []
-        q.limit = 20
-        repeat {
-            let r = try db.search(q)
-            seen += r.items.map(\.id)
-            q.cursor = r.next
-        } while !q.cursor.isEmpty
-        #expect(seen.count == 45 && Set(seen).count == 45)
-    }
-
     private func messages(scripts: RecordingScripts = RecordingScripts()) -> MessagesDatabase {
         let file = dir.appending(path: "chat.db")
         FixtureDatabases.messages(file, chats: [("any;-;+491", "", ["+491"]), ("any;+;c", "Team", ["+491", "z@example.org"])], [

@@ -36,9 +36,6 @@
   "state": "ready",
   "message": "ElevenLabs Scribe"
  },
- "cal": {
-  "connected": false
- },
  "feeds": [
   {
    "id": "feed1",

@@ -47,9 +47,8 @@ type RoutinePatch struct {
 type RoutineMaker string
 
 const (
-	CreatedByUser  RoutineMaker = "user"
-	CreatedByBot   RoutineMaker = "bot"
-	CreatedByChief RoutineMaker = "chief"
+	CreatedByUser RoutineMaker = "user"
+	CreatedByBot  RoutineMaker = "bot"
 )
 
 type Routine struct {
@@ -115,11 +114,8 @@ type EventConfig struct {
 	AccountID   string   `json:"accountId,omitempty"`
 	Events      []string `json:"events"`
 	Filters     []Filter `json:"filters,omitempty"`
-	Repos       []string `json:"repos,omitempty"`
 	Folder      string   `json:"folder,omitempty"`
 	LeadMinutes int      `json:"leadMinutes,omitempty"`
-	URL         string   `json:"url,omitempty"`
-	Signed      bool     `json:"signed,omitempty"`
 }
 
 type EventAccount struct {
@@ -130,7 +126,6 @@ type EventAccount struct {
 	User      string    `json:"user,omitempty"`
 	Host      string    `json:"host,omitempty"`
 	Port      int       `json:"port,omitempty"`
-	SecretID  string    `json:"secretId,omitempty"`
 	Hint      string    `json:"hint,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }

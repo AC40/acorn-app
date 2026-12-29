@@ -18,7 +18,7 @@ func SiteRequest(botID, turnID, host, reason string) Request {
 		}}
 }
 
-var ToolsWithALastingYes = []string{"secret_keep", "routine_watch_command", "routine_event"}
+var ToolsWithALastingYes = []string{"routine_watch_command", "routine_event"}
 
 func Lasts(r domain.ApprovalRequest) bool {
 	return r.Kind == KindSite || r.Server == "acorn" && slices.Contains(ToolsWithALastingYes, r.Tool)

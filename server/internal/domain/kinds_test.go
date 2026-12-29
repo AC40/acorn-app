@@ -23,7 +23,7 @@ var texts = map[any]string{
 
 	TriggerSchedule: "schedule", TriggerWebhook: "webhook", TriggerWatch: "watch", TriggerEvent: "event", TriggerManual: "manual",
 	RunRunning: "running", RunOK: "ok", RunError: "error", RunSkipped: "skipped",
-	CreatedByUser: "user", CreatedByBot: "bot", CreatedByChief: "chief",
+	CreatedByUser: "user", CreatedByBot: "bot",
 
 	ApprovalPending: "pending", ApprovalAllowed: "allowed", ApprovalDenied: "denied", ApprovalExpired: "expired", ApprovalCancelled: "cancelled",
 	ActionAllow: "allow", ActionDeny: "deny", ActionAsk: "ask",
@@ -32,13 +32,8 @@ var texts = map[any]string{
 	StateIdle: "idle", StateThinking: "thinking", StateWorking: "working", StateWaitingApproval: "waiting_approval",
 	StateOffline: "offline", StateError: "error",
 
-	MemoryCore: "core", MemoryFact: "fact", MemoryEpisode: "episode",
-	SourceBot: "bot", SourceOutside: "outside", SourceUser: "user", SourceImported: "imported",
-
 	RightsAll: "all", RightsApprove: "approve", RightsChat: "chat",
 	InternetAll: "all", InternetSites: "sites", InternetOff: "off",
-
-	OpAdd: "add", OpCells: "cells", OpDelete: "delete", OpRestore: "restore", OpColumns: "columns", OpDrop: "drop", OpUndrop: "undrop",
 
 	MeetingScheduled: "scheduled", MeetingJoining: "joining", MeetingWaiting: "waiting", MeetingLive: "live", MeetingPaused: "paused",
 	MeetingProcessing: "processing", MeetingDone: "done", MeetingFailed: "failed", MeetingCancelled: "cancelled",
@@ -77,7 +72,6 @@ func TestKindDocuments(t *testing.T) {
 		{`{"id":"d","rights":"approve"}`, &Device{}},
 		{`{"internet":"sites"}`, &BotPermissions{}},
 		{`{"id":"p","state":"denied"}`, &PastRequest{}},
-		{`{"id":"m","kind":"core","source":"outside"}`, &Memory{}},
 		{`{"id":"m","state":"processing"}`, &Meeting{}},
 		{`{"state":"paused"}`, &MeetingCardData{}},
 	} {

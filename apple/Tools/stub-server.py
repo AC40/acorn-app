@@ -39,7 +39,7 @@ class State:
         self.seq = 100
         self.sockets = []
         names = ["bots", "approvals", "notifications", "routines", "agents", "providers", "brains", "templates",
-                 "connections", "catalog", "secrets", "rules", "devices", "memories", "files", "info", "channels", "skills"]
+                 "connections", "catalog", "secrets", "rules", "devices", "memory-files", "files", "info", "channels", "skills"]
         self.data = {n: load(n) for n in names}
         self.threads = {}
         for f in os.listdir(FIXTURES):
@@ -202,9 +202,10 @@ class Handler(BaseHTTPRequestHandler):
                     ch[sub].update({k: v for k, v in body[sub].items() if k in ch[sub]})
             ch["updatedAt"] = now()
             return self.send_json(ch)
-        m = re.match(r"^/api/bots/([^/]+)/memories$", path)
+        m = re.match(r"^/api/bots/([^/]+)/memory$", path)
         if m and method == "GET":
-            return self.send_json([x for x in d["memories"] if x["botId"] == m.group(1)])
+            files = [x for x in d["memory-files"] if x["shared"] or x.get("botId") == m.group(1)]
+            return self.send_json({"limit": 24000, "used": sum(len(x["content"].encode()) for x in files), "files": files})
         m = re.match(r"^/api/threads/([^/]+)/items$", path)
         if m and method == "GET":
             items = STATE.threads.get(m.group(1), [])

@@ -50,7 +50,6 @@ public struct TelegramInfo: Codable, Hashable, Sendable {
 public struct EmailInfo: Codable, Hashable, Sendable {
     @Lenient public var provider: String
     public var mailAccountId: String?
-    @Lenient public var dataCenter: String
     @Lenient public var accountAddress: String
     @Lenient public var botAddresses: [String]
     @Lenient public var matchAll: Bool
@@ -59,16 +58,12 @@ public struct EmailInfo: Codable, Hashable, Sendable {
     @Lenient public var move: Bool
     @Lenient public var pollSeconds: Int
     @Lenient public var allowedSenders: [String]
-    @Lenient public var clientId: String
-    @Lenient public var clientSecretSecret: String
     public var fromAddress: String?
     public var fromNote: String?
-    public var movedAtStart: Int?
     @Lenient public var delivered: Int
     @Lenient public var skipped: Int
     public var lastSkippedFrom: String?
 
-    public var onAccount: Bool { provider == EmailInput.account }
 }
 
 public struct Channel: Codable, Hashable, Identifiable, Sendable {
@@ -130,8 +125,6 @@ public struct EmailInput: Encodable, Sendable {
 
     public var provider: String?
     public var mailAccountId: String?
-    public var dataCenter: String?
-    public var accountAddress: String?
     public var botAddresses: [String]?
     public var matchAll: Bool?
     public var watchFolder: String?
@@ -139,18 +132,11 @@ public struct EmailInput: Encodable, Sendable {
     public var move: Bool?
     public var pollSeconds: Int?
     public var allowedSenders: [String]?
-    public var clientId: String?
-    public var clientSecret: String?
-    public var clientSecretSecret: String?
-    public var grantCode: String?
 
-    public init(provider: String? = nil, dataCenter: String? = nil, accountAddress: String? = nil, botAddresses: [String]? = nil,
+    public init(provider: String? = nil, botAddresses: [String]? = nil,
                 matchAll: Bool? = nil, watchFolder: String? = nil, folder: String? = nil, move: Bool? = nil, pollSeconds: Int? = nil,
-                allowedSenders: [String]? = nil, clientId: String? = nil, clientSecret: String? = nil, clientSecretSecret: String? = nil,
-                grantCode: String? = nil) {
+                allowedSenders: [String]? = nil) {
         self.provider = provider
-        self.dataCenter = dataCenter
-        self.accountAddress = accountAddress
         self.botAddresses = botAddresses
         self.matchAll = matchAll
         self.watchFolder = watchFolder
@@ -158,32 +144,7 @@ public struct EmailInput: Encodable, Sendable {
         self.move = move
         self.pollSeconds = pollSeconds
         self.allowedSenders = allowedSenders
-        self.clientId = clientId
-        self.clientSecret = clientSecret
-        self.clientSecretSecret = clientSecretSecret
-        self.grantCode = grantCode
     }
-}
-
-public enum ZohoDataCenter: String, CaseIterable, Identifiable, Sendable {
-    case eu, com, `in`, comAu = "com.au", jp, ca, uk, sa
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .eu: return String(localized: "Europe (zoho.eu)")
-        case .com: return String(localized: "United States (zoho.com)")
-        case .in: return String(localized: "India (zoho.in)")
-        case .comAu: return String(localized: "Australia (zoho.com.au)")
-        case .jp: return String(localized: "Japan (zoho.jp)")
-        case .ca: return String(localized: "Canada (zohocloud.ca)")
-        case .uk: return String(localized: "United Kingdom (zoho.uk)")
-        case .sa: return String(localized: "Saudi Arabia (zoho.sa)")
-        }
-    }
-    public var consoleURL: URL {
-        URL(string: self == .ca ? "https://api-console.zohocloud.ca" : "https://api-console.zoho.\(rawValue)")!
-    }
-    public static let scopes = "ZohoMail.accounts.READ,ZohoMail.folders.ALL,ZohoMail.messages.ALL"
 }
 
 public struct ChannelTestResult: Decodable, Sendable {

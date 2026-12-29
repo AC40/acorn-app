@@ -7,6 +7,37 @@ import (
 	"acorn/internal/domain"
 )
 
+func textsWith(t *testing.T, s *Store, word string) []string {
+	t.Helper()
+	ctx := context.Background()
+	columns, err := s.db.QueryContext(ctx, `SELECT m.name, c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND m.name NOT LIKE '%\_fts%' ESCAPE '\'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all [][2]string
+	for columns.Next() {
+		var c [2]string
+		if err := columns.Scan(&c[0], &c[1]); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+	}
+	if err := columns.Err(); err != nil || len(all) < 100 {
+		t.Fatalf("%d columns, %v", len(all), err)
+	}
+	var out []string
+	for _, c := range all {
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM "`+c[0]+`" WHERE instr("`+c[1]+`", ?) > 0`, word).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			out = append(out, c[0]+"."+c[1])
+		}
+	}
+	return out
+}
+
 func TestDeleteTaskLeavesNothingOfItsThread(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

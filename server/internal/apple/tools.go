@@ -19,7 +19,7 @@ func (s *Service) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, err
 		return nil, err
 	}
 	byKind := map[string]func() []tools.Tool{Calendar: s.calendarTools, Reminders: s.reminderTools, Contacts: s.contactTools, Notes: s.noteTools,
-		Mail: s.mailTools, Messages: s.messageTools, Location: s.locationTools, Health: s.healthTools}
+		Messages: s.messageTools, Location: s.locationTools, Health: s.healthTools}
 	out := []tools.Tool{s.statusTool()}
 	for _, k := range grants {
 		out = append(out, byKind[k]()...)

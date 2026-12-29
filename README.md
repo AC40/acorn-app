@@ -114,8 +114,8 @@ Secrets stay encrypted in the vault. Bots reference `{{secret:NAME}}` (or `acorn
 
 ### Built for day-to-day work
 
-- **Persistent memory** — Bots remember facts across sessions and model swaps; core memories stay pinned and editable in bot settings.
-- **Routines & triggers** — Run prompts on schedules (*"weekdays at 8:00"*, intervals, cron) or react to incoming email, GitHub, Linear, and webhooks.
+- **Persistent memory** — Bots remember facts across sessions and model swaps; their memory is a folder of files that you can read, edit and delete in the app.
+- **Routines & triggers** — Run prompts on schedules (*"weekdays at 8:00"*, intervals, cron) or react to incoming email, calendar events, watched pages and webhooks.
 - **Bot-to-bot & group chats** — Bots can message each other, delegate background tasks while keeping chat free, or collaborate with you in shared threads.
 - **Skills from anywhere** — Import whole skill folders from GitHub, a zip or a folder. You can read every file before it is installed, and Acorn looks for updates only when you ask.
 - **Bots as files** — Share a bot as an `.acornbot` file, without chats, memories or secrets, and import bots of others with everything turned off until you say yes.

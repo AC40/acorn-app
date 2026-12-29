@@ -54,7 +54,6 @@ type Deps struct {
 	Files     *files.Manager
 	DataDir   string
 	Log       *slog.Logger
-	Hidden    func(ctx context.Context, botID string) (func(at time.Time, text string) string, error)
 	Arrived   func(accountID string)
 }
 

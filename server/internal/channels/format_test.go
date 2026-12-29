@@ -11,7 +11,7 @@ func TestMarkdownToTelegram(t *testing.T) {
 		{"snake_case_name stays", "snake_case_name stays"},
 		{"a < b & c > d", "a &lt; b &amp; c &gt; d"},
 		{"[site](https://e.org/a?b=1&c=2)", `<a href="https://e.org/a?b=1&amp;c=2">site</a>`},
-		{"[bad](javascript:alert(1))", "[bad](javascript:alert(1))"},
+		{"[bad](javascript:alert(1))", "bad"},
 		{"# Title", "<b>Title</b>"},
 		{"- one\n- two", "• one\n• two"},
 		{"1. one", "1. one"},

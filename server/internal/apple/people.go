@@ -238,7 +238,7 @@ func deref(p *string) string {
 func address(v string) (string, error) {
 	a, err := mail.ParseAddress(strings.TrimSpace(v))
 	if err != nil || strings.ContainsAny(v, "\r\n") {
-		return "", errorf("%q is not an email address. Find the address first (contact_find or mail_search); do not guess it.", v)
+		return "", errorf("%q is not an email address. Find the address first (contact_find or mailbox_search); do not guess it.", v)
 	}
 	return a.Address, nil
 }

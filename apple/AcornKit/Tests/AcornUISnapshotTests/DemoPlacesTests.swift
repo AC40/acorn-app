@@ -6,7 +6,7 @@ import Testing
 
 extension SerializedDemoTests {
     private static let noPlaces: Set<String> = [
-        "$observationRegistrar", "credentials", "transport", "accounts", "signInProblem", "store", "parent", "windowChat", "recordings", "meetingPlayer",
+        "$observationRegistrar", "credentials", "transport", "accounts", "signInProblem", "store", "parent", "windowChat", "recordings", "calls", "meetingPlayer",
         "isOnboarding", "onboarding", "wasUsedBefore", "demoRecorder", "notifier", "system", "makeComputerExecutor", "appleData",
         "chatPrefs", "libraryPrefs", "showsInspector", "showsSidebar", "panelFits", "isWide", "botListOnScreen", "undoHosts",
         "heldLayout", "showsChatNumbers", "questionStep", "composerCaptureKind", "feedbackDraft", "feedbackWindow", "showsFeedback", "showsWhatsNew",

@@ -14,33 +14,24 @@ type some []tools.Tool
 
 func (s some) ToolsFor(context.Context, string) ([]tools.Tool, error) { return s, nil }
 
-func TestAnswersAreCleanedAndMarked(t *testing.T) {
+func TestAnswersOfOthersAreMarked(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		answer                   tools.Answer
-		fails, cleaned, isMarked bool
+		answer          tools.Answer
+		fails, isMarked bool
 	}{
-		"says nothing":    {"", false, true, true},
-		"others":          {tools.Others, false, true, true},
-		"others, as now":  {tools.OthersNow, false, false, true},
-		"kept":            {tools.Kept, false, true, false},
-		"clean":           {tools.Clean, false, false, false},
-		"handled by tool": {tools.HandledByTool, false, false, false},
-		"an error to fix": {tools.Others, true, true, false},
+		"says nothing":    {"", false, true},
+		"others":          {tools.Others, false, true},
+		"kept":            {tools.Kept, false, false},
+		"clean":           {tools.Clean, false, false},
+		"handled by tool": {tools.HandledByTool, false, false},
+		"an error to fix": {tools.Others, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a, ctx := setup(t)
 			b := mkBot(t, a, ctx, "Ann", domain.BotPermissions{})
-			userAsks(a, b, "Forget Berlin")
-			ts, err := a.BotTools.ToolsFor(ctx, b.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if r := call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"words": []string{"Berlin"}}); r.IsError {
-				t.Fatal(text(r))
-			}
-			ts, err = a.Tools.Guard(some{{Name: "look", Title: "Look around", Answer: c.answer,
+			ts, err := a.Tools.Guard(some{{Name: "look", Title: "Look around", Answer: c.answer,
 				Handler: func(context.Context, tools.Call) (tools.Result, error) {
 					r := tools.Text("A trip to Berlin in May")
 					r.IsError = c.fails
@@ -50,8 +41,8 @@ func TestAnswersAreCleanedAndMarked(t *testing.T) {
 				t.Fatal(err)
 			}
 			out := text(call(t, ctx, &ts[0], b.ID, nil))
-			if !strings.Contains(out, "in May") || strings.Contains(out, "Berlin") == c.cleaned {
-				t.Errorf("cleaned should be %v: %s", c.cleaned, out)
+			if !strings.Contains(out, "A trip to Berlin in May") {
+				t.Errorf("the answer is changed: %s", out)
 			}
 			marks, err := a.Store.OutsideMarks(ctx, domain.ChatSession(b.ID), time.Time{})
 			if err != nil {

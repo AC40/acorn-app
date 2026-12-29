@@ -13,7 +13,7 @@ public enum AppMenu: String, CaseIterable, Sendable {
                    [.nextBot, .previousBot, .nextUnread]]
         case .message: [[.focusMessage, .reply], [.attach, .captureWindow, .captureArea], [.dictate, .voice],
                         [.previousQuestion, .nextQuestion], [.copyAnswer, .readAloud], [.editQueued, .steerQueued, .sendQueuedNow]]
-        case .bot: [[.botSettings, .memory, .openWork], [.brain, .moreEffort, .lessEffort], [.sideQuestion, .compact, .freshSession, .stop],
+        case .bot: [[.botSettings, .memory], [.brain, .moreEffort, .lessEffort], [.sideQuestion, .compact, .freshSession, .stop],
                     [.markUnread, .pinChat, .muteChat, .hideChat], [.renameChat, .duplicateBot, .shareBot, .exportChat]]
         case .approvals: [[.approve, .allowAlways, .deny, .denyWithNote]]
         }
@@ -89,6 +89,7 @@ public struct MenuState: Equatable, Sendable {
     public var showsSidebar = true
     public var unreadOnly = false
     public var isRecording = false
+    public var isOnCall = false
 
     public init() {}
 
@@ -102,6 +103,7 @@ public struct MenuState: Equatable, Sendable {
         showsSidebar = list.showsSidebar
         unreadOnly = list.chatPrefs.unreadOnly
         isRecording = list.recordings.isRecording
+        isOnCall = app.botOnCall != nil
     }
 
     public func title(_ action: AppAction) -> String {
@@ -110,6 +112,7 @@ public struct MenuState: Equatable, Sendable {
         case .sidebar: showsSidebar ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar")
         case .unreadOnly: unreadOnly ? String(localized: "Show All Bots") : String(localized: "Show Unread Only")
         case .recordCall where isRecording: String(localized: "Stop Recording")
+        case .voice where isOnCall: String(localized: "Show Call")
         default: action.title(for: chat)
         }
     }

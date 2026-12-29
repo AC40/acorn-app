@@ -254,7 +254,7 @@ func (e *Engine) groupTurnText(ctx context.Context, bot domain.Bot, in *input, c
 	if in.groupReason == reasonBotMention {
 		own = ""
 	}
-	items, _ := e.itemsSeen(ctx, bot.ID, bot.ThreadID, groupContextKinds, 0, recentMessages+20)
+	items, _ := e.Store.ItemsByKind(ctx, bot.ThreadID, groupContextKinds, 0, recentMessages+20)
 	lines, _ := latestLines(items, groupContextChars, recentMessages, func(it domain.Item) string {
 		if notSaid(it) || it.Seq <= since && it.ID != own {
 			return ""

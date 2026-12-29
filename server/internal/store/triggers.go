@@ -22,9 +22,6 @@ func scanTrigger(row scanner) (t domain.Trigger, err error) {
 	var signed bool
 	err = row.Scan(&t.ID, &t.RoutineID, &t.Type, asJSON(&c), &t.Paused, asJSON(&t.State), &hint, &signed, asTime(&t.CreatedAt))
 	t.Schedule, t.Watch, t.Event = c.Schedule, c.Watch, c.Event
-	if t.Event != nil {
-		t.Event.Signed = signed
-	}
 	if t.Type == domain.TriggerWebhook {
 		t.Webhook = &domain.WebhookConfig{KeyHint: hint, Signed: signed}
 	}

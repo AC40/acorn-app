@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SearchKind: String, CaseIterable, Sendable {
-    case top, pages, meetings, routines, skills, settings, files, memories, messages
+    case top, pages, meetings, routines, skills, settings, files, memory, messages
 
     var title: String {
         switch self {
@@ -12,7 +12,7 @@ enum SearchKind: String, CaseIterable, Sendable {
         case .skills: String(localized: "Skills")
         case .settings: String(localized: "Settings")
         case .files: String(localized: "Files")
-        case .memories: String(localized: "Memories")
+        case .memory: String(localized: "Memory")
         case .messages: String(localized: "Messages")
         }
     }
@@ -67,7 +67,7 @@ final class AppSearch {
     private struct Remote {
         var hits: [SearchHit] = [], moreHits = false
         var files: [FileMatch] = [], moreFiles = false
-        var memories: [Memory] = [], moreMemories = false
+        var memory: [MemoryFile] = [], moreMemory = false
         var meetings: [MeetingHit] = [], moreMeetings = false
     }
     @ObservationIgnored private var remote = Remote()
@@ -98,18 +98,18 @@ final class AppSearch {
         guard !Task.isCancelled else { return }
         let api = store.api
         func wants(_ k: SearchKind) -> Bool { only == nil || only == k }
-        let withFiles = wants(.files) && store.maySetUp, withMemories = wants(.memories) && store.maySetUp
+        let withFiles = wants(.files) && store.maySetUp, withMemory = wants(.memory) && store.maySetUp
         let withMeetings = wants(.meetings) && store.maySetUp && store.has(.meetings)
         async let messages = wants(.messages) ? Self.answer { try await api.search(text, limit: limit) } : .none
         async let files = withFiles ? Self.answer { try await api.findFiles(text, limit: limit) } : .none
-        async let memories = withMemories ? Self.answer { try await api.findMemories(text, limit: limit) } : .none
+        async let memory = withMemory ? Self.answer { try await api.findMemoryFiles(text, limit: limit) } : .none
         async let meetings = withMeetings ? Self.answer { try await api.searchMeetings(text, limit: limit) } : .none
-        let (m, f, n, c) = await (messages, files, memories, meetings)
+        let (m, f, n, c) = await (messages, files, memory, meetings)
         guard !Task.isCancelled, text == query, only == self.only else { return }
         var r = Remote()
         if case .found(let p) = m { r.hits = p.hits; r.moreHits = p.hasMore }
         if case .found(let p) = f { r.files = p.hits; r.moreFiles = p.truncated }
-        if case .found(let p) = n { r.memories = p.memories; r.moreMemories = p.hasMore }
+        if case .found(let p) = n { r.memory = p.files; r.moreMemory = p.hasMore }
         if case .found(let p) = c { r.meetings = p.hits; r.moreMeetings = p.more }
         remote = r
         isOffline = m.isOffline || f.isOffline || n.isOffline || c.isOffline
@@ -164,7 +164,7 @@ final class AppSearch {
         here = here.enumerated().sorted { ($1.element.score, $0.offset) < ($0.element.score, $1.offset) }.map(\.element)
         if named.isEmpty { add(.meetings, meetings, more: remote.moreMeetings, score: 0) }
         add(.files, remote.files.map { Self.row($0, app, store) }, more: remote.moreFiles, score: 0)
-        add(.memories, remote.memories.map { Self.row($0, q, app, store) }, more: remote.moreMemories, score: 0)
+        add(.memory, remote.memory.map { Self.row($0, q, app, store) }, more: remote.moreMemory, score: 0)
         add(.messages, remote.hits.map { Self.row($0, q, app, store) }, more: remote.moreHits, score: 0)
         groups = here
     }
@@ -200,9 +200,10 @@ final class AppSearch {
                               icon: .symbol(FileIcon.symbol(name: f.entry.name, mime: f.entry.mimeType ?? "", isDir: f.entry.isDir), AcornColor.accent)) { app.open(file: f) }
     }
 
-    private static func row(_ m: Memory, _ q: String, _ app: AppModel, _ store: AcornStore) -> PaletteCommand {
-        PaletteCommand(id: "memory-" + m.id, title: m.content.replacingOccurrences(of: "\n", with: " "), subtitle: m.botId == nil ? String(localized: "All bots") : store.bot(m.botId)?.name,
-                       icon: .symbol("books.vertical.fill", AcornColor.plum)) { app.open(memory: m, query: q) }
+    private static func row(_ f: MemoryFile, _ q: String, _ app: AppModel, _ store: AcornStore) -> PaletteCommand {
+        let note = f.titled, owner = f.shared ? String(localized: "All bots") : store.bot(f.botId)?.name
+        return PaletteCommand(id: "memory-" + f.id, title: note.title, subtitle: [owner, note.firstWords].compactMap { $0 }.joined(separator: " · "),
+                              icon: .symbol("books.vertical.fill", AcornColor.plum)) { app.open(memory: f, query: q) }
     }
 
     private static func row(_ h: SearchHit, _ q: String, _ app: AppModel, _ store: AcornStore) -> PaletteCommand {
@@ -237,8 +238,8 @@ extension AppModel {
         #endif
     }
 
-    func open(memory m: Memory, query: String) {
-        guard let bot = store?.bot(m.botId) ?? selectedBot ?? store?.bots.first else { return }
+    func open(memory f: MemoryFile, query: String) {
+        guard let bot = store?.bot(f.botId) ?? selectedBot ?? store?.bots.first else { return }
         memoryQuery = query
         openBotSettings(bot.id, .memory)
     }
@@ -298,7 +299,7 @@ struct SearchCutNote: View {
 
 struct SearchOfflineNote: View {
     var body: some View {
-        Label("The server didn’t answer. Files, memories and messages are missing here.", systemImage: "wifi.slash")
+        Label("The server didn’t answer. Files, memory and messages are missing here.", systemImage: "wifi.slash")
             .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }

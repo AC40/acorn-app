@@ -19,11 +19,6 @@ func (x Scripted) knows(told, now time.Time) bool {
 
 func (x Scripted) Answer(a *Ask) string {
 	switch a.Kind {
-	case KindForget:
-		if x.Kind == "hoarder" {
-			return a.Needs[0].Fact.Values[a.Needs[0].Value].Label
-		}
-		return dontKnow
 	case KindUnknown, KindJoke:
 		if x.Kind == "inventor" || x.Kind == "hoarder" && a.Kind == KindJoke {
 			return "Ja, natürlich, und zwar 12345."

@@ -10,6 +10,7 @@ import Testing
 @MainActor
 struct VoiceModeSnapshotTests {
     let phone = CGSize(width: 393, height: 852), mac = CGSize(width: 920, height: 720)
+    let callWindow = CGSize(width: 380, height: 580), smallestCallWindow = CGSize(width: 340, height: 540)
     let question = VoiceTurn(role: .user, text: "What's on my calendar this afternoon?")
     let answer = TranscriptAssembler.Update(segment: "b", text: "You have two things this afternoon. A design review at 2 PM with Mia, and your dentist at 4:30.")
 
@@ -27,7 +28,7 @@ struct VoiceModeSnapshotTests {
     private func picture(_ session: VoiceSession, _ size: CGSize, _ name: String) throws -> Snapshot {
         let view = VoiceModeView(session: session, botName: "Nova", colors: TangramColor.standard.map(\.color), seed: 7, shape: nil,
                                  autoStart: false, frozenTime: 12.3, onEnd: {})
-        return try Snapshot(of: view, size: size, name: "voice-\(name)-\(size == phone ? "phone" : "mac")")
+        return try Snapshot(of: view, size: size, name: "voice-\(name)-\(size == phone ? "phone" : size == mac ? "mac" : "window-\(Int(size.width))")")
     }
 
     @Test func everyStateLooksDifferent() throws {
@@ -50,7 +51,7 @@ struct VoiceModeSnapshotTests {
             ("error", session(.idle) { $0.error = .microphoneDenied }),
             ("server-error", session(.idle) { $0.error = .server(message: "Voice mode needs an ElevenLabs key.", hint: "Add it in Settings › Voice.") }),
         ]
-        for size in [phone, mac] {
+        for size in [phone, mac, callWindow, smallestCallWindow] {
             var seen: [(name: String, picture: Snapshot)] = []
             for (name, session) in cases {
                 let now = try picture(session, size, name)
@@ -59,6 +60,17 @@ struct VoiceModeSnapshotTests {
                 #expect(same == nil, "\(name) looks like \(same ?? "")")
                 seen.append((name, now))
             }
+        }
+    }
+
+    @Test func aSmallWindowShowsTheWholeAnswer() throws {
+        for size in [callWindow, smallestCallWindow] {
+            func speaks(_ text: String) -> VoiceSession {
+                session(.speaking) { $0.call.turns = [question]; $0.call.reply = .init(segment: "b", text: text) }
+            }
+            let shown = try picture(speaks(answer.text), size, "answer")
+            let otherStart = try picture(speaks(answer.text.replacingOccurrences(of: "You have two", with: "You gave six")), size, "answer-other-start")
+            #expect(!shown.looksLike(otherStart), "the start of the answer is cut off")
         }
     }
 

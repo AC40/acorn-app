@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"acorn/internal/domain"
+	"acorn/internal/memory"
 )
 
 func TestSearchOverAllBots(t *testing.T) {
@@ -27,24 +30,28 @@ func TestSearchOverAllBots(t *testing.T) {
 		t.Fatalf("files %+v", f)
 	}
 
-	h.do("POST", "/api/bots/"+ann.ID+"/memories", map[string]any{"content": "The garden has two apple trees"}, 201, nil)
-	h.do("POST", "/api/bots/"+ben.ID+"/memories", map[string]any{"content": "Water the garden on Friday"}, 201, nil)
-	h.do("POST", "/api/bots/"+ben.ID+"/memories", map[string]any{"content": "An apple a day", "shared": true}, 201, nil)
+	h.teach(ann.ID, "The garden has two apple trees")
+	h.teach(ben.ID, "Water the garden on Friday")
+	h.do("POST", "/api/memory-imports/save", map[string]any{"items": []map[string]any{{"text": "An apple a day"}}}, 201, nil)
 	var m struct {
-		Memories []struct{ Content string }
-		HasMore  bool
+		Files   []memory.FoundFile
+		HasMore bool
 	}
-	h.do("GET", "/api/memories/search?q=garden+apple", nil, 200, &m)
-	if len(m.Memories) != 1 || m.Memories[0].Content != "The garden has two apple trees" || m.HasMore {
+	h.do("GET", "/api/memory-files/search?q=garden+apple", nil, 200, &m)
+	if len(m.Files) != 1 || domain.Deref(m.Files[0].BotID) != ann.ID || m.HasMore {
 		t.Fatalf("every word must be there: %+v", m)
 	}
-	h.do("GET", "/api/memories/search?q=garden&limit=1", nil, 200, &m)
-	if len(m.Memories) != 1 || !m.HasMore {
+	h.do("GET", "/api/memory-files/search?q=apple+imported", nil, 200, &m)
+	if len(m.Files) != 1 || m.Files[0].BotID != nil || !m.Files[0].Shared {
+		t.Fatalf("a shared file is of no bot: %+v", m)
+	}
+	h.do("GET", "/api/memory-files/search?q=garden&limit=1", nil, 200, &m)
+	if len(m.Files) != 1 || !m.HasMore {
 		t.Fatalf("limit: %+v", m)
 	}
 	h.do("DELETE", "/api/bots/"+ann.ID, nil, 204, nil)
-	h.do("GET", "/api/memories/search?q=garden", nil, 200, &m)
-	if len(m.Memories) != 1 || m.Memories[0].Content != "Water the garden on Friday" {
+	h.do("GET", "/api/memory-files/search?q=garden", nil, 200, &m)
+	if len(m.Files) != 1 || domain.Deref(m.Files[0].BotID) != ben.ID {
 		t.Fatalf("a deleted bot's memory shows: %+v", m)
 	}
 }

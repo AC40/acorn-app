@@ -88,7 +88,7 @@ func (e *Engine) CancelCallTask(botID, turnID string) bool {
 }
 
 func (e *Engine) callLines(ctx context.Context, bot domain.Bot, after int64) (string, int64) {
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage}, 0, callItemLimit)
+	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage}, 0, callItemLimit)
 	if err != nil {
 		return "", after
 	}
@@ -165,16 +165,8 @@ func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) string {
 	if s := strings.TrimSpace(bot.Instructions); s != "" {
 		b.WriteString("\nThe user gave you these instructions. Follow them where they fit a spoken conversation:\n" + domain.Truncate(s, 6000) + "\n")
 	}
-	if core, err := e.Memory.Core(ctx, bot.ID); err == nil && len(core) > 0 {
-		b.WriteString("\n# What you remember\n\n")
-		budget := 6000
-		for _, m := range core {
-			line := "- " + oneLine(m.Content) + "\n"
-			if budget -= len(line); budget < 0 {
-				break
-			}
-			b.WriteString(line)
-		}
+	if known, err := e.Memory.ForCall(ctx, bot.ID, 6000); err == nil && known != "" {
+		b.WriteString("\n# What you remember\n\n" + known)
 	}
 	if conns, err := e.Store.Connections(ctx); err == nil {
 		var names []string
@@ -215,9 +207,9 @@ func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) string {
 
 func (e *Engine) CallRecall(ctx context.Context, bot domain.Bot, query string) string {
 	var b strings.Builder
-	if ms, err := e.Memory.Search(ctx, bot.ID, query, 6); err == nil {
-		for _, m := range ms {
-			b.WriteString("Memory: " + domain.Truncate(oneLine(m.Content), 400) + "\n")
+	if known, err := e.Memory.Lines(ctx, bot.ID, query, 6); err == nil {
+		for _, line := range known {
+			b.WriteString("Memory: " + domain.Truncate(line, 400) + "\n")
 		}
 	}
 	hits, _, err := e.Store.SearchItems(ctx, query, store.SearchFilter{BotID: bot.ID, Limit: 6,
@@ -233,7 +225,7 @@ func (e *Engine) CallRecall(ctx context.Context, bot domain.Bot, query string) s
 			if it.Kind == domain.KindUserMessage {
 				who = "User"
 			}
-			fmt.Fprintf(&b, "%s, %s: %s\n", it.CreatedAt.In(loc).Format("Mon 2 Jan 15:04"), who, domain.Truncate(oneLine(e.oneSeen(ctx, bot.ID, it)), 500))
+			fmt.Fprintf(&b, "%s, %s: %s\n", it.CreatedAt.In(loc).Format("Mon 2 Jan 15:04"), who, domain.Truncate(oneLine(domain.Deref(it.Text)), 500))
 		}
 	}
 	return b.String()

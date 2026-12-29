@@ -1,13 +1,15 @@
 import AcornFixtures
 import AcornKit
-import AcornUI
+@_spi(Tools) import AcornUI
 import AppKit
+import SwiftUI
 
 @MainActor extension Command {
     private enum ChatChange: String, CaseIterable {
         case pin, unpin, up, down, mute, unmute, hide, show, unread, read, rename, delete, window, duplicateSheet, newSection
     }
-    private enum Removable: String, CaseIterable { case routine, secret, rule, memory }
+    private enum Removable: String, CaseIterable { case routine, secret, rule }
+    private enum Call: String, CaseIterable { case start, mute, end }
     private enum Recording: String, CaseIterable { case start, pause, resume, stop, call, sheet }
     private enum Player: String, CaseIterable { case toggle, seek, state, stop }
 
@@ -54,7 +56,6 @@ import AppKit
         case .routine: found = store.routines.filter { $0.name == title }.map { .routine($0) }
         case .secret: found = try await store.api.secrets().filter { $0.name == title }.map { .secret($0) }
         case .rule: found = try await store.api.approvalRules().filter { $0.description == title }.map { .rule($0) }
-        case .memory: for b in store.bots { found += try await store.api.memories(bot: b.id).filter { $0.content == title }.map { .memory($0) } }
         }
         if found.isEmpty { throw Problem("no \(kind.rawValue) \(title)") }
         for x in found { try await Shots.app.delete(x) }
@@ -76,6 +77,20 @@ import AppKit
         case .call: r.call = DetectedCall(id: "c1", app: "Slack", appId: "com.tinyspeck.slackmacgap")
         case .sheet: break
         }
+    }
+
+    private static func call(_ what: Call) throws {
+        let app = Shots.app!
+        switch what {
+        case .start:
+            app.calls.begin(try selectedBot()) { attach, _ in
+                attach(SilentVoice())
+                return AnyView(Color.black)
+            }
+        case .mute: app.calls.toggleMute()
+        case .end: app.calls.end()
+        }
+        print("call", app.botOnCall?.name ?? "none")
     }
 
     private static func selectedBot() throws -> Bot {
@@ -117,7 +132,7 @@ import AppKit
             note("deleteNote", "delete it") { Shots.app.deleteAtOnce(.notes([$0])) },
             note("snoozeNote", "snooze it for an hour") { Shots.app.snooze(SnoozeTarget(notes: [$0.id]), until: Date().addingTimeInterval(3600)) },
             note("unreadNote", "mark it as unread") { try await Shots.store.markNotificationsUnread([$0.id]) },
-            Command("remove", options: ["title"], "delete a \"routine\", \"secret\", \"rule\" or \"memory\" with that title, as its screen does") { f in
+            Command("remove", options: ["title"], "delete a \"routine\", \"secret\" or \"rule\" with that title, as its screen does") { f in
                 let kind: Removable = try f.one()
                 guard let title = try f.text("title") else { throw Problem("\"remove\" needs \"title\"") }
                 return { try await remove(kind, title) }
@@ -146,6 +161,10 @@ import AppKit
             Command("record", "a recorder that hears nothing: \"start\", \"pause\", \"resume\", \"stop\"; \"call\": a call\nstarts in another app; \"sheet\": only puts it there, for the Record sheet") { f in
                 let what: Recording = try f.one()
                 return { await record(what) }
+            },
+            Command("call", "a silent call with the selected bot in its own window (window \"call\"): \"start\", \"mute\", \"end\"") { f in
+                let what: Call = try f.one()
+                return { try call(what) }
             },
             Command("player", options: ["to"], "the sound of the open meeting, silent: \"toggle\", \"seek\" (\"to\": seconds), \"stop\"; \"state\" only prints") { f in
                 let what: Player = try f.one(), to = try f.number("to") ?? 0

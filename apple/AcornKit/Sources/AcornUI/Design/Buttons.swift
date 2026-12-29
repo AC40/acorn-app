@@ -169,6 +169,36 @@ struct AcornLinkButtonStyle: ButtonStyle {
     }
 }
 
+struct FloatingButtonStyle<S: InsettableShape>: ButtonStyle {
+    var shape: S
+    var tint: Color?
+    var insideGlass = false
+    var fingerRoom: CGFloat = 0
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(!isEnabled ? 0.5 : (insideGlass || Self.dimsTheWords) && configuration.isPressed ? 0.6 : 1)
+            .background(insideGlass ? tint ?? AcornColor.control : .clear, in: shape)
+            .acornFloating(in: shape, tint: tint, holdsButtons: isEnabled, unlessInside: insideGlass)
+            .padding(fingerRoom)
+            .contentShape(shape)
+    }
+
+    #if os(iOS)
+    private static var dimsTheWords: Bool { false }
+    #else
+    private static var dimsTheWords: Bool { true }
+    #endif
+}
+
+extension ButtonStyle {
+    static func acornFloating<S: InsettableShape>(in shape: S, tint: Color? = nil, insideGlass: Bool = false, fingerRoom: CGFloat = 0) -> Self
+        where Self == FloatingButtonStyle<S> {
+        FloatingButtonStyle(shape: shape, tint: tint, insideGlass: insideGlass, fingerRoom: fingerRoom)
+    }
+}
+
 extension ButtonStyle where Self == AcornRowButtonStyle {
     static var acornRow: AcornRowButtonStyle { AcornRowButtonStyle() }
     static func acornRow(inset: CGFloat) -> AcornRowButtonStyle { AcornRowButtonStyle(inset: inset) }

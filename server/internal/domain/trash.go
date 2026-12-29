@@ -8,7 +8,6 @@ const (
 	DeletedBot          = "bot"
 	DeletedGroup        = "group"
 	DeletedRoutine      = "routine"
-	DeletedMemory       = "memory"
 	DeletedRule         = "rule"
 	DeletedNotification = "notification"
 	DeletedSecret       = "secret"

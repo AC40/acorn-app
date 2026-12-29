@@ -40,7 +40,7 @@ struct SerializedDemoTests {
             await thread.loadInitial()
             #expect(!thread.items.isEmpty, "\(bot.name)")
             #expect(thread.items.allSatisfy { $0.createdAt < Date() }, "\(bot.name)")
-            _ = try await store.api.memories(bot: bot.id)
+            #expect(try await !store.api.memory(bot: bot.id).files.isEmpty, "\(bot.name)")
         }
         for page in store.pages { #expect(try await store.loadPage(page.id).id == page.id) }
         await store.meetings.load()
@@ -59,7 +59,6 @@ struct SerializedDemoTests {
         await store.refreshDevices()
         try await store.refreshMail()
         try await store.loadBotLimits()
-        for bot in store.bots { try await store.refreshChief(bot.id) }
         _ = try await (store.priceSettings(), store.api.deviceSettings(), store.api.checkServer(), store.api.detailedLog(), store.api.serverUpdate())
         #expect(store.lastError == nil, "\(store.lastError?.message ?? "")")
         #expect(outside.requests.isEmpty)

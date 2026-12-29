@@ -24,20 +24,18 @@ type eventArg struct {
 		Op     string   `json:"op"`
 		Values []string `json:"values"`
 	} `json:"filters"`
-	Repos       []string `json:"repos"`
-	Folder      string   `json:"folder"`
-	LeadMinutes int      `json:"leadMinutes"`
+	Folder      string `json:"folder"`
+	LeadMinutes int    `json:"leadMinutes"`
 }
 
 var eventSchema = map[string]any{"type": "object", "description": "What happens in an app. event_sources lists the apps, events, fields and accounts.",
 	"properties": map[string]any{
-		"source":  tools.Enum("The app.", appevents.Email, appevents.GitHub, appevents.Linear, appevents.Calendar),
-		"account": tools.Str("Name or id of the connected account (may be left out when there is only one; public GitHub repositories need none)."),
+		"source":  tools.Enum("The app.", appevents.Email, appevents.Calendar),
+		"account": tools.Str("For email: name or id of the connected account (may be left out when there is only one)."),
 		"events":  tools.List("Names of the events, e.g. message.received."),
 		"filters": map[string]any{"type": "array", "description": "All must hold. Of the values of one filter any is enough.", "items": map[string]any{"type": "object",
 			"properties": map[string]any{"field": tools.Str("A field of the app."), "op": tools.Enum("is (default), contains or not", "is", "contains", "not"),
 				"values": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "required": []string{"field", "values"}}},
-		"repos":       tools.List("For github: owner/name, up to 5."),
 		"folder":      tools.Str("For email: the folder (default: the inbox)."),
 		"leadMinutes": tools.Num("For calendar event.starts_soon: minutes before the start (min 5, default 15)."),
 	}, "required": []string{"source", "events"}}
@@ -58,7 +56,7 @@ type eventAccountView struct {
 func (p *Provider) eventSourcesTool() tools.Tool {
 	return tools.Tool{
 		Name: "event_sources", Class: reads, Answer: tools.Clean,
-		Description: "List the apps whose events can start a routine (email, GitHub, Linear, calendar), with their events, filter fields and the accounts the user connected.",
+		Description: "List the apps whose events can start a routine (email, calendar), with their events, filter fields and the accounts the user connected.",
 		InputSchema: tools.Schema(tools.Props{}),
 		Handler: handler(func(ctx context.Context, call tools.Call, _ struct{}) (tools.Result, error) {
 			accounts, err := p.Store.EventAccounts(ctx)
@@ -84,8 +82,6 @@ func (p *Provider) eventSourcesTool() tools.Tool {
 					v.Note = noCalendar
 				case d.Account == "required" && len(v.Accounts) == 0:
 					v.Note = connectHelp(d.Label)
-				case d.Account == "optional" && len(v.Accounts) == 0:
-					v.Note = "Public repositories work without an account. For private ones: " + connectHelp(d.Label)
 				}
 				out = append(out, v)
 			}
@@ -109,7 +105,7 @@ func (p *Provider) resolveEvent(ctx context.Context, bot domain.Bot, a *eventArg
 	if a == nil {
 		return c, errors.New("an event trigger needs \"event\"")
 	}
-	c = domain.EventConfig{Source: a.Source, Events: a.Events, Repos: a.Repos, Folder: a.Folder, LeadMinutes: a.LeadMinutes}
+	c = domain.EventConfig{Source: a.Source, Events: a.Events, Folder: a.Folder, LeadMinutes: a.LeadMinutes}
 	for _, f := range a.Filters {
 		c.Filters = append(c.Filters, domain.Filter{Field: f.Field, Op: f.Op, Values: f.Values})
 	}

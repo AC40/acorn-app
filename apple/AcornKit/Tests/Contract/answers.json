@@ -16,14 +16,14 @@
    "authMethods": [
     {
      "description": "Some text",
-     "id": "ID6",
+     "id": "ID1",
      "name": "Some text"
     }
    ],
    "description": "Some text",
    "featured": true,
    "icon": "Some text",
-   "id": "ID7",
+   "id": "ID2",
    "installed": true,
    "installedVersion": "Some text",
    "installing": true,
@@ -32,12 +32,12 @@
     {
      "contextWindow": 3,
      "description": "Some text",
-     "id": "ID8",
+     "id": "ID3",
      "name": "Some text",
      "options": [
       {
        "default": "Some text",
-       "id": "ID9",
+       "id": "ID4",
        "name": "Some text",
        "values": [
         "Some text"
@@ -58,12 +58,12 @@
   {
    "contextWindow": 3,
    "description": "Some text",
-   "id": "ID6",
+   "id": "ID1",
    "name": "Some text",
    "options": [
     {
      "default": "Some text",
-     "id": "ID7",
+     "id": "ID2",
      "name": "Some text",
      "values": [
       "Some text"
@@ -74,14 +74,14 @@
  ],
  "GET /api/apple": {
   "bots": {
-   "ID6": [
+   "ID1": [
     "calendar"
    ]
   },
   "devices": [
    {
     "awake": true,
-    "deviceId": "ID7",
+    "deviceId": "ID2",
     "kinds": {
      "calendar": {
       "on": true,
@@ -294,7 +294,7 @@
   "backups": [
    {
     "createdAt": "2026-01-02T03:04:05.678Z",
-    "id": "ID6",
+    "id": "ID1",
     "kind": "auto",
     "locked": true,
     "manifest": {
@@ -305,7 +305,7 @@
      "format": 3,
      "hasKey": true,
      "hostname": "server",
-     "keyId": "ID7",
+     "keyId": "ID2",
      "kind": "Some text",
      "schemaVersion": 3,
      "serverName": "Some text",
@@ -339,39 +339,36 @@
   },
   "last": {
    "at": "2026-01-02T03:04:05.678Z",
-   "backupId": "ID8",
+   "backupId": "ID3",
    "kind": "auto",
    "message": "Some text",
    "ok": true,
-   "safetyId": "ID9",
+   "safetyId": "ID4",
    "skipped": [
     "Some text"
    ]
   },
   "lastRestore": {
    "at": "2026-01-02T03:04:05.678Z",
-   "backupId": "ID10",
+   "backupId": "ID5",
    "kind": "auto",
    "message": "Some text",
    "ok": true,
-   "safetyId": "ID11",
+   "safetyId": "ID6",
    "skipped": [
     "Some text"
    ]
   },
   "nextAt": "2026-01-02T03:04:05.678Z",
   "offsite": {
-   "accessKey": "Some text",
-   "bucket": "Some text",
    "code": "Some text",
-   "endpoint": "Some text",
    "fetched": {
     "at": "2026-01-02T03:04:05.678Z",
-    "backupId": "ID12",
+    "backupId": "ID7",
     "kind": "auto",
     "message": "Some text",
     "ok": true,
-    "safetyId": "ID13",
+    "safetyId": "ID8",
     "skipped": [
      "Some text"
     ]
@@ -390,7 +387,6 @@
    "on": true,
    "port": 3,
    "publicKey": "Some text",
-   "region": "Some text",
    "signIn": "key",
    "state": "failed",
    "user": "Some text"
@@ -621,7 +617,7 @@
    "connectionIds": [],
    "createdAt": "2026-01-02T03:04:05.678Z",
    "handle": "bob",
-   "id": "ID6",
+   "id": "ID1",
    "instructions": "",
    "lastActivityAt": "2026-01-02T03:04:05.678Z",
    "lastItemPreview": "Some text",
@@ -645,7 +641,7 @@
     "queueLength": 0,
     "state": "idle"
    },
-   "threadId": "ID7",
+   "threadId": "ID2",
    "unreadCount": 7,
    "updatedAt": "2026-01-02T03:04:05.678Z"
   },
@@ -756,7 +752,7 @@
     "mode": "own"
    },
    "handle": "ada",
-   "id": "ID8",
+   "id": "ID3",
    "instructions": "Some text",
    "lastActivityAt": "2026-01-02T03:04:05.678Z",
    "lastItemPreview": null,
@@ -772,7 +768,7 @@
    },
    "role": "",
    "secretIds": [
-    "ID9"
+    "ID4"
    ],
    "status": {
     "canSteer": false,
@@ -782,7 +778,7 @@
     "queueLength": 0,
     "state": "idle"
    },
-   "threadId": "ID10",
+   "threadId": "ID5",
    "unreadCount": 0,
    "updatedAt": "2026-01-02T03:04:05.678Z",
    "voice": {
@@ -898,7 +894,7 @@
    "mode": "own"
   },
   "handle": "ada",
-  "id": "ID6",
+  "id": "ID1",
   "instructions": "Some text",
   "lastActivityAt": "2026-01-02T03:04:05.678Z",
   "lastItemPreview": null,
@@ -914,7 +910,7 @@
   },
   "role": "",
   "secretIds": [
-   "ID7"
+   "ID2"
   ],
   "status": {
    "canSteer": false,
@@ -924,7 +920,7 @@
    "queueLength": 0,
    "state": "idle"
   },
-  "threadId": "ID8",
+  "threadId": "ID3",
   "unreadCount": 0,
   "updatedAt": "2026-01-02T03:04:05.678Z",
   "voice": {
@@ -971,30 +967,19 @@
   "commands": true,
   "why": "Some text"
  },
- "GET /api/bots/{}/memories": [
-  {
-   "botId": "ID1",
-   "content": "Some text",
-   "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID2",
-   "kind": "fact",
-   "over": "Some text",
-   "past": "Some text",
-   "pinned": true,
-   "saidBy": "Anna",
-   "source": "bot",
-   "updatedAt": "2026-01-02T03:04:05.678Z"
-  }
- ],
- "GET /api/bots/{}/memory-reach": {
-  "always": [
-   "ID1",
-   "ID2"
+ "GET /api/bots/{}/memory": {
+  "files": [
+   {
+    "content": "Some text",
+    "id": "ID1",
+    "inPrompt": true,
+    "path": "/memories/notes.md",
+    "shared": false,
+    "updatedAt": "2026-01-02T03:04:05.678Z"
+   }
   ],
-  "budget": 1000,
-  "leftOut": [],
-  "searchOnly": 0,
-  "used": 82
+  "limit": 1000,
+  "used": 53
  },
  "GET /api/bots/{}/share": {
   "connections": [
@@ -1016,13 +1001,13 @@
   "pages": [
    {
     "format": "markdown",
-    "id": "ID6",
+    "id": "ID1",
     "title": "Some text"
    }
   ],
   "routines": [
    {
-    "id": "ID7",
+    "id": "ID2",
     "name": "Some text",
     "when": "Some text"
    }
@@ -1042,9 +1027,9 @@
  },
  "GET /api/bots/{}/side": {
   "side": {
-   "botId": "ID6",
+   "botId": "ID1",
    "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID7",
+   "id": "ID2",
    "status": {
     "canSteer": false,
     "currentTurnId": null,
@@ -1053,7 +1038,7 @@
     "queueLength": 0,
     "state": "idle"
    },
-   "threadId": "ID8"
+   "threadId": "ID3"
   }
  },
  "GET /api/brains": {
@@ -1063,14 +1048,14 @@
     "authMethods": [
      {
       "description": "Some text",
-      "id": "ID6",
+      "id": "ID1",
       "name": "Some text"
      }
     ],
     "description": "Some text",
     "featured": true,
     "icon": "Some text",
-    "id": "ID7",
+    "id": "ID2",
     "installed": true,
     "installedVersion": "Some text",
     "installing": true,
@@ -1079,12 +1064,12 @@
      {
       "contextWindow": 3,
       "description": "Some text",
-      "id": "ID8",
+      "id": "ID3",
       "name": "Some text",
       "options": [
        {
         "default": "Some text",
-        "id": "ID9",
+        "id": "ID4",
         "name": "Some text",
         "values": [
          "Some text"
@@ -1117,7 +1102,7 @@
    {
     "baseUrl": "https://example.com/",
     "configured": true,
-    "id": "ID10",
+    "id": "ID5",
     "keyHint": "Some text",
     "kind": "openai",
     "lastError": "Some text",
@@ -1125,12 +1110,12 @@
      {
       "contextWindow": 3,
       "description": "Some text",
-      "id": "ID11",
+      "id": "ID6",
       "name": "Some text",
       "options": [
        {
         "default": "Some text",
-        "id": "ID12",
+        "id": "ID7",
         "name": "Some text",
         "values": [
          "Some text"
@@ -1152,12 +1137,12 @@
   "accounts": [
    {
     "botIds": [
-     "ID6"
+     "ID1"
     ],
     "calendars": [
      {
       "color": "Some text",
-      "id": "ID7",
+      "id": "ID2",
       "name": "Some text",
       "readOnly": true,
       "shared": true
@@ -1165,7 +1150,7 @@
     ],
     "createdAt": "2026-01-02T03:04:05.678Z",
     "defaultCalendar": "Some text",
-    "id": "ID8",
+    "id": "ID3",
     "name": "Some text",
     "provider": "Some text",
     "server": "Some text",
@@ -1179,7 +1164,7 @@
   ],
   "providers": [
    {
-    "id": "ID9",
+    "id": "ID4",
     "name": "Some text",
     "passwordUrl": "https://example.com/",
     "server": "Some text",
@@ -1192,7 +1177,7 @@
  },
  "GET /api/channels": [
   {
-   "botId": "ID6",
+   "botId": "ID1",
    "createdAt": "2026-01-02T03:04:05.678Z",
    "email": {
     "accountAddress": "Some text",
@@ -1202,26 +1187,21 @@
     "botAddresses": [
      "Some text"
     ],
-    "clientId": "ID7",
-    "clientSecretSecret": "Some text",
-    "dataCenter": "Some text",
     "delivered": 3,
     "folder": "Some text",
     "fromAddress": "Some text",
     "fromNote": "Some text",
     "lastSkippedFrom": "Some text",
-    "mailAccountId": "ID8",
+    "mailAccountId": "ID2",
     "matchAll": true,
     "move": true,
-    "movedAtStart": 3,
     "pollSeconds": 3,
     "provider": "Some text",
-    "refreshTokenSecret": "Some text",
     "skipped": 3,
     "watchFolder": "Some text"
    },
    "enabled": true,
-   "id": "ID9",
+   "id": "ID3",
    "kind": "telegram",
    "name": "Some text",
    "slack": {
@@ -1237,7 +1217,7 @@
     "sendNotifications": true,
     "team": "Some text",
     "user": {
-     "id": "ID10",
+     "id": "ID4",
      "linkedAt": "2026-01-02T03:04:05.678Z",
      "name": "Some text"
     }
@@ -1253,7 +1233,7 @@
     "botUsername": "Some text",
     "chats": [
      {
-      "id": "ID11",
+      "id": "ID5",
       "linkedAt": "2026-01-02T03:04:05.678Z",
       "name": "Some text"
      }
@@ -1270,7 +1250,7 @@
    "updatedAt": "2026-01-02T03:04:05.678Z"
   },
   {
-   "botId": "ID12",
+   "botId": "ID6",
    "createdAt": "2026-01-02T03:04:05.678Z",
    "email": {
     "accountAddress": "Some text",
@@ -1280,26 +1260,21 @@
     "botAddresses": [
      "Some text"
     ],
-    "clientId": "ID13",
-    "clientSecretSecret": "Some text",
-    "dataCenter": "Some text",
     "delivered": 3,
     "folder": "Some text",
     "fromAddress": "Some text",
     "fromNote": "Some text",
     "lastSkippedFrom": "Some text",
-    "mailAccountId": "ID14",
+    "mailAccountId": "ID7",
     "matchAll": true,
     "move": true,
-    "movedAtStart": 3,
     "pollSeconds": 3,
     "provider": "Some text",
-    "refreshTokenSecret": "Some text",
     "skipped": 3,
     "watchFolder": "Some text"
    },
    "enabled": true,
-   "id": "ID15",
+   "id": "ID8",
    "kind": "email",
    "name": "Some text",
    "slack": {
@@ -1315,7 +1290,7 @@
     "sendNotifications": true,
     "team": "Some text",
     "user": {
-     "id": "ID16",
+     "id": "ID9",
      "linkedAt": "2026-01-02T03:04:05.678Z",
      "name": "Some text"
     }
@@ -1331,7 +1306,7 @@
     "botUsername": "Some text",
     "chats": [
      {
-      "id": "ID17",
+      "id": "ID10",
       "linkedAt": "2026-01-02T03:04:05.678Z",
       "name": "Some text"
      }
@@ -1348,7 +1323,7 @@
    "updatedAt": "2026-01-02T03:04:05.678Z"
   },
   {
-   "botId": "ID18",
+   "botId": "ID11",
    "createdAt": "2026-01-02T03:04:05.678Z",
    "email": {
     "accountAddress": "Some text",
@@ -1358,26 +1333,21 @@
     "botAddresses": [
      "Some text"
     ],
-    "clientId": "ID19",
-    "clientSecretSecret": "Some text",
-    "dataCenter": "Some text",
     "delivered": 3,
     "folder": "Some text",
     "fromAddress": "Some text",
     "fromNote": "Some text",
     "lastSkippedFrom": "Some text",
-    "mailAccountId": "ID20",
+    "mailAccountId": "ID12",
     "matchAll": true,
     "move": true,
-    "movedAtStart": 3,
     "pollSeconds": 3,
     "provider": "Some text",
-    "refreshTokenSecret": "Some text",
     "skipped": 3,
     "watchFolder": "Some text"
    },
    "enabled": true,
-   "id": "ID21",
+   "id": "ID13",
    "kind": "slack",
    "name": "Some text",
    "slack": {
@@ -1393,7 +1363,7 @@
     "sendNotifications": true,
     "team": "Some text",
     "user": {
-     "id": "ID22",
+     "id": "ID14",
      "linkedAt": "2026-01-02T03:04:05.678Z",
      "name": "Some text"
     }
@@ -1409,7 +1379,7 @@
     "botUsername": "Some text",
     "chats": [
      {
-      "id": "ID23",
+      "id": "ID15",
       "linkedAt": "2026-01-02T03:04:05.678Z",
       "name": "Some text"
      }
@@ -1431,7 +1401,7 @@
   "manifest": "Some text"
  },
  "GET /api/channels/{}": {
-  "botId": "ID6",
+  "botId": "ID1",
   "createdAt": "2026-01-02T03:04:05.678Z",
   "email": {
    "accountAddress": "Some text",
@@ -1441,26 +1411,21 @@
    "botAddresses": [
     "Some text"
    ],
-   "clientId": "ID7",
-   "clientSecretSecret": "Some text",
-   "dataCenter": "Some text",
    "delivered": 3,
    "folder": "Some text",
    "fromAddress": "Some text",
    "fromNote": "Some text",
    "lastSkippedFrom": "Some text",
-   "mailAccountId": "ID8",
+   "mailAccountId": "ID2",
    "matchAll": true,
    "move": true,
-   "movedAtStart": 3,
    "pollSeconds": 3,
    "provider": "Some text",
-   "refreshTokenSecret": "Some text",
    "skipped": 3,
    "watchFolder": "Some text"
   },
   "enabled": true,
-  "id": "ID9",
+  "id": "ID3",
   "kind": "telegram",
   "name": "Some text",
   "slack": {
@@ -1476,7 +1441,7 @@
    "sendNotifications": true,
    "team": "Some text",
    "user": {
-    "id": "ID10",
+    "id": "ID4",
     "linkedAt": "2026-01-02T03:04:05.678Z",
     "name": "Some text"
    }
@@ -1492,7 +1457,7 @@
    "botUsername": "Some text",
    "chats": [
     {
-     "id": "ID11",
+     "id": "ID5",
      "linkedAt": "2026-01-02T03:04:05.678Z",
      "name": "Some text"
     }
@@ -1510,104 +1475,20 @@
  },
  "GET /api/chat-list": {
   "chats": {
-   "ID6": {
+   "ID1": {
     "hidden": true,
     "muted": true,
-    "sectionId": "ID7"
+    "sectionId": "ID2"
    }
   },
   "pins": [
-   "ID8"
+   "ID3"
   ],
   "sections": [
    {
     "folded": false,
-    "id": "ID7",
+    "id": "ID2",
     "name": "Work"
-   }
-  ]
- },
- "GET /api/chief/{}": {
-  "botId": "ID6",
-  "briefAt": "08:00",
-  "budget": 3,
-  "calendar": false,
-  "lessons": [
-   {
-    "botId": "ID6",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "id": "ID7",
-    "kind": "note",
-    "text": "Some text"
-   }
-  ],
-  "mail": 1,
-  "on": true,
-  "open": 1,
-  "quietFrom": "22:00",
-  "quietTo": "07:00",
-  "workList": true
- },
- "GET /api/chief/{}/told": {
-  "told": [
-   {
-    "actBy": "2026-01-02T03:04:05.678Z",
-    "at": "2026-01-02T03:04:05.678Z",
-    "botId": "ID6",
-    "feedback": "sooner",
-    "id": "ID7",
-    "itemId": "ID8",
-    "reason": "Some text",
-    "reminder": true,
-    "state": "sent",
-    "text": "Some text",
-    "title": "Some text",
-    "whyNow": "Some text",
-    "workId": "ID9"
-   }
-  ]
- },
- "GET /api/chief/{}/work": {
-  "closed": [
-   {
-    "botId": "ID6",
-    "claim": "Some text",
-    "claimFrom": "chat",
-    "claimState": "done",
-    "closed": "Some text",
-    "closedAt": "2026-01-02T03:04:05.678Z",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "dayOnly": true,
-    "due": "2026-01-02T03:04:05.678Z",
-    "id": "ID7",
-    "note": "Some text",
-    "owner": "user",
-    "source": "chat",
-    "state": "done",
-    "updatedAt": "2026-01-02T03:04:05.678Z",
-    "what": "Some text",
-    "who": "Some text"
-   }
-  ],
-  "open": [
-   {
-    "botId": "ID6",
-    "claim": "Some text",
-    "claimFrom": "chat",
-    "claimState": "done",
-    "closed": "Some text",
-    "closedAt": "2026-01-02T03:04:05.678Z",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "dayOnly": true,
-    "due": "2026-01-02T03:04:05.678Z",
-    "id": "ID8",
-    "note": "Some text",
-    "owner": "user",
-    "source": "chat",
-    "state": "open",
-    "updatedAt": "2026-01-02T03:04:05.678Z",
-    "what": "Some text",
-    "who": "Some text"
    }
   ]
  },
@@ -1617,13 +1498,13 @@
    "description": "Some text",
    "docsUrl": "https://example.com/",
    "icon": "Some text",
-   "id": "ID6",
+   "id": "ID1",
    "input": {
     "args": [
      "Some text"
     ],
     "botIds": [
-     "ID7"
+     "ID2"
     ],
     "command": "Some text",
     "env": [
@@ -1648,7 +1529,7 @@
    "needs": [
     {
      "description": "Some text",
-     "id": "ID8",
+     "id": "ID3",
      "kind": "secret",
      "label": "Some text",
      "url": "https://example.com/"
@@ -1666,7 +1547,7 @@
    ],
    "auth": "oauth",
    "botIds": [
-    "ID6"
+    "ID1"
    ],
    "command": "Some text",
    "createdAt": "2026-01-02T03:04:05.678Z",
@@ -1684,7 +1565,7 @@
      "value": "Some text"
     }
    ],
-   "id": "ID7",
+   "id": "ID2",
    "lastError": "Some text",
    "name": "Some text",
    "status": "needs_auth",
@@ -1867,7 +1748,7 @@
    },
    "deletedAt": "2026-01-02T03:04:05.678Z",
    "detail": "@bob",
-   "id": "ID6",
+   "id": "ID1",
    "kind": "bot",
    "name": "Bob",
    "purgeAt": "2026-01-02T03:04:05.678Z"
@@ -1904,7 +1785,7 @@
     "canFix": true,
     "command": "Some text",
     "hint": "Some text",
-    "id": "ID6",
+    "id": "ID1",
     "message": "Some text",
     "name": "Some text",
     "page": "copies",
@@ -1915,33 +1796,10 @@
  "GET /api/event-accounts/{}/options": {
   "folders": [
    "Some text"
-  ],
-  "me": "Some text",
-  "repos": [
-   "Some text"
-  ],
-  "states": [
-   "Some text"
-  ],
-  "teams": [
-   "Some text"
   ]
  },
  "GET /api/event-sources": {
-  "accounts": [
-   {
-    "address": "Some text",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "hint": "Some text",
-    "host": "Some text",
-    "id": "ID1",
-    "name": "Some text",
-    "port": 3,
-    "secretId": "ID2",
-    "source": "github",
-    "user": "Some text"
-   }
-  ],
+  "accounts": [],
   "sources": [
    {
     "account": "required",
@@ -1972,184 +1830,7 @@
      }
     ],
     "id": "email",
-    "instant": false,
     "label": "Email"
-   },
-   {
-    "account": "optional",
-    "events": [
-     {
-      "label": "Some text",
-      "name": "issue.opened"
-     },
-     {
-      "label": "Some text",
-      "name": "issue.closed"
-     },
-     {
-      "label": "Some text",
-      "name": "issue.labeled"
-     },
-     {
-      "label": "Some text",
-      "name": "issue.assigned"
-     },
-     {
-      "label": "Some text",
-      "name": "comment.created"
-     },
-     {
-      "label": "Some text",
-      "name": "pull_request.opened"
-     },
-     {
-      "label": "Some text",
-      "name": "pull_request.updated"
-     },
-     {
-      "label": "Some text",
-      "name": "pull_request.review_requested"
-     },
-     {
-      "label": "Some text",
-      "name": "pull_request.merged"
-     },
-     {
-      "label": "Some text",
-      "name": "pull_request.closed"
-     },
-     {
-      "label": "Some text",
-      "name": "review.submitted"
-     },
-     {
-      "label": "Some text",
-      "name": "checks.failed"
-     },
-     {
-      "label": "Some text",
-      "name": "checks.passed"
-     },
-     {
-      "label": "Some text",
-      "name": "release.published"
-     }
-    ],
-    "fields": [
-     {
-      "example": "octocat",
-      "label": "Author",
-      "name": "author"
-     },
-     {
-      "example": "octocat",
-      "label": "Some text",
-      "name": "actor"
-     },
-     {
-      "example": "bug",
-      "label": "Label",
-      "name": "label"
-     },
-     {
-      "example": "octocat",
-      "label": "Assignee",
-      "name": "assignee"
-     },
-     {
-      "example": "octocat",
-      "label": "Reviewer",
-      "name": "reviewer"
-     },
-     {
-      "example": "main",
-      "label": "Branch",
-      "name": "branch"
-     },
-     {
-      "example": "crash",
-      "label": "Title",
-      "name": "title",
-      "text": true
-     },
-     {
-      "example": "@me",
-      "label": "Text",
-      "name": "text",
-      "text": true
-     }
-    ],
-    "id": "github",
-    "instant": true,
-    "label": "GitHub"
-   },
-   {
-    "account": "required",
-    "events": [
-     {
-      "label": "Some text",
-      "name": "issue.created"
-     },
-     {
-      "label": "Some text",
-      "name": "issue.state_changed"
-     },
-     {
-      "label": "Some text",
-      "name": "issue.assigned"
-     },
-     {
-      "label": "Comment",
-      "name": "comment.created"
-     }
-    ],
-    "fields": [
-     {
-      "example": "ENG",
-      "label": "Team",
-      "name": "team"
-     },
-     {
-      "example": "Website",
-      "label": "Project",
-      "name": "project"
-     },
-     {
-      "example": "Some text",
-      "label": "State",
-      "name": "state"
-     },
-     {
-      "example": "Anna",
-      "label": "Assignee",
-      "name": "assignee"
-     },
-     {
-      "example": "Bug",
-      "label": "Label",
-      "name": "label"
-     },
-     {
-      "example": "Urgent",
-      "label": "Priority",
-      "name": "priority"
-     },
-     {
-      "example": "crash",
-      "label": "Title",
-      "name": "title",
-      "text": true
-     },
-     {
-      "example": "@me",
-      "label": "Text",
-      "name": "text",
-      "text": true
-     }
-    ],
-    "id": "linear",
-    "instant": true,
-    "label": "Linear"
    },
    {
     "account": "none",
@@ -2193,7 +1874,6 @@
      }
     ],
     "id": "calendar",
-    "instant": false,
     "label": "Calendar"
    }
   ]
@@ -2245,14 +1925,14 @@
  "GET /api/groups": [
   {
    "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID6",
+   "id": "ID1",
    "lastActivityAt": "2026-01-02T03:04:05.678Z",
    "lastItemPreview": null,
    "lastReadSeq": 0,
    "maxAnswers": 3,
    "memberIds": [
-    "ID7",
-    "ID8"
+    "ID2",
+    "ID3"
    ],
    "name": "Team",
    "status": {
@@ -2262,21 +1942,21 @@
     "queueLength": 0,
     "state": "idle"
    },
-   "threadId": "ID9",
+   "threadId": "ID4",
    "unreadCount": 0,
    "updatedAt": "2026-01-02T03:04:05.678Z"
   }
  ],
  "GET /api/groups/{}": {
   "createdAt": "2026-01-02T03:04:05.678Z",
-  "id": "ID6",
+  "id": "ID1",
   "lastActivityAt": "2026-01-02T03:04:05.678Z",
   "lastItemPreview": null,
   "lastReadSeq": 0,
   "maxAnswers": 3,
   "memberIds": [
-   "ID7",
-   "ID8"
+   "ID2",
+   "ID3"
   ],
   "name": "Team",
   "status": {
@@ -2286,7 +1966,7 @@
    "queueLength": 0,
    "state": "idle"
   },
-  "threadId": "ID9",
+  "threadId": "ID4",
   "unreadCount": 0,
   "updatedAt": "2026-01-02T03:04:05.678Z"
  },
@@ -2957,12 +2637,7 @@
        ],
        "folder": "Some text",
        "leadMinutes": 3,
-       "repos": [
-        "Some text"
-       ],
-       "signed": true,
-       "source": "github",
-       "url": "https://example.com/"
+       "source": "email"
       },
       "humanText": "Some text",
       "id": "ID4",
@@ -3263,8 +2938,8 @@
   "detailed": true
  },
  "GET /api/login-flows/{}": {
-  "agentId": "ID6",
-  "id": "ID7",
+  "agentId": "ID1",
+  "id": "ID2",
   "inputPrompt": "Some text",
   "message": "Some text",
   "needsInput": true,
@@ -3280,12 +2955,12 @@
     "address": "ada@example.com",
     "auth": "password",
     "botIds": [
-     "ID6"
+     "ID1"
     ],
     "createdAt": "2026-01-02T03:04:05.678Z",
     "fromName": "Some text",
     "hint": "Some text",
-    "id": "ID7",
+    "id": "ID2",
     "imap": {
      "host": "Some text",
      "port": 3,
@@ -3327,14 +3002,14 @@
      "bytes": 3,
      "contentType": "Some text"
     },
-    "botId": "ID6",
-    "cardItemId": "ID7",
+    "botId": "ID1",
+    "cardItemId": "ID2",
     "createdAt": "2026-01-02T03:04:05.678Z",
     "detail": "Some text",
     "durationMs": 1200,
     "endedAt": "2026-01-02T03:04:05.678Z",
-    "eventId": "ID8",
-    "id": "ID9",
+    "eventId": "ID3",
+    "id": "ID4",
     "joinAt": "2026-01-02T03:04:05.678Z",
     "notes": {
      "actions": [
@@ -3342,7 +3017,7 @@
        "done": true,
        "due": "Some text",
        "given": true,
-       "id": "ID10",
+       "id": "ID5",
        "mine": true,
        "owner": "Some text",
        "text": "Some text"
@@ -3378,7 +3053,7 @@
     "speakers": [
      {
       "here": true,
-      "id": "ID11",
+      "id": "ID6",
       "isMe": true,
       "kind": "Some text",
       "label": "Some text",
@@ -3408,18 +3083,9 @@
   "more": false
  },
  "GET /api/meetings/setup": {
-  "cal": {
-   "connected": true,
-   "problem": {
-    "canRetry": true,
-    "code": "Some text",
-    "hint": "Some text",
-    "message": "Some text"
-   }
-  },
   "feeds": [
    {
-    "id": "ID6",
+    "id": "ID1",
     "kind": "feed",
     "name": "Some text",
     "problem": "Some text",
@@ -3454,7 +3120,7 @@
    "autoJoin": true,
    "autoJoinOnly": "with_others",
    "backUpAudio": true,
-   "botId": "ID7",
+   "botId": "ID2",
    "joinName": "Some text",
    "language": "Some text",
    "notesStyle": "Some text",
@@ -3475,12 +3141,12 @@
   "events": [
    {
     "auto": true,
-    "botId": "ID6",
+    "botId": "ID1",
     "calendar": "Some text",
     "canJoin": true,
     "end": "2026-01-02T03:04:05.678Z",
-    "id": "ID7",
-    "meetingId": "ID8",
+    "id": "ID2",
+    "meetingId": "ID3",
     "people": [
      "Some text"
     ],
@@ -3494,7 +3160,7 @@
   ],
   "sources": [
    {
-    "id": "ID9",
+    "id": "ID4",
     "kind": "feed",
     "name": "Some text",
     "problem": "Some text",
@@ -3508,14 +3174,14 @@
    "bytes": 3,
    "contentType": "Some text"
   },
-  "botId": "ID6",
-  "cardItemId": "ID7",
+  "botId": "ID1",
+  "cardItemId": "ID2",
   "createdAt": "2026-01-02T03:04:05.678Z",
   "detail": "Some text",
   "durationMs": 1200,
   "endedAt": "2026-01-02T03:04:05.678Z",
-  "eventId": "ID8",
-  "id": "ID9",
+  "eventId": "ID3",
+  "id": "ID4",
   "joinAt": "2026-01-02T03:04:05.678Z",
   "notes": {
    "actions": [
@@ -3523,7 +3189,7 @@
      "done": true,
      "due": "Some text",
      "given": true,
-     "id": "ID10",
+     "id": "ID5",
      "mine": true,
      "owner": "Some text",
      "text": "Some text"
@@ -3559,7 +3225,7 @@
   "speakers": [
    {
     "here": true,
-    "id": "ID11",
+    "id": "ID6",
     "isMe": true,
     "kind": "Some text",
     "label": "Some text",
@@ -3596,8 +3262,8 @@
     "edited": true,
     "endMs": 3,
     "final": true,
-    "id": "ID6",
-    "speakerId": "ID7",
+    "id": "ID1",
+    "speakerId": "ID2",
     "startMs": 3,
     "text": "Some text"
    }
@@ -3613,14 +3279,14 @@
       "bytes": 3,
       "contentType": "Some text"
      },
-     "botId": "ID6",
-     "cardItemId": "ID7",
+     "botId": "ID1",
+     "cardItemId": "ID2",
      "createdAt": "2026-01-02T03:04:05.678Z",
      "detail": "Some text",
      "durationMs": 1200,
      "endedAt": "2026-01-02T03:04:05.678Z",
-     "eventId": "ID8",
-     "id": "ID9",
+     "eventId": "ID3",
+     "id": "ID4",
      "joinAt": "2026-01-02T03:04:05.678Z",
      "notes": {
       "actions": [
@@ -3628,7 +3294,7 @@
         "done": true,
         "due": "Some text",
         "given": true,
-        "id": "ID10",
+        "id": "ID5",
         "mine": true,
         "owner": "Some text",
         "text": "Some text"
@@ -3664,7 +3330,7 @@
      "speakers": [
       {
        "here": true,
-       "id": "ID11",
+       "id": "ID6",
        "isMe": true,
        "kind": "Some text",
        "label": "Some text",
@@ -3788,76 +3454,27 @@
   ],
   "more": true
  },
- "GET /api/memories/recent": [
-  {
-   "botId": "ID1",
-   "change": "changed",
-   "content": "Some text",
-   "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID2",
-   "kind": "fact",
-   "over": "Some text",
-   "past": "Some text",
-   "pinned": true,
-   "saidBy": "Some text",
-   "source": "bot",
-   "updatedAt": "2026-01-02T03:04:05.678Z"
-  }
- ],
- "GET /api/memories/recent full": [
-  {
-   "botId": "ID1",
-   "change": "changed",
-   "content": "Some text",
-   "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID2",
-   "instead": {
-    "botId": "ID3",
-    "content": "Some text",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "id": "ID4",
-    "kind": "fact",
-    "over": "Some text",
-    "past": "Some text",
-    "pinned": true,
-    "saidBy": "Some text",
-    "source": "bot",
-    "updatedAt": "2026-01-02T03:04:05.678Z"
-   },
-   "kind": "fact",
-   "over": "Some text",
-   "past": "Some text",
-   "pinned": true,
-   "saidBy": "Some text",
-   "source": "bot",
-   "updatedAt": "2026-01-02T03:04:05.678Z"
-  }
- ],
- "GET /api/memories/search": {
-  "hasMore": true,
-  "memories": [
+ "GET /api/memory-files/search": {
+  "files": [
    {
-    "botId": "ID6",
+    "botId": "ID1",
     "content": "Some text",
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "id": "ID7",
-    "kind": "fact",
-    "over": "Some text",
-    "past": "Some text",
-    "pinned": true,
-    "saidBy": "Some text",
-    "source": "bot",
+    "id": "ID2",
+    "inPrompt": true,
+    "path": "Some text",
+    "shared": true,
     "updatedAt": "2026-01-02T03:04:05.678Z"
    }
-  ]
+  ],
+  "hasMore": true
  },
  "GET /api/notifications": [
   {
    "body": "Some text",
-   "botId": "ID6",
+   "botId": "ID1",
    "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID7",
-   "itemId": "ID8",
+   "id": "ID2",
+   "itemId": "ID3",
    "read": true,
    "title": "Some text"
   }
@@ -3877,31 +3494,31 @@
  },
  "GET /api/pages": [
   {
-   "botId": "ID6",
+   "botId": "ID1",
    "createdAt": "2026-01-02T03:04:05.678Z",
    "excerpt": "",
    "format": "markdown",
-   "id": "ID7",
+   "id": "ID2",
    "name": "list",
    "size": 45,
    "title": "List",
    "updatedAt": "2026-01-02T03:04:05.678Z",
-   "updatedBy": "data",
+   "updatedBy": "bot",
    "version": 1
   }
  ],
  "GET /api/pages/{}": {
-  "botId": "ID6",
+  "botId": "ID1",
   "content": "Some text",
   "createdAt": "2026-01-02T03:04:05.678Z",
   "excerpt": "",
   "format": "markdown",
-  "id": "ID7",
+  "id": "ID2",
   "name": "list",
   "size": 45,
   "title": "List",
   "updatedAt": "2026-01-02T03:04:05.678Z",
-  "updatedBy": "data",
+  "updatedBy": "bot",
   "version": 1
  },
  "GET /api/pages/{}/data": {
@@ -3913,44 +3530,6 @@
     "kind": "message",
     "label": "Ask",
     "target": "Some text"
-   }
-  ],
-  "collections": [
-   {
-    "botId": "ID6",
-    "columns": [
-     {
-      "id": "column1",
-      "name": "Name",
-      "type": "text"
-     },
-     {
-      "id": "column2",
-      "name": "Value",
-      "type": "number",
-      "unit": "€"
-     },
-     {
-      "id": "column3",
-      "name": "State",
-      "options": [
-       {
-        "color": "blue",
-        "id": "option1",
-        "name": "Open"
-       }
-      ],
-      "type": "choice"
-     }
-    ],
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "id": "ID7",
-    "name": "firms",
-    "pageId": "ID8",
-    "rev": 2,
-    "rowCount": 1,
-    "title": "Firms",
-    "updatedAt": "2026-01-02T03:04:05.678Z"
    }
   ]
  },
@@ -3978,111 +3557,13 @@
     "target": "Some text"
    }
   ],
-  "collections": [],
   "problem": "Some text"
  },
- "GET /api/pages/{}/data/{}": {
-  "collection": {
-   "botId": "ID6",
-   "columns": [
-    {
-     "id": "column1",
-     "name": "Name",
-     "type": "text"
-    },
-    {
-     "id": "column2",
-     "name": "Value",
-     "type": "number",
-     "unit": "€"
-    },
-    {
-     "id": "column3",
-     "name": "State",
-     "options": [
-      {
-       "color": "blue",
-       "id": "option1",
-       "name": "Open"
-      }
-     ],
-     "type": "choice"
-    }
-   ],
-   "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID7",
-   "name": "firms",
-   "pageId": "ID8",
-   "rev": 2,
-   "rowCount": 1,
-   "title": "Firms",
-   "updatedAt": "2026-01-02T03:04:05.678Z"
-  },
-  "rows": [
-   {
-    "cells": {
-     "column1": "ACME",
-     "column2": 20
-    },
-    "createdAt": "2026-01-02T03:04:05.678Z",
-    "id": "row1",
-    "position": 1,
-    "updatedAt": "2026-01-02T03:04:05.678Z",
-    "updatedBy": {
-     "id": "ID6",
-     "name": "Ada",
-     "type": "bot"
-    },
-    "version": 2
-   }
-  ]
- },
- "GET /api/pages/{}/data/{}/changes": [
-  {
-   "author": {
-    "id": "ID6",
-    "name": "Ada",
-    "type": "bot"
-   },
-   "collectionId": "ID7",
-   "createdAt": "2026-01-02T03:04:05.678Z",
-   "details": [
-    {
-     "column": "Value",
-     "from": "10",
-     "row": "ACME",
-     "rowId": "row1",
-     "to": "20"
-    }
-   ],
-   "id": "ID8",
-   "kind": "update",
-   "rev": 2,
-   "rows": 1,
-   "summary": "Some text",
-   "via": "page"
-  },
-  {
-   "author": {
-    "id": "ID6",
-    "name": "Ada",
-    "type": "bot"
-   },
-   "collectionId": "ID7",
-   "createdAt": "2026-01-02T03:04:05.678Z",
-   "id": "ID9",
-   "kind": "create",
-   "rev": 1,
-   "rows": 1,
-   "summary": "Some text",
-   "via": "page"
-  }
- ],
  "GET /api/pages/{}/versions": [
   {
    "createdAt": "2026-01-02T03:04:05.678Z",
    "format": "markdown",
-   "pageId": "ID6",
+   "pageId": "ID1",
    "restoredFrom": 1,
    "size": 45,
    "source": "restore",
@@ -4092,7 +3573,7 @@
   {
    "createdAt": "2026-01-02T03:04:05.678Z",
    "format": "markdown",
-   "pageId": "ID6",
+   "pageId": "ID1",
    "size": 13,
    "source": "write",
    "title": "List",
@@ -4101,7 +3582,7 @@
   {
    "createdAt": "2026-01-02T03:04:05.678Z",
    "format": "markdown",
-   "pageId": "ID6",
+   "pageId": "ID1",
    "size": 45,
    "source": "write",
    "title": "List",
@@ -4112,7 +3593,7 @@
   "content": "Some text",
   "createdAt": "2026-01-02T03:04:05.678Z",
   "format": "markdown",
-  "pageId": "ID6",
+  "pageId": "ID1",
   "size": 45,
   "source": "write",
   "title": "List",
@@ -4122,7 +3603,7 @@
   {
    "baseUrl": "https://example.com/",
    "configured": true,
-   "id": "ID6",
+   "id": "ID1",
    "keyHint": "Some text",
    "kind": "openai",
    "lastError": "Some text",
@@ -4130,12 +3611,12 @@
     {
      "contextWindow": 3,
      "description": "Some text",
-     "id": "ID7",
+     "id": "ID2",
      "name": "Some text",
      "options": [
       {
        "default": "Some text",
-       "id": "ID8",
+       "id": "ID3",
        "name": "Some text",
        "values": [
         "Some text"
@@ -4169,12 +3650,12 @@
   {
    "contextWindow": 3,
    "description": "Some text",
-   "id": "ID6",
+   "id": "ID1",
    "name": "Some text",
    "options": [
     {
      "default": "Some text",
-     "id": "ID7",
+     "id": "ID2",
      "name": "Some text",
      "values": [
       "Some text"
@@ -4247,11 +3728,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "source": "github",
-      "url": "/hooks/events/ID5"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID5",
@@ -4313,11 +3790,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "source": "github",
-      "url": "https://example.com/"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID9",
@@ -4384,11 +3857,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "source": "github",
-      "url": "/hooks/events/ID13"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID13",
@@ -4450,11 +3919,7 @@
       ],
       "folder": "Some text",
       "leadMinutes": 3,
-      "repos": [
-       "Some text"
-      ],
-      "source": "github",
-      "url": "/hooks/events/ID17"
+      "source": "email"
      },
      "humanText": "Some text",
      "id": "ID17",
@@ -4650,11 +4115,11 @@
  "GET /api/secrets": [
   {
    "botIds": [
-    "ID6"
+    "ID1"
    ],
    "createdAt": "2026-01-02T03:04:05.678Z",
    "description": "Some text",
-   "id": "ID7",
+   "id": "ID2",
    "label": "Some text",
    "lastUsedAt": null,
    "name": "GITHUB_TOKEN",
@@ -4980,7 +4445,7 @@
     "characters": 400,
     "costEstimated": true,
     "costUsd": 0.75,
-    "id": "ID6",
+    "id": "ID1",
     "inputTokens": 100,
     "name": "Ada",
     "outputTokens": 50,
@@ -5066,7 +4531,7 @@
     "cacheWriteTokens": 10,
     "costEstimated": true,
     "costUsd": 0.5,
-    "id": "ID7",
+    "id": "ID2",
     "inputTokens": 100,
     "name": "News",
     "outputTokens": 50,
@@ -5136,7 +4601,7 @@
     "status": "ok",
     "windows": [
      {
-      "id": "ID6",
+      "id": "ID1",
       "kind": "session",
       "label": "Some text",
       "resetsAt": "2026-01-02T03:04:05.678Z",
@@ -5154,7 +4619,7 @@
  "GET /api/usage/spending": {
   "bots": [
    {
-    "botId": "ID6",
+    "botId": "ID1",
     "limitUsd": 5,
     "spentUsd": 0.75,
     "usesFallback": true
@@ -5279,7 +4744,7 @@
    "heard": [
     "when"
    ],
-   "id": "ID6",
+   "id": "ID1",
    "say": "Win",
    "term": "Nguyen"
   }
@@ -5288,7 +4753,7 @@
   {
    "category": "premade",
    "description": "Some text",
-   "id": "ID6",
+   "id": "ID1",
    "labels": {
     "key": "Some text"
    },
@@ -5361,11 +4826,11 @@
    {
     "asked": true,
     "everyBot": true,
-    "id": "ID6",
+    "id": "ID1",
     "name": "Some text"
    }
   ],
-  "id": "ID7",
+  "id": "ID2",
   "instructions": "Some text",
   "loosened": true,
   "memories": [
@@ -5407,12 +4872,12 @@
    {
     "asked": true,
     "everyBot": true,
-    "id": "ID8",
+    "id": "ID3",
     "name": "Some text"
    }
   ],
   "skills": {
-   "id": "ID9",
+   "id": "ID4",
    "origin": {
     "commit": "Some text",
     "hash": "Some text",
@@ -5453,6 +4918,14 @@
    "url": "https://example.com/"
   }
  },
+ "POST /api/bots/{}/memory/notes": {
+  "content": "Some text",
+  "id": "ID1",
+  "inPrompt": true,
+  "path": "Some text",
+  "shared": true,
+  "updatedAt": "2026-01-02T03:04:05.678Z"
+ },
  "POST /api/files/folder": {
   "isDir": true,
   "mimeType": "Some text",
@@ -5472,7 +4945,6 @@
  "POST /api/memory-imports": {
   "items": [
    {
-    "kind": "core",
     "known": "Some text",
     "secret": true,
     "text": "Some text"
@@ -5513,7 +4985,7 @@
   "token": "acd_token"
  },
  "POST /api/skill-imports": {
-  "id": "ID6",
+  "id": "ID1",
   "origin": {
    "commit": "Some text",
    "hash": "Some text",

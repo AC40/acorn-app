@@ -115,8 +115,6 @@ func inWords(err error) error {
 		return notFoundErr("item")
 	case errors.Is(err, store.ErrConflict):
 		return httpx.Err(409, "conflict", "That name is already taken.", "Choose another name.")
-	case errors.Is(err, memory.ErrEmpty):
-		return invalidErr("the memory is empty")
 	case errors.Is(err, engine.ErrNoRuntime):
 		return httpx.Err(409, "brain_unavailable", "No installed brain can run that choice.",
 			"Install or sign in to the agent in Settings › Brains, or add an API key.")

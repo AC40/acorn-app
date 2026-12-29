@@ -243,7 +243,8 @@ func TestSlackApprovalButtons(t *testing.T) {
 }
 
 func TestSlackCardShowsTheWholeMail(t *testing.T) {
-	h, _, bot, _ := mailer(t, nil)
+	h := newMailDesk(t, nil)
+	bot := h.bot
 	h.linkedSlack(bot, map[string]any{"sendApprovals": true})
 	h.tool(bot, "email_send", map[string]any{"to": "zed@example.org", "subject": "The offer", "text": "We pay 900 euros."})
 	card := h.slackCard()

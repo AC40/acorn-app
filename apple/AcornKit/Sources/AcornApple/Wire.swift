@@ -375,51 +375,6 @@ public struct NoteRecord: Codable, Hashable, Sendable {
     }
 }
 
-public struct MailboxInfo: Codable, Hashable, Sendable {
-    public var name: String
-    public var account: String
-    public var total: Int
-    public var unread: Int
-}
-
-public struct MailRecord: Codable, Hashable, Sendable {
-    public var id: String
-    public var subject = ""
-    public var from = Person(address: "")
-    public var to: [Person] = []
-    public var cc: [Person] = []
-    public var date: Date
-    public var mailbox = ""
-    public var account = ""
-    public var unread = false
-    public var flagged = false
-    public var snippet = ""
-    public var attachments: [String] = []
-    public var text: String?
-    public var offset: Int?
-    public var length: Int?
-    public var partial = false
-    public init(id: String, date: Date) {
-        self.id = id
-        self.date = date
-    }
-}
-
-public struct MailQuery: Sendable {
-    public var words = "", from = "", to = "", mailbox = "", account = ""
-    public var unread = false, flagged = false
-    public var since: Date?, before: Date?
-    public var limit = 20
-    public var cursor = ""
-    public init() {}
-}
-
-public struct MailDraft: Hashable, Sendable {
-    public var from: String
-    public var to, cc, bcc: [String]
-    public var subject, text: String
-}
-
 public struct ChatRecord: Codable, Hashable, Sendable {
     public var id: String
     public var name = ""

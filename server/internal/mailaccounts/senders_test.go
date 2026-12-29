@@ -1,6 +1,7 @@
 package mailaccounts
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -19,15 +20,14 @@ func TestPartOfAnAddressIsNotTheAddress(t *testing.T) {
 			u.PutAt("Sent", mailtest.Mail("a", "me@home.test", "Anna Muster <"+c.anna+">", "Hello", "Hello Anna"), time.Now().AddDate(0, 0, -9))
 			d.ready(d.connect("me@home.test", d.ada.ID))
 			look := people.New(d.st, d.s)
-			if !look.Wrote(d.ctx, c.anna) {
-				t.Fatal("the user wrote to Anna")
+			line := func(address string) string {
+				return look.Look(d.ctx, people.Mail{Key: address, From: "Anna Muster <" + address + ">", At: time.Now()})
 			}
-			from := "Anna M. <" + c.eve + ">"
-			if look.Wrote(d.ctx, c.eve) {
-				t.Errorf("the user never wrote to %s", c.eve)
+			if got := line(c.anna); strings.Contains(got, "WARNING") {
+				t.Fatalf("the user wrote to Anna: %s", got)
 			}
-			if look.Partner(d.ctx, from, "Anna Muster") {
-				t.Errorf("%s counts as Anna Muster, and can close what the user promised her", c.eve)
+			if got := line(c.eve); !strings.Contains(got, "WARNING: "+c.eve) {
+				t.Errorf("%s is not Anna, but nothing warns of it: %s", c.eve, got)
 			}
 		})
 	}

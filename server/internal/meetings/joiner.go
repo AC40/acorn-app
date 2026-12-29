@@ -57,9 +57,8 @@ type setupState struct {
 	docker   *stack.Docker
 	dockerAt time.Time
 
-	calProblem *domain.Problem
-	stored     *Storage
-	last       string
+	stored *Storage
+	last   string
 }
 
 func (st *setupState) zoomReady() bool {

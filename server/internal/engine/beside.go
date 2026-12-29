@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -65,7 +64,7 @@ func keepsSettings(from, to runtime.Brain) bool {
 const besidePrompt = `
 ## This session
 
-This session runs one of your routines beside your chat with the user. You do not see the chat here; if the task needs it, read it with thread_history. Your home folder and your memory are the same as in the chat, and the chat may work with them at the same time. Only your final message goes to the user.
+This session runs one of your routines beside your chat with the user. You do not see the chat here; if the task needs it, read it with search_history and read_history. Your home folder and your memory are the same as in the chat, and the chat may work with them at the same time. Only your final message goes to the user.
 `
 
 func (a *actor) takeSlot() bool {
@@ -194,20 +193,12 @@ func (e *Engine) takeBesideNotes(ctx context.Context, botID string) []besideNote
 	return ns
 }
 
-func (e *Engine) noteBeside(ctx context.Context, bot domain.Bot, in *input, host *turnHost, final string) string {
-	if in.routine == nil || e.isKept(in.routine) && in.routine.Notify == domain.NotifyNever || final == "" || strings.Contains(final, routines.NothingToReport) {
-		return final
+func (e *Engine) noteBeside(ctx context.Context, bot domain.Bot, in *input, final string) {
+	if in.routine == nil || final == "" || strings.Contains(final, routines.NothingToReport) {
+		return
 	}
 	e.Approvals.PassMarks(ctx, domain.RoutineSession(bot.ID, in.routine.ID), domain.ChatSession(bot.ID), bot.ID)
-	if e.isKept(in.routine) {
-		final = cmp.Or(strings.TrimSpace(host.lastAssistantText()), final)
-		if text := e.cfg.Kept.Reported(ctx, bot.ID, *in.routine, final); text != final {
-			host.rewriteLast(ctx, text)
-			final = text
-		}
-	}
 	e.TellLater(ctx, bot.ID, fmt.Sprintf("Your routine %q ran beside this chat and told the user: %s", in.routine.Name, final))
-	return final
 }
 
 func (a *actor) addBesideNews(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {

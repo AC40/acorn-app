@@ -360,7 +360,7 @@ func TestMCPToolsOverHTTP(t *testing.T) {
 	type in struct {
 		Content string `json:"content"`
 	}
-	mcp.AddTool(server, &mcp.Tool{Name: "memory_save", Description: "Save a memory"}, func(ctx context.Context, req *mcp.CallToolRequest, a in) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "memory", Description: "Save a memory"}, func(ctx context.Context, req *mcp.CallToolRequest, a in) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "saved: " + a.Content}}}, nil, nil
 	})
 	var gotAuth string
@@ -374,7 +374,7 @@ func TestMCPToolsOverHTTP(t *testing.T) {
 	f := &fakeAPI{t: t}
 	f.replies = append(f.replies, func(w http.ResponseWriter, body map[string]any) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"acorn__memory_save","input":{}}}
+		io.WriteString(w, `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"acorn__memory","input":{}}}
 
 data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"content\":\"likes teal\"}"}}
 
@@ -406,14 +406,14 @@ data: {"type":"message_stop"}
 		t.Error("tool result missing")
 	}
 	tools := mustJSON(f.bodies[0]["tools"])
-	if !strings.Contains(tools, `"name":"acorn__memory_save"`) {
+	if !strings.Contains(tools, `"name":"acorn__memory"`) {
 		t.Errorf("tools %s", tools)
 	}
 	var sawAcorn, sawWarn bool
 	for _, e := range h.events {
 		switch e := e.(type) {
 		case runtime.ToolCall:
-			if e.Kind == "acorn" && e.Server == "acorn" && e.Tool == "memory_save" {
+			if e.Kind == "acorn" && e.Server == "acorn" && e.Tool == "memory" {
 				sawAcorn = true
 			}
 		case runtime.Notice:

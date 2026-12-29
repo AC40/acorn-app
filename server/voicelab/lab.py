@@ -182,7 +182,7 @@ class Server:
     def bot(self, name):
         b = self.api("POST", "/api/bots", {"name": name, "instructions": INSTRUCTIONS.replace("Pip", name), "brain": {"kind": "api", "provider": "slow", "model": "slow-1"}})
         for m in MEMORIES:
-            self.api("POST", f"/api/bots/{b['id']}/memories", {"content": m, "kind": "core"})
+            self.api("POST", f"/api/bots/{b['id']}/memory/notes", {"text": m})
         return b
 
     def stop(self):

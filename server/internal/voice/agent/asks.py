@@ -7,7 +7,8 @@ code (server/internal/voice/asks.go). This file only knows who spoke when:
 - An answer is live speech, right after the question was heard. Typed text,
   a tool's text and what a model writes never come here.
 - A yes that cut the question short does not count.
-- A yes is read back, and carried out only when nobody objects.
+- A yes is read back, and carried out only when nobody objects. For what weighs
+  more, the server asks for a second yes.
 - In quiet listening an answer needs the name of the bot (listen.py).
 - A yes that does not sound like the user does not count, once they have
   taught their voice (who.py). When that is known only after the yes was
@@ -250,6 +251,8 @@ class Asks:
                 await self._say("That didn't work. It's on your screen.", "")
                 r = {"note": f"The request could not be answered: {e}"}
             logger.info("the yes was carried out: %s", r.get("verdict") == "yes")
+            if r.get("listen"):
+                return await self._more(ask, r)
             if r.get("say"):
                 await self._say(r["say"], "")
         elif r.get("listen"):

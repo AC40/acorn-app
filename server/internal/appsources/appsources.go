@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -26,23 +25,18 @@ type Mail interface {
 	NewMail(ctx context.Context, account, folder string, cur mailbox.Cursor) ([]appevents.Mail, mailbox.Cursor, error)
 	RecentMail(ctx context.Context, account, folder string, n int) ([]appevents.Mail, error)
 	MailFolders(ctx context.Context, account string) ([]string, error)
-	Delete(ctx context.Context, account string) error
 }
 
 type Service struct {
 	Store     *store.Store
 	Mail      Mail
 	Calendars Calendars
-	Client    *appevents.Client
 	Now       func() time.Time
 }
 
 func New(st *store.Store, cal Calendars, mail Mail) *Service {
-	return &Service{Store: st, Calendars: cal, Mail: mail, Now: func() time.Time { return time.Now().UTC() },
-		Client: &appevents.Client{HTTP: &http.Client{Timeout: 30 * time.Second}}}
+	return &Service{Store: st, Calendars: cal, Mail: mail, Now: func() time.Time { return time.Now().UTC() }}
 }
-
-const MaxRepos = 5
 
 type InvalidError struct{ Msg string }
 
@@ -60,10 +54,6 @@ type takeFunc func(m *memory, now time.Time) []appevents.Event
 
 func (s *Service) app(source string) (app, error) {
 	switch source {
-	case appevents.GitHub:
-		return github{s}, nil
-	case appevents.Linear:
-		return linear{s}, nil
 	case appevents.Email:
 		return email{s}, nil
 	case appevents.Calendar:
@@ -74,7 +64,6 @@ func (s *Service) app(source string) (app, error) {
 
 func (s *Service) Normalize(ctx context.Context, c *domain.EventConfig) error {
 	c.Source = strings.TrimSpace(c.Source)
-	c.URL, c.Signed = "", false
 	if err := appevents.Check(c.Source, c.Events, c.Filters); err != nil {
 		return InvalidError{err.Error()}
 	}
@@ -106,7 +95,7 @@ func SameSource(a, b *domain.EventConfig) bool {
 			return ""
 		}
 		k := *c
-		k.Filters, k.URL, k.Signed = nil, "", false
+		k.Filters = nil
 		raw, _ := json.Marshal(k)
 		return string(raw)
 	}
@@ -148,19 +137,10 @@ type Reading struct {
 }
 
 func Every(c domain.EventConfig) time.Duration {
-	switch {
-	case c.Signed:
-		return 15 * time.Minute
-	case c.Source == appevents.Calendar:
+	if c.Source == appevents.Calendar {
 		return 5 * time.Minute
-	case c.Source == appevents.GitHub && c.AccountID == "":
-		return time.Duration(10*max(1, len(c.Repos))) * time.Minute // 60 requests an hour without a sign-in
 	}
 	return 2 * time.Minute
-}
-
-func Polls(c domain.EventConfig) bool {
-	return !(c.Signed && c.AccountID == "" && c.Source == appevents.GitHub)
 }
 
 func matching(list []appevents.Event, c domain.EventConfig) []appevents.Event {
@@ -183,59 +163,6 @@ func (s *Service) Read(ctx context.Context, botID string, c domain.EventConfig, 
 		raw, _ = json.Marshal(m)
 		return out, raw
 	}}, nil
-}
-
-var ErrUnsigned = errors.New("the signature is missing or wrong")
-
-func (s *Service) WebhookLocked(c domain.EventConfig, secret string, h http.Header, body []byte, mem json.RawMessage, since time.Time) ([]appevents.Event, json.RawMessage, error) {
-	var list []appevents.Event
-	var err error
-	now := s.Now()
-	m := load(mem)
-	name := ""
-	switch c.Source {
-	case appevents.GitHub:
-		if !appevents.VerifyGitHub(secret, h.Get("X-Hub-Signature-256"), body) {
-			return nil, mem, ErrUnsigned
-		}
-		e, ok, ferr := appevents.FromGitHubWebhook(h.Get("X-GitHub-Event"), body)
-		if err = ferr; ok {
-			var p struct {
-				Repository struct {
-					Name string `json:"full_name"`
-				} `json:"repository"`
-			}
-			_ = json.Unmarshal(body, &p)
-			i := slices.IndexFunc(c.Repos, func(r string) bool { return strings.EqualFold(r, p.Repository.Name) })
-			if i < 0 {
-				return nil, mem, nil
-			}
-			name, list = c.Repos[i], []appevents.Event{e}
-		}
-	case appevents.Linear:
-		if !appevents.VerifyLinear(secret, h.Get("Linear-Signature"), body, now) {
-			return nil, mem, ErrUnsigned
-		}
-		list, err = appevents.FromLinearWebhook(body)
-	default:
-		return nil, mem, store.ErrNotFound
-	}
-	if err != nil {
-		return nil, mem, InvalidError{err.Error()}
-	}
-	if len(list) == 0 {
-		return nil, mem, nil
-	}
-	l := m.list(name)
-	if l.Since.IsZero() {
-		l.Since = since
-	}
-	for i := range list {
-		list[i].After = ""
-	}
-	out := matching(l.Take(list, now), c)
-	raw, _ := json.Marshal(m)
-	return out, raw, nil
 }
 
 type Sample struct {

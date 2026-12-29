@@ -46,20 +46,16 @@ private final class CopyPlaceServer: HTTPTransport, @unchecked Sendable {
     private func change(_ p: OffsitePatch) -> Bool {
         var s = status
         s.on = p.on ?? s.on
-        s.kind = p.kind ?? s.kind
         s.folder = p.folder ?? s.folder
         s.host = p.host ?? s.host
         s.port = p.port ?? s.port
         s.user = p.user ?? s.user
         s.signIn = p.signIn ?? s.signIn
-        s.endpoint = p.endpoint ?? s.endpoint
-        s.bucket = p.bucket ?? s.bucket
-        s.accessKey = p.accessKey ?? s.accessKey
-        if (s.kind, s.host, s.user, s.endpoint) != (status.kind, status.host, status.user, status.endpoint) || s.port != status.port || s.accessKey != status.accessKey { s.hasLogin = false }
+        if (s.host, s.user, s.port) != (status.host, status.user, status.port) { s.hasLogin = false }
         if p.login != nil { s.hasLogin = true }
         if p.password != nil { s.hasPassword = true }
-        if s.kind == .sftp, s.signIn == .key { s.publicKey = s.publicKey ?? "ssh-ed25519 AAAA" }
-        let reaches = s.kind == .sftp ? !s.host.isEmpty && !s.user.isEmpty && (s.signIn == .key || s.hasLogin) : !s.bucket.isEmpty && s.hasLogin
+        if s.signIn == .key { s.publicKey = s.publicKey ?? "ssh-ed25519 AAAA" }
+        let reaches = !s.host.isEmpty && !s.user.isEmpty && (s.signIn == .key || s.hasLogin)
         if s.on, !s.hasPassword || !reaches { return false }
         status = s
         password = p.password ?? password
@@ -158,12 +154,6 @@ struct OffsiteChangeTests {
         #expect(!old.losesLogin(with: old.keyPatch))
         try await store.makeOffsiteKey(from: old, form: Self.patch { $0.host = "half" })
         #expect(server.now.publicKey != nil && server.now.placePatch == old.placePatch && server.now.on && server.now.hasLogin)
-
-        let s3 = try Self.nas { $0.kind = .s3; $0.endpoint = "https://s3.example.com"; $0.bucket = "mine"; $0.accessKey = "a" }
-        let (other, second) = Self.start(s3)
-        #expect(s3.losesLogin(with: s3.keyPatch))
-        await #expect(throws: AcornError.self) { try await second.makeOffsiteKey(from: s3, form: OffsitePatch()) }
-        #expect(other.now.publicKey != nil && other.now.placePatch == s3.placePatch && !other.now.on)
     }
 
     @Test func theFirstPlaceIsKeptWithItsKey() async throws {
@@ -171,14 +161,6 @@ struct OffsiteChangeTests {
         let (server, store) = Self.start(none)
         try await store.makeOffsiteKey(from: none, form: Self.patch { $0.host = "nas.local"; $0.signIn = .key })
         #expect(server.now.host == "nas.local" && server.now.publicKey != nil)
-    }
-
-    @Test func anAddressIsTheSameInEveryForm() throws {
-        let s3 = try Self.nas { $0.kind = .s3; $0.endpoint = "https://s3.example.com" }
-        for typed in ["s3.example.com", "https://s3.example.com/", "https://s3.example.com"] {
-            #expect(s3.keepsLogin(with: Self.patch { $0.endpoint = typed }), "\(typed)")
-        }
-        #expect(!s3.keepsLogin(with: Self.patch { $0.endpoint = "http://s3.example.com" }))
     }
 }
 

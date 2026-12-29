@@ -39,7 +39,6 @@ type input struct {
 	runTrigger   domain.TriggerType
 	senders      []string
 	scheduledFor time.Time
-	kept         string
 
 	groupID       string
 	groupReason   string
@@ -567,9 +566,6 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 		}
 	case domain.SessionRoutine:
 		cfg.SystemPrompt += besidePrompt
-		if err := a.e.keptConfig(ctx, &cfg, bot, a.RoutineID()); err != nil {
-			return err
-		}
 	case domain.SessionSide:
 		cfg.SystemPrompt += sidePrompt
 	case domain.SessionFront:

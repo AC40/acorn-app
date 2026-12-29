@@ -242,7 +242,7 @@ struct ScreenSnapshots {
                 .environment(app).environment(app.store!)
         }
         await Snapshot.record("\(p)-channels-email-sheet", size: Stage.sheet, schemes: .light, settle: 0.8) {
-            EmailSetupSheet(channel: nil).environment(app).environment(app.store!)
+            MailChannelSheet(channel: nil).environment(app).environment(app.store!)
         }
         await Snapshot.record("\(p)-channels-telegram-sheet", size: Stage.sheet, schemes: .light, settle: 0.8) {
             TelegramSetupSheet().environment(app).environment(app.store!)

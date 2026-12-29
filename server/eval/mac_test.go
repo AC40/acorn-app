@@ -22,10 +22,6 @@ func testMac() (*mac, *[]string) {
 	m := &mac{now: func() time.Time { return macDay }, did: func(kind month.ActionKind, text, event string) {
 		*did = append(*did, string(kind)+" "+event+" "+text)
 	}}
-	for i, sent := range []bool{false, true, false, true} {
-		m.Mails = append(m.Mails, macMail{ID: fmt.Sprintf("m%d", i+1), At: macDay.Add(time.Duration(i) * time.Hour), Sent: sent,
-			From: macPerson{"Anna Berg", "anna@example.com"}, To: macPerson{"Jonas", "jonas@example.com"}, Subject: fmt.Sprintf("Offer %d", i+1), Text: "The offer for the lobby."})
-	}
 	return m, did
 }
 
@@ -53,49 +49,21 @@ func ids(answer map[string]any) string {
 	return strings.Join(out, " ")
 }
 
-func TestMailSearch(t *testing.T) {
-	m, _ := testMac()
-	for _, c := range []struct {
-		name string
-		p    map[string]any
-		want string
-	}{
-		{"all mailboxes, newest first", map[string]any{}, "m4 m3 m2 m1"},
-		{"the inbox", map[string]any{"mailbox": "INBOX"}, "m3 m1"},
-		{"the sent mails, by the name the Mac gives them", map[string]any{"mailbox": "Sent Messages"}, "m4 m2"},
-		{"the sent mails, by the German name", map[string]any{"mailbox": "Gesendet"}, "m4 m2"},
-		{"words", map[string]any{"query": "lobby 3"}, "m3"},
-		{"a sender who wrote nothing", map[string]any{"from": "holm"}, ""},
-		{"a time span", map[string]any{"since": "2031-03-03T10:00:00Z", "before": "2031-03-03T12:00:00Z"}, "m3 m2"},
-		{"unread mails: the user has read all", map[string]any{"unread": true}, ""},
-	} {
-		got, code := ask(t, m, "mail_search", c.p)
-		if ids(got) != c.want || code != "" {
-			t.Errorf("%s: %q %s, want %q", c.name, ids(got), code, c.want)
-		}
-	}
-}
-
 func TestLongListsComeInPages(t *testing.T) {
 	m, _ := testMac()
-	first, _ := ask(t, m, "mail_search", map[string]any{"limit": 3})
-	if ids(first) != "m4 m3 m2" || first["next"] != "3" {
+	for i := range 4 {
+		at := macDay.Add(time.Duration(i) * time.Hour)
+		m.AddEvent(&macEntry{ID: fmt.Sprintf("e%d", i+1), Data: map[string]any{"id": fmt.Sprintf("e%d", i+1), "title": "Site visit", "start": at.Format(time.RFC3339), "end": at.Add(time.Hour).Format(time.RFC3339)}})
+	}
+	span := map[string]any{"from": macDay.Format(time.RFC3339), "to": macDay.AddDate(0, 0, 1).Format(time.RFC3339), "limit": 3}
+	first, _ := ask(t, m, "calendar_events", span)
+	if ids(first) != "e1 e2 e3" || first["next"] != "3" {
 		t.Fatalf("first page %q, next %v", ids(first), first["next"])
 	}
-	last, _ := ask(t, m, "mail_search", map[string]any{"limit": 3, "cursor": first["next"]})
-	if ids(last) != "m1" || last["next"] != nil {
+	span["cursor"] = first["next"]
+	last, _ := ask(t, m, "calendar_events", span)
+	if ids(last) != "e4" || last["next"] != nil {
 		t.Fatalf("last page %q, next %v", ids(last), last["next"])
-	}
-}
-
-func TestMailIsReadInPieces(t *testing.T) {
-	m, _ := testMac()
-	got, _ := ask(t, m, "mail", map[string]any{"id": "m1", "offset": 4, "limit": 5})
-	if got["text"] != "offer" || got["offset"] != 4.0 || got["length"] != 24.0 {
-		t.Fatalf("%v", got)
-	}
-	if _, code := ask(t, m, "mail", map[string]any{"id": "m9"}); code != "not_found" {
-		t.Fatalf("code %q", code)
 	}
 }
 

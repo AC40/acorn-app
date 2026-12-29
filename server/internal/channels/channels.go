@@ -117,7 +117,7 @@ type Service struct {
 	recs    map[string]*record
 	status  map[string]Status
 	runners map[string]*runner
-	mail    map[string]*mailState
+	mail    map[string]*sync.Mutex
 	started bool
 
 	turns     map[string][]chatTurn
@@ -145,7 +145,7 @@ func New(d Deps) *Service {
 		d.SlackURL = "https://slack.com/api"
 	}
 	s := &Service{Deps: d, http: &http.Client{Timeout: 2 * time.Minute}, recs: map[string]*record{}, status: map[string]Status{},
-		runners: map[string]*runner{}, mail: map[string]*mailState{}, jobs: map[string][]func(context.Context){},
+		runners: map[string]*runner{}, mail: map[string]*sync.Mutex{}, jobs: map[string][]func(context.Context){},
 		turns: map[string][]chatTurn{}, refused: map[string]time.Time{}, cardLocks: map[string]*sync.Mutex{}, cards: cardStore{settings: d.Store}}
 	s.accepting, s.cancel = context.WithCancel(context.Background())
 	s.finishing, s.drop = context.WithCancel(context.Background())

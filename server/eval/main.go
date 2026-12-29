@@ -108,11 +108,10 @@ func (h *Harness) Other(b BrainSpec) (BrainSpec, bool) {
 }
 
 var commands = map[string]func([]string){
-	"month":      monthMain,
-	"life":       lifeMain,
-	"life-ranks": lifeRanks,
-	"pack":       func(args []string) { packMain("pack", args) },
-	"unpack":     func(args []string) { packMain("unpack", args) },
+	"month":  monthMain,
+	"life":   lifeMain,
+	"pack":   func(args []string) { packMain("pack", args) },
+	"unpack": func(args []string) { packMain("unpack", args) },
 }
 
 type options struct {

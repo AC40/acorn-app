@@ -115,6 +115,39 @@ final class AccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Shared"].waitForExistence(timeout: 5), "A tap in the row should open the menu")
     }
 
+    func testTheMessageFieldOpensToTheWholeWidthAndClosesAgain() throws {
+        let app = try demo()
+        app.buttons["bot.pip"].tap()
+        let field = app.descendants(matching: .any)["composer.text"].firstMatch
+        let add = app.buttons["composer.add"], brain = app.buttons["composer.brain"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        let narrow = field.frame.width
+        XCTAssertLessThan(abs(add.frame.midY - field.frame.midY), 6, "At rest, everything stands in one row")
+
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertGreaterThan(field.frame.width, app.frame.width * 0.8)
+        XCTAssertGreaterThan(field.frame.width, narrow + 80)
+        for button in [add, brain] { XCTAssertGreaterThan(button.frame.midY, field.frame.maxY, "The buttons stand below the text") }
+        field.typeText("Two lines of text that show how much room there is for a message")
+        XCTAssertTrue(app.buttons["composer.send"].firstMatch.waitForExistence(timeout: 5), "The keyboard stays while the field opens")
+        let send = try XCTUnwrap(app.buttons.matching(identifier: "composer.send").allElementsBoundByIndex.first { !$0.frame.isEmpty })
+        XCTAssertGreaterThan(send.frame.midY, field.frame.maxY)
+        for button in [add, brain, send] {
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44, button.label)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44, button.label)
+        }
+
+        send.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(field.frame.width, app.frame.width * 0.8, "An empty field closes with the keyboard")
+    }
+
     func testTheLargestTextFits() throws {
         let app = try demo(["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]) { try check($0, "large welcome", touch: nil, width: $0.frame.width) }
         try visit(app) { screen in try check(app, "large " + screen, touch: nil, width: app.frame.width) }

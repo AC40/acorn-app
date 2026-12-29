@@ -30,11 +30,6 @@ struct AppleKindInfo {
                           can: [String(localized: "Search and read your notes"), String(localized: "Add new notes")],
                           asks: String(localized: "Asks before creating notes. Can’t edit, delete, or open locked notes."),
                           examples: [String(localized: "Find my packing list."), String(localized: "Save this summary as a note.")])
-        case .mail:
-            AppleKindInfo(title: String(localized: "Mail"), symbol: "envelope", tint: AcornColor.sky,
-                          can: [String(localized: "Search and read messages in Apple Mail"), String(localized: "Draft and send email from your account")],
-                          asks: String(localized: "Never sends automatically. You review recipients and full text every time."),
-                          examples: [String(localized: "Which emails still need a reply?"), String(localized: "Find the last invoice and tell me what is due.")])
         case .messages:
             AppleKindInfo(title: String(localized: "Messages"), symbol: "message", tint: AcornColor.moss,
                           can: [String(localized: "Search and read your chats"), String(localized: "Write and send messages as you")],
@@ -202,7 +197,7 @@ struct AppleTurnOnSheet: View {
         case .contacts, .reminders: String(localized: "\(ThisDevice.system) will ask for access. Choose Allow.")
         case .location: String(localized: "When prompted, choose Allow While Using App.")
         case .health: String(localized: "Choose which Health data to share. You can change this anytime in the Health app.")
-        case .mail, .messages, .notes:
+        case .messages, .notes:
             state.permission.canRead
                 ? kind == .notes ? String(localized: "macOS may ask to let Acorn control \(info.title) to create notes. Choose Allow.")
                     : String(localized: "macOS may ask to let Acorn control \(info.title) to send messages. Choose Allow.")
@@ -240,7 +235,7 @@ struct AppleTurnOnSheet: View {
                 : String(localized: "Bots can read \(info.title), but sending requires Automation permission.")
         }
         return switch kind {
-        case .mail, .messages, .notes: String(localized: "macOS requires Full Disk Access for \(info.title). Acorn only reads what you enable here.")
+        case .messages, .notes: String(localized: "macOS requires Full Disk Access for \(info.title). Acorn only reads what you enable here.")
         case .health: String(localized: "Health data isn’t available on this \(AuthKind.device).")
         default: String(localized: "Permission was denied. Enable it in \(ThisDevice.system) Settings.")
         }
@@ -250,7 +245,7 @@ struct AppleTurnOnSheet: View {
         #if os(macOS)
         if noSend { return [String(localized: "Click **Open System Settings** below."), String(localized: "Under **Acorn**, turn on **\(info.title)**.")] }
         return switch kind {
-        case .mail, .messages, .notes: [String(localized: "Click **Open System Settings** below."), String(localized: "Find **Acorn** in the list and turn it on. If it is not there, click + and choose Acorn in Applications."), String(localized: "If macOS says Acorn must quit, choose **Quit & Reopen**.")]
+        case .messages, .notes: [String(localized: "Click **Open System Settings** below."), String(localized: "Find **Acorn** in the list and turn it on. If it is not there, click + and choose Acorn in Applications."), String(localized: "If macOS says Acorn must quit, choose **Quit & Reopen**.")]
         case .calendar, .reminders: [String(localized: "Click **Open System Settings** below."), String(localized: "Next to **Acorn**, choose **Full Access**."), String(localized: "If this page doesn’t update, relaunch Acorn.")]
         default: [String(localized: "Click **Open System Settings** below."), String(localized: "Turn on **Acorn**.")]
         }

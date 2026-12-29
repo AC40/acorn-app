@@ -40,9 +40,11 @@ extension Item {
         reactions.contains { $0.emoji == emoji && $0.author.type == .user }
     }
 
-    public var isMessage: Bool {
+    public var isMessage: Bool { isSentOrUnsentMessage && !isLocal }
+
+    public var isSentOrUnsentMessage: Bool {
         switch kind {
-        case .userMessage, .assistantMessage, .botMessage, .routineRun: return !isLocal
+        case .userMessage, .assistantMessage, .botMessage, .routineRun: return true
         default: return false
         }
     }

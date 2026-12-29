@@ -70,7 +70,7 @@ func withEngine(t *testing.T, st *store.Store, gate engine.SiteGate) *Service {
 	appr := approvals.New(approvals.Deps{Store: st, Bus: bus, Writer: w, Engine: approvalstest.None{},
 		Scrub: func(_ context.Context, text string) string { return text }})
 	return &Service{Deps: Deps{Store: st, Approvals: appr, Engine: engine.New(new(engine.Ref), engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: appr,
-		Memory: memory.New(st, w), Files: files.New(dir), Tokens: auth.NewBotTokens([]byte("key"), st), Notify: notify.New(st, bus),
+		Memory: memory.New(st, bus), Files: files.New(dir), Tokens: auth.NewBotTokens([]byte("key"), st), Notify: notify.New(st, bus),
 		Skills: skills.New(filepath.Join(dir, "skills"), bus, http.DefaultClient), Routines: struct{ engine.RoutineSink }{}, Usage: struct{ engine.UsageRecorder }{},
 		Sites: gate, Spending: enginetest.NoLimits{}, LimitNote: enginetest.NoNote}, engine.Config{})}}
 }

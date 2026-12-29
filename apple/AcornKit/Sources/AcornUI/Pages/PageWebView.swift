@@ -75,7 +75,6 @@ struct SandboxWebView {
         let config = PageWebView.makeConfiguration(rules)
         bridge?.install(in: config.userContentController)
         let web = WKWebView(frame: .zero, configuration: config)
-        bridge?.web = web
         web.navigationDelegate = coordinator
         web.uiDelegate = coordinator
         #if os(macOS)

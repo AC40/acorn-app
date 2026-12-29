@@ -115,7 +115,7 @@ func TestRestoreKeepsTheOffsiteSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := offsiteEnv(t, newS3Box(t))
+	e := offsiteEnv(t, newFakeBox())
 	if err := Prepare(ctx, PrepareOptions{DataDir: e.data, File: p, ID: b.ID}); err != nil {
 		t.Fatal(err)
 	}

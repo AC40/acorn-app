@@ -53,8 +53,6 @@ extension APIClient {
         return try await request(.post, "/api/bots/\(Self.esc(bot))/instructions/restore", body: Body(version: version))
     }
 
-    public func memoryReach(bot: String) async throws -> MemoryReach { try await request(.get, "/api/bots/\(Self.esc(bot))/memory-reach") }
-
     public func searchFiles(root: FileRoot, _ text: String, contents: Bool, path: String = "/", limit: Int = 200) async throws -> FileSearchPage {
         try await request(.get, "/api/files/search", query: [
             .init(name: "root", value: root.queryValue), .init(name: "q", value: text), .init(name: "contents", value: contents ? "true" : "false"),

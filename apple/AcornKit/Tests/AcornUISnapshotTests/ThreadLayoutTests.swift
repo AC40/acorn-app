@@ -183,6 +183,21 @@ struct ThreadLayoutTests {
         #expect(ThreadLayout.rows(for: items, calendar: calendar).first == .item(items[0], showsAvatar: false, continues: true))
     }
 
+    @Test func theServerTakesAMessageWithoutChangingTheRows() {
+        let start = Date(timeIntervalSince1970: 1_796_122_800)
+        func said(_ id: String, _ seq: Int, _ minutes: Double) -> Item {
+            Item(id: id, threadId: "t", seq: seq, kind: .userMessage, author: Author(type: .user), createdAt: start.addingTimeInterval(minutes * 60), status: .done, text: "x",
+                 data: .object(["clientId": .string("c\(seq)")]))
+        }
+        let earlier = said("m1", 1, 0), sending = said("local-c2", 2, 90), taken = said("m2", 2, 90)
+        #expect(sending.isLocal && !taken.isLocal)
+        #expect(sending.idKeptWhenSent == taken.idKeptWhenSent)
+        #expect(sending.isSentOrUnsentMessage && taken.isSentOrUnsentMessage)
+        let before = ThreadLayout.rows(for: [earlier, sending]), after = ThreadLayout.rows(for: [earlier, taken])
+        #expect(before.map(\.id) == after.map(\.id))
+        #expect(before.contains(.time(sending.createdAt)))
+    }
+
     @Test func aLongThreadCostsNoMoreForEachItem() {
         let kinds: [ItemKind] = [.userMessage, .thinking, .toolCall, .toolCall, .thinking, .toolCall, .assistantMessage, .turnSummary]
         let items = (0..<4000).map { item("i\($0)", $0 + 1, kinds[$0 % kinds.count], seconds: 3) }

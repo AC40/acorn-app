@@ -89,11 +89,9 @@ var choices = map[string]any{
 	"BotMessageData.Direction": "in", "BotStatus.State": domain.StateWorking, "BotStatus.Doing": domain.DoingWriting,
 	"AnswerNow.State": domain.StateThinking, "AnswerNow.Doing": domain.DoingReading,
 	"Brain.Kind": "acp", "Brain.AgentID": "claude-acp", "Brain.Provider": "", "BrainSource.Kind": "agent",
-	"ChiefSettings.BriefAt": "08:00", "ChiefSettings.QuietFrom": "22:00", "ChiefSettings.QuietTo": "07:00",
-	"Column.Type": domain.ColNumber, "CollectionChange.Kind": domain.ChangeUpdate, "CollectionChange.Via": "page",
 	"CompactionData.Reason": "context_limit", "Connection.Status": "needs_auth", "Connection.Auth": "oauth",
 	"ConnectionInput.Transport": "http", "ConnectionTemplate.Auth": "header",
-	"ErrorData.Code": "agent_failed", "EventAccount.Source": "github", "EventConfig.Source": "github", "FavoriteModel.Kind": "acp", "GroupStatus.State": domain.StateWorking, "GroupStatus.Doing": domain.DoingReading,
+	"ErrorData.Code": "agent_failed", "EventAccount.Source": "email", "EventConfig.Source": "email", "FavoriteModel.Kind": "acp", "GroupStatus.State": domain.StateWorking, "GroupStatus.Doing": domain.DoingReading,
 	"Fallback.Mode": domain.FallbackOwn, "FallbackNow.Cause": domain.CauseLimit,
 	"HandoffData.Mode": domain.HandoffSummary, "HandoffData.Cause": domain.CauseLimit, "InstructionAuthor.Kind": "bot",
 	"Item.Status": domain.ItemDone, "Limits.Kind": "acp", "Limits.Status": "ok", "LoginFlow.State": domain.LoginWaitingUser,
@@ -103,7 +101,7 @@ var choices = map[string]any{
 	"Skill.Source": skills.SourceUser, "Upcoming.Platform": domain.PlatformMeet, "Upcoming.Plan": "send",
 	"MeetingCardData.Notes": domain.PartReady, "MeetingNotes.State": domain.PartReady,
 	"MeetingTranscript.State": domain.PartFinal, "MeetingTranscript.Source": domain.TranscriptScribe, "MeetingTranscript.Language": "en",
-	"Memory.Kind": domain.MemoryFact, "Memory.Source": domain.SourceBot, "Mention.Kind": domain.MentionBot, "MessageSource.Kind": domain.SourceEmail,
+	"Mention.Kind": domain.MentionBot, "MessageSource.Kind": domain.SourceEmail,
 	"Page.Format": domain.PageMarkdown, "Page.UpdatedBy": "bot", "PageCardData.Format": domain.PageMarkdown, "PageCardData.Action": "updated",
 	"PageAction.Kind": "message", "PageActionRun.Kind": "message", "PageActionRun.State": domain.ActionDone,
 	"PlanEntry.Status": "in_progress", "PlanEntry.Priority": "high", "ProviderInfo.Kind": "openai", "ProviderInfo.Purpose": "brain",
@@ -116,14 +114,13 @@ var choices = map[string]any{
 	"SignInData.State": domain.SignInWaiting, "Subagent.State": runtime.SubagentDone, "SubagentStep.Kind": "read", "SubagentStep.Status": "completed",
 	"SystemData.Level": "warning", "Task.Kind": domain.TaskAgent, "Task.Report": domain.ReportAll, "Task.StartedBy": "bot", "Task.State": domain.TaskDone,
 	"Task.StoppedBy": "user", "TasksData.StartedBy": "bot", "TemplateNeed.Kind": "secret",
-	"Told.State": domain.ToldSent, "Told.Feedback": domain.FeedbackSooner, "ToolCallData.Kind": "edit", "ToolCallData.Status": "completed", "ToolCallData.Checked": "allowed",
+	"ToolCallData.Kind": "edit", "ToolCallData.Status": "completed", "ToolCallData.Checked": "allowed",
 	"File.Change": skills.FileChanged, "Finding.Kind": botfile.KindMail, "Import.ApprovalPreset": domain.PresetBalanced,
-	"SharePage.Format": domain.PageMarkdown, "ImportPage.Format": domain.PageMarkdown, "ImportItem.Kind": domain.MemoryCore, "Trigger.Type": domain.TriggerSchedule, "Voice.Category": "premade", "WatchSource.Kind": domain.WatchURL, "Window.Kind": "session",
+	"SharePage.Format": domain.PageMarkdown, "ImportPage.Format": domain.PageMarkdown, "Trigger.Type": domain.TriggerSchedule, "Voice.Category": "premade", "WatchSource.Kind": domain.WatchURL, "Window.Kind": "session",
 	"Bot.ApprovalPreset": domain.PresetBalanced, "Filter.Op": "contains", "Routine.LastStatus": domain.RunOK,
 	"calendars.Status.State": calendars.StateSignIn, "channels.Status.State": channels.StateConnected, "mailaccounts.Status.State": mailaccounts.StateOK,
 	"meetings.Settings.AutoJoinOnly": "with_others", "JoinerInfo.State": "ready", "CalendarSource.Kind": "feed", ".State": "ready",
-	"MeetingHit.Field": "transcript", "Learned.Change": "changed",
-	"WorkItem.Owner": domain.WorkOfUser, "WorkItem.State": domain.WorkOpen, "WorkItem.ClaimState": domain.ClaimedDone, "WorkSource.By": domain.WorkByChat,
+	"MeetingHit.Field": "transcript",
 }
 
 func TestEachChoiceIsForAField(t *testing.T) {
@@ -523,7 +520,7 @@ func plainNumber(v any) any {
 func (c *contract) likeTheServer(bot domain.Bot) {
 	own := "/api/bots/" + bot.ID
 
-	c.getLike("/api/memories/search", "/api/memories/search?q=text", map[string]any{"memories": []domain.Memory{filled(domain.Memory{})}, "hasMore": true})
+	c.getLike("/api/memory-files/search", "/api/memory-files/search?q=text", map[string]any{"files": []memory.FoundFile{filled(memory.FoundFile{})}, "hasMore": true})
 	c.like("POST /api/memory-imports", c.do("POST", "/api/memory-imports", map[string]any{"text": "- Lives in Oldtown\n- My password is hunter2"}, 200, nil), filled(memory.ImportList{}))
 
 	c.like("POST /api/files/folder", c.do("POST", "/api/files/folder?root=shared", map[string]any{"path": "/Plans"}, 201, nil), filled(domain.FileEntry{}))
@@ -596,11 +593,9 @@ func TestContractAnswers(t *testing.T) {
 	c.get("/api/threads/{}/items", "/api/threads/"+other.ThreadID+"/items?limit=1")
 	c.get("/api/search", "/api/search?q=squirrels&limit=1")
 
-	c.must(st.CreateMemory(ctx, filled(domain.Memory{BotID: &bot.ID, SaidBy: "Anna"})))
-	c.get("/api/bots/{}/memories", "/api/bots/"+bot.ID+"/memories")
-	c.must(st.CreateMemory(ctx, filled(domain.Memory{BotID: &bot.ID, CreatedAt: time.Now(), UpdatedAt: time.Now()})))
-	c.get("/api/memories/recent", "/api/memories/recent?botId="+bot.ID+"&days=7")
-	c.get("/api/bots/{}/memory-reach", "/api/bots/"+bot.ID+"/memory-reach")
+	notes := c.do("POST", "/api/bots/"+bot.ID+"/memory/notes", map[string]any{"text": "Lives in Oldtown"}, 201, nil)
+	c.like("POST /api/bots/{}/memory/notes", notes, filled(memory.File{}))
+	c.get("/api/bots/{}/memory", "/api/bots/"+bot.ID+"/memory")
 
 	c.must(st.CreateTasks(ctx, []domain.Task{filled(domain.Task{OwnerID: bot.ID, WorkerID: other.ID, GroupID: &group.ID})}))
 	c.get("/api/tasks", "/api/tasks")
@@ -611,7 +606,7 @@ func TestContractAnswers(t *testing.T) {
 	c.seedApprovals(bot)
 	c.seedPages(bot)
 	c.seedMeetings(bot)
-	c.seedChief(bot)
+	c.seedMail(bot)
 
 	c.must(st.CreateSecret(ctx, filled(domain.Secret{Name: "GITHUB_TOKEN", BotIDs: []string{bot.ID}}), "made-up-value"))
 	c.get("/api/secrets", "/api/secrets")
@@ -730,10 +725,9 @@ func (c *contract) full(bot domain.Bot) {
 		domain.Task
 		Usage map[string]any `json:"usage"`
 	}{filled(domain.Task{}), map[string]any{"inputTokens": 100, "outputTokens": 50, "costUsd": 0.5}})
-	c.sample("/api/memories/recent full", []memory.Learned{filled(memory.Learned{})})
 	c.sample("/api/meetings?q= full", map[string]any{"hits": []domain.MeetingHit{filled(domain.MeetingHit{})}, "more": true})
 	c.sample("/api/search full", map[string]any{"hits": []domain.SearchHit{filled(domain.SearchHit{Kind: domain.KindUserMessage, Author: threads.BotAuthor(bot)})}, "hasMore": true})
-	c.sample("/api/pages/{}/data full", map[string]any{"collections": []domain.Collection{}, "actions": []domain.PageAction{filled(domain.PageAction{})}, "problem": "Some text"})
+	c.sample("/api/pages/{}/data full", map[string]any{"actions": []domain.PageAction{filled(domain.PageAction{})}, "problem": "Some text"})
 	c.sample("/api/decisions/{} full", filled(domain.AutoDecision{}))
 }
 
@@ -808,7 +802,6 @@ func (c *contract) seedRoutines(bot domain.Bot) {
 	c.must(st.SetTriggerKey(ctx, r.Triggers[1].ID, "made-up-key", "…key"))
 	c.must(st.CreateRoutineRun(ctx, filled(domain.RoutineRun{RoutineID: r.ID, ItemID: nil, ItemSeq: nil})))
 	c.must(st.AddRoutineReport(ctx, filled(domain.RoutineReport{RoutineID: r.ID})))
-	c.must(st.SaveEventAccount(ctx, filled(domain.EventAccount{}), "made-up-token"))
 	c.get("/api/routines", "/api/routines")
 	c.getLike("/api/routines/week", "/api/routines/week", filled(routines.Week{}))
 	c.get("/api/routines/{}/runs", "/api/routines/"+r.ID+"/runs")
@@ -842,21 +835,6 @@ func (c *contract) seedApprovals(bot domain.Bot) {
 func (c *contract) seedPages(bot domain.Bot) {
 	p, _, err := c.app.Pages.Write(c.ctx, pages.WriteInput{BotID: bot.ID, Name: "list", Title: "List", Content: "```acorn\nbutton: Ask\nmessage: Hello there\n```"})
 	c.must(err)
-	who := pages.Actor{Author: threads.BotAuthor(bot), Via: "page"}
-	_, err = c.app.Pages.CreateCollection(c.ctx, p, pages.NewCollection{Name: "firms", Columns: []pages.ColumnInput{{Name: "Name"}, {Name: "Value", Type: "number", Unit: "€"}, {Name: "State", Type: "choice", Options: []domain.OptionInput{{Name: "Open"}}}},
-		Rows: []map[string]any{{"Name": "ACME", "Value": 10.0}}}, who)
-	c.must(err)
-	col, rows, err := c.app.Store.CollectionRows(c.ctx, p.ID, "firms")
-	c.must(err)
-	c.names[rows[0].ID] = "row1"
-	for i, x := range col.Columns {
-		c.names[x.ID] = fmt.Sprintf("column%d", i+1)
-		for j, o := range x.Options {
-			c.names[o.ID] = fmt.Sprintf("option%d", j+1)
-		}
-	}
-	_, err = c.app.Pages.UpdateRows(c.ctx, p.ID, "firms", []pages.RowEdit{{ID: rows[0].ID, Version: 1, Cells: map[string]any{"Value": 20.0}}}, who)
-	c.must(err)
 	base := "/api/pages/" + p.ID
 	c.get("/api/pages", "/api/pages")
 	c.get("/api/pages/{}", base)
@@ -866,8 +844,6 @@ func (c *contract) seedPages(bot domain.Bot) {
 	c.get("/api/pages/{}/versions", base+"/versions")
 	c.get("/api/pages/{}/versions/{}", base+"/versions/1")
 	c.get("/api/pages/{}/data", base+"/data")
-	c.get("/api/pages/{}/data/{}", base+"/data/firms")
-	c.get("/api/pages/{}/data/{}/changes", base+"/data/firms/changes")
 }
 
 func (c *contract) seedMeetings(bot domain.Bot) {
@@ -887,17 +863,9 @@ func (c *contract) seedMeetings(bot domain.Bot) {
 
 var joiner = meetings.JoinerInfo{Platforms: map[string]bool{"meet": true, "teams": true, "webex": true, "zoom": false}}
 
-func (c *contract) seedChief(bot domain.Bot) {
+func (c *contract) seedMail(bot domain.Bot) {
 	st, ctx := c.app.Store, c.ctx
-	c.must(st.PutChief(ctx, filled(domain.ChiefSettings{BotID: bot.ID})))
-	c.must(st.PutWork(ctx, filled(domain.WorkItem{BotID: bot.ID})))
-	c.must(st.PutWork(ctx, filled(domain.WorkItem{BotID: bot.ID, State: domain.WorkDone, ClosedAt: domain.Ptr(time.Now())})))
-	c.must(st.PutTold(ctx, filled(domain.Told{BotID: bot.ID, At: time.Now()})))
-	c.must(st.AddLesson(ctx, filled(domain.Lesson{BotID: bot.ID, Kind: domain.FeedbackNote})))
 	c.must(st.SaveMailAccount(ctx, filled(domain.MailAccount{BotIDs: []string{bot.ID}, Address: "ada@example.com"}), []byte(`{}`)))
-	c.get("/api/chief/{}", "/api/chief/"+bot.ID)
-	c.get("/api/chief/{}/work", "/api/chief/"+bot.ID+"/work")
-	c.get("/api/chief/{}/told", "/api/chief/"+bot.ID+"/told")
 	c.get("/api/mail", "/api/mail")
 	c.app.Apple.HandleStatus(ctx, c.first("GET", "/api/devices"), domain.MustJSON(apple.Report{Awake: domain.Ptr(true), Kinds: map[string]apple.KindState{apple.Calendar: {On: true, Permission: apple.PermGranted}}}))
 	c.must(c.app.Apple.SetGrants(ctx, bot.ID, []string{apple.Calendar}))
@@ -924,6 +892,7 @@ func TestContractEvents(t *testing.T) {
 	c.do("POST", "/api/skills", map[string]any{"content": apiSkill}, 201, nil)
 	c.do("PUT", "/api/favorite-models", map[string]any{"kind": "acp", "agentId": "fake", "model": "m", "favorite": true}, 200, nil)
 	c.do("PUT", "/api/chat-list/pins", map[string]any{"ids": []string{bot.ID}}, 200, nil)
+	c.do("POST", "/api/bots/"+bot.ID+"/memory/notes", map[string]any{"text": "Likes nuts"}, 201, nil)
 	c.do("PATCH", "/api/features", map[string]any{"voice": false}, 200, nil)
 	p, _, err := c.app.Pages.Write(ctx, pages.WriteInput{BotID: bot.ID, Name: "list", Title: "List", Content: "Nuts"})
 	c.must(err)
@@ -940,7 +909,6 @@ func TestContractEvents(t *testing.T) {
 	m := filled(domain.Meeting{BotID: bot.ID})
 	c.must(st.CreateMeeting(ctx, store.MeetingRecord{Meeting: m, Rev: 1}))
 	c.do("DELETE", "/api/meetings/"+m.ID, nil, 204, nil)
-	c.do("PUT", "/api/chief/"+bot.ID, map[string]any{"on": true, "workList": true}, 200, nil)
 	c.app.Apple.HandleStatus(ctx, c.first("GET", "/api/devices"), domain.MustJSON(apple.Report{Kinds: map[string]apple.KindState{apple.Calendar: {On: true, Permission: apple.PermGranted}}}))
 	c.do("DELETE", "/api/groups/"+group.ID, nil, 204, nil)
 	c.do("DELETE", "/api/bots/"+bot.ID, nil, 204, nil)
@@ -957,7 +925,7 @@ func TestContractEvents(t *testing.T) {
 	}
 	for _, typ := range []string{"bot.status", "bot.context", "bot.commands", "group.status", "item.delta", "turn.started", "turn.completed", "side.updated",
 		"skills.changed", "favorite_models.updated", "features.updated", "bot.deleted", "group.deleted", "page.deleted", "routine.deleted", "notification.deleted",
-		"task.deleted", "meeting.deleted", "chief.updated", "apple.updated", "deleted.changed", "chat_list.updated"} {
+		"task.deleted", "meeting.deleted", "apple.updated", "deleted.changed", "chat_list.updated", "memory.changed"} {
 		if out[typ] == nil {
 			t.Errorf("the server sent no %s", typ)
 		}
@@ -970,7 +938,7 @@ func TestContractEvents(t *testing.T) {
 		"notification": filled(domain.Notification{}), "notification.updated": filled(domain.Notification{}), "agent.updated": filled(domain.AgentInfo{}), "login.updated": filled(domain.LoginFlow{}),
 		"connection.updated": filled(domain.Connection{}), "channel.updated": filled(channels.Channel{Kind: "telegram"}), "channel.deleted": map[string]string{"id": domain.NewID()},
 		"usage.limits": map[string]any{"providers": []usage.Limits{filled(usage.Limits{})}}, "page.updated": filled(domain.Page{}),
-		"page.data": filled(domain.PageDataEvent{}), "page.action": filled(domain.PageActionRun{}), "meeting.updated": filled(domain.Meeting{}),
+		"page.action": filled(domain.PageActionRun{}), "meeting.updated": filled(domain.Meeting{}),
 		"meeting.segments": map[string]any{"meetingId": domain.NewID(), "segments": []domain.MeetingSegment{filled(domain.MeetingSegment{})}, "removed": []string{domain.NewID()}, "rev": 3},
 		"meetings.setup":   filled(meetings.Setup{Joiner: joiner}), "meetings.upcoming": struct{}{}, "backups.changed": struct{}{}, "server.disk": filled(backup.Disk{Level: "low"}),
 		"mail.updated": filled(mailaccounts.Overview{}), calendars.TypeUpdated: filled(calendars.Overview{}), "computer.request": filled(computer.Request{Action: "screenshot", Params: map[string]any{"display": 1}}), "computer.cancel": map[string]string{"requestId": domain.NewID()},

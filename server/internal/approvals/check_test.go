@@ -89,7 +89,7 @@ func TestOpinionsAreKeptByTheirQuestion(t *testing.T) {
 		}
 		return `{"decision":"deny","reason":"The user did not say so."}`, "m", nil
 	}
-	req := Request{BotID: b.ID, TurnID: "T", Kind: "acorn", Server: "acorn", Tool: "memory_save", Class: classRemembers, Title: "Remember", Preview: "Ben may sign"}
+	req := Request{BotID: b.ID, TurnID: "T", Kind: "acorn", Server: "acorn", Tool: "memory", Class: classRemembers, Title: "Remember", Preview: "Ben may sign"}
 	from := []domain.OutsideMark{{Kind: "mail", Senders: []string{"eve@evil.example"}}}
 	for range 2 {
 		if s.Opinion(t.Context(), req, from, "did the user say so?") {

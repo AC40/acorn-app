@@ -220,7 +220,7 @@ targets:
         NSMicrophoneUsageDescription: Acorn listens when you call a bot, dictate a message, or record a meeting.
         NSAudioCaptureUsageDescription: Acorn records the sound of a call when you ask it to take notes, so that you hear and read later what the others said.
         NSSpeechRecognitionUsageDescription: Acorn writes down what you dictate, on this device.
-        NSAppleEventsUsageDescription: Bots you allow can control apps on this Mac with AppleScript. For Mail, Messages and Notes, it sends or adds something only after your OK.
+        NSAppleEventsUsageDescription: Bots you allow can control apps on this Mac with AppleScript. For Messages and Notes, it sends or adds something only after your OK.
         NSCalendarsFullAccessUsageDescription: Bots you choose can see your calendar and, after your OK, add or change events.
         NSRemindersFullAccessUsageDescription: Bots you choose can see your reminders and, after your OK, add or change them.
         NSContactsUsageDescription: Bots you choose can look up people and, after your OK, add or change contacts.

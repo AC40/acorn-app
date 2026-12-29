@@ -71,7 +71,7 @@ It runs the Go tests, the linters and a search for secrets at the same time, on 
 
 - **Protocol first.** Any change to endpoints, payloads, WebSocket events, or item types goes into [docs/PROTOCOL.md](docs/PROTOCOL.md) first, then into both `server/` and `apple/`.
 - **Server and apps agree.** `apple/AcornKit/Tests/Contract` holds what the real API answers. When you change an answer on purpose, write the files anew with `cd server && go test ./internal/api -run TestContract -update`, then run `swift test --filter ContractTests` in `apple/AcornKit`: it reads them with the types of the apps.
-- **Reuse UI components.** The Apple apps enforce shared surfaces, radii, menus, and settings patterns through `DesignSystemTests` and `MenuTests`. Check [docs/DESIGN.md](docs/DESIGN.md) before adding a new screen or setting.
+- **Reuse UI components.** The Apple apps enforce shared surfaces, radii, menus, and settings patterns through `DesignSystemTests` and `MenuTests`. The parts are in `apple/AcornKit/Sources/AcornUI/Design`.
 - **No secrets in commits.** Never commit real API keys, tokens, tailnet addresses, or personal data. Test fixtures use synthetic data only.
 - **Third-party licenses.** If you update dependencies in `server/go.mod`, regenerate `THIRD-PARTY.txt` with `tools/third-party.sh`.
 

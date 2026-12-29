@@ -15,19 +15,19 @@ func characters(all []string, p m) (text string, offset int) {
 }
 
 func TestLongTextsAreReadToTheEnd(t *testing.T) {
-	w := newWorld(t, "Europe/Berlin", "notes", "mail")
+	w := newWorld(t, "Europe/Berlin", "notes")
 	var all []string
 	for range 6000 {
 		all = append(all, "a", "\r\n", "🇳🇵", "e\u0301", "👋🏽", "z")
 	}
 	w.b.answer = func(_, action string, p map[string]any) (any, error) {
-		if action == "apple_note_search" || action == "apple_mail_search" {
+		if action == "apple_note_search" {
 			return m{"items": []m{{"id": "X"}}}, nil
 		}
 		text, offset := characters(all, p)
 		return m{"id": "X", "title": "Long", "text": text, "offset": offset, "length": len(all)}, nil
 	}
-	for search, read := range map[string]string{"note_search": "note_read", "mail_search": "mail_read"} {
+	for search, read := range map[string]string{"note_search": "note_read"} {
 		id := w.field(w.want(search, m{}, false), "id")
 		var got strings.Builder
 		offset := 0
@@ -136,11 +136,9 @@ func TestResultsOfTheOtherReadingTools(t *testing.T) {
 		"apple_calendar_list": {"items": []m{{"name": "Work", "account": "iCloud", "default": true}}},
 		"apple_calendar_event": {"id": "E", "title": "Review", "start": "2026-03-04T10:00:00Z", "end": "2026-03-04T11:00:00Z", "organizer": "Bo", "notes": "bring the plan",
 			"attendees": []m{{"name": "Anna", "answer": "accepted"}}, "alarmMinutes": []int{5}},
-		"apple_contact_find":   {"items": []m{}},
-		"apple_mail_mailboxes": {"items": []m{{"name": "INBOX", "total": 9, "unread": 2}}},
-		"apple_mail":           {"id": "M", "subject": "Hi", "from": m{"address": "a@example.org"}, "partial": true, "snippet": "first words"},
-		"apple_note":           {"id": "N", "title": "Secret", "locked": true},
-		"apple_location":       {"latitude": 1.5, "longitude": 2.5, "accuracyMeters": 3000, "at": "2026-03-04T08:59:00Z", "place": "Pokhara", "rough": true},
+		"apple_contact_find": {"items": []m{}},
+		"apple_note":         {"id": "N", "title": "Secret", "locked": true},
+		"apple_location":     {"latitude": 1.5, "longitude": 2.5, "accuracyMeters": 3000, "at": "2026-03-04T08:59:00Z", "place": "Pokhara", "rough": true},
 	}
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) {
 		if a, ok := answers[action]; ok {
@@ -151,8 +149,6 @@ func TestResultsOfTheOtherReadingTools(t *testing.T) {
 	id := w.field(w.want("note_search", m{}, false), "id")
 	w.want("calendar_list", m{}, false, `"device": "MacBook"`, `{"name":"Work","account":"iCloud","default":true}`)
 	w.want("calendar_event_read", m{"id": id}, false, `"start":"2026-03-04T11:00"`, `"organizer":"Bo"`, `"attendees":[{"name":"Anna","answer":"accepted"}]`, `"alarmMinutesBefore":[5]`, `"notes":"bring the plan"`, `"timeZone":"Europe/Berlin"`)
-	w.want("mail_mailboxes", m{}, false, `{"name":"INBOX","total":9,"unread":2}`)
-	w.want("mail_read", m{"id": id}, false, "has not downloaded the whole message", `"snippet":"first words"`)
 	w.want("note_read", m{"id": id}, true, "locked with a password")
 	w.want("location_current", m{}, false, `"place":"Pokhara","latitude":1.5,"longitude":2.5`, `"at":"2026-03-04T09:59"`, "approximate place")
 	if text := w.want("contact_find", m{"query": "Zoe"}, false, `"contacts": []`); strings.Contains(text, "shares only some") {

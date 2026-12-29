@@ -125,12 +125,7 @@ func (s *Service) toolSearch(ctx context.Context, call tools.Call, a searchArgs)
 	}
 	addr := addressesOf(open)
 	rows := make([]any, len(l))
-	hide, err := s.hidden(ctx, call.BotID)
-	if err != nil {
-		return tools.Result{}, err
-	}
 	for i, m := range l {
-		hide(&m)
 		r := row(m, addr[m.Account], loc)
 		r.Text = snippet(m.Text, a.Query)
 		rows[i] = r
@@ -306,11 +301,6 @@ func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct {
 	if err := s.mayRead(ctx, call, acc); err != nil {
 		return tools.Result{}, err
 	}
-	hide, err := s.hidden(ctx, call.BotID)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	hide(&m)
 	loc := s.location(ctx)
 	r := row(m, acc.Address, loc)
 	r.To, r.Cc, r.Bcc = m.To, m.Cc, m.Bcc
@@ -341,7 +331,6 @@ func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct {
 		var rows []any
 		for _, x := range l {
 			if x.n != m.n {
-				hide(&x)
 				y := row(x, "", loc)
 				y.To, y.Text = nil, snippet(x.Text, "")
 				rows = append(rows, y)

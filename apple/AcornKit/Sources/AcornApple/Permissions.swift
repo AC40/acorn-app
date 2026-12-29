@@ -52,7 +52,7 @@ public final class SystemPermissions: ApplePermissions {
             @unknown default: .denied
             }
         #if os(macOS)
-        case .notes, .mail, .messages: Self.fullDiskAccess ? .granted : .denied
+        case .notes, .messages: Self.fullDiskAccess ? .granted : .denied
         case .location, .health: .denied
         #else
         case .location:
@@ -63,7 +63,7 @@ public final class SystemPermissions: ApplePermissions {
             }
         case .health:
             !HKHealthStore.isHealthDataAvailable() ? .denied : UserDefaults.standard.bool(forKey: Self.healthAskedKey) ? .asked : .notAsked
-        case .notes, .mail, .messages: .denied
+        case .notes, .messages: .denied
         #endif
         }
     }
@@ -87,7 +87,7 @@ public final class SystemPermissions: ApplePermissions {
         case .reminders where now == .notAsked: answered[kind] = await Self.answer { try await EKEventStore().requestFullAccessToReminders() }
         case .contacts where now == .notAsked: answered[kind] = await Self.answer { try await CNContactStore().requestAccess(for: .contacts) }
         #if os(macOS)
-        case .mail, .messages, .notes: await askToSend(kind)
+        case .messages, .notes: await askToSend(kind)
         #else
         case .location where now == .notAsked:
             let q = LocationQuestion()
@@ -120,7 +120,6 @@ public final class SystemPermissions: ApplePermissions {
 
     private static func app(_ kind: AppleKind) -> ScriptedApp? {
         switch kind {
-        case .mail: .mail
         case .messages: .messages
         case .notes: .notes
         default: nil
@@ -154,7 +153,7 @@ public final class SystemPermissions: ApplePermissions {
         case .calendar: "Privacy_Calendars"
         case .reminders: "Privacy_Reminders"
         case .contacts: "Privacy_Contacts"
-        case .notes, .mail, .messages: Self.fullDiskAccess ? "Privacy_Automation" : "Privacy_AllFiles"
+        case .notes, .messages: Self.fullDiskAccess ? "Privacy_Automation" : "Privacy_AllFiles"
         case .location, .health: "Privacy"
         }
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)") { NSWorkspace.shared.open(url) }

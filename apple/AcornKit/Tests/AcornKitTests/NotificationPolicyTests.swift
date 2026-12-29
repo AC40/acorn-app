@@ -23,7 +23,7 @@ struct NotificationPolicyTests {
 
     @Test func sendingHasNoAllowInTheNotification() {
         var p = NotificationPolicy()
-        for (tool, offers) in [("mail_send", false), ("message_send", false), ("calendar_event_create", true)] {
+        for (tool, offers) in [("message_send", false), ("calendar_event_create", true)] {
             var a = approval("ap-" + tool, kind: "apple")
             a.tool = tool
             #expect((posts(p.handle(.approvalRequested(a), ctx())).first?.approvalId != nil) == offers)

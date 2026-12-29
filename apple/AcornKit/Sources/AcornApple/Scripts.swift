@@ -4,10 +4,9 @@ import Foundation
 import os
 
 public enum ScriptedApp: String, Sendable {
-    case mail = "com.apple.mail", messages = "com.apple.MobileSMS", notes = "com.apple.Notes"
+    case messages = "com.apple.MobileSMS", notes = "com.apple.Notes"
     var name: String {
         switch self {
-        case .mail: "Mail"
         case .messages: "Messages"
         case .notes: "Notes"
         }
@@ -77,46 +76,6 @@ enum AppleScripts {
           make new note at (item 1 of theFolders) with properties {body:theBody}
         end if
       end tell
-      return "ok"
-    end run
-    """
-
-    static func mailArguments(_ d: MailDraft) -> [String] {
-        [d.from, d.subject, d.text, String(d.to.count), String(d.cc.count)] + d.to + d.cc + d.bcc
-    }
-
-    static let sendMail = """
-    on run theArgs
-      set {theSender, theSubject, theText} to items 1 thru 3 of theArgs
-      set toCount to (item 4 of theArgs) as integer
-      set ccCount to (item 5 of theArgs) as integer
-      with timeout of 40 seconds
-        tell application "Mail"
-          if theSender is not "" then
-            set known to {}
-            repeat with a in accounts
-              set theirs to email addresses of a
-              if theirs is not missing value then set known to known & theirs
-            end repeat
-            if known does not contain theSender then error "Mail has no account with this sender address."
-          end if
-          set m to make new outgoing message with properties {subject:theSubject, content:theText, visible:false}
-          tell m
-            repeat with i from 6 to (count of theArgs)
-              set theAddress to item i of theArgs
-              if i < 6 + toCount then
-                make new to recipient at end of to recipients with properties {address:theAddress}
-              else if i < 6 + toCount + ccCount then
-                make new cc recipient at end of cc recipients with properties {address:theAddress}
-              else
-                make new bcc recipient at end of bcc recipients with properties {address:theAddress}
-              end if
-            end repeat
-          end tell
-          if theSender is not "" then set sender of m to theSender
-          if not (send m) then error "Mail did not accept the mail."
-        end tell
-      end timeout
       return "ok"
     end run
     """

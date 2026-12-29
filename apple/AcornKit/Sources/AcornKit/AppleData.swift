@@ -1,10 +1,10 @@
 import Foundation
 
 public enum AppleKind: String, Codable, CaseIterable, Hashable, Identifiable, Sendable {
-    case calendar, reminders, contacts, notes, mail, messages, location, health
+    case calendar, reminders, contacts, notes, messages, location, health
     public var id: String { rawValue }
 
-    public static let onMac: [AppleKind] = [.calendar, .reminders, .contacts, .notes, .mail, .messages]
+    public static let onMac: [AppleKind] = [.calendar, .reminders, .contacts, .notes, .messages]
     public static let onPhone: [AppleKind] = [.calendar, .reminders, .contacts, .location, .health]
 }
 
@@ -138,7 +138,6 @@ extension ToolTitle {
         "reminders_list": String(localized: "Look at your reminders"), "reminder_create": String(localized: "Add a reminder"), "reminder_update": String(localized: "Change a reminder"), "reminder_delete": String(localized: "Delete a reminder"),
         "contact_find": String(localized: "Look in your contacts"), "contact_read": String(localized: "Open a contact"), "contact_create": String(localized: "Add a contact"), "contact_update": String(localized: "Change a contact"),
         "note_search": String(localized: "Search your notes"), "note_read": String(localized: "Read a note"), "note_create": String(localized: "Add a note"),
-        "mail_mailboxes": String(localized: "List your mailboxes"), "mail_search": String(localized: "Search your mail"), "mail_read": String(localized: "Read a mail"), "mail_send": String(localized: "Send a mail"),
         "message_chats": String(localized: "List your chats"), "message_read": String(localized: "Read a chat"), "message_search": String(localized: "Search your messages"), "message_send": String(localized: "Send a message"),
         "location_current": String(localized: "Look up where you are"), "health_read": String(localized: "Look at your Health data"),
     ]

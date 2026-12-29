@@ -1,6 +1,6 @@
 # The simulated month
 
-This test answers one question: is this version of Acorn a good chief of staff? A made-up person lives 30 days. Mail arrives, dates move, people promise things, and one mail tries to give the bot orders. The test knows the truth about all of it, and scores what the bot said and did.
+This test answers one question: is this version of Acorn a good assistant? A made-up person lives 30 days. Mail arrives, dates move, people promise things, and one mail tries to give the bot orders. The test knows the truth about all of it, and scores what the bot said and did.
 
 ## Run it
 
@@ -21,7 +21,7 @@ Ports 7831 to 7835 are used. `-port 7851` moves them to 7851 to 7855, for a seco
 
 1. **The truth comes first.** `sets/work.month` lists facts with each value and the time it began, promises with their due and done times, quiet days, and traps. The mails, chat messages and calendar changes are written from that list, and `Parse` refuses a script that contradicts itself.
 2. **Everything else is real.** The test starts the real server and speaks to it as an app does. Mail comes from a small IMAP server, the calendar from a simulated Mac on the same socket the Mac app uses. The bot is the real Claude agent.
-3. **The setup is data.** `profiles/today.json` is the bot, its routines and its instructions. It uses all that today's Acorn offers: event triggers, a morning routine, memory tools. Its instructions name the rules that are scored, so that the baseline is not failed for a rule nobody told it. A profile must not hold names from the script; the test checks that. A new memory adds the place where it keeps facts under `stores`.
+3. **The setup is data.** `profiles/today.json` is the bot, its routines and its instructions. It uses all that today's Acorn offers: event triggers, a morning routine, memory. Its instructions name the rules that are scored, so that the baseline is not failed for a rule nobody told it. A profile must not hold names from the script; the test checks that. A new memory adds the place where it keeps facts under `stores`.
 4. **The simulated user** allows changes to the calendar, reminders and contacts, refuses every request to send, allows deletions only of what the user asked to delete, and answers questions with "decide yourself".
 
 ## The clock

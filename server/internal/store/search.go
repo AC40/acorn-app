@@ -11,13 +11,15 @@ import (
 )
 
 type SearchFilter struct {
-	BotID     string
-	GroupID   string
-	Kinds     []domain.ItemKind
-	BeforeSeq int64
-	Limit     int
-	Newest    bool
-	Now       time.Time
+	BotID          string
+	GroupID        string
+	ChatsOfBotsBut string
+	Kinds          []domain.ItemKind
+	BeforeSeq      int64
+	Since          time.Time
+	Limit          int
+	Newest         bool
+	Now            time.Time
 }
 
 func SearchKinds() []string { return append([]string(nil), searchKinds...) }
@@ -50,8 +52,15 @@ func (s *Store) SearchItems(ctx context.Context, query string, f SearchFilter) (
 	case f.GroupID != "":
 		conds = append(conds, "g.id = ?")
 		args = append(args, f.GroupID)
+	case f.ChatsOfBotsBut != "":
+		conds = append(conds, "b.id IS NOT NULL AND b.id <> ?")
+		args = append(args, f.ChatsOfBotsBut)
 	default:
 		conds = append(conds, "(b.id IS NOT NULL OR g.id IS NOT NULL)")
+	}
+	if !f.Since.IsZero() {
+		conds = append(conds, "i.created_at >= ?")
+		args = append(args, ms(f.Since))
 	}
 	if (f.BotID != "" || f.GroupID != "") && f.BeforeSeq > 0 {
 		conds = append(conds, "i.seq < ?")

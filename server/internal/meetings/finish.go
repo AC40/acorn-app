@@ -50,10 +50,8 @@ func (s *Service) finish(ctx context.Context, r store.MeetingRecord, f *follower
 			if wait, done := s.fromBot(ctx, r, f); !done {
 				return wait
 			}
-		} else if err := s.fetchCal(ctx, r); err != nil {
-			if ctx.Err() == nil {
-				s.end(ctx, r.ID, problemOf(err, "no_audio", "The recording could not be fetched from Cal.com."))
-			}
+		} else {
+			s.end(ctx, r.ID, problem("no_audio", "Acorn does not fetch recordings from Cal.com any more.", "Download the recording there, then import the file.", false))
 			return 0
 		}
 	}

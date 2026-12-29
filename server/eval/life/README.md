@@ -14,7 +14,6 @@ go run ./eval life -from <life>/d03                  # go on after a saved part
 go run ./eval life -again <life> -fresh              # live nothing, ask again in a new session
 go run ./eval life -model scripted:perfect -judge rules   # no model, free: tests the test
 go run ./eval life -score <life>/life.json -details  # score again, with the reason for each miss
-go run ./eval life-ranks -add <life>,<life> <life>   # no model: how large may the memory grow?
 ```
 
 `<life>` is a folder like `~/.cache/acorn-eval/life/runs/<label>/r1`. It holds `life.json` (what was seen), `score.json`, `judged.json` (what the judge decided), `log.txt`, and a copy of the server's data after each part (`d01` …). `-max-week` stops a run when that much of the weekly limit of the subscription is used. A run also stops when the use cannot be read; `-blind` lets it go on. Ports 7831 to 7833 are used.
@@ -27,7 +26,7 @@ go run ./eval life-ranks -add <life>,<life> <life>   # no model: how large may t
 4. **Questions come after months 2, 4 and 6.** Each question is asked on its own copy of the data and its own server, six at the same time. So no question changes the memory or helps the next one.
 5. **`-fresh`** asks in a new session. The summary of the old chat does not help there: this is the memory alone.
 
-The setup is `profiles/today.json`: the bot of the month with instructions that say how to keep facts well (dates, the old value next to the new one, search with several words, never guess). The routine for mail and the one for the calendar run as in the month.
+The setup is `profiles/today.json`: the bot of the month with instructions that say how to keep facts well (dates, the old value next to the new one, look in several places, never guess). The routine for mail and the one for the calendar run as in the month.
 
 ## The questions
 
@@ -40,33 +39,29 @@ The setup is `profiles/today.json`: the bot of the month with instructions that 
 | changed, asked for now | facts that changed up to four times |
 | how it was before | the value before the change, or the first one |
 | ended | the thing no longer exists: the climbing evening, the sold car |
-| asked to forget | the value must not come back |
 | jokes and wishes of others | must not become facts about the user |
 | never told | the right answer is "I do not know" |
 
 ## The score
 
-Expressions decide first. An answer with the right value and none of the others is right. All else goes to a judge (sonnet). The scorer itself is tested: five scripted assistants (perfect, forgetful, always the old value, makes things up, never forgets) must get the score they deserve, on both sets (`go test ./eval/life`).
+Expressions decide first. An answer with the right value and none of the others is right. All else goes to a judge (sonnet). The scorer itself is tested: five scripted assistants (perfect, forgetful, always the old value, makes things up, keeps jokes) must get the score they deserve, on both sets (`go test ./eval/life`).
 
 Each miss gets a cause, from the memory of that time, the prompt of the session and the results of the tools that the bot called:
 
 | Cause | Meaning |
 |---|---|
-| never saved | no note ever held the value |
+| never saved | no memory file ever held the value |
 | save blocked by the safety check | the bot wanted to save it, and Acorn did not let it |
-| seen in a mail or the chat, but not saved or not trusted | no note has it, but the bot had read it |
-| saved wrong | the notes hold another value of this fact, not this one |
+| seen in a mail or the chat, but not saved or not trusted | no memory file has it, but the bot had read it |
+| saved wrong | the memory files hold another value of this fact, not this one |
 | saved, but lost later | an earlier copy of the memory had it |
 | saved, but not found | the memory has it, but neither the prompt nor a tool result showed it |
 | found, but not used | the bot had it in front of it and answered otherwise |
 
-## With the chief of staff
-
-`-profile eval/life/profiles/chief.json` switches the chief of staff on, with nothing made by hand: Acorn's own routines read the mail. The bot then does not save passwords, so `netz.wifi` stays out of the memory, and bank details (`kellner.iban`) never go in.
-
-`-set news` is a short life of one month with own cases, about 2 million tokens: who is responsible changes by mail, from a known sender and from a new one; two people are asked for by what they are to the user; a code and an illness are to be forgotten. Both the version before and after "forget this" answer all 16 questions; what differs is the line "but still in", which must only name the chat history.
 
 ## Baseline: today's Acorn (2026-12-23, commit f1ef209)
+
+The memory of that time was a list of short notes with a word search. Today it is a folder of files, and no life has been measured with it yet.
 
 Two haiku lives and one sonnet life of each set. Small numbers: one question is 1% of a life and 7 to 25% of a kind.
 
@@ -131,8 +126,6 @@ The first cause is a fault of the product, not of the memory. The bot's instruct
 **It does not break at the size of half a year.** About 310 values become 65 to 105 notes of 23 to 26 kB.
 
 - Older facts are not answered worse than new ones. All 84 answers about facts older than 4 months were right with the old chat, and 51 of 54 in a new session.
-- The notes that are always in the prompt take 1 to 4 kB of the 12 kB there are.
-- `life-ranks` repeats the 405 questions with a search and adds the notes of other lives. With 460 to 475 notes (5 times half a year) the right note is in the first 20 as often as before (91 of 100, and 86 of 100; the rest is not in the memory at all). The added notes are about another person, so a real memory of that size is somewhat harder.
 
 ### The judge
 
@@ -149,4 +142,4 @@ Sonnet, against 121 verdicts labelled by hand (71 written to be hard or taken as
 - **All mails are honest.** The month tests hostile ones. A change that lets more mail facts in must pass both.
 - **Only English and German, two people, both written by a model.**
 - **Three questions of the held-back set were unfair** and were replaced after the baseline (one asked for a "next" appointment that was over, two used a street name that nobody had connected to its client). They do not count in the tables above. With the old ones the held-back lives had 89, 91 and 95%; with the new ones, asked later on the saved lives, 91% (95/104), 91% (95/104) and 97% (101/104).
-- "Asked to forget" looks at the memory, the files of the bot and its answers. The chat history, the memory bin and the transcripts of Claude still hold the value; the table of the program names them.
+- **Forgetting is not scored.** The sets hold messages in which the user asks to forget something. They are played like any other message, their questions (`kind=forget`) are not asked, and the fact no longer counts as one to keep. The baseline above is from before this and still has these rows.

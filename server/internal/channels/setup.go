@@ -153,9 +153,6 @@ func (s *Service) store(ctx context.Context, r record, set setup, edit func(r *r
 		s.dropSecrets(ctx, made)
 		return err
 	}
-	if r.Email != nil && len(set.creds) > 0 {
-		s.mailState(r.ID).token.forget()
-	}
 	return nil
 }
 
@@ -271,17 +268,6 @@ func (s *Service) pick(ctx context.Context, c *credential, pasted, named *string
 		return httpx.Invalid("The secret "+x.Name+" is empty.", "")
 	}
 	return err
-}
-
-func (s *Service) valueOf(ctx context.Context, c *credential) (string, error) {
-	if c.value != "" {
-		return c.value, nil
-	}
-	v, err := s.secretValue(ctx, c.name)
-	if err != nil {
-		return "", httpx.Invalid(err.Error(), "")
-	}
-	return v, nil
 }
 
 func (s *Service) secretValue(ctx context.Context, name string) (string, error) {

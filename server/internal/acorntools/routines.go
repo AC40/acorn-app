@@ -368,13 +368,6 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		}
 		return r, nil
 	}
-	changeable := func(ctx context.Context, botID, id string) (domain.Routine, error) {
-		r, err := ownRoutine(ctx, botID, id)
-		if err == nil && r.CreatedBy == domain.CreatedByChief {
-			err = errors.New("Acorn keeps this routine for the chief of staff; the user changes it in the settings of the bot")
-		}
-		return r, err
-	}
 	return []tools.Tool{
 		p.gated(tools.Tool{
 			Name: "routine_create", Class: steers, Answer: tools.Clean,
@@ -448,7 +441,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 			InputSchema: tools.Schema(withOptions(map[string]any{"id": tools.Str("Routine id."), "name": tools.Str("New name."), "prompt": tools.Str("New prompt."),
 				"schedule": scheduleSchema, "triggers": triggersSchema, "enabled": tools.Flag("Turn on or off."), "notify": notifyEnum}), "id"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a routineUpdateArgs) (tools.Result, error) {
-				cur, err := changeable(ctx, call.BotID, a.ID)
+				cur, err := ownRoutine(ctx, call.BotID, a.ID)
 				if err != nil {
 					return tools.Result{}, err
 				}
@@ -501,7 +494,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 			Description: "Delete a routine.",
 			InputSchema: tools.Schema(tools.Props{"id": tools.Str("Routine id.")}, "id"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a idArgs) (tools.Result, error) {
-				if _, err := changeable(ctx, call.BotID, a.ID); err != nil {
+				if _, err := ownRoutine(ctx, call.BotID, a.ID); err != nil {
 					return tools.Result{}, err
 				}
 				if err := p.Routines.Delete(ctx, a.ID); err != nil {

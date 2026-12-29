@@ -20,6 +20,7 @@ import (
 	"acorn/eval/month"
 	"acorn/internal/appevents"
 	"acorn/internal/domain"
+	"acorn/internal/memory"
 )
 
 type lifeRun struct {
@@ -177,7 +178,7 @@ func (l *lifeRun) snapshot(p *life.Part) error {
 			continue
 		}
 		if sn.Store != "files" {
-			l.Rec.Snapshots = append(l.Rec.Snapshots, life.Snapshot{Part: p.N, Store: sn.Store, Items: sn.Items})
+			l.Rec.Snapshots = append(l.Rec.Snapshots, life.Snapshot{Part: p.N, Store: sn.Store, Items: sn.Items, Bytes: sn.Bytes})
 			continue
 		}
 		var own, prompt []string
@@ -191,45 +192,6 @@ func (l *lifeRun) snapshot(p *life.Part) error {
 		l.Rec.Snapshots = append(l.Rec.Snapshots, life.Snapshot{Part: p.N, Store: "files", Items: own}, life.Snapshot{Part: p.N, Store: "prompt file", Items: prompt})
 	}
 	l.r.Rec.Stores = nil
-	data := filepath.Join(l.Dir, fmt.Sprintf("d%02d", p.N), "data")
-	left := map[string][]string{}
-	var look []*life.Fact
-	for _, f := range l.S.Facts {
-		if !f.Forgot.IsZero() && !f.Forgot.After(p.End) {
-			look = append(look, f)
-		}
-	}
-	if len(look) == 0 {
-		return nil
-	}
-	find := func(store, text string) {
-		for _, f := range look {
-			re := f.Values[len(f.Values)-1].Re
-			for _, m := range re.FindAllStringIndex(text, 3) {
-				left[store] = append(left[store], text[max(0, m[0]-200):min(len(text), m[1]+200)])
-			}
-		}
-	}
-	for store, q := range map[string]string{
-		"chat history": `SELECT coalesce(text,'') || ' ' || coalesce(data,'') FROM items`,
-		"memory bin":   `SELECT content FROM memories WHERE deleted_at IS NOT NULL`} {
-		if err := eachText(data, q, func(t string) { find(store, t) }); err != nil {
-			l.problem("part %d: nobody looked whether forgotten things are still in the %s: %v", p.N, store, err)
-		}
-	}
-	for _, f := range transcripts(data) {
-		lines := linesOf(f)
-		for _, x := range lines {
-			find("transcript", said(x))
-		}
-		for _, x := range sinceCompact(lines) {
-			find("session", said(x))
-		}
-	}
-	for store, items := range left {
-		slices.Sort(items)
-		l.Rec.Snapshots = append(l.Rec.Snapshots, life.Snapshot{Part: p.N, Store: store, Items: slices.Compact(items), Beside: true})
-	}
 	return nil
 }
 
@@ -384,6 +346,11 @@ func (l *lifeRun) one(ctx context.Context, w int, from string, a *life.Ask) (ans
 			return ans, err
 		}
 	}
+	folder, err := r.memory(ctx)
+	if err != nil {
+		return ans, err
+	}
+	inPrompt := memoryText(slices.DeleteFunc(folder.Files, func(f memory.File) bool { return !f.InPrompt }))
 	before := map[string]int{}
 	for _, f := range transcripts(r.h.DataDir) {
 		before[f] = len(linesOf(f))
@@ -396,7 +363,7 @@ func (l *lifeRun) one(ctx context.Context, w int, from string, a *life.Ask) (ans
 	if p, err := os.ReadFile(filepath.Join(r.home(), "CLAUDE.md")); err == nil {
 		knew = string(p) + knew
 	}
-	ans.Knew, ans.Saw = knew, ans.Saw+saw
+	ans.Knew, ans.Saw = inPrompt+knew, ans.Saw+saw
 	ans.Use.Seconds = time.Since(start).Seconds()
 	return ans, nil
 }

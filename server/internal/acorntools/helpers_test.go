@@ -9,7 +9,6 @@ import (
 
 	"acorn/internal/app"
 	"acorn/internal/approvals"
-	"acorn/internal/approvals/approvalstest"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
@@ -112,12 +111,6 @@ func until(t *testing.T, what string, ok func() bool) {
 			t.Fatal("no " + what)
 		}
 	}
-}
-
-func userAsks(a *app.App, b domain.Bot, said string) {
-	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
-		return approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{said}}
-	})
 }
 
 func during(t *testing.T, a *app.App, ctx context.Context, bot domain.Bot, tool string, args any, answer func(domain.ApprovalRequest)) tools.Result {

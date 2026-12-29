@@ -58,13 +58,11 @@ import AcornFixtures
 
     @Test func channelsOnAMailAccount() throws {
         let info = try AcornJSON.decoder.decode(EmailInfo.self, from: Data(#"{"provider":"account","mailAccountId":"a","accountAddress":"anna@example.com","botAddresses":["bot@example.com"]}"#.utf8))
-        #expect(info.onAccount && info.mailAccountId == "a")
-        let zoho = try AcornJSON.decoder.decode(EmailInfo.self, from: Data(#"{"provider":"zoho","dataCenter":"eu"}"#.utf8))
-        #expect(!zoho.onAccount)
+        #expect(info.mailAccountId == "a")
         var input = EmailInput(provider: EmailInput.account)
         input.mailAccountId = "a"
         let json = String(decoding: try AcornJSON.encoder.encode(input), as: UTF8.self)
-        #expect(json.contains(#""mailAccountId":"a""#) && !json.contains("clientId"))
+        #expect(json.contains(#""mailAccountId":"a""#))
     }
 
     @Test func toolsHavePlainNames() {

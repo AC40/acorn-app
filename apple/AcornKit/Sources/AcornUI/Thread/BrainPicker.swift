@@ -383,7 +383,7 @@ public struct BrainPicker: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 7) {
                                         if searching || showsFavorites { BrainSourceIcon(brain: group.source.brain, size: 16) }
-                                        Text(group.source.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
+                                        WrappingName(group.source.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
                                         Text(group.source.note).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                                     }
                                     .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 3)
@@ -645,7 +645,7 @@ public struct BrainPicker: View {
             #if os(iOS)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
+                    WrappingName(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                     Spacer()
                     if let automatic = level.automatic {
                         Button { set(option, to: automatic) } label: { Chip(ModelOption.label(automatic), isOn: level.index == nil).fixedSize() }
@@ -659,7 +659,7 @@ public struct BrainPicker: View {
             #else
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
+                    WrappingName(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                     if let automatic = level.automatic {
                         Button { set(option, to: automatic) } label: { Chip(ModelOption.label(automatic), isOn: level.index == nil).fixedSize() }
                             .buttonStyle(.plain)
@@ -674,7 +674,7 @@ public struct BrainPicker: View {
             #endif
         } else if let (off, on) = option.switchValues {
             HStack(spacing: 8) {
-                Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
+                WrappingName(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                 Spacer()
                 Toggle(option.name, isOn: Binding(get: { value == on }, set: { set(option, to: $0 ? on : off) }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(AcornColor.moss)
@@ -682,7 +682,7 @@ public struct BrainPicker: View {
             }
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary).frame(width: textScaled(76), alignment: .leading)
+                WrappingName(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary).frame(width: textScaled(76), alignment: .leading)
                 FlowLayout(spacing: 4) {
                     ForEach(option.values, id: \.self) { v in
                         Button { set(option, to: v) } label: { Chip(ModelOption.label(v), isOn: value == v).fixedSize() }

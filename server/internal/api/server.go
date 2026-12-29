@@ -290,7 +290,7 @@ func (s *Server) routes() {
 	s.addressRoutes()
 	s.botLimitRoutes()
 	s.botFileRoutes()
-	s.pageDataRoutes()
+	s.pageActionRoutes()
 	s.turnRoutes()
 	s.voiceRoutes()
 	s.skillRoutes()

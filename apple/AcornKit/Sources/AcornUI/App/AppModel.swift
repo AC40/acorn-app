@@ -43,7 +43,9 @@ public final class AppModel {
 
     public private(set) var accounts: [ServerAccount] = []
     public private(set) var signInProblem: AcornError?
-    public private(set) var store: AcornStore?
+    public private(set) var store: AcornStore? {
+        didSet { if store !== oldValue { endCall() } }
+    }
 
     public var isOnboarding = false {
         didSet { if oldValue, !isOnboarding, !isDemo { notifier?.askOnce() } }
@@ -155,6 +157,9 @@ public final class AppModel {
     public var meetingSheet: MeetingSheet?
     var meetingFindToken = 0
     public let recordings: RecordingDesk
+    #if os(macOS)
+    public internal(set) var calls = CallDesk()
+    #endif
     @ObservationIgnored let meetingPlayer: MeetingPlayer
     public var filesTarget: FilesTarget?
     #if os(macOS)
@@ -229,12 +234,10 @@ public final class AppModel {
     public struct BotSettingsRequest: Identifiable, Hashable, Sendable {
         public var botId: String
         public var section: BotSettingsSection
-        public var spot: SettingsSpot?
         public var id: String { "bot-settings" }
-        public init(botId: String, section: BotSettingsSection = .profile, spot: SettingsSpot? = nil) {
+        public init(botId: String, section: BotSettingsSection = .profile) {
             self.botId = botId
             self.section = section
-            self.spot = spot
         }
     }
 
@@ -604,6 +607,7 @@ public final class AppModel {
 
     public func botsChanged(from old: [String], to new: [String]) {
         leaveGoneChats()
+        if let id = botOnCall?.id, !new.contains(id) { endCall() }
         guard case .bot(let id)? = selection, !new.contains(id) else { return }
         if let i = old.firstIndex(of: id),
            let next = old[(i + 1)...].first(where: new.contains) ?? old[..<i].last(where: new.contains) {
@@ -621,6 +625,49 @@ public final class AppModel {
             }
         }
     }
+
+    public var botOnCall: Bot? {
+        #if os(macOS)
+        root.calls.current?.bot
+        #else
+        nil
+        #endif
+    }
+
+    var hasLiveCall: Bool {
+        #if os(macOS)
+        root.calls.current?.hasStopped == false
+        #else
+        false
+        #endif
+    }
+
+    func showsCall(with botId: String) -> Bool {
+        #if os(macOS)
+        root.calls.isOnScreen(with: botId)
+        #else
+        false
+        #endif
+    }
+
+    func showCall() {
+        #if os(macOS)
+        root.calls.show()
+        #endif
+    }
+
+    func endCall() {
+        #if os(macOS)
+        if parent == nil { calls.end() }
+        #endif
+    }
+
+    #if os(macOS)
+    func muteCallForOtherSound() {
+        guard let bot = botOnCall, calls.muteForOtherSound() else { return }
+        notice = Notice(text: String(localized: "Muted your call with \(bot.name)"), symbol: "mic.slash.fill")
+    }
+    #endif
 
     private func handsOver(_ id: String) -> Bool { windowChat != nil && store?.chat(id)?.id != windowChat }
 
@@ -682,7 +729,15 @@ public struct VoiceModeContext {
     public var store: AcornStore
     public var bot: Bot
     public var thread: ThreadStore
+    public var attach: (any LiveVoice) -> Void = { _ in }
     public var dismiss: () -> Void
+}
+
+@MainActor
+public protocol LiveVoice: AnyObject {
+    var isMuted: Bool { get set }
+    var hasStopped: Bool { get }
+    func stop()
 }
 
 extension EnvironmentValues {

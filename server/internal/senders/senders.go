@@ -216,46 +216,6 @@ func (v verdict) line(addr string) string {
 	return addr + " writes for the first time."
 }
 
-func (s *Service) Partner(ctx context.Context, from, who string) bool {
-	addr := strings.ToLower(parse(from).Address)
-	if !plain(addr) {
-		return false
-	}
-	k, _, err := s.store.MailSender(ctx, addr)
-	if err != nil || !s.Wrote(ctx, addr) {
-		return false
-	}
-	if !s.onlyOne(ctx, k) {
-		return false
-	}
-	name := k.NameKey
-	if name == "" {
-		name = nameKey(strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(strings.Split(addr, "@")[0]))
-	}
-	return samePerson(name, whoKey(who))
-}
-
-func (s *Service) onlyOne(ctx context.Context, k store.MailSender) bool {
-	if k.NameKey == "" {
-		return true
-	}
-	other := func(a string) bool { return !strings.EqualFold(a, k.Address) }
-	same, err := s.store.MailSendersNamed(ctx, k.NameKey)
-	if err != nil || slices.ContainsFunc(same, func(o store.MailSender) bool { return other(o.Address) }) {
-		return false
-	}
-	return k.Name == "" || !slices.ContainsFunc(s.history.Named(ctx, k.Name, k.First), other)
-}
-
-func whoKey(who string) string {
-	return nameKey(strings.Join(slices.DeleteFunc(strings.Fields(who), func(w string) bool { return strings.Contains(w, "@") }), " "))
-}
-
-func samePerson(a, b string) bool {
-	both := sharedWords(a, b)
-	return both >= 2 || both > 0 && both == min(len(longWords(a)), len(longWords(b)))
-}
-
 func sharedWords(a, b string) (n int) {
 	y := longWords(b)
 	for _, w := range longWords(a) {
@@ -273,32 +233,6 @@ func longWords(s string) (out []string) {
 		}
 	}
 	return out
-}
-
-func (s *Service) Wrote(ctx context.Context, address string) bool {
-	k, _, err := s.store.MailSender(ctx, strings.ToLower(address))
-	if err != nil {
-		return false
-	}
-	if !k.Written {
-		_, _, k.Written = s.history.Met(ctx, address, time.Now().AddDate(1, 0, 0))
-	}
-	return k.Written
-}
-
-const familiarDays = 7
-
-func (s *Service) FamiliarEnoughToAsk(ctx context.Context, address, who string, now time.Time) bool {
-	k, ok, err := s.store.MailSender(ctx, strings.ToLower(address))
-	if err != nil || !ok || k.NameKey == "" || k.First.IsZero() || now.Sub(k.First) < familiarDays*24*time.Hour {
-		return false
-	}
-	return samePerson(k.NameKey, whoKey(who)) && s.onlyOne(ctx, k)
-}
-
-func SameCompany(a, b string) bool {
-	d := domainOf(strings.ToLower(a))
-	return d != "" && d == domainOf(strings.ToLower(b)) && !free(d)
 }
 
 func parse(from string) mail.Address {

@@ -22,7 +22,7 @@ struct OffsiteGroup: View {
     }
 
     private var empty: some View {
-        SettingsRow(title: String(localized: "Copy backups offsite"), subtitle: String(localized: "Upload to an SFTP server or S3 cloud storage, encrypted with your password.")) {
+        SettingsRow(title: String(localized: "Copy backups offsite"), subtitle: String(localized: "Upload to an SFTP server, encrypted with your password.")) {
             Button("Set Up…") { edits = true }.buttonStyle(.acornSecondary(small: true)).keepsOneLine().accessibilityIdentifier("offsite.setup")
         }
     }
@@ -143,17 +143,12 @@ struct OffsiteSetupSheet: View {
     var status: OffsiteStatus
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var kind = OffsiteStatus.Kind.sftp
     @State private var host = ""
     @State private var port = "22"
     @State private var user = ""
     @State private var signIn = OffsiteStatus.SignIn.password
     @State private var login = ""
     @State private var folder = ""
-    @State private var endpoint = ""
-    @State private var region = ""
-    @State private var bucket = ""
-    @State private var accessKey = ""
     @State private var password = NewPassword()
     @State private var changesPassword = false
     @State private var working = false
@@ -173,10 +168,7 @@ struct OffsiteSetupSheet: View {
 
     private var ready: Bool {
         guard !working, !asksPassword || password.isReady else { return false }
-        return switch kind {
-        case .sftp: hasServer && (signIn == .key ? now.publicKey != nil : hasLogin)
-        case .s3: !endpoint.trimmed.isEmpty && !bucket.trimmed.isEmpty && !accessKey.trimmed.isEmpty && hasLogin
-        }
+        return hasServer && (signIn == .key ? now.publicKey != nil : hasLogin)
     }
     private var hasServer: Bool { !host.trimmed.isEmpty && !user.trimmed.isEmpty && Int(port.trimmed) != nil }
 
@@ -195,13 +187,7 @@ struct OffsiteSetupSheet: View {
 
     private var form: some View {
         Form {
-            Section {
-                SegmentedChoice(String(localized: "Kind"), selection: $kind, options: OffsiteStatus.Kind.allCases, showsTitle: true) { $0 == .sftp ? "SFTP" : String(localized: "S3 storage") }
-            } footer: {
-                Text(kind == .sftp ? "Any SSH-accessible server, NAS, or storage box." : "Amazon S3 or S3-compatible storage (Backblaze B2, Cloudflare R2, MinIO).")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if kind == .sftp { sftp } else { s3 }
+            sftp
             lock
             if let error { Section { ErrorMessageView(error) } }
         }
@@ -210,11 +196,13 @@ struct OffsiteSetupSheet: View {
     }
 
     @ViewBuilder private var sftp: some View {
-        Section("Server") {
+        Section {
             TextField("Server", text: $host, prompt: Text("nas.local")).codeEntry().accessibilityIdentifier("offsite.host")
             TextField("Port", text: $port, prompt: Text("22")).codeEntry()
             TextField("User", text: $user, prompt: Text("backup")).codeEntry().accessibilityIdentifier("offsite.user")
             TextField("Folder", text: $folder, prompt: Text("acorn-backups")).codeEntry()
+        } header: { Text("Server") } footer: {
+            Text("Any SSH-accessible server, NAS, or storage box.").fixedSize(horizontal: false, vertical: true)
         }
         Section {
             SegmentedChoice(String(localized: "Sign in with"), selection: $signIn, options: OffsiteStatus.SignIn.allCases, showsTitle: true) { $0 == .password ? String(localized: "Password") : String(localized: "SSH key") }
@@ -230,20 +218,6 @@ struct OffsiteSetupSheet: View {
         } footer: {
             Text(signIn == .password ? "Stored encrypted in the server vault and never shown again."
                  : now.publicKey == nil ? "Generates an SSH key pair. The private key never leaves the server." : "Add this key to ~/.ssh/authorized_keys on the remote server, then click Test & Turn On.")
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var s3: some View {
-        Section {
-            TextField("Address", text: $endpoint, prompt: Text("https://s3.eu-central-1.amazonaws.com")).codeEntry().accessibilityIdentifier("offsite.endpoint")
-            TextField("Region", text: $region, prompt: Text("us-east-1")).codeEntry()
-            TextField("Bucket", text: $bucket, prompt: Text("my-backups")).codeEntry().accessibilityIdentifier("offsite.bucket")
-            TextField("Folder", text: $folder, prompt: Text("acorn-backups")).codeEntry()
-            TextField("Access key", text: $accessKey, prompt: Text("Key ID")).codeEntry()
-            SecureField("Secret key", text: $login, prompt: Text(hasSavedLogin ? "Saved" : "Secret key"))
-        } header: { Text("Storage") } footer: {
-            Text("Requires read, write, list, and delete access to this bucket. Use a scoped key. Provider storage and transfer fees may apply.")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -276,7 +250,7 @@ struct OffsiteSetupSheet: View {
                 Label("Connected", systemImage: "checkmark.circle.fill").font(.acornHeadline).foregroundStyle(AcornColor.moss)
                 Text("Verified read and write access. Automatic backups will now upload to \(now.place).")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
-                if now.kind == .sftp, let key = now.hostKey {
+                if let key = now.hostKey {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Remote host key").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
                         Text(key).font(.acornMono).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -292,34 +266,21 @@ struct OffsiteSetupSheet: View {
     }
 
     private func fill() {
-        kind = status.kind
         host = status.host
         port = String(status.port == 0 ? 22 : status.port)
         user = status.user
         signIn = status.signIn
         folder = status.folder
-        endpoint = status.endpoint
-        region = status.region
-        bucket = status.bucket
-        accessKey = status.accessKey
     }
 
     private var place: OffsitePatch {
         var p = OffsitePatch()
-        p.kind = kind
         p.folder = folder.trimmed
-        if kind == .sftp {
-            p.host = host.trimmed
-            p.port = Int(port.trimmed)
-            p.user = user.trimmed
-            p.signIn = signIn
-        } else {
-            p.endpoint = endpoint.trimmed
-            p.region = region.trimmed
-            p.bucket = bucket.trimmed
-            p.accessKey = accessKey.trimmed
-        }
-        if !login.isEmpty, kind == .s3 || signIn == .password { p.login = login }
+        p.host = host.trimmed
+        p.port = Int(port.trimmed)
+        p.user = user.trimmed
+        p.signIn = signIn
+        if !login.isEmpty, signIn == .password { p.login = login }
         return p
     }
 

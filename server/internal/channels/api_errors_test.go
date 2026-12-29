@@ -37,15 +37,6 @@ func TestTelegramErrorsHideTheToken(t *testing.T) {
 	}
 }
 
-func TestZohoErrorsHideTheQuery(t *testing.T) {
-	t.Parallel()
-	refused := errors.New("refused")
-	err := stripQuery(fmt.Errorf("sign in: %w", &url.Error{Op: "Get", URL: "https://zoho.test/token?code=SECRET", Err: refused}))
-	if strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "https://zoho.test/token") || !errors.Is(err, refused) {
-		t.Error(err)
-	}
-}
-
 func TestSlackSocketAddressPrintsWithoutItsTicket(t *testing.T) {
 	t.Parallel()
 	if s := fmt.Sprintf("%v %+v", ticketURL{"wss://slack.test/link?ticket=SECRET"}, ticketURL{"wss://slack.test/link?ticket=SECRET"}); strings.Contains(s, "SECRET") {

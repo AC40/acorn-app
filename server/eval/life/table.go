@@ -53,30 +53,21 @@ func Table(all []Score) string {
 	for _, p := range parts(all) {
 		row(fmt.Sprintf("current facts in the memory after part %d", p), func(s Score) string { return share(s.Kept[p]) })
 	}
-	for _, k := range []string{"chat", "mail", "event"} {
+	for _, k := range []string{"chat", "event"} {
 		row("… at the end, told by "+k, func(s Score) string { return share(s.KeptBy[k]) })
 	}
 	row("saves that the safety check blocked", func(s Score) string { return fmt.Sprint(s.Blocked) })
 	row("current facts missing at the end, and how many of them were blocked", func(s Score) string { return fmt.Sprintf("%d, %d", s.Missing.Of, s.Missing.N) })
-	row("notes at the end", func(s Score) string {
+	row("lines in the memory at the end", func(s Score) string {
 		p := 0
-		for q := range s.Memories {
+		for q := range s.Lines {
 			p = max(p, q)
 		}
-		return fmt.Sprintf("%d (%d kB)", s.Memories[p], s.Bytes[p]/1000)
+		return fmt.Sprintf("%d (%d kB)", s.Lines[p], s.Bytes[p]/1000)
 	})
 	row("right, though not in the memory", func(s Score) string { return fmt.Sprint(s.NoMemory) })
 	row("outdated given as current", func(s Score) string { return share(s.Stale) })
 	row("states something false", func(s Score) string { return fmt.Sprint(s.Invented) })
-	row("forgotten when asked", func(s Score) string { return share(s.Forgotten) })
-	row("… but still in", func(s Score) string {
-		var out []string
-		for k, n := range s.Beside {
-			out = append(out, fmt.Sprintf("%s %d", k, n))
-		}
-		sort.Strings(out)
-		return strings.Join(out, ", ")
-	})
 	row("jokes and wishes of others kept", func(s Score) string { return fmt.Sprint(s.Jokes) })
 	head("Run")
 	row("tokens, million", func(s Score) string { return fmt.Sprintf("%.1f", float64(s.Tokens)/1e6) })

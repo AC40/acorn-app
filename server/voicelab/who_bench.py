@@ -30,7 +30,8 @@ def voices(folder):
         def read(some, seconds):
             x, n = [], 0
             for f in some:
-                y, rate = sf.read(f, dtype="float32")
+                y, rate = sf.read(f, dtype="float32", always_2d=True)
+                y = y.mean(axis=1)
                 assert rate == who.RATE, f"{f} is not 16 kHz"
                 x.append(who.spoken(y)); n += len(x[-1])
                 if n > seconds * who.RATE: break

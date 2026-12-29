@@ -55,15 +55,15 @@ func (s *Service) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, err
 		bccHelp     = "Bcc addresses: they get the mail, and the others do not see it."
 	)
 	return []tools.Tool{
-		tool("mailbox_accounts", "List mail accounts", "List the mail accounts the user gave you, with their folders, unread mail, and whether they are up to date.", reads, tools.OthersNow, tools.Schema(tools.Props{}), s.toolAccounts),
-		tool("mailbox_search", "Search mail", "Search the user's mail in all accounts you have, newest first: whole text, subject, people and names of attachments. Without words it lists the newest mail. Spam and the bin are left out.", reads, tools.OthersNow,
+		tool("mailbox_accounts", "List mail accounts", "List the mail accounts the user gave you, with their folders, unread mail, and whether they are up to date.", reads, tools.Others, tools.Schema(tools.Props{}), s.toolAccounts),
+		tool("mailbox_search", "Search mail", "Search the user's mail in all accounts you have, newest first: whole text, subject, people and names of attachments. Without words it lists the newest mail. Spam and the bin are left out.", reads, tools.Others,
 			tools.Schema(tools.Props{"query": tools.Str("Words that must all be there. Use \"quotes\" for a phrase."), "account": tools.Str("Only this address (default: all you have)."), "from": tools.Str("Sender: a part of the name or address."),
 				"to": tools.Str("Recipient: a part of the name or address."), "subject": tools.Str("Words of the subject."), "folder": tools.Str("Only this folder: inbox, sent, archive, drafts, or a name from mailbox_accounts."),
 				"since": tools.Str("Only from this day on, YYYY-MM-DD."), "before": tools.Str("Only before this day, YYYY-MM-DD."), "unread": tools.Flag("Only unread mail."), "attachments": tools.Flag("Only mail with attachments."),
 				"older": tools.Flag("Also ask the mail server for mail that is older than what is kept here. Slower."), "limit": tools.Int("Default 20, at most 50."), "skip": tools.Int("Leave out this many, to get the next page.")}), s.toolSearch),
-		tool("mailbox_read", "Read a mail", "Read one mail: people, text and attachments, and the other mails of the conversation. It stays unread for the user.", reads, tools.OthersNow,
+		tool("mailbox_read", "Read a mail", "Read one mail: people, text and attachments, and the other mails of the conversation. It stays unread for the user.", reads, tools.Others,
 			tools.Schema(tools.Props{"id": tools.Str(idHelp), "offset": tools.Int("Start at this character of a long text (nextOffset of the last answer).")}, "id"), s.toolRead),
-		tool("mailbox_attachment", "Save an attachment", "Save an attachment of a mail into your home folder and get its path. A text file is also shown.", reads, tools.OthersNow,
+		tool("mailbox_attachment", "Save an attachment", "Save an attachment of a mail into your home folder and get its path. A text file is also shown.", reads, tools.Others,
 			tools.Schema(tools.Props{"id": tools.Str(idHelp), "number": tools.Int("Number of the attachment, from mailbox_read.")}, "id", "number"), s.toolAttachment),
 		tool("mailbox_draft", "Write a draft", "Put a draft into the drafts folder of an account. Nothing is sent. Use it when the user wants to finish or send the mail themselves.", changes, tools.Clean,
 			tools.Schema(tools.Props{"account": tools.Str(accountHelp), "to": tools.List("Recipient addresses."), "cc": tools.List("Cc addresses."), "subject": tools.Str("Subject."), "text": tools.Str("The mail, plain text."),

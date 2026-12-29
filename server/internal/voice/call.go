@@ -161,6 +161,6 @@ func (s *Service) Remember(ctx context.Context, id, fact string) error {
 	if strings.TrimSpace(fact) == "" {
 		return httpx.Invalid("There is nothing to remember.", "")
 	}
-	_, err = s.d.Engine.Memory.Save(ctx, sess.BotID, domain.MemoryCore, fact, domain.SourceBot)
+	_, err = s.d.Engine.Memory.Remember(ctx, sess.BotID, fact)
 	return err
 }

@@ -229,11 +229,6 @@ extension APIClient {
         return try await request(.post, "/api/meetings/joiner/zoom", body: Body(clientId: clientId, clientSecret: clientSecret))
     }
     public func removeJoiner() async throws { try await send(.delete, "/api/meetings/joiner") }
-    public func connectCal(apiKey: String, url: String? = nil) async throws -> MeetingSetup {
-        struct Body: Encodable { var apiKey: String; var url: String? }
-        return try await request(.put, "/api/meetings/cal", body: Body(apiKey: apiKey, url: url))
-    }
-    public func disconnectCal() async throws { try await send(.delete, "/api/meetings/cal") }
     public func addCalendarFeed(url: String, name: String? = nil) async throws -> MeetingSetup {
         struct Body: Encodable { var url: String; var name: String? }
         return try await request(.post, "/api/meetings/feeds", body: Body(url: url, name: name))

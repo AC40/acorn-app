@@ -73,7 +73,7 @@ struct RuleRow: View {
             .padding(.vertical, 3)
             .background(color.opacity(0.12), in: Capsule())
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2)
+                WrappingName(name).font(.acornCallout).foregroundStyle(AcornColor.ink)
                 if !details.isEmpty {
                     Text(details.joined(separator: " · "))
                         .font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)

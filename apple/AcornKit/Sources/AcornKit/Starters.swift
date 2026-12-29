@@ -14,7 +14,7 @@ public enum Starters {
          [String(localized: "Make a simple monthly budget with me"), String(localized: "Read the invoices in my folder and add them up"), String(localized: "Which subscriptions should I check?")]),
         (["mail", "inbox", "newsletter", "e-mail"],
          [String(localized: "Which mails need an answer from me today?"), String(localized: "Draft a friendly reply that says no"), String(localized: "Every morning at 8, sum up what came in")]),
-        (["calendar", "schedule", "assistant", "secretary", "organi", "assistent", "reminder", "chief of staff"],
+        (["calendar", "schedule", "assistant", "secretary", "organi", "assistent", "reminder"],
          [String(localized: "What does my day look like?"), String(localized: "Every weekday at 8, send me a short plan for the day"), String(localized: "Ask me about my open tasks and sort them")]),
         (["research", "analyst", "news", "market", "analys", "recherche", "science", "study", "investigat"],
          [String(localized: "Give me the state of a topic in ten lines, with sources:") + " ", String(localized: "Compare three products for me:") + " ", String(localized: "Every Monday, tell me what is new in my field")]),

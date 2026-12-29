@@ -170,3 +170,13 @@ func seriesOf(id string) string {
 	}
 	return id[:i]
 }
+
+func fields(kv ...string) map[string][]string {
+	m := map[string][]string{}
+	for i := 0; i+1 < len(kv); i += 2 {
+		if kv[i+1] != "" {
+			m[kv[i]] = []string{kv[i+1]}
+		}
+	}
+	return m
+}

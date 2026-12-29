@@ -147,7 +147,7 @@ func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.B
 }
 
 func (e *Engine) userDirections(ctx context.Context, t domain.Task) []string {
-	items, err := e.itemsSeen(ctx, t.OwnerID, t.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, 50)
+	items, err := e.Store.ItemsByKind(ctx, t.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, 50)
 	if err != nil {
 		return nil
 	}

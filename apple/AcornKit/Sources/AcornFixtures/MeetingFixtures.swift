@@ -83,7 +83,7 @@ public nonisolated enum MeetingFixtures {
                 return (json(one), 200)
             }
             return fresh ? (Data(#"{"events":[],"sources":[]}"#.utf8), 200) : (data("meetings-upcoming"), 200)
-        case "setup", "settings", "joiner", "cal", "feeds":
+        case "setup", "settings", "joiner", "feeds":
             if method == "DELETE" { return (Data(), 204) }
             var s = (try? JSONSerialization.jsonObject(with: data("meeting-setup"))) as? [String: Any] ?? [:]
             if parts[0] == "settings", var now = s["settings"] as? [String: Any] {

@@ -6,12 +6,10 @@ struct AccessibilitySourceTests {
     static let taps: [String: (count: Int, why: String)] = [
         "Root/CommandPalette.swift": (1, "The dark ground of the command palette. Escape closes it, too."),
         "Design/Accessibility.swift": (1, "`opens` on the iPhone. The words of such a row have `readsAsButton`."),
-        "PageData/DataTableView.swift": (1, "Inside a cell, which is a button for VoiceOver."),
         "Design/Disclosure.swift": (1, "The words beside a disclosure arrow. The arrow is the control."),
         "Thread/ComposerSuggestions.swift": (1, "`SuggestionRow` says itself that it is a button."),
     ]
     static let hidden: [String: (count: Int, why: String)] = [
-        "PageData/DataTableView.swift": (1, "Opens a row. The row's menu does that, too."),
         "Screens/FileTidyViews.swift": (1, "Carries only the shortcut of New Folder."),
         "Meetings/MeetingTranscriptView.swift": (1, "Shows under the pointer. The menu of the line has it, too."),
         "Design/TextSize.swift": (1, "Seven bars between Smaller and Larger, which do the same."),

@@ -22,7 +22,6 @@ type TurnInfo struct {
 	Pressed      []string
 	Seen         func(address string) bool
 	Label        func(ref string) string
-	Move         func(tool string, input json.RawMessage) bool
 }
 
 type Engine interface {
@@ -246,7 +245,7 @@ func (s *Service) marksFor(ctx context.Context, set domain.SafetySettings, info 
 			}
 		}
 	}
-	if danger == "" && info.Move != nil && !req.own() && !info.Move(req.Tool, req.Input) {
+	if danger == "" && !req.own() && oddScroll(req) {
 		danger = dangerSends
 	}
 	return marks, danger

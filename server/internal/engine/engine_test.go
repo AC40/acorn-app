@@ -557,8 +557,8 @@ func TestUserMemoryReachesTheOpenSession(t *testing.T) {
 	e.fake.Resume = true
 	b := e.bot("ada", domain.BotPermissions{})
 	e.talk(b, "hi")
-	ms := memory.New(e.store, threads.New(e.store, e.bus))
-	if _, err := ms.Save(e.ctx, b.ID, domain.MemoryCore, "The user likes tea.", "user"); err != nil {
+	ms := memory.New(e.store, e.bus)
+	if _, err := ms.Teach(e.ctx, b.ID, "The user likes tea."); err != nil {
 		t.Fatal(err)
 	}
 	e.talk(b, "hi")
@@ -780,7 +780,7 @@ func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"## How you work", "An obstacle is yours to get past", "There is no sudo", "/bots/ada/bin", "(Europe/Berlin)",
-		"Check the result before you call it done", "memory_save right away", "do not try the same action again"} {
+		"Check the result before you call it done", "write it to your memory right away", "do not try the same action again"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -792,6 +792,30 @@ func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 	}
 	if got := domain.Deref(e.items(b)[0].Text); got != "hello" {
 		t.Errorf("user item %q", got)
+	}
+}
+
+func TestComputerGuidePutsBackgroundWorkBeforeThePointer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	p, err := e.eng.SystemPrompt(e.ctx, e.bot("ada", domain.BotPermissions{UseComputer: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(p, "Take a screenshot first") {
+		t.Error("the computer guide still tells the bot to start with a screenshot of the whole screen")
+	}
+	background, wholeScreen, pointer := strings.Index(p, "computer_ui_tree"), strings.Index(p, "computer_screenshot"), strings.Index(p, "computer_click")
+	if background < 0 || wholeScreen < 0 || pointer < 0 {
+		t.Fatalf("computer guide lacks a tool: ui_tree %d, screenshot %d, click %d", background, wholeScreen, pointer)
+	}
+	if background > wholeScreen || background > pointer {
+		t.Errorf("background tools must come first: ui_tree %d, screenshot %d, click %d", background, wholeScreen, pointer)
+	}
+	for _, tool := range []string{"computer_devices", "computer_ui_press", "computer_ui_set_value", "computer_window_screenshot", "computer_type", "computer_key", "computer_scroll", "computer_open", "computer_shell", "computer_applescript", "computer_read_file", "computer_write_file"} {
+		if !strings.Contains(p, tool) {
+			t.Errorf("computer guide lacks %s", tool)
+		}
 	}
 }
 
