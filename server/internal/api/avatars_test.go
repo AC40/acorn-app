@@ -6,14 +6,16 @@ import (
 	"encoding/json"
 	"image"
 	"image/jpeg"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"acorn/internal/botfile"
 	"acorn/internal/domain"
 )
 
-const crab = `{"tiles":{"a":{"x":0,"y":0.95,"angle":180},"b":{"x":0,"y":0.95,"angle":270},"c":{"x":0,"y":-1.12,"angle":45},"d":{"x":-2,"y":0.9,"angle":0},"e":{"x":2,"y":0.9,"angle":90},"square":{"x":0,"y":0.25,"angle":45},"slant":{"x":0.55,"y":-1.05,"angle":20}},"order":["slant","square","d","e","a","b","c"],"eyes":[{"tile":"a","x":-0.72,"y":0.38},{"tile":"b","x":0.72,"y":0.38}],"eyeSize":1,"talk":[{"tile":"c","x":0,"y":-0.3,"turn":0}]}`
+const swan = `{"tiles":["middle 1.6 0.2 up-right 4","half 0.3 -0.6 down 7 1.3","slant -0.9 0.3 right 8","square -1 1.2 up 8","small -1.9 1.2 left 1"],"eyes":[[-0.95,1.25]],"eyeSize":0.9}`
 
 func aPicture(w, h int) string {
 	var b bytes.Buffer
@@ -35,19 +37,28 @@ func aFigure(t *testing.T) *domain.AvatarFigure {
 func TestDrawShapes(t *testing.T) {
 	var asked string
 	h := newHarness(t, nil)
+	var mu sync.Mutex
 	h.fake.Review = func(prompt string) string {
+		mu.Lock()
+		defer mu.Unlock()
 		asked = prompt
-		return `{"candidates":[` + crab + `]}`
+		return swan
 	}
 	b := h.createBot("Ada", map[string]any{"instructions": "The secret garden"})
 	var out struct{ Shapes []domain.AvatarFigure }
-	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": " a crab ", "botId": b.ID}, 200, &out)
-	if len(out.Shapes) != 1 || out.Shapes[0].Name != "a crab" || strings.Contains(asked, "secret garden") {
+	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": " an egg ", "botId": b.ID}, 200, &out)
+	if len(out.Shapes) != 1 || out.Shapes[0].Name != "an egg" || asked != "" {
 		t.Fatalf("%+v, asked %s", out, asked)
 	}
-	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": "a crab", "brain": b.Brain}, 200, &out)
-	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": "a crab", "botId": b.ID, "from": out.Shapes[0], "change": "longer claws"}, 200, &out)
-	if !strings.Contains(asked, "longer claws") {
+	for _, wish := range []map[string]any{{"idea": "an egg", "botId": b.ID, "again": true}, {"idea": "a gnome on stilts", "brain": b.Brain}} {
+		asked = ""
+		h.do("POST", "/api/avatar-shapes", wish, 200, &out)
+		if len(out.Shapes) != 1 || !strings.Contains(asked, wish["idea"].(string)) || strings.Contains(asked, "secret garden") {
+			t.Fatalf("%+v, asked %s", out, asked)
+		}
+	}
+	h.do("POST", "/api/avatar-shapes", map[string]any{"idea": "a gnome", "botId": b.ID, "from": out.Shapes[0], "change": "longer beard"}, 200, &out)
+	if !strings.Contains(asked, "longer beard") {
 		t.Fatal(asked)
 	}
 	for _, bad := range []map[string]any{{"botId": b.ID}, {"idea": "x"}, {"idea": "x", "botId": b.ID, "from": out.Shapes[0]}, {"idea": strings.Repeat("x", 301), "botId": b.ID}} {
@@ -69,9 +80,20 @@ func TestOwnAvatar(t *testing.T) {
 	if y, _ := json.Marshal(saved); !bytes.Equal(x, y) {
 		t.Fatalf("saved %s", y)
 	}
-	noTiles := *own.Figure
+	noTiles, nine := *own.Figure, *own.Figure
 	noTiles.Tiles = nil
-	for _, bad := range []domain.Avatar{{Figure: &noTiles}, {Picture: "%"}, {Picture: "aGVsbG8="}, {Picture: aPicture(200, 100)}, {Picture: aPicture(600, 600)}, {Picture: strings.Repeat("A", 90_000)}} {
+	nine.Tiles = append(slices.Clone(nine.Tiles), domain.AvatarTile{X: 1, Size: 1.2, Tone: domain.Ptr(0.0)}, domain.AvatarTile{})
+	nine.Order, nine.Talk, nine.Life = []string{"f", "a"}, nil, nil
+	if got := put(domain.Avatar{Figure: &nine}, 200).Avatar.Figure; len(got.Tiles) != 9 || got.Tiles[7].Size != 1.2 || got.Tiles[7].Tone == nil {
+		t.Fatalf("%+v", got)
+	}
+	twice, hiddenEye, huge := nine, nine, nine
+	twice.Order = []string{"a", "f", "a"}
+	hiddenEye.Order = []string{"f", "g"}
+	huge.Tiles = slices.Clone(nine.Tiles)
+	huge.Tiles[7].Size = 3
+	put(own, 200)
+	for _, bad := range []domain.Avatar{{Figure: &noTiles}, {Figure: &twice}, {Figure: &hiddenEye}, {Figure: &huge}, {Picture: "%"}, {Picture: "aGVsbG8="}, {Picture: aPicture(200, 100)}, {Picture: aPicture(600, 600)}, {Picture: strings.Repeat("A", 90_000)}} {
 		put(bad, 400)
 	}
 	data := h.do("POST", "/api/bots/"+b.ID+"/share", map[string]any{}, 200, nil)

@@ -131,6 +131,9 @@ func TestABotIsReadFromAnAddress(t *testing.T) {
 	if len(in.Routines) != 2 || !strings.Contains(in.Routines[0].When, "07:30") || in.Routines[1].Problem != "" {
 		t.Errorf("routines: %+v", in.Routines)
 	}
+	if in.Avatar.Shape != "house" || !slices.Equal(in.Avatar.Colors, []string{"#1CC3B0", "#088E7F", "#A0E6DE"}) {
+		t.Errorf("look: %+v", in.Avatar)
+	}
 	if len(in.Connections) != 1 || in.Connections[0].Name != "Tracker" || in.Connections[0].ID != nil || !in.Connections[0].Asked {
 		t.Errorf("apps: %+v", in.Connections)
 	}

@@ -30,6 +30,8 @@ struct AvatarTests {
 
     static let crab = #"{"name":"crab","tiles":[{"x":0,"y":0.95,"angle":180},{"x":0,"y":0.95,"angle":270},{"x":0,"y":-1.12,"angle":45},{"x":-2,"y":1.4,"angle":0},{"x":2,"y":1.4,"angle":90},{"x":0,"y":0.25,"angle":45},{"x":0.55,"y":-1.05,"angle":20,"flip":true}],"order":["slant","square","d","e","a","b","c"],"eyes":[{"tile":"a","x":-0.72,"y":0.38},{"tile":"b","x":0.72,"y":0.38}],"eyeSize":1,"life":[{"tile":"d","x":0,"y":0,"turn":6,"speed":2}]}"#
 
+    static let burger = #"{"name":"hamburger","tiles":[{"x":0,"y":0.71,"angle":225,"tone":1},{"x":0,"y":1.21,"angle":225,"tone":9},{"x":0,"y":-0.6,"angle":45,"tone":9},{"x":-0.71,"y":-1.41,"angle":45,"tone":5},{"x":0,"y":0,"angle":0,"tone":5},{"x":0,"y":0,"angle":0,"tone":5},{"x":-0.711,"y":-1.404,"angle":0,"tone":5},{"x":0,"y":0.15,"angle":0,"size":1.35,"tone":5},{"x":0,"y":0,"angle":0,"tone":5}],"order":["slant","d","a","b","c","f"],"eyes":[{"tile":"f","x":-0.45,"y":0.75},{"tile":"f","x":0.45,"y":0.75}],"eyeSize":1}"#
+
     static func figure() throws -> AvatarFigure { try JSONDecoder().decode(AvatarFigure.self, from: Data(crab.utf8)) }
 
     @Test func ownShapesAndPictures() throws {
@@ -42,6 +44,15 @@ struct AvatarTests {
         #expect(broken.drawn == nil && shape.drawn == shape.drawn)
         let odd = try JSONDecoder().decode(Avatar.self, from: Data(##"{"colors":[],"seed":0,"shape":"owl","figure":{"tiles":5},"picture":7}"##.utf8))
         #expect(odd.figure == .owl && !odd.isOwn)
+    }
+
+    @Test func aShapeOfNineTiles() throws {
+        let shape = try JSONDecoder().decode(AvatarFigure.self, from: Data(Self.burger.utf8))
+        #expect(shape.tiles.count == 9 && shape.tiles[7].size == 1.35 && shape.tiles[7].tone == 5 && shape.drawn != nil)
+        #expect(try JSONDecoder().decode(AvatarFigure.self, from: JSONEncoder().encode(shape)) == shape)
+        var short = shape
+        short.tiles.removeLast()
+        #expect(short.drawn == nil)
     }
 
     @Test func aPhotoBecomesSmallAndSquare() throws {
@@ -107,8 +118,12 @@ struct AvatarPictures {
             Issue.record("No avatar")
             return
         }
-        let own = [Avatar(colors: AcornColor.blobPalettes[1], seed: 3, ownShape: shape), Avatar(colors: picture.colors, seed: 3, picture: picture.jpeg)]
-        await Snapshot.record("avatar-own-moods", size: CGSize(width: 640, height: 300)) {
+        guard let burger = try? JSONDecoder().decode(AvatarFigure.self, from: Data(AvatarTests.burger.utf8)) else {
+            Issue.record("No burger")
+            return
+        }
+        let own = [Avatar(colors: AcornColor.blobPalettes[1], seed: 3, ownShape: shape), Avatar(colors: AcornColor.blobPalettes[4], seed: 3, ownShape: burger), Avatar(colors: picture.colors, seed: 3, picture: picture.jpeg)]
+        await Snapshot.record("avatar-own-moods", size: CGSize(width: 640, height: 440)) {
             Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                 ForEach([24, 54, 72], id: \.self) { side in
                     ForEach(own, id: \.self) { avatar in
@@ -117,12 +132,12 @@ struct AvatarPictures {
                 }
             }.padding()
         }
-        for (name, avatar) in zip(["avatar-editor-shape", "avatar-editor-picture"], own) {
+        for (name, avatar) in zip(["avatar-editor-shape", "avatar-editor-nine", "avatar-editor-picture"], own) {
             await Snapshot.record(name, size: CGSize(width: 330, height: 480)) { EditorHost(size: 110, avatar: avatar).frame(width: 290).padding(20) }
         }
         let app = await Stage.app()
         await Snapshot.record("avatar-create", size: CGSize(width: 520, height: 540)) {
-            ShapeSheet(avatar: own[0], maker: .bot("x"), shapes: [shape]) { _ in }.environment(app).environment(app.store!)
+            ShapeSheet(avatar: own[0], maker: .bot("x"), shapes: [burger, shape]) { _ in }.environment(app).environment(app.store!)
         }
     }
 

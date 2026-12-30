@@ -53,9 +53,69 @@ struct TangramTests {
         }
     }
 
+    static let mug: [[Double]] = [[-1, 1, 270, 0, 1, 7], [1, -1, 90, 0, 1, 6], [0, 0, 0, 0, 1, 5], [0, 0, 0, 0, 1, 5], [0, 0, 0, 0, 1, 5], [-0.35, -0.65, 270, 0, 1, 1], [0, 0, 0, 0, 1, 5], [0.9, 0, 270, 0, 0.8, 2], [0.9, 0, 270, 0, 0.6, 9]]
+
+    static func mugShape(_ tiles: [[Double]] = mug, order: [String] = ["f", "g", "a", "b", "square"], eye: String = "a") -> TangramOwnShape? {
+        TangramOwnShape(tiles: tiles, order: order, eyes: [(eye, [-0.5, 0.4]), ("b", [0.5, 0.1])], eyeSize: 1, talk: [], life: [])
+    }
+
+    static func corners(_ f: TangramFigure, _ tile: Tile) -> [SIMD2<Double>] { Tile.corners[tile.rawValue].map(f.pieces[tile.rawValue].at.place) }
+
+    @Test func aShapeOfNineTilesShowsOnlyTheOnesItNames() throws {
+        var look = Self.look
+        look.own = TangramOwn(shape: try #require(Self.mugShape()), picture: nil)
+        let f = TangramFigure(look: look, state: .idle)
+        #expect(f.pieces.enumerated().filter { $0.element.isSeen }.map(\.offset) == [Tile.a, .b, .square, .f, .g].map(\.rawValue))
+        #expect(f.outlines(side: 100).count == 5)
+        let round = Self.corners(f, .f)
+        #expect(abs((round.map(\.x).max() ?? 0) - 1.7) < 1e-9 && abs((round.map(\.y).max() ?? 0) - 0.8) < 1e-9)
+        #expect(f.shades[Tile.f.rawValue] != f.shades[Tile.g.rawValue] && f.shades[Tile.g.rawValue] == look.shades[4])
+        #expect(f.tile(at: SIMD2(9, 9)) == nil && f.tile(at: SIMD2(1.65, 0)) == Tile.f.rawValue)
+        #expect(Self.mugShape(Array(Self.mug.dropLast())) == nil && Self.mugShape(order: ["a", "a", "b"]) == nil && Self.mugShape(order: ["a", "b", "h"]) == nil && Self.mugShape(order: []) == nil)
+        #expect(Self.mugShape(eye: "c") == nil && Self.mugShape(Self.mug.map { Array($0.prefix(4)) }) == nil)
+        #expect(Self.mugShape() == Self.mugShape() && Self.mugShape() != Self.mugShape(order: ["g", "f", "a", "b", "square"]))
+    }
+
+    @Test(arguments: TangramState.allCases) func aShapeOfNineTilesWorksWithTheSevenAndComesBack(state: TangramState) throws {
+        var look = Self.look
+        look.own = TangramOwn(shape: try #require(Self.mugShape()), picture: nil)
+        let still = TangramFigure(look: look, state: .idle)
+        var f = still, t = 0.0
+        f.level = 0.5
+        for goal in [state, .idle] {
+            for _ in 0..<150 {
+                t += 1.0 / 60
+                f.step(to: goal, time: t, dt: 1.0 / 60)
+                for tile in Tile.allCases where f.pieces[tile.rawValue].isSeen {
+                    for q in Self.corners(f, tile) { #expect(max(abs(q.x - f.center.x), abs(q.y - f.center.y)) <= f.radius, "\(goal)") }
+                }
+            }
+            let seen = Tile.allCases.filter { f.pieces[$0.rawValue].isSeen }
+            #expect(seen == (goal.pose?.shown ?? [.a, .b, .square, .f, .g]), "\(goal)")
+        }
+        #expect(f.isSettled && f.eyes.filter { $0.shown > 0.99 }.count == 2)
+        for tile in [Tile.a, .b, .square, .f, .g] { for (a, b) in zip(Self.corners(f, tile), Self.corners(still, tile)) { #expect(simd_length(a - b) < 0.02) } }
+        for (a, b) in zip(f.shades, still.shades) { #expect(abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) < 0.01) }
+    }
+
+    @Test func aShapeWithoutAMouthStretchesWhileItSpeaks() throws {
+        var look = Self.look
+        look.own = TangramOwn(shape: try #require(Self.mugShape()), picture: nil)
+        var f = TangramFigure(look: look, state: .speaking)
+        let quiet = f.pieces[Tile.a.rawValue].at.y
+        f.level = 1
+        f.snap(to: .speaking, time: 0)
+        #expect(f.pieces[Tile.a.rawValue].at.y > quiet + 0.1)
+    }
+
     @Test func aPictureGivesWayToWork() {
         #expect(TangramState.allCases.filter(\.showsPicture) == TangramState.allCases.filter { [.idle, .done, .asleep, .listening, .speaking].contains($0) })
         #expect(TangramPicture.image(Data("no picture".utf8)) == nil)
+    }
+
+    @Test func theHalfDiscsHaveAPartInEveryPoseButTheFinishedSquare() {
+        #expect(TangramState.allCases.filter { $0.pose?.shown.contains(.f) == false } == [.done])
+        #expect(Pose.alert.shown.filter { [.square, .f, .g].contains($0) } == Pose.alertDot)
     }
 
     @Test func noEyesWhileThinking() {
@@ -92,6 +152,20 @@ struct TangramTests {
         #expect(!f.isSettled)
         for i in 1...240 { f.step(to: .idle, time: Double(i) / 60, dt: 1.0 / 60) }
         #expect(f.isSettled)
+    }
+
+    @Test(arguments: TangramShape.allCases) func everyTileComesBackToItsPlace(shape: TangramShape) {
+        var look = Self.look
+        look.shape = shape
+        let still = TangramFigure(look: look, state: .idle)
+        for state in TangramState.allCases where state.pose != nil {
+            var f = still
+            for i in 0..<150 { f.step(to: state, time: Double(i) / 60, dt: 1.0 / 60) }
+            for i in 150..<330 { f.step(to: .idle, time: Double(i) / 60, dt: 1.0 / 60) }
+            for tile in Tile.classic {
+                for (a, b) in zip(Self.corners(f, tile), Self.corners(still, tile)) { #expect(simd_length(a - b) < 0.02, "\(state), \(tile)") }
+            }
+        }
     }
 
     @Test func aSnapEndsAChangeThatIsStillUnderWay() {

@@ -29,6 +29,7 @@ public struct AvatarFigure: Codable, Hashable, Sendable {
     public struct Tile: Codable, Hashable, Sendable {
         public var x, y, angle: Double
         public var flip: Bool?
+        public var size, tone: Double?
     }
 
     public struct Eye: Codable, Hashable, Sendable {
@@ -56,10 +57,10 @@ extension APIClient {
         case brain(Brain)
     }
 
-    public func drawShapes(_ idea: String, by maker: ShapeMaker, from: AvatarFigure? = nil, change: String? = nil) async throws -> [AvatarFigure] {
-        struct Body: Encodable { var idea: String; var botId: String?; var brain: Brain?; var from: AvatarFigure?; var change: String? }
+    public func drawShapes(_ idea: String, by maker: ShapeMaker, again: Bool = false, from: AvatarFigure? = nil, change: String? = nil) async throws -> [AvatarFigure] {
+        struct Body: Encodable { var idea: String; var botId: String?; var brain: Brain?; var again: Bool?; var from: AvatarFigure?; var change: String? }
         struct Answer: Decodable { @Lenient var shapes: [AvatarFigure] }
-        var body = Body(idea: idea, from: from, change: change)
+        var body = Body(idea: idea, again: again ? true : nil, from: from, change: change)
         switch maker {
         case .bot(let id): body.botId = id
         case .brain(let brain): body.brain = brain

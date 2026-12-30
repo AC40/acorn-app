@@ -6,7 +6,7 @@ extension AcornStore {
     func side(ownerId: String) -> SideChat? { sides.values.first { $0.id == ownerId } }
 
     public func loadSide(botId: String) async {
-        do { setSide(try await api.side(bot: botId), botId: botId) } catch { report(error) }
+        do { setSide(try await api.side(bot: botId), botId: botId) } catch { report(error, inBackground: true) }
     }
 
     func setSide(_ side: SideChat?, botId: String) { sides[botId] = side }

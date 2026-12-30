@@ -60,8 +60,10 @@ secrets() { # only what is in the repository: other files here can hold real key
 }
 swift_tests() { # the small Macs of GitHub: all at once, tests of the screen wait for each other until they time out
   local one=(); [ -z "${CI:-}" ] || one=(--no-parallel)
-  (cd apple/AcornKit && swift build --target AcornUI && swift test --disable-keychain ${one[@]+"${one[@]}"}) &&
-    (cd apple/AcornModules && swift test --disable-keychain ${one[@]+"${one[@]}"})
+  local failed=0
+  (cd apple/AcornKit && swift build --target AcornUI && swift test --disable-keychain ${one[@]+"${one[@]}"}) || failed=1
+  (cd apple/AcornModules && swift test --disable-keychain ${one[@]+"${one[@]}"}) || failed=1
+  return $failed
 }
 
 parts=()
@@ -80,7 +82,14 @@ pids=()
 for p in "${parts[@]}"; do ("$p") > "$tmp/$p.log" 2>&1 & pids+=($!); done
 bad=0
 names() { grep -E -A 3 '^ *--- FAIL|^panic: |^FAIL	|^✘ Test .* recorded an issue' "$1" | grep -v ' INFO ' | head -n 60 | sed 's/^/  ! /' || true; }
+skipped() {
+  { grep -oE 'Test .+ skipped(\.|: ".*)$' "$1" || true; } | awk '
+    { why = $0; sub(/^.* skipped(: )?/, "", why); name = $0; sub(/ skipped.*/, "", name); sub(/^Test /, "", name)
+      if (why == ".") why = "no reason given"; n++; count[why]++; names[why] = names[why] " " name }
+    END { print "  " (n + 0) " tests skipped"; for (why in count) print "  " count[why] " × " why ":" names[why] }'
+}
 for i in "${!parts[@]}"; do
   if wait "${pids[$i]}"; then echo "✓ ${parts[$i]}"; else bad=1; echo "✗ ${parts[$i]}"; names "$tmp/${parts[$i]}.log"; grep -vE '^(ok  |\?   |[◇✔➜] )' "$tmp/${parts[$i]}.log" | tail -n 200 | sed 's/^/    /'; fi
+  [ "${parts[$i]}" != swift_tests ] || skipped "$tmp/swift_tests.log"
 done
 exit $bad

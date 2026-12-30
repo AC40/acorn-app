@@ -66,6 +66,7 @@ public final class AcornStore {
     @ObservationIgnored public var onRefreshed: (() -> Void)?
     public private(set) var isRefreshing = false
     public private(set) var lastError: AcornError?
+    public private(set) var lastErrorIsLostLoad = false
 
     public internal(set) var addresses = ServerAddresses()
     public internal(set) var addressInUse: URL?
@@ -117,7 +118,7 @@ public final class AcornStore {
         s.onStateChange = { [weak self] state in
             self?.streamState = state
             if state == .connected {
-                self?.forgetConnectionError()
+                self?.settleConnectionError()
                 self?.outbox.wake()
                 Task { await self?.refreshAddresses() }
             }
@@ -214,7 +215,7 @@ public final class AcornStore {
         let others = await [features.value, info, approvals, notes, routines, brains, skills, groups, pages, apple, chatList, tasks, turns]
         let problem = botsProblem ?? others.compactMap { $0 }.first
         needsRefresh = problem != nil
-        if let problem { report(problem) }
+        if let problem { report(problem, inBackground: true) }
         if botsProblem == nil { onRefreshed?() }
     }
 
@@ -230,7 +231,7 @@ public final class AcornStore {
 
     func refresh<T: Sendable>(_ get: @MainActor () async throws -> T, _ put: @MainActor (T) -> Void) async {
         do { try await readList(get, put) } catch {
-            if !AcornError.from(error).isDeviceLimit { report(error) }
+            if !AcornError.from(error).isDeviceLimit { report(error, inBackground: true) }
         }
     }
 
@@ -264,9 +265,12 @@ public final class AcornStore {
         memoryChanged(nil)
     }
 
-    public func report(_ error: any Error) {
+    public func report(_ error: any Error, inBackground: Bool = false) {
         let e = AcornError.from(error)
         if e.code == "cancelled" { return }
+        let isLostLoad = inBackground && e.isLostConnection
+        if isLostLoad, lastError != nil, !lastErrorIsLostLoad { return }
+        lastErrorIsLostLoad = isLostLoad
         lastError = e
     }
 
@@ -286,8 +290,9 @@ public final class AcornStore {
 
     public func clearError() { lastError = nil }
 
-    private func forgetConnectionError() {
-        if lastError?.canWait == true { lastError = nil }
+    private func settleConnectionError() {
+        guard lastError?.isLostConnection == true else { return }
+        lastError = lastErrorIsLostLoad ? nil : .unfinished
     }
 
     func forgetForRestore() {

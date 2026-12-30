@@ -279,7 +279,7 @@ struct RecordSheet: View {
                     Text(words).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 16)).foregroundStyle(on ? AcornColor.accent : AcornColor.hairlineStrong)
+                SelectionMark(on: on)
             }
             .padding(12)
             .acornSurface(on ? AcornColor.accentSoft : AcornColor.surface, stroke: on ? AcornColor.accent.opacity(0.5) : AcornColor.hairline)

@@ -92,6 +92,23 @@ Install the [Mac app](MAC.md) and [iPhone app](IPHONE.md), then pair using eithe
   - macOS: `~/.acorn/logs/acorn.log`
   - **Settings › Server & Devices › Diagnostics** in the app saves the last lines, without what is private, together with the checks of the server. **Detailed log** there also writes down every request, until the server starts again.
 
+### Going back from 0.4.6 to 0.4.5
+
+0.4.6 changes the database, and 0.4.5 cannot read it then. **Swapping only the program does not work**, and neither does restoring the backup with 0.4.6. You need the backup that the update made with 0.4.5. **Everything after the update is lost**: messages, files, memories and settings.
+
+These steps are for a Linux server that you installed without root. `acorn where` shows the data folder if it is not `~/.acorn`.
+
+```bash
+acorn backup --list                                   # note the id of the backup made by the update
+systemctl --user stop acorn
+cp ~/.local/bin/acorn.previous ~/.local/bin/acorn     # 0.4.5, kept by the update
+mkdir ~/acorn-0.4.6 && mv ~/.acorn/acorn.db* ~/acorn-0.4.6/
+acorn restore --yes <id>
+systemctl --user start acorn
+```
+
+`acorn version` must say 0.4.5 after the third step. If it does not, stop there and start the server again: a later update has replaced that copy. Turn off **Update automatically**, or the server installs 0.4.6 again at night. Delete `~/acorn-0.4.6` when all is well.
+
 ---
 
 ## Installer Environment Variables

@@ -163,13 +163,12 @@ extension AcornStore {
             if case .userMessage(let d) = item.payload, let src = d.source, src.kind == .email {
                 return String(localized: "Email:") + " " + (src.subject.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "(no subject)"))
             }
-            return item.text.map { String(localized: "You:") + " " + $0 }
+            return wordsOrAttachment(of: item).map { String(localized: "You:") + " " + $0 }
         case .assistantMessage, .botMessage:
             if item.data?["quiet"]?.boolValue == true { return nil }
             guard let text = item.text, !text.isEmpty else { return nil }
             if inGroup, let name = item.author.name, !name.isEmpty { return "\(name): \(text)" }
             return text
-        case .approval: return String(localized: "Needs your approval")
         case .routineRun:
             if case .routineRun(let r) = item.payload { return String(localized: "Routine: \(r.routineName)") }
             return nil
@@ -181,10 +180,21 @@ extension AcornStore {
         case .error: return item.text.map { "⚠︎ " + $0 }
         case .files:
             if let t = item.text, !t.isEmpty { return t }
-            if case .files(let d) = item.payload, let f = d.files.first { return String(localized: "Sent") + " " + f.name }
+            if case .files(let d) = item.payload, let f = d.files.first { return String(localized: "Sent") + " " + firstName(f.name, of: d.files.count) }
             return nil
         default: return nil
         }
+    }
+
+    private static func wordsOrAttachment(of item: Item) -> String? {
+        if let text = item.text, !text.isEmpty { return text }
+        guard case .userMessage(let d) = item.payload else { return nil }
+        if let comment = d.quotes.lazy.compactMap(\.comment).first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return comment }
+        return d.attachments.first.map { firstName($0.name, of: d.attachments.count) }
+    }
+
+    private static func firstName(_ name: String, of count: Int) -> String {
+        count > 1 ? "\(name) +\(count - 1)" : name
     }
 
     func upsertBot(_ bot: Bot) {

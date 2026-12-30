@@ -23,6 +23,11 @@ extension ThreadRow {
         guard case .item(let item, _, _) = self, case .userMessage(let d) = item.payload else { return false }
         return d.source?.kind != .email
     }
+
+    var isBotText: Bool {
+        guard case .item(let item, _, _) = self else { return false }
+        return item.kind == .assistantMessage
+    }
 }
 
 struct TrackPlace: ViewModifier {
@@ -66,17 +71,17 @@ public enum ThreadWidth: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct ThreadWidthFrame: ViewModifier {
-    var beyond: CGFloat = 0
+    var beyond: CGFloat
+    var steadyLines: Bool
     @AppStorage(ThreadWidth.key) private var width: ThreadWidth = .normal
     #if os(macOS)
     @Environment(\.sidebarSlide) private var slide
-    @State private var room = ThreadRoom()
     #endif
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        if let slide {
-            ThreadRoomReader(room: room, widths: slide.widths) { content.frame(maxWidth: room.width(most: width.points + beyond, slide: slide)) }
+        if steadyLines, let slide {
+            SteadyLines(most: width.points + beyond, open: slide.open, widths: slide.widths) { content.frame(maxWidth: .infinity) }
         } else {
             content.frame(maxWidth: width.points + beyond)
         }
@@ -87,7 +92,7 @@ struct ThreadWidthFrame: ViewModifier {
 }
 
 extension View {
-    func threadWidth(beyond: CGFloat = 0) -> some View { modifier(ThreadWidthFrame(beyond: beyond)) }
+    func threadWidth(beyond: CGFloat = 0, steadyLines: Bool = false) -> some View { modifier(ThreadWidthFrame(beyond: beyond, steadyLines: steadyLines)) }
 }
 
 struct StarterPrompts: View {

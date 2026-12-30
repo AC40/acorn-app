@@ -20,10 +20,14 @@ public struct AcornError: Error, LocalizedError, Hashable, Sendable {
     public var isConnectivity: Bool { code.hasPrefix("network_") }
     public var isDeviceLimit: Bool { code == "device_limited" }
     public var canWait: Bool { isConnectivity && code != "network_bad_url" || [502, 503, 504].contains(status) }
+    public var isLostConnection: Bool { isConnectivity && code != "network_bad_url" || code == "unavailable" || isUnauthorized }
     public var isStopping: Bool { code == "stopping" }
 
     public static let olderServer = AcornError(code: "older_server", message: String(localized: "Your server is older than this app."),
                                                hint: String(localized: "Update it first: run acorn update on the server."))
+
+    public static let unfinished = AcornError(code: "unfinished", message: String(localized: "Acorn couldn't finish that."),
+                                              hint: String(localized: "Try again when the connection is back."))
 
     public static func from(_ error: any Error) -> AcornError {
         if let e = error as? AcornError { return e }

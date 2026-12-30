@@ -289,8 +289,8 @@ func (s *Service) publishNew(ctx context.Context, ar *domain.ApprovalRequest) er
 			s.log.Error("approvals: create card", "err", err)
 		}
 	}
-	s.bus.Publish(event, *ar)
 	s.Engine.ApprovalChanged(*ar)
+	s.bus.Publish(event, *ar)
 	return nil
 }
 

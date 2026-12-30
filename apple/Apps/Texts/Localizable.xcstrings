@@ -5210,6 +5210,17 @@
         }
       }
     },
+    "Acorn couldn't finish that." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das konnte Acorn nicht abschließen."
+          }
+        }
+      }
+    },
     "Acorn did not hear enough." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25018,6 +25029,17 @@
         }
       }
     },
+    "Many common things appear at once. The brain of the bot draws everything else. That can take half a minute and counts as use of the brain. Things with a clear outline work best." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viele bekannte Dinge erscheinen sofort. Alles andere zeichnet das Gehirn des Bots. Das kann eine halbe Minute dauern und zählt als Nutzung des Gehirns. Am besten klappt, was einen klaren Umriss hat."
+          }
+        }
+      }
+    },
     "Mark %@ as Read" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43927,17 +43949,6 @@
         }
       }
     },
-    "The brain of the bot draws it with the seven tiles. That takes about half a minute and counts as use of the brain. Things with a clear outline work best." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Gehirn des Bots zeichnet sie mit den sieben Steinen. Das dauert etwa eine halbe Minute und zählt als Nutzung des Gehirns. Am besten klappt, was einen klaren Umriss hat."
-          }
-        }
-      }
-    },
     "The brain said: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47510,6 +47521,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Versuche es später noch einmal."
+          }
+        }
+      }
+    },
+    "Try again when the connection is back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versuche es noch einmal, wenn die Verbindung wieder da ist."
           }
         }
       }

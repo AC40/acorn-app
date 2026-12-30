@@ -48,7 +48,7 @@ public struct SharedCredentialStore: CredentialStore {
     public func readAccounts() throws -> [ServerAccount] { try Keychain.accounts(query) }
 
     public func saveAccounts(_ accounts: [ServerAccount]) throws {
-        let gone = SecItemDelete(query as CFDictionary)
+        let gone = Keychain.delete(query)
         guard gone == errSecSuccess || gone == errSecItemNotFound else { throw Keychain.failure(gone, String(localized: "Couldn't update the sign-in in the keychain.")) }
         guard !accounts.isEmpty else { return }
         var add = query
@@ -59,7 +59,7 @@ public struct SharedCredentialStore: CredentialStore {
         #else
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         #endif
-        let status = SecItemAdd(add as CFDictionary, nil)
+        let status = Keychain.add(add)
         guard status == errSecSuccess else { throw Keychain.failure(status, String(localized: "Couldn't save the sign-in to the keychain.")) }
     }
 

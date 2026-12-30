@@ -486,7 +486,7 @@ public final class ThreadStore {
         guard let seen = seenSeq else { return }
         for _ in 0..<6 {
             guard let first = firstSeq, first > seen + 1, hasMoreBefore else { return }
-            do { try await loadOlder(limit: 100) } catch { store?.report(error); return }
+            do { try await loadOlder(limit: 100) } catch { store?.report(error, inBackground: true); return }
             if firstSeq == first { return }
         }
     }

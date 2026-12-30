@@ -6,19 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
-	"regexp"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"acorn/internal/domain"
 )
 
 //go:embed prompt.txt
-var system string
+var rules string
 
 const (
 	MaxIdea = 300
 	wanted  = 3
+
+	patience = 3 * time.Second
 )
 
 var ErrNone = errors.New("the brain drew nothing that looks right")
@@ -27,157 +30,163 @@ type Ask func(ctx context.Context, system, prompt string) (string, error)
 
 type Wish struct {
 	Idea   string
+	Again  bool
 	From   *domain.AvatarFigure
 	Change string
 }
 
-type sketch struct {
-	Name  string `json:"name"`
-	Tiles map[string]struct {
-		X, Y, Angle *float64
-		Flip        bool
-	} `json:"tiles"`
-	Order   []string            `json:"order"`
-	Eyes    []domain.AvatarEye  `json:"eyes"`
-	EyeSize float64             `json:"eyeSize"`
-	Talk    []domain.AvatarMove `json:"talk"`
-	Life    []domain.AvatarMove `json:"life"`
+var lovedExamples = []string{"rocket", "house", "lollipop", "whale", "mushroom", "magnifying glass", "trophy", "headphones", "cat", "camera", "sailboat", "crystal ball",
+	"apple", "hamburger", "bottle", "truck", "laptop", "speaker", "rose", "penguin", "bee", "unicorn", "boot", "axe"}
+
+var system = sync.OnceValue(func() string {
+	var examples, names strings.Builder
+	for _, name := range lovedExamples {
+		r, _ := readyFor(name)
+		examples.WriteString(r.line())
+	}
+	for _, r := range library() {
+		if len(r.Names[0]) > 1 {
+			names.WriteString(r.Names[0] + ", ")
+		}
+	}
+	return strings.NewReplacer("{{examples}}\n", examples.String(), "{{names}}", names.String()+"every letter and digit").Replace(rules)
+})
+
+func (r ready) line() string { return r.Names[0] + ": " + r.design.String() + "\n" }
+
+func (d design) String() string {
+	b, _ := json.Marshal(d)
+	return string(b)
 }
 
 func Draw(ctx context.Context, ask Ask, w Wish) ([]domain.AvatarFigure, error) {
-	prompt := w.prompt()
-	answer, err := ask(ctx, system, prompt)
+	words := spoken(w.Idea)
+	if w.From == nil && !w.Again {
+		var out []domain.AvatarFigure
+		for _, r := range find(words) {
+			if f, err := r.figure(w.Idea); err == nil {
+				out = append(out, f)
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	shapes, err := drawn(ctx, ask, w.Idea, w.prompts(words))
+	if len(shapes) > 0 {
+		return shapes, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	good, faults := read(answer, w.Idea)
-	if len(good) > 0 {
-		return good, nil
-	}
-	if answer, err = ask(ctx, system, prompt+"\n\nAn earlier try could not be used:\n"+strings.Join(faults, "\n")+"\nAvoid these faults."); err != nil {
-		return nil, err
-	}
-	if good, _ = read(answer, w.Idea); len(good) == 0 {
-		return nil, ErrNone
-	}
-	return good, nil
-}
-
-func (w Wish) prompt() string {
-	idea, _ := json.Marshal(w.Idea)
-	if w.From == nil {
-		return fmt.Sprintf("The user wants: %s. Make %d candidates that differ clearly in view or construction, best first.", idea, wanted)
-	}
-	tiles := map[string]domain.AvatarTile{}
-	for i, name := range domain.AvatarTiles {
-		tiles[name] = w.From.Tiles[i]
-	}
-	now, _ := json.Marshal(map[string]any{"tiles": tiles, "order": w.From.Order, "eyes": w.From.Eyes, "eyeSize": w.From.EyeSize, "talk": w.From.Talk, "life": w.From.Life})
-	var where strings.Builder
-	at := placed(*w.From)
-	for _, name := range domain.AvatarTiles {
-		fmt.Fprintf(&where, "%s", name)
-		for _, p := range at[name] {
-			fmt.Fprintf(&where, " (%.2f, %.2f)", p.x, p.y)
-		}
-		where.WriteString("; ")
-	}
-	change, _ := json.Marshal(w.Change)
-	return fmt.Sprintf("The user wanted: %s, and has this figure now:\n%s\n  corners that result: %s\n\nThe user wants this change: %s. Make %d candidates that keep the rest of the figure as it is and make the change in different ways, best first.",
-		idea, now, where.String(), change, wanted)
-}
-
-func read(answer, idea string) (good []domain.AvatarFigure, faults []string) {
-	list := candidates(answer)
-	if len(list) == 0 {
-		return nil, []string{"the answer was not the JSON that was asked for"}
-	}
-	for i, raw := range list {
-		var s sketch
-		if json.Unmarshal(raw, &s) != nil {
-			faults = append(faults, fmt.Sprintf("candidate %d: not the JSON that was asked for", i+1))
-			continue
-		}
-		f, err := s.figure(idea)
-		if err != nil {
-			faults = append(faults, fmt.Sprintf("candidate %d: %v", i+1, err))
-			continue
-		}
-		mend(&f)
-		if bad := Faults(f); len(bad) > 0 {
-			faults = append(faults, fmt.Sprintf("candidate %d: %s", i+1, strings.Join(bad, "; ")))
-			continue
-		}
-		if good = append(good, f); len(good) == wanted {
-			break
-		}
-	}
-	return good, faults
-}
-
-func candidates(answer string) (out []json.RawMessage) {
-	var whole struct {
-		Candidates []json.RawMessage `json:"candidates"`
-	}
-	from, to := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
-	if from < 0 || to < from {
-		return nil
-	}
-	if json.Unmarshal([]byte(answer[from:to+1]), &whole) == nil {
-		return whole.Candidates
-	}
-	starts := candidateStart.FindAllStringIndex(answer, -1)
-	for i, at := range starts {
-		end := len(answer)
-		if i+1 < len(starts) {
-			end = starts[i+1][0]
-		}
-		part := braceTooMany.ReplaceAllString(answer[at[0]:end], `}},"order"`)
-		var one json.RawMessage
-		if json.NewDecoder(strings.NewReader(part)).Decode(&one) == nil {
-			out = append(out, one)
-		}
-	}
-	return out
+	return nil, ErrNone
 }
 
 var (
-	candidateStart = regexp.MustCompile(`\{\s*"(idea|name)"\s*:`)
-	braceTooMany   = regexp.MustCompile(`\}\s*\}\s*\}\s*,\s*"order"`)
+	drawWays = []string{
+		"Its most typical view, as on a road sign, with few large tiles.",
+		"The one feature that nothing else has, very large.",
+		"Another view or construction than most people would choose first, still clear at once.",
+	}
+	changeWays = []string{
+		"Make exactly this change and keep every other tile where it is.",
+		"Make this change very clearly, and move or swap other tiles where it helps.",
+	}
 )
 
-func (s sketch) figure(idea string) (domain.AvatarFigure, error) {
-	f := domain.AvatarFigure{Name: domain.Truncate(strings.Join(strings.Fields(idea), " "), 39), Order: s.Order, Eyes: s.Eyes, EyeSize: s.EyeSize}
-	for _, name := range domain.AvatarTiles {
-		t, ok := s.Tiles[name]
-		if !ok || t.X == nil || t.Y == nil || t.Angle == nil {
-			return f, fmt.Errorf("tile %s has no place", name)
+func (w Wish) prompts(words []string) (out []string) {
+	idea, _ := json.Marshal(w.Idea)
+	if w.From != nil {
+		change, _ := json.Marshal(w.Change)
+		for _, way := range changeWays {
+			out = append(out, fmt.Sprintf("The user wanted %s and has this shape now:\n%s\n\nThe user wants this change: %s. %s", idea, written(*w.From), change, way))
 		}
-		f.Tiles = append(f.Tiles, domain.AvatarTile{X: fine(*t.X), Y: fine(*t.Y), Angle: fine(math.Mod(*t.Angle, 360)), Flip: t.Flip})
+		return out
 	}
-	if f.EyeSize == 0 {
-		f.EyeSize = 1
+	var help strings.Builder
+	if seen := find(words); len(seen) > 0 {
+		help.WriteString("\n\nThe user has seen this and wants something else:\n")
+		for _, r := range seen {
+			help.WriteString(r.line())
+		}
+	} else if parts := near(words); len(parts) > 0 {
+		help.WriteString("\n\nReady shapes that may help. Change them or take over parts:\n")
+		for _, r := range parts {
+			help.WriteString(r.line())
+		}
 	}
-	f.EyeSize = max(0.8, min(1.3, f.EyeSize))
-	f.Talk, f.Life = gentle(s.Talk, 0.3, 16, 0), gentle(s.Life, 0.15, 12, 4)
-	return f, f.Check()
-}
-
-func gentle(moves []domain.AvatarMove, far, turn, speed float64) (out []domain.AvatarMove) {
-	within := func(v, most float64) float64 { return fine(max(-most, min(most, v))) }
-	for _, m := range moves {
-		if _, ok := corners[m.Tile]; !ok || len(out) == len(domain.AvatarTiles) {
-			continue
-		}
-		m.X, m.Y, m.Turn = within(m.X, far), within(m.Y, far), within(m.Turn, turn)
-		if speed > 0 {
-			m.Speed = max(1, min(speed, m.Speed))
-		} else {
-			m.Speed = 0
-		}
-		out = append(out, m)
+	for _, way := range drawWays {
+		out = append(out, fmt.Sprintf("The user wants: %s. %s%s", idea, way, help.String()))
 	}
 	return out
 }
 
-func fine(v float64) float64 { return math.Round(v*1000) / 1000 }
+func drawn(ctx context.Context, ask Ask, idea string, prompts []string) (out []domain.AvatarFigure, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type answer struct {
+		at    int
+		shape domain.AvatarFigure
+		err   error
+	}
+	answers := make(chan answer, len(prompts))
+	for i, prompt := range prompts {
+		go func() {
+			shape, err := one(ctx, ask, idea, prompt)
+			answers <- answer{i, shape, err}
+		}()
+	}
+	good := make([]*domain.AvatarFigure, len(prompts))
+	var late <-chan time.Time
+	for left := len(prompts); left > 0; left-- {
+		select {
+		case <-late:
+			left = 0
+		case a := <-answers:
+			if a.err != nil {
+				if !errors.Is(a.err, ErrNone) {
+					err = a.err
+				}
+			} else {
+				good[a.at] = &a.shape
+				late = time.After(patience)
+			}
+		}
+	}
+	for _, g := range good {
+		if g != nil && !slices.ContainsFunc(out, func(o domain.AvatarFigure) bool { return slices.Equal(written(o).Tiles, written(*g).Tiles) }) {
+			out = append(out, *g)
+		}
+	}
+	return out, err
+}
+
+func one(ctx context.Context, ask Ask, idea, prompt string) (f domain.AvatarFigure, err error) {
+	fault := ""
+	for range 2 {
+		answer, err := ask(ctx, system(), prompt+fault)
+		if err != nil {
+			return f, err
+		}
+		if f, err = read(answer, idea); err == nil {
+			return f, nil
+		}
+		fault = "\n\nAn earlier try could not be used: " + err.Error() + ". Avoid this fault."
+	}
+	return f, ErrNone
+}
+
+func read(answer, idea string) (f domain.AvatarFigure, err error) {
+	var c struct {
+		Ready string `json:"ready"`
+		design
+	}
+	from := strings.Index(answer, "{")
+	if from < 0 || json.NewDecoder(strings.NewReader(answer[from:])).Decode(&c) != nil {
+		return f, errors.New("the answer was not the JSON that was asked for")
+	}
+	if r, ok := readyFor(c.Ready); ok {
+		c.design = r.design
+	}
+	return c.figure(idea)
+}

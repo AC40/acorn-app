@@ -15,16 +15,36 @@ const KindsThatCanBeQuiet = `('assistant_message','routine_notice')`
 
 const notQuiet = `(i.kind NOT IN ` + KindsThatCanBeQuiet + ` OR NOT json_valid(i.data) OR json_extract(i.data, '$.quiet') IS NOT 1)`
 
-const botCols = `b.id, b.handle, b.name, b.role, b.avatar, b.instructions, b.brain, b.permissions,
+func moreThanOne(list string) string {
+	return `CASE WHEN json_array_length(i.data, '$.` + list + `') > 1 THEN ' +' || (json_array_length(i.data, '$.` + list + `') - 1) ELSE '' END`
+}
+
+const removedFromQueue = `(i.kind = 'user_message' AND i.status = 'cancelled')`
+
+var itemPreview = `CASE i.kind
+	WHEN 'user_message' THEN CASE
+		WHEN NOT COALESCE(json_valid(i.data), 0) THEN NULLIF(i.text, '')
+		WHEN json_extract(i.data, '$.source.kind') = 'email' THEN 'Email: ' || COALESCE(NULLIF(json_extract(i.data, '$.source.subject'), ''), '(no subject)')
+		ELSE COALESCE(NULLIF(i.text, ''),
+			(SELECT json_extract(q.value, '$.comment') FROM json_each(i.data, '$.quotes') q WHERE trim(json_extract(q.value, '$.comment')) != '' LIMIT 1),
+			json_extract(i.data, '$.attachments[0].name') || ` + moreThanOne("attachments") + `) END
+	WHEN 'files' THEN COALESCE(NULLIF(i.text, ''), CASE WHEN json_valid(i.data) THEN 'Sent ' || json_extract(i.data, '$.files[0].name') || ` + moreThanOne("files") + ` END)
+	WHEN 'meeting' THEN CASE WHEN json_valid(i.data) THEN 'Meeting: ' || COALESCE(NULLIF(json_extract(i.data, '$.title'), ''), NULLIF(json_extract(i.data, '$.detail'), '')) END
+	WHEN 'error' THEN '⚠︎ ' || NULLIF(i.text, '')
+	ELSE NULLIF(i.text, '') END`
+
+const kindsWithPreview = `('user_message','assistant_message','bot_message','files','meeting','error',
+	'sign_in','routine_notice','routine_suggestion')`
+
+var newestPreviewWhere = ` AND i.kind IN ` + kindsWithPreview + ` AND NOT ` + removedFromQueue + ` AND ` + notQuiet + ` AND ` + itemPreview + ` IS NOT NULL
+	ORDER BY i.seq DESC LIMIT 1)`
+
+var botCols = `b.id, b.handle, b.name, b.role, b.avatar, b.instructions, b.brain, b.permissions,
 	b.approval_preset, b.connection_ids, b.secret_ids, b.thread_id, b.created_at, b.updated_at,
 	b.last_activity_at, b.fallback,
 	(SELECT COUNT(*) FROM items i WHERE i.thread_id = b.thread_id AND i.seq > b.last_read_seq AND i.kind IN ` + UnreadKinds + ` AND ` + notQuiet + `),
 	b.last_read_seq,
-	(SELECT COALESCE(NULLIF(i.text, ''), 'Sent ' || json_extract(i.data, '$.files[0].name')) FROM items i WHERE i.thread_id = b.thread_id
-		AND (i.kind IN ('user_message','assistant_message','bot_message') AND i.text IS NOT NULL AND i.text != ''
-			OR i.kind = 'files' AND json_valid(i.data))
-		AND ` + notQuiet + `
-		ORDER BY i.seq DESC LIMIT 1), b.voice, b.limits`
+	(SELECT ` + itemPreview + ` FROM items i WHERE i.thread_id = b.thread_id` + newestPreviewWhere + `, b.voice, b.limits`
 
 func scanBot(row scanner) (b domain.Bot, err error) {
 	b.ConnectionIDs = []string{}

@@ -133,7 +133,6 @@ Letters of any script count as a part of a word; \b knows only ASCII.
 Likeness (cosine) of speech of this length to the voice print: up to OTHER it is another person, from OWNER on the user, between them it is not sure. Measured with server/voicelab/who_bench.py; see server/voicelab/README.md.
 Line by line: one text of this length is too tall to be drawn on an iPhone.
 Loading no setting sources keeps the operator's own CLAUDE.md, hooks, plugins and permissions out of every bot; Acorn sends the bot's instructions as the system prompt.
-Low effort: tried on 2026-12-26, the shapes are as good as with more, in 25 seconds and not in 100.
 Made at the first request, which comes after the user allowed access: a store from before that stays empty until the app starts again.
 Mail servers keep whole seconds. A mail of that second can come a second time; its ID tells.
 Mails someone else marked as deleted would go with a plain EXPUNGE.

@@ -335,7 +335,8 @@ func (c *Conn) signIn(a Account) error {
 		}
 		return err
 	}
-	c.c.SetState(imap.AuthenticatedState, nil)
+	recordForAllFolders := &imap.MailboxStatus{Items: map[imap.StatusItem]any{}}
+	c.c.SetState(imap.AuthenticatedState, recordForAllFolders)
 	return nil
 }
 
@@ -559,14 +560,11 @@ func (c *Conn) Open(folder string, write bool) (Status, error) {
 	}
 	c.open = ""
 	st := &imap.MailboxStatus{Name: folder, Items: map[imap.StatusItem]any{}}
-	c.c.SetState(imap.AuthenticatedState, st)
 	sel := &selectRes{Select: responses.Select{Mailbox: st}}
 	done, err := c.run(&commands.Select{Mailbox: folder, ReadOnly: !write}, sel)
 	if err != nil {
-		c.c.SetState(imap.AuthenticatedState, nil)
 		return Status{}, folderErr(folder, err)
 	}
-	c.c.SetState(imap.SelectedState, st)
 	c.open, c.write = folder, write && done.Code != imap.CodeReadOnly
 	c.settle()
 	return Status{Validity: st.UidValidity, UIDNext: st.UidNext, Messages: sel.count}, nil

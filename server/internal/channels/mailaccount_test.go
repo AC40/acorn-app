@@ -288,6 +288,7 @@ func TestAccountChannelSetup(t *testing.T) {
 	}
 
 	d.box.Put("INBOX", mailtest.Mail("i", "lena@post.test", "bot@home.test", "Now", "x"))
+	d.check()
 	d.mail("Now")
 
 	if err := d.app.Mail.Delete(context.Background(), d.acc.ID); err != nil {

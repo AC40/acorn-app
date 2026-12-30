@@ -168,18 +168,25 @@ struct MeetingUITests {
     }
 
     #if os(macOS)
-    @Test func withVeryLargeTextARunningMeetingFillsTheWidth() async throws {
+    @Test(arguments: [NSScroller.Style.overlay, .legacy]) func withVeryLargeTextARunningMeetingFillsTheWidth(bars: NSScroller.Style) async throws {
         let (app, store, _) = await stage()
         let meeting = try #require(store.meetings.meeting("mtg_live")), lines = store.meetings.transcript(meeting.id)
         await lines.load()
         let page = LivePage(meeting: meeting, lines: lines, target: .constant(nil)).environment(app).environment(store).environment(\.dynamicTypeSize, .accessibility5)
-        let window = Steady.window(page, size: CGSize(width: 402, height: 874), dark: false)
+        let size = CGSize(width: 402, height: 874), window = Steady.window(page, size: size, dark: false)
         defer { window.contentView = nil }
         func scrollers(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers) }
-        try await until("the page and its transcript are there") { window.contentView.map { scrollers($0).count >= 2 } ?? false }
-        for scroller in scrollers(try #require(window.contentView)) {
-            let content = scroller.documentView?.frame.width ?? 0
-            #expect(scroller.frame.width > 380 && content > 380 && content < 403)
+        let root = try #require(window.contentView)
+        try await until("the page and its transcript are there") { scrollers(root).count >= 2 }
+        for scroller in scrollers(root) { scroller.scrollerStyle = bars }
+        await Snapshot.spin(0.2)
+        root.layoutSubtreeIfNeeded()
+        let bar = bars == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        for scroller in scrollers(root) {
+            let room = scroller.enclosingScrollView?.contentView.bounds.width ?? size.width
+            let width = scroller.frame.width, content = scroller.documentView?.frame.width ?? 0
+            #expect(scroller.scrollerStyle == bars)
+            #expect(abs(width - room) < 1 && abs(content - (room - bar)) < 1, "\(width) wide with \(content) of content, in \(room) with a bar of \(bar)")
         }
     }
     #endif

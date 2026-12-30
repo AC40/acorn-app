@@ -9,6 +9,8 @@ struct ShapeSheet: View {
     @State private var idea = ""
     @State private var change = ""
     @State private var shapes: [AvatarFigure] = []
+    @State private var drawnIdea: String?
+    @State private var takesLong = false
     @State private var picked: AvatarFigure?
     @State private var work: Task<Void, Never>?
     @State private var error: AcornError?
@@ -20,6 +22,7 @@ struct ShapeSheet: View {
         self.onPick = onPick
         let now = avatar.ownShape
         _idea = State(initialValue: now?.name ?? shapes.first?.name ?? "")
+        _drawnIdea = State(initialValue: now?.name ?? shapes.first?.name)
         _shapes = State(initialValue: shapes.isEmpty ? now.map { [$0] } ?? [] : shapes)
         _picked = State(initialValue: shapes.first ?? now)
     }
@@ -34,8 +37,8 @@ struct ShapeSheet: View {
                     if let error { ErrorMessageView(error).transition(.reveal) }
                     field(String(localized: "What should it be?"), text: $idea, prompt: Text("A dragon, a mushroom, a snail…"), button: shapes.isEmpty ? String(localized: "Create") : String(localized: "Try Again")) { draw() }
                         .focused($writes)
-                    if work != nil { drawingNow } else if !shapes.isEmpty { results }
-                    Text("The brain of the bot draws it with the seven tiles. That takes about half a minute and counts as use of the brain. Things with a clear outline work best.")
+                    if work != nil, takesLong { drawingNow } else if !shapes.isEmpty { results }
+                    Text("Many common things appear at once. The brain of the bot draws everything else. That can take half a minute and counts as use of the brain. Things with a clear outline work best.")
                         .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true).acornPageNote()
                 }
                 .padding(20)
@@ -44,7 +47,7 @@ struct ShapeSheet: View {
         }
         .animation(Motion.standard, value: error)
         .animation(Motion.standard, value: shapes)
-        .animation(Motion.standard, value: work != nil)
+        .animation(Motion.standard, value: work != nil && takesLong)
         .onAppear { writes = shapes.isEmpty }
         .onDisappear { work?.cancel() }
     }
@@ -108,12 +111,19 @@ struct ShapeSheet: View {
 
     private func draw(from: AvatarFigure? = nil) {
         let api = store.api, idea = idea.trimmed, change = change.trimmed
+        let again = from == nil && idea == drawnIdea
         error = nil
         writes = false
+        takesLong = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            takesLong = true
+        }
         work = Task {
             do {
-                let made = try await api.drawShapes(idea, by: maker, from: from, change: from == nil ? nil : change)
+                let made = try await api.drawShapes(idea, by: maker, again: again, from: from, change: from == nil ? nil : change)
                 guard !Task.isCancelled else { return }
+                drawnIdea = idea
                 shapes = (from.map { [$0] } ?? []) + made.filter { $0 != from }.prefix(from == nil ? 3 : 2)
                 picked = from == nil ? made.first : shapes.dropFirst().first ?? from
                 self.change = ""

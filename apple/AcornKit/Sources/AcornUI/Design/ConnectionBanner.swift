@@ -4,6 +4,7 @@ import SwiftUI
 struct ConnectionBanner: View {
     var state: StreamState
     var reconnect: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     struct Message: Equatable {
         var icon: String
@@ -46,27 +47,40 @@ struct ConnectionBanner: View {
         }
     }
 
-    private static let shape = RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
-    private static let widest: CGFloat = 560
+    private static let inset = Space.xs
+    private static let radius = Space.xxl
+    private static let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    private static let buttonShape = RoundedRectangle(cornerRadius: Radius.inside(radius, inset: inset), style: .continuous)
+    private static let minHeight: CGFloat = PlatformTouch.isTouch ? 44 : 36
 
     private func banner(_ message: Message) -> some View {
-        HStack(spacing: Space.s) {
-            Image(systemName: message.icon).foregroundStyle(AcornColor.amber)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.s) { words(message) }.lineLimit(1)
-                VStack(alignment: .leading, spacing: 1) { words(message) }
+        let tall = typeSize.isAccessibilitySize
+        let row = tall ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.s))
+        return row {
+            HStack(spacing: Space.s) {
+                Image(systemName: message.icon).foregroundStyle(AcornColor.amber)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s) { words(message) }.lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) { words(message) }
+                }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, Space.m).padding(.trailing, tall || state == .unauthorized ? Space.m : 0).padding(.vertical, Space.s)
             if state != .unauthorized {
-                Button("Reconnect", action: reconnect).buttonStyle(.acornSecondary(small: true)).fixedSize()
+                Button(action: reconnect) {
+                    Text("Reconnect").font(.acornCallout.weight(.medium))
+                        .padding(.horizontal, Space.m).padding(.vertical, tall ? Space.s : 0)
+                        .frame(maxWidth: tall ? .infinity : nil, maxHeight: .infinity)
+                }
+                .buttonStyle(.acornFloating(in: Self.buttonShape, insideGlass: true, fingerRoom: Self.inset))
+                .fixedSize(horizontal: !tall, vertical: tall)
             }
         }
-        .padding(.leading, Space.m).padding(.trailing, state == .unauthorized ? Space.m : Space.s).padding(.vertical, Space.s)
+        .frame(minHeight: Self.minHeight)
+        .fixedSize(horizontal: false, vertical: true)
         .background(AcornColor.amber.opacity(0.12), in: Self.shape)
         .acornFloating(in: Self.shape)
-        .frame(maxWidth: Self.widest)
-        .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, PageMetrics.horizontal).padding(.vertical, Space.xs)
         .accessibilityElement(children: .combine)
     }
 }

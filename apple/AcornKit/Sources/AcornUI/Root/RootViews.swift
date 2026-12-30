@@ -109,23 +109,27 @@ struct MainChrome<Content: View>: View {
         ConnectionBanner(state: store.streamState) { store.reconnectNow() }.zIndex(1)
     }
 
+    private var page: some View {
+        let shown = ErrorBesideBanner(store.lastError, isLostLoad: store.lastErrorIsLostLoad, store.streamState)
+        return content.overlay(alignment: .top) {
+            ErrorToast(shown.error, isSaidElsewhere: shown.isSaidByBanner, clear: store.clearError).animation(Motion.enter, value: shown)
+        }
+    }
+
     var body: some View {
         Group {
             #if os(iOS)
             // The page's scroll view stays the topmost one: the title in the
             // bar follows it, and what scrolls fades out under the bar.
-            content.safeAreaInset(edge: .top, spacing: 0) { banner }
+            page.safeAreaInset(edge: .top, spacing: 0) { banner }
             #else
             VStack(spacing: 0) {
                 banner
                 MeetingStrips()
-                content
+                page
             }
             .background(AcornColor.canvas.ignoresSafeArea())
             #endif
-        }
-        .overlay(alignment: .top) {
-            ErrorToast(store.lastError, clear: store.clearError).animation(Motion.enter, value: store.lastError)
         }
         .animation(Motion.standard, value: store.streamState)
     }
@@ -177,6 +181,8 @@ public struct MacMainView: View {
             MainChrome {
                 detail
             }
+            .floatingDetails()
+            .floatingSidebar()
             .environment(\.pageKeeper, keeper)
             // The column's own minimum, whatever a page asks for: a
             // page that wants more would push the sidebar out of the
@@ -270,8 +276,6 @@ public struct MacMainView: View {
             case .meeting(let id): MeetingView(meetingId: id).id(id)
             } }
         }
-        .floatingDetails()
-        .floatingSidebar()
         .noToolbarBand(fades: !hasDetails)
         .background { PageStage(keeper: keeper).ignoresSafeArea() }
         .background { PagesAhead(details: app.showsInspector && inspectorFits) }
@@ -282,7 +286,7 @@ public struct MacMainView: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .inspector(isPresented: Binding(get: { showsPanel },
                                          set: { if panelEcho.isByHand, inspectorFits, app.panel != nil || hasDetails { app.showsSidePanel = $0 } })) {
-            PanePages().acornSidePane().inspectorColumnWidth(min: Self.panel(300), ideal: Self.panel(340), max: 680)
+            PanePages().environment(\.sidebarSlide, nil).acornSidePane().inspectorColumnWidth(min: Self.panel(300), ideal: Self.panel(340), max: 680)
         }
         .onChange(of: showsPanel, initial: true) { panelEcho.changed = .now }
         .background { PanelKeeper(shows: showsPanel) }
@@ -529,7 +533,7 @@ struct Sidebar: View {
     private var libraryRoom: CGFloat { TextScale.current == 1 ? .infinity : max(160, windowSize.height * 0.38) }
 
     private static func libraryHeight(_ prefs: LibraryPrefs) -> CGFloat {
-        let row = 8 + textScaled(24), title = 12 + textScaled(14)
+        let row = 8 + textScaled(24), title = 12 + max(textScaled(14), CountBadge.Size.small.height)
         var height = title
         guard !prefs.folded else { return height }
         height += CGFloat(prefs.pinned.count) * row

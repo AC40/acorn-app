@@ -44,8 +44,11 @@ The app and the server are updated at different times. So a field marked `@Lenie
 
 ```bash
 Tools/test.sh                      # all tests of AcornKit, with pictures of the screens in /tmp/acorn-snapshots
+Tools/test.sh --complete           # also AcornModules, and a skipped test is a failure; tools/ship.sh runs this before it publishes
 cd AcornModules && swift test
 ```
+
+`--complete` names five tests that it does not count: three need a live server with bots (`SystemLiveTests`), two need a program that runs in German.
 
 `swift test` in `AcornKit` works too, but leaves out the pictures for the eye: they are drawn only when `ACORN_SNAPSHOT_DIR` names their folder. It also leaves out the two checks below: they change the theme and the text size, so `test.sh` gives each of them a program of its own.
 

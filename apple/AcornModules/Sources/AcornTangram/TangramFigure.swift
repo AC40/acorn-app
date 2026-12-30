@@ -56,6 +56,16 @@ public struct TangramLook: Hashable, Sendable {
         let (a, b, d) = (c[0], c[1], c[2])
         return [a, b, d, b.mixed(.deep, 0.2), d.mixed(.white, 0.35), a.mixed(d, 0.5), a.mixed(b, 0.5)]
     }
+
+    func shades(of figure: Figure) -> [TangramColor] {
+        let s = shades
+        let fromDark = [s[3], s[1], s[6], s[0], s[5], s[2], s[4]]
+        return zip(Tile.allCases, s + s.prefix(2)).map { tile, classic in
+            guard let tone = figure.tones[tile] else { return classic }
+            let x = tone / 9 * Double(fromDark.count - 1), i = min(Int(x), fromDark.count - 2)
+            return fromDark[i].mixed(fromDark[i + 1], x - Double(i))
+        }
+    }
 }
 
 struct EyeLook: Sendable {
@@ -100,17 +110,17 @@ public struct TangramFigure: Sendable {
     private static let turn = 2 * Double.pi
     private static let beat = 2 * Double.pi / 4.8
 
-    struct Piece: Sendable { var at = P(0, 0, 0), vx = 0.0, vy = 0.0, va = 0.0, vf = 0.0 }
+    struct Piece: Sendable { var at = P(0, 0, 0), vx = 0.0, vy = 0.0, va = 0.0, vf = 0.0, vs = 0.0; var isSeen: Bool { at.size > 0.03 } }
     struct LiveEye: Sendable { var tile = -1, u = 0.0, v = 0.0, shown = 0.0 }
 
-    public var look: TangramLook { didSet { if look.colors != oldValue.colors { shades = look.shades } } }
+    public var look: TangramLook { didSet { if look.colors != oldValue.colors { shades = look.shades(of: state?.pose ?? look.rest) } } }
     public var level = 0.0
     public var pointer = SIMD2<Double>(0, 0)
     public var showsEyes = true
     var held: (tile: Int, at: SIMD2<Double>)?
     var liveliness = 0.0
 
-    private(set) var pieces = [Piece](repeating: Piece(), count: 7)
+    private(set) var pieces = [Piece](repeating: Piece(), count: Tile.allCases.count)
     private(set) var order: [Tile] = Tile.allCases
     private(set) var eyes = [LiveEye(), LiveEye()]
     private(set) var eyeLook = EyeLook()
@@ -129,24 +139,23 @@ public struct TangramFigure: Sendable {
 
     public init(look: TangramLook, state: TangramState = .idle, time: Double = 0, lively: Bool = false) {
         self.look = look
-        shades = look.shades
+        shades = look.shades(of: state.pose ?? look.rest)
         liveliness = lively ? 1 : 0
         snap(to: state, time: time)
     }
 
     var isSettled: Bool {
         guard since > 0.8, held == nil, abs(tilt.x) + abs(tilt.y) < 0.004 else { return false }
-        return zip(pieces, aim).enumerated().allSatisfy { i, pair in
-            let (p, g) = pair
-            let still = abs(p.vx) + abs(p.vy) + abs(p.va) + abs(p.vf) < 0.02
-            let there = abs(g.x - p.at.x) + abs(g.y - p.at.y) + abs(g.flip - p.at.flip) < 0.01
-            return still && there && abs(Self.turning(from: p.at.angle, to: g.angle, tile: i)) < 0.01
+        return zip(pieces, aim).allSatisfy { p, g in
+            let still = abs(p.vx) + abs(p.vy) + abs(p.va) + abs(p.vf) + abs(p.vs) < 0.02
+            let there = abs(g.x - p.at.x) + abs(g.y - p.at.y) + abs(g.flip - p.at.flip) + abs(g.size - p.at.size) < 0.01
+            return still && there && abs(Self.turning(from: p.at.angle, to: g.angle)) < 0.01
         }
     }
 
-    private static func turning(from a: Double, to b: Double, tile i: Int) -> Double {
-        let same = i == Tile.square.rawValue ? turn / 4 : turn, d = b - a
-        return d - (d / same).rounded() * same
+    private static func turning(from a: Double, to b: Double) -> Double {
+        let d = b - a
+        return d - (d / turn).rounded() * turn
     }
 
     private var seed: Double { Double(look.seed.magnitude % 97) }
@@ -158,6 +167,7 @@ public struct TangramFigure: Sendable {
         let f = state.pose ?? look.rest
         aim = target(state, f, time)
         for (i, p) in aim.enumerated() { pieces[i] = Piece(at: p) }
+        shades = look.shades(of: f)
         order = f.order
         center = f.center
         radius = f.radius
@@ -201,22 +211,32 @@ public struct TangramFigure: Sendable {
                 for i in p.indices { p[i].y += sin(t * 1.6) * 0.025 * k }
                 if base.rock != 0 { rotate(base.rock * .pi / 180 * sin(t * 1.3) * k) }
             }
+            if state == .speaking, base.talk.isEmpty {
+                let foot = base.center.y - base.radius
+                for i in p.indices { p[i].y += max(0, p[i].y - foot) * 0.1 * level }
+            }
             if state == .speaking { for m in base.talk { move(m.tile, m.x * level * 1.5, m.y * level * 1.5, m.turn * level * 1.4) } }
             if state == .listening { rotate(-0.07 - 0.10 * level, around: f.center) }
         case .thinking:
-            for (i, corners) in Tile.corners.enumerated() {
+            for (i, corners) in Tile.corners.prefix(Tile.classic.count).enumerated() {
                 let step = floor(t / 1.2 + Double(i) * 0.31)
                 let b = (step * 90 + Double(i) * 45) * .pi / 180, c = cos(b), s = sin(b)
                 let m = corners.reduce(SIMD2<Double>.zero, +) / Double(corners.count)
                 let large = i < 2
                 let a = large ? Double(i) * .pi + t * w / 2 : Double(i - 2) / 5 * Self.turn - t * w / 2
-                let r = large ? 1.15 : 1.85
+                let r = large ? 1.95 : 2.45
                 p[i] = P(cos(a) * r - (m.x * c - m.y * s), sin(a) * r - (m.x * s + m.y * c), 0)
                 p[i].angle = b
             }
+            let gap = 0.05 + 0.11 * (1 - cos(t * w * 2))
+            for (i, tile) in Pose.core.enumerated() {
+                let a = t * w / 2 + Double(i) * .pi
+                p[tile.rawValue] = P(-sin(a) * gap, cos(a) * gap, 0, size: 0.95)
+                p[tile.rawValue].angle = a
+            }
         case .reading:
             let lift = max(0, sin(t * w * 2)) * 0.09, c = cos(lift), s = sin(lift)
-            for i in 2..<7 {
+            for i in [Tile.c, .d, .e, .square, .slant, .g].map(\.rawValue) {
                 let x = p[i].x, y = p[i].y
                 p[i].x = x * c - y * s
                 p[i].y = x * s + y * c
@@ -229,10 +249,12 @@ public struct TangramFigure: Sendable {
             move(.d, 0, -0.09 * max(0, sin(t * w * 8)))
             move(.e, 0, -0.09 * max(0, sin(t * w * 8 + 2)))
             move(.slant, 0, -0.09 * max(0, sin(t * w * 7 + 4)))
-            move(.square, 0.14 * sin(t * w), 0.18 * sin(t * w * 2))
+            let x = 0.16 * sin(t * w), y = 0.16 * sin(t * w * 2), click = 0.05 * pow(max(0, sin(t * w * 3)), 6)
+            move(.f, x - click, y)
+            move(.g, x, y)
         case .waiting:
             let hop = abs(sin(t * w * 2.5)) * 0.3
-            for tile in Tile.allCases where tile != .square { move(tile, 0, hop) }
+            for tile in Tile.allCases where !Pose.alertDot.contains(tile) { move(tile, 0, hop) }
         case .asleep:
             rotate(-0.26, around: f.center, stretch: 1 + 0.022 * sin(t * 1.3) * restless)
             for i in p.indices { p[i].y -= 0.12 }
@@ -249,8 +271,9 @@ public struct TangramFigure: Sendable {
         let f = state.pose ?? look.rest, goal = target(state, f, t)
         aim = goal
         if since > 0.13 { order = f.order }
-        easeFrame(to: f, dt)
+        shades = zip(shades, look.shades(of: f)).map { $0.mixed($1, ease(9, dt)) }
         moveTiles(to: goal, dt)
+        easeFrame(to: f, dt)
         easeFace(to: state, f, t, dt)
         moveEyes(to: f.eyes, dt)
     }
@@ -273,7 +296,7 @@ public struct TangramFigure: Sendable {
 
     private mutating func moveTiles(to goal: [P], _ dt: Double) {
         let n = max(1, Int((dt / 0.017).rounded(.up))), h = dt / Double(n)
-        for i in 0..<7 {
+        for i in pieces.indices {
             if let held, held.tile == i {
                 pieces[i].at.x = held.at.x
                 pieces[i].at.y = held.at.y
@@ -285,7 +308,7 @@ public struct TangramFigure: Sendable {
             var p = pieces[i]
             let g = goal[i]
             for _ in 0..<n {
-                let da = Self.turning(from: p.at.angle, to: g.angle, tile: i)
+                let da = Self.turning(from: p.at.angle, to: g.angle)
                 p.va += (da * stiff - p.va * damp) * h
                 p.at.angle += p.va * h
                 p.vx += ((g.x - p.at.x) * stiff - p.vx * damp) * h
@@ -294,6 +317,8 @@ public struct TangramFigure: Sendable {
                 p.at.y += p.vy * h
                 p.vf += ((g.flip - p.at.flip) * stiff - p.vf * damp) * h
                 p.at.flip += p.vf * h
+                p.vs += ((g.size - p.at.size) * stiff - p.vs * damp) * h
+                p.at.size = max(0, p.at.size + p.vs * h)
             }
             pieces[i] = p
         }
@@ -357,7 +382,7 @@ public struct TangramFigure: Sendable {
     }
 
     func tile(at q: SIMD2<Double>) -> Int? {
-        for t in order.reversed() {
+        for t in order.reversed() where pieces[t.rawValue].isSeen {
             let own = pieces[t.rawValue].at.unplace(q), shape = Tile.corners[t.rawValue]
             var inside = false, j = shape.count - 1
             for i in shape.indices {

@@ -108,7 +108,7 @@ extension AcornStore {
         guard !ids.isEmpty else { return nil }
         for i in notifications.indices where ids.contains(notifications[i].id) { notifications[i].read = true }
         return Task { [api] in
-            do { try await api.markNotificationsRead(ids: ids) } catch { report(error) }
+            do { try await api.markNotificationsRead(ids: ids) } catch { report(error, inBackground: true) }
         }
     }
 

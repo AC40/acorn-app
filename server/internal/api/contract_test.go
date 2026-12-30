@@ -566,7 +566,9 @@ func TestContractAnswers(t *testing.T) {
 	other := c.createBot("Bob", nil)
 	var group domain.Group
 	c.do("POST", "/api/groups", map[string]any{"name": "Team", "memberIds": []string{bot.ID, other.ID}}, 201, &group)
-	c.do("PATCH", "/api/bots/"+bot.ID, map[string]any{"instructions": "Be brief.", "avatar": filled(domain.Avatar{Emoji: domain.Ptr("🦊"), Figure: aFigure(t), Picture: aPicture(16, 16)}),
+	avatar := filled(domain.Avatar{Emoji: domain.Ptr("🦊"), Figure: aFigure(t), Picture: aPicture(16, 16)})
+	avatar.Figure.Tiles = append(avatar.Figure.Tiles, domain.AvatarTile{X: 1, Y: -0.5, Angle: 90, Size: 1.2, Tone: domain.Ptr(7.5)}, domain.AvatarTile{Tone: domain.Ptr(5.0)})
+	c.do("PATCH", "/api/bots/"+bot.ID, map[string]any{"instructions": "Be brief.", "avatar": avatar,
 		"voice": map[string]any{"id": "voice1", "name": "Vera"}, "secretIds": []string{}, "fallback": map[string]any{"mode": "own", "brain": map[string]any{"kind": "acp", "agentId": "fake"}}}, 200, nil)
 	c.must(st.SetSetting(ctx, "bot_commands:"+bot.ID, `{"harness":"acp:fake:","commands":[{"name":"compact","description":"Shorten","hint":"what to keep"}]}`))
 

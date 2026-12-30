@@ -5,60 +5,27 @@ import SwiftUI
 nonisolated final class SidebarWidths: @unchecked Sendable {
     private let lock = NSLock()
     private var now: CGFloat = 0
-    private var shown: CGFloat = 0
-    private var still = false
 
     var sidebar: CGFloat { lock.withLock { now } }
-    var open: CGFloat { lock.withLock { shown } }
-    var sidebarIsAtRest: Bool { lock.withLock { still } }
 
     func set(sidebar: CGFloat) { lock.withLock { now = sidebar } }
-    func set(open: CGFloat) { lock.withLock { shown = open } }
-    func set(atRest: Bool) { lock.withLock { still = atRest } }
 }
 
 @MainActor @Observable
 final class SidebarSlide {
-    private(set) var isMoving = false
-    private(set) var number = 0
+    private(set) var open: CGFloat = 0
     nonisolated let widths = SidebarWidths()
-    @ObservationIgnored private var wantsMoving = false
     @ObservationIgnored private var settle: Task<Void, Never>?
 
     nonisolated static let stillAfter: Duration = .milliseconds(150)
 
     func sidebarMoved(to width: CGFloat, byHand: Bool) {
-        let before = widths.sidebar
         widths.set(sidebar: width)
-        if byHand {
-            settle?.cancel()
-            if width > 0.5 { widths.set(open: width) }
-            widths.set(atRest: true)
-            want(moving: false)
-            return
-        }
-        if abs(width - before) < 0.5, widths.sidebarIsAtRest { return }
-        widths.set(atRest: false)
-        let open = widths.open
-        want(moving: open > 0.5 && width > 0.5 && width < open - 0.5)
         settle?.cancel()
         settle = Task { [weak self] in
-            try? await Task.sleep(for: Self.stillAfter)
-            guard !Task.isCancelled, let self else { return }
-            let now = self.widths.sidebar
-            if now > 0.5 { self.widths.set(open: now) }
-            self.widths.set(atRest: true)
-            self.want(moving: false)
-        }
-    }
-
-    private func want(moving: Bool) {
-        guard moving != wantsMoving else { return }
-        wantsMoving = moving
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.isMoving != moving else { return }
-            if moving { self.number += 1 }
-            self.isMoving = moving
+            if !byHand { try? await Task.sleep(for: Self.stillAfter) }
+            guard !Task.isCancelled, let self, width > 0.5, self.open != width else { return }
+            self.open = width
         }
     }
 }
@@ -108,7 +75,7 @@ struct SidebarSlideWatch: NSViewRepresentable {
 
         @objc private func moved() {
             guard let column else { return }
-            slide?.sidebarMoved(to: column.frame.width, byHand: NSEvent.pressedMouseButtons != 0)
+            slide?.sidebarMoved(to: column.frame.width, byHand: NSApp.currentEvent?.type == .leftMouseDragged)
         }
 
         static func sidebarColumn(in view: NSView) -> NSView? {
@@ -122,61 +89,44 @@ struct SidebarSlideWatch: NSViewRepresentable {
     }
 }
 
-nonisolated final class ThreadRoom: @unchecked Sendable {
-    struct Seen: Equatable, Sendable {
-        var room: CGFloat
-        var sidebar: CGFloat
+struct SteadyLines: Layout {
+    struct Memory {
+        var room: CGFloat?
+        var lines: CGFloat?
     }
 
-    private let lock = NSLock()
-    private var atRest: Seen?
-    private var latest: Seen?
-    private var held: (number: Int, width: CGFloat)?
-
-    func saw(_ seen: Seen, sidebarAtRest: Bool) {
-        lock.withLock {
-            latest = seen
-            if sidebarAtRest { atRest = seen }
-        }
-    }
-
-    @MainActor func width(most: CGFloat, slide: SidebarSlide) -> CGFloat {
-        let moving = slide.isMoving, number = slide.number, open = slide.widths.open
-        return lock.withLock {
-            guard moving else {
-                held = nil
-                return most
-            }
-            if let held, held.number == number { return held.width }
-            let width = atRest.flatMap { rest in latest.flatMap { Self.held(most: most, atRest: rest, latest: $0, open: open) } } ?? most
-            held = (number, width)
-            return width
-        }
-    }
-
-    static func held(most: CGFloat, atRest: Seen, latest: Seen, open: CGFloat) -> CGFloat? {
-        let moved = latest.sidebar - atRest.sidebar
-        guard abs(moved) > 0.5 else { return nil }
-        let perPoint = (latest.room - atRest.room) / moved
-        let end: CGFloat = moved < 0 ? 0 : open
-        let roomAtEnd = latest.room + perPoint * (end - latest.sidebar)
-        return max(0, min(most, atRest.room, roomAtEnd))
-    }
-}
-
-struct ThreadRoomReader: Layout {
-    var room: ThreadRoom
+    var most: CGFloat
+    var open: CGFloat
     var widths: SidebarWidths
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(proposal) ?? .zero
+    static func lines(room: CGFloat, most: CGFloat, sidebar: CGFloat, open: CGFloat, memory: inout Memory) -> CGFloat {
+        guard sidebar > 0.5, sidebar < open - 0.5 else {
+            memory.lines = nil
+            return min(most, room)
+        }
+        let lines = memory.lines ?? max(room - (open - sidebar), room / 2)
+        memory.lines = lines
+        return min(most, lines)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        if let width = proposal.width, width.isFinite, width > 0 {
-            room.saw(.init(room: width, sidebar: widths.sidebar), sidebarAtRest: widths.sidebarIsAtRest)
-        }
-        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+    func makeCache(subviews: Subviews) -> Memory { Memory() }
+
+    func updateCache(_ memory: inout Memory, subviews: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache memory: inout Memory) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        guard let width = proposal.width, width.isFinite, width > 0 else { return text.sizeThatFits(proposal) }
+        memory.room = width
+        return CGSize(width: min(most, width), height: text.sizeThatFits(held(proposal, room: width, memory: &memory)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache memory: inout Memory) {
+        let room = memory.room.flatMap { abs(min(most, $0) - bounds.width) < 0.5 ? $0 : nil } ?? bounds.width
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: held(proposal, room: room, memory: &memory))
+    }
+
+    private func held(_ proposal: ProposedViewSize, room: CGFloat, memory: inout Memory) -> ProposedViewSize {
+        ProposedViewSize(width: Self.lines(room: room, most: most, sidebar: widths.sidebar, open: open, memory: &memory), height: proposal.height)
     }
 }
 #endif

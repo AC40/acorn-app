@@ -25,6 +25,7 @@ struct DesignSystemTests {
         (#"\.presentationDetents\(\[\.(medium|fraction)"#, ".acornPartSheet (glass at half height)"),
         (#"\.confirmationDialog\(.*isPresented: Binding\(get: \{ \w+ != nil"#, "$item.holds(row), on the row: the iPhone points at it"),
         (#"\.toolbarBackgroundVisibility\("#, ".noToolbarBand on the window's page column, for all its pages at once"),
+        (#"ToolbarItem\(placement: \.principal\).*\.frame\(width:"#, "ToolbarChoice: a width of its own stretches the glass past the segments"),
         (#"\.tabBarMinimizeBehavior\("#, "nothing: the tab bar carries the number of the Inbox"),
     ]
 
@@ -44,11 +45,24 @@ struct DesignSystemTests {
         }
     }
 
-    static let marksWithAnotherLook: Set = ["Bots/MemoryImportView.swift", "Meetings/MeetingNotesView.swift", "Meetings/MeetingStart.swift", "System/ShareSheet.swift"]
+    static let emptyCircle = #""circle""#
+    static let circlesOfAnotherMeaning: [String: (count: Int, why: String)] = [
+        "Meetings/MeetingNotesView.swift": (1, "a to-do of a meeting that is done or open"),
+        "Settings/AllBots.swift": (1, "three states: all bots, some or none"),
+        "Thread/Approvals/ApprovalParts.swift": (1, "a radio button"),
+        "Thread/Approvals/QuestionForm.swift": (1, "a radio button"),
+        "Thread/ToolCallViews.swift": (1, "the state of a step that waits"),
+    ]
 
     @Test func aSelectionIsMarkedWithTheSharedPart() throws {
-        let drawn = try SourceFiles.swift().filter { !$0.name.hasPrefix("Design/") && $0.text.contains(#""checkmark.circle.fill" : "circle""#) }
-        #expect(Set(drawn.map(\.name)) == Self.marksWithAnotherLook, "Use SelectionMark(on:)")
+        let files = try SourceFiles.swift()
+        #expect(Set(Self.circlesOfAnotherMeaning.keys).isSubset(of: files.map(\.name)))
+        for (name, text) in files where name != "Design/SelectionMark.swift" {
+            let lines = text.components(separatedBy: "\n").enumerated().filter { $0.element.contains(Self.emptyCircle) }.map { "\($0.offset + 1)" }
+            let allowed = Self.circlesOfAnotherMeaning[name]?.count ?? 0
+            #expect(lines.count <= allowed, "\(name):\(lines.joined(separator: ", ")) use SelectionMark(on:), or say in `circlesOfAnotherMeaning` what the circle means")
+            #expect(lines.count >= allowed, "\(name) has only \(lines.count) left. Shorten the list `circlesOfAnotherMeaning`.")
+        }
     }
 
     static let nameAlone = #"\bText\((verbatim: )?[\w.$?!]*\b[nN]ame\)"#

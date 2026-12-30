@@ -63,7 +63,7 @@ public struct PagesLibraryView: View {
             (loaded, error) = (true, nil)
         } catch {
             let e = AcornError.from(error)
-            if store.pages.isEmpty, e.code != "cancelled" { self.error = e } else { store.report(e) }
+            if store.pages.isEmpty, e.code != "cancelled" { self.error = e } else { store.report(e, inBackground: true) }
         }
     }
 

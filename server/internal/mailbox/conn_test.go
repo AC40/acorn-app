@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"bufio"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -263,6 +264,61 @@ func TestARefusedFolderIsNotAMissingOne(t *testing.T) {
 	}
 	if _, err := c.Open("INBOX", false); err != nil || c.Current() != "INBOX" {
 		t.Errorf("%v", err)
+	}
+}
+
+func serverThatReportsCountsAfterEachAnswer(t *testing.T, folders map[string]int) Account {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		nc, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer nc.Close()
+		reports := strings.Repeat("* 1 RECENT\r\n", 50)
+		_, _ = io.WriteString(nc, "* OK ready\r\n")
+		for in := bufio.NewScanner(nc); in.Scan(); {
+			tag, cmd, _ := strings.Cut(in.Text(), " ")
+			verb, rest, _ := strings.Cut(cmd, " ")
+			before, result := "", "OK done"
+			switch verb {
+			case "CAPABILITY":
+				before = "* CAPABILITY IMAP4rev1\r\n"
+			case "EXAMINE":
+				if n := folders[strings.Trim(rest, `"`)]; n > 0 {
+					before = fmt.Sprintf("* %d EXISTS\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n", n, n+100, n+200)
+				} else {
+					result = "NO there is no such folder"
+				}
+			}
+			_, _ = io.WriteString(nc, before+tag+" "+result+"\r\n"+reports)
+		}
+	}()
+	return Account{Address: "me@x.test", Password: "pw", Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, Security: "none"}
+}
+
+func TestFoldersOpenWhileTheServerReportsCounts(t *testing.T) {
+	folders := map[string]int{"INBOX": 3, "Sent": 7}
+	c := dialTest(t, serverThatReportsCountsAfterEachAnswer(t, folders))
+	for range 3000 {
+		for _, folder := range []string{"INBOX", "Missing", "Sent"} {
+			st, err := c.Open(folder, false)
+			n := uint32(folders[folder])
+			if n == 0 {
+				if !errors.Is(err, ErrNoFolder) || c.Current() != "" {
+					t.Fatalf("%s: %v, open is %q", folder, err, c.Current())
+				}
+				continue
+			}
+			if want := (Status{Validity: n + 100, UIDNext: n + 200, Messages: n}); err != nil || st != want || c.Current() != folder {
+				t.Fatalf("%s: %+v, %v, open is %q", folder, st, err, c.Current())
+			}
+		}
 	}
 }
 

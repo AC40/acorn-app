@@ -38,7 +38,7 @@ extension TangramFigure {
 
     public func outlines(side: Double) -> [CGPath] {
         let k = side / 2 / radius
-        return order.map { tile in
+        return order.filter { pieces[$0.rawValue].isSeen }.map { tile in
             let path = CGMutablePath()
             path.addLines(between: Tile.corners[tile.rawValue].map(pieces[tile.rawValue].at.place).map {
                 CGPoint(x: side / 2 + ($0.x - center.x) * k, y: side / 2 - ($0.y - center.y) * k)
@@ -71,8 +71,8 @@ extension TangramFigure {
         c.translateBy(x: side / 2 - center.x * k, y: side / 2 + center.y * k)
         let lean = tilt * 0.1, wall = CGPoint(x: lean.x * 0.5 * k, y: 0.13 * k)
 
-        for (z, tile) in order.enumerated() {
-            let i = tile.rawValue, depth = (Double(z) - 3) * 0.7
+        for (z, tile) in order.enumerated() where pieces[tile.rawValue].isSeen {
+            let i = tile.rawValue, depth = Double(z + 4 - order.count) * 0.7
             var p = pieces[i].at
             p.x -= lean.x * depth
             p.y -= lean.y * depth
@@ -84,7 +84,7 @@ extension TangramFigure {
             face.closeSubpath()
 
             let light = 0.055 * cos(p.angle * 2 - 0.8)
-            let own = tile == .square && amber > 0.01 ? shades[i].mixed(.amber, amber) : shades[i]
+            let own = Pose.alertDot.contains(tile) && amber > 0.01 ? shades[i].mixed(.amber, amber) : shades[i]
             let color = light > 0 ? own.mixed(.white, light) : own.mixed(.deep, -light)
 
             c.saveGState()
@@ -98,21 +98,22 @@ extension TangramFigure {
                 c.saveGState()
             }
             c.translateBy(x: wall.x, y: wall.y + 0.06 * k)
-            let co = cos(p.angle), sn = sin(p.angle)
+            let co = cos(p.angle) * p.size, sn = sin(p.angle) * p.size
             c.concatenate(CGAffineTransform(a: co * k, b: -sn * k, c: -p.flip * sn * k, d: -p.flip * co * k, tx: p.x * k, ty: -p.y * k))
             if let shadows, !small { shadows.draw(i, in: c) } else if k * scale <= 75 { TangramShadows.paint(i, in: c, steps: small ? 1 : 8) }
             c.restoreGState()
 
             c.setFillColor(color.mixed(.deep, 0.4).cg())
             for (j, a) in points.enumerated() {
-                let b = points[(j + 1) % points.count]
+                var a = a, b = points[(j + 1) % points.count]
+                if (b.x - a.x) * wall.y < (b.y - a.y) * wall.x { swap(&a, &b) }
                 c.move(to: a)
                 c.addLine(to: b)
                 c.addLine(to: CGPoint(x: b.x + wall.x, y: b.y + wall.y))
                 c.addLine(to: CGPoint(x: a.x + wall.x, y: a.y + wall.y))
                 c.closePath()
-                c.fillPath()
             }
+            c.fillPath()
 
             c.saveGState()
             c.addPath(face)
@@ -208,21 +209,25 @@ final class TangramShadows {
 
     init(unit: Double) {
         images = Tile.corners.indices.map { i in
-            let far = Tile.corners[i].reduce(SIMD2<Double>.zero) { pointwiseMax($0, $1) } + 2 * Self.margin
-            guard let c = CGContext(data: nil, width: Int((far.x * unit).rounded(.up)), height: Int((far.y * unit).rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
+            let box = Self.box(i)
+            guard let c = CGContext(data: nil, width: Int((box.width * unit).rounded(.up)), height: Int((box.height * unit).rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
                                     space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-            c.scaleBy(x: Double(c.width) / far.x, y: Double(c.height) / far.y)
-            c.translateBy(x: Self.margin, y: Self.margin)
+            c.scaleBy(x: Double(c.width) / box.width, y: Double(c.height) / box.height)
+            c.translateBy(x: -box.minX, y: -box.minY)
             Self.paint(i, in: c, steps: 10)
             return c.makeImage()
         }
     }
 
+    private static func box(_ tile: Int) -> CGRect {
+        let corners = Tile.corners[tile], low = corners.reduce(corners[0], pointwiseMin) - margin, size = corners.reduce(corners[0], pointwiseMax) + margin - low
+        return CGRect(x: low.x, y: low.y, width: size.x, height: size.y)
+    }
+
     func draw(_ tile: Int, in c: CGContext) {
         guard let image = images[tile] else { return }
-        let far = Tile.corners[tile].reduce(SIMD2<Double>.zero) { pointwiseMax($0, $1) } + 2 * Self.margin
         c.interpolationQuality = .low
-        c.draw(image, in: CGRect(x: -Self.margin, y: -Self.margin, width: far.x, height: far.y))
+        c.draw(image, in: Self.box(tile))
     }
 
     /// A few wide, thin layers. Core Graphics' own blur costs far more.

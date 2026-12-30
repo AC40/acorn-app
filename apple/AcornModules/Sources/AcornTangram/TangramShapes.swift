@@ -1,22 +1,35 @@
 import Foundation
 
 enum Tile: Int, CaseIterable, Sendable {
-    case a, b, c, d, e, square, slant
+    case a, b, c, d, e, square, slant, f, g
+
+    static let classic: [Tile] = [.a, .b, .c, .d, .e, .square, .slant]
+    private static let halfSteps = 24
 
     static let corners: [[SIMD2<Double>]] = {
         let r = 2.0.squareRoot()
         func triangle(_ leg: Double) -> [SIMD2<Double>] { [[0, 0], [leg, 0], [0, leg]] }
+        let half = (0...halfSteps).map { i in
+            let a = Double(i) * .pi / Double(halfSteps)
+            return SIMD2(cos(a), sin(a))
+        }
         return [triangle(2), triangle(2), triangle(r), triangle(1), triangle(1),
-                [[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [r, 0], [r * 1.5, r / 2], [r / 2, r / 2]]]
+                [[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [r, 0], [r * 1.5, r / 2], [r / 2, r / 2]], half, half]
     }()
 }
 
 struct P: Sendable {
-    var x, y, angle, flip: Double
-    init(_ x: Double, _ y: Double, _ angle: Double, _ flip: Double = 1) { self.x = x; self.y = y; self.angle = angle * .pi / 180; self.flip = flip }
+    var x, y, angle, flip, size: Double
+    init(_ x: Double, _ y: Double, _ angle: Double, _ flip: Double = 1, size: Double = 1) {
+        self.x = x
+        self.y = y
+        self.angle = angle * .pi / 180
+        self.flip = flip
+        self.size = size
+    }
 
     var place: (SIMD2<Double>) -> SIMD2<Double> {
-        let c = cos(angle), s = sin(angle), p = self
+        let c = cos(angle) * size, s = sin(angle) * size, p = self
         return { q in
             let v = q.y * p.flip
             return SIMD2(p.x + q.x * c - v * s, p.y + q.x * s + v * c)
@@ -24,7 +37,7 @@ struct P: Sendable {
     }
 
     func unplace(_ q: SIMD2<Double>) -> SIMD2<Double> {
-        let c = cos(angle), s = sin(angle), dx = q.x - x, dy = q.y - y
+        let c = cos(angle) / size, s = sin(angle) / size, dx = q.x - x, dy = q.y - y
         return SIMD2(dx * c + dy * s, (-dx * s + dy * c) * (flip < 0 ? -1 : 1))
     }
 }
@@ -43,6 +56,7 @@ struct Move: Sendable {
 
 struct Figure: Sendable {
     var pieces: [P]
+    var tones: [Tile: Double]
     var order: [Tile]
     var eyes: [Eye]
     var eyeSize = 1.0
@@ -52,9 +66,13 @@ struct Figure: Sendable {
     var center = SIMD2<Double>(0, 0)
     var radius = 3.0
 
-    init(pieces: [P], order: [Tile], eyes: [Eye], eyeSize: Double = 1, talk: [Move] = [], life: [Move] = [], rock: Double = 0, fit: Bool = true) {
-        self.pieces = pieces
-        self.order = order
+    var shown: [Tile] { Tile.allCases.filter { pieces[$0.rawValue].size > 0 } }
+
+    init(pieces: [P], tones: [Tile: Double] = [:], order: [Tile], eyes: [Eye], eyeSize: Double = 1, talk: [Move] = [], life: [Move] = [], rock: Double = 0, reach: Double? = nil) {
+        let missing = Tile.allCases.filter { !order.contains($0) }
+        self.pieces = pieces + Array(repeating: P(0, 0, 0), count: Tile.allCases.count - pieces.count)
+        self.tones = tones
+        self.order = missing + order
         self.eyeSize = eyeSize
         self.talk = talk
         self.life = life
@@ -63,10 +81,11 @@ struct Figure: Sendable {
             let q = pieces[e.tile.rawValue].unplace(SIMD2(e.x, e.y))
             return Eye(e.tile, q.x, q.y)
         }
-        guard fit else { return }
+        defer { for tile in missing { self.pieces[tile.rawValue] = P(center.x, center.y, 0, size: 0) } }
+        if let reach { radius = reach; return }
         var low = SIMD2(repeating: Double.infinity), high = -low
-        for (p, corners) in zip(pieces, Tile.corners) {
-            for v in corners.map(p.place) {
+        for tile in order {
+            for v in Tile.corners[tile.rawValue].map(pieces[tile.rawValue].place) {
                 low = pointwiseMin(low, v)
                 high = pointwiseMax(high, v)
             }
@@ -194,32 +213,40 @@ public enum TangramShape: String, CaseIterable, Sendable, Hashable {
 }
 
 enum Pose {
+    static let core: [Tile] = [.f, .g]
+    static let alertDot: [Tile] = [.f, .g]
+
     static let square = Figure(
         pieces: [P(0, 0, 135), P(0, 0, 45), P(1.4142, -1.4142, 90), P(-0.7071, -0.7071, 225), P(0, 0, 315), P(0, -1.4142, 45), P(0.7071, -0.7071, 90, -1)],
         order: [.a, .b, .c, .d, .e, .square, .slant],
         eyes: [Eye(.b, -0.5, 0.98), Eye(.b, 0.5, 0.98)], eyeSize: 0.95)
     static let book = Figure(
-        pieces: [P(-1.7724, 1.3632, 259), P(-0.1908, -0.9816, 79), P(0.9816, 0.1908, 236), P(1.9633, 0.3816, 191), P(-0.1908, 0.9816, 281), P(0.9816, 0.1908, 11), P(0.1908, -0.9816, 56)],
-        order: [.a, .b, .c, .d, .e, .square, .slant],
-        eyes: [Eye(.a, -1.377, 0.777), Eye(.square, 1.377, 0.777)])
+        pieces: [P(-1.7724, 1.3632, 259), P(-0.1908, -0.9816, 79), P(0.9816, 0.1908, 236), P(1.9633, 0.3816, 191), P(-0.1908, 0.9816, 281), P(0.9816, 0.1908, 11), P(0.1908, -0.9816, 56),
+                 P(-1.36, 1.2, 184, size: 0.66), P(1.36, 1.2, 176, size: 0.66)],
+        tones: [.f: 9, .g: 9], order: [.a, .b, .c, .d, .e, .square, .slant, .f, .g],
+        eyes: [Eye(.f, -1.36, 0.92), Eye(.g, 1.36, 0.92)], eyeSize: 1.08)
     static let pencil = Figure(
-        pieces: [P(-0.1233, 2.4088, 230), P(1.4088, 1.1233, 140), P(-1.2856, -0.5321, 5), P(-0.6428, 0.234, -40), P(-0.6428, 0.234, 50), P(0.2598, 2.0874, -40), P(-2.75, -1.62, 0)],
-        order: [.slant, .square, .c, .d, .e, .a, .b],
+        pieces: [P(-0.1233, 2.4088, 230), P(1.4088, 1.1233, 140), P(-1.2856, -0.5321, 5), P(-0.6428, 0.234, -40), P(-0.6428, 0.234, 50), P(0.02, 1.66, -40), P(-2.75, -1.62, 0),
+                 P(0.98, 2.17, -40, size: 0.68)],
+        tones: [.f: 0], order: [.slant, .f, .square, .c, .d, .e, .a, .b],
         eyes: [Eye(.a, -0.4406, 1.3306), Eye(.b, 0.402, 0.6235)], eyeSize: 1.1)
     static let laptop = Figure(
-        pieces: [P(-1, 2, 270), P(1, 2, 180), P(0, 1, 225), P(0.35, 0, 225), P(1.06, -0.71, 45), P(1.85, -0.1, 12), P(-1.77, -0.71, 0)],
-        order: [.c, .a, .b, .square, .slant, .d, .e],
+        pieces: [P(-1, 2, 270), P(1, 2, 180), P(0, 1, 225), P(0.35, 0, 225), P(1.06, -0.71, 45), P(0, 0, 0), P(-1.77, -0.71, 0),
+                 P(2.47, -0.12, 90, size: 0.6), P(2.51, -0.12, -90, size: 0.6)],
+        tones: [.f: 5, .g: 5], order: [.c, .a, .b, .slant, .d, .e, .f, .g],
         eyes: [Eye(.a, -0.55, 0.97), Eye(.b, 0.55, 0.97)])
     static let alert = Figure(
-        pieces: [P(-1, 2.3, 270), P(1, 2.3, 180), P(0, -0.7, 45), P(0, 0.3, 0), P(0, 0.3, 90), P(0, -2.45, 45), P(0.35, 0.12, 90)],
-        order: [.slant, .d, .e, .c, .a, .b, .square],
+        pieces: [P(-1, 2.3, 270), P(1, 2.3, 180), P(0, -0.7, 45), P(0, 0.3, 0), P(0, 0.3, 90), P(0, 0, 0), P(0.35, 0.12, 90),
+                 P(0, -1.72, 0, size: 0.68), P(0, -1.72, 180, size: 0.68)],
+        order: [.slant, .d, .e, .c, .a, .b] + alertDot,
         eyes: [Eye(.a, -0.55, 1.27), Eye(.b, 0.55, 1.27)])
     static let heap = Figure(
-        pieces: [P(-2.3, -1, 0), P(2.2, -0.85, 95), P(-0.9, -0.8, 20), P(1.4, 0.35, 200), P(-1.75, 0.1, -25), P(-0.1, -0.45, 28), P(0.1, -1, -4)],
-        order: [.c, .d, .e, .slant, .square, .a, .b],
+        pieces: [P(-2.3, -1, 0), P(2.2, -0.85, 95), P(-0.9, -0.8, 20), P(1.4, 0.35, 200), P(-1.75, 0.1, -25), P(-0.1, -0.45, 28), P(0.1, -1, -4),
+                 P(-0.55, 0.28, 8, size: 0.8), P(2.75, -0.35, 205, size: 0.66)],
+        order: [.c, .f, .d, .e, .slant, .square, .g, .a, .b],
         eyes: [Eye(.a, -1.72, -0.42), Eye(.b, 1.62, -0.27)])
     static let orbit = Figure(
-        pieces: [P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0), P(0, 0, 0)],
-        order: [.c, .slant, .square, .d, .e, .a, .b],
-        eyes: [], fit: false)
+        pieces: Tile.allCases.map { _ in P(0, 0, 0) },
+        order: [.c, .slant, .square, .d, .e, .a, .b] + core,
+        eyes: [], reach: 3.35)
 }

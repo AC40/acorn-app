@@ -50,6 +50,103 @@ check "with the list the next commit passes" comments --staged
 printf 'package a\n' > "$code/a.go"; comments --tidy
 check "tidying takes out what is gone" same "$(listed)" ""
 
+skips="$top/skips"; mkdir -p "$skips/tools" "$skips/apple/AcornKit" "$skips/apple/AcornModules" "$skips/stubs"
+cp "$root/tools/check.sh" "$skips/tools/"
+cat > "$skips/stubs/swift" <<'S'
+#!/usr/bin/env bash
+[ "$1" = test ] || exit 0
+echo "$PWD" | sed 's/.*Acorn/ran Acorn/' >> "$SWIFT_RUNS"
+echo '➜ Suite "Pictures" skipped: "Set a folder"'
+echo '➜ Test one() skipped: "Set a folder"'
+echo '➜ Test two(_:) skipped.'
+[[ "$PWD" != *AcornKit ]] || exit "${KIT_CODE:-0}"
+S
+chmod +x "$skips/stubs/swift"
+swift_check() { (cd "$skips" && PATH="$skips/stubs:$PATH" SWIFT_RUNS="$skips/runs" tools/check.sh swift); }
+out="$(swift_check)"
+check "the Swift check says how many tests were skipped" grep -qx "  4 tests skipped" <<<"$out"
+check "and which, with the reason" grep -qx "  2 × \"Set a folder\": one() one()" <<<"$out"
+rm "$skips/runs"; code=0; KIT_CODE=1 swift_check >/dev/null || code=$?
+check "AcornModules is tested when AcornKit failed, and the check fails" same "$code $(tr '\n' ' ' < "$skips/runs")" "1 ran AcornKit ran AcornModules "
+
+if [ -e "$root/tools/ship.sh" ]; then # not part of the public copy
+  ship="$top/ship"; repo="$ship/acorn"; copy="$ship/public"
+  mkdir -p "$repo/tools" "$repo/apple/Tools" "$repo/apple/AcornKit" "$repo/apple/AcornModules" "$repo/docs/releases" "$ship/stubs"
+  cp "$root/tools/ship.sh" "$repo/tools/"; cp "$root/apple/Tools/test.sh" "$repo/apple/Tools/"
+  echo '    MARKETING_VERSION: "1.2.3"' > "$repo/apple/project.yml"
+  echo words | tee "$repo/docs/PRIVACY.md" "$repo/docs/releases/1.2.3.md" "$repo/apple/AcornKit/file" "$repo/apple/AcornModules/file" >/dev/null
+  echo dist > "$repo/.gitignore"
+  cat > "$repo/tools/dev.env" <<S
+export ACORN_MAC=mac.test ACORN_PUBLIC_CLONE="$copy" ACORN_GITHUB_USER=test
+S
+  cat > "$repo/tools/public-copy.sh" <<'S'
+#!/usr/bin/env bash
+cd "$1" && echo new >> file && git add file && git -c user.name=t -c user.email=t@example.com commit -qm new
+S
+  printf '#!/usr/bin/env bash\necho "$1" >> "%s/log"\n' "$ship" > "$repo/tools/release.sh"
+  cat > "$repo/apple/Tools/remote.sh" <<S
+#!/usr/bin/env bash
+echo "swift tests of \$(git rev-parse HEAD)" >> "$ship/log"
+cd "\$(dirname "\$0")/.." && bash -c "\$*"
+S
+  cat > "$ship/stubs/gh" <<'S'
+#!/usr/bin/env bash
+[[ "$*" != *"view v"* ]]
+S
+  cat > "$ship/stubs/swift" <<'S'
+#!/usr/bin/env bash
+[ "$1" = test ] || exit 0
+modules=; [[ "$*" != *AcornModules* ]] || modules=1
+if [ "$2" = list ]; then
+  if [ -n "$modules" ]; then echo 'M.Sound/five()'; else printf '%s\n' 'K.Words/one()' 'U.SomePictures/two()' 'U.AcceptedPictures/three()' 'U.AccessibilityChecks/four()'; fi
+  exit
+fi
+skips=(); for a in "$@"; do [ "${last:-}" != --skip ] || skips+=("$a"); last="$a"; done
+if [ ${#skips[@]} -gt 0 ]; then # Swift Testing looks for the pattern in the name of the suite, too
+  left=1; for s in "${skips[@]}"; do [[ ! U.AccessibilityChecks =~ $s ]] || left=; done
+  [ -z "$left" ] || echo '➜ Suite "Accessibility checks" skipped: "Needs a program of its own"'
+fi
+case "$SWIFT_SAYS" in
+  skip) [[ "$*" != *--skip\ * ]] || echo '➜ Test one() skipped: "GitHub has no key window"' ;;
+  apart) [[ "$*" != *--skip\ * ]] || { echo '➜ Suite "System features, live" skipped.'; echo '➜ Test askGivesTheAnswer() skipped.'; } ;;
+  uncompared) [[ "$*" != *AcceptedPictures/* ]] || printf 'Pictures: not compared, because\nLook at the app\n' ;;
+  fail) [[ "$*" != *--skip\ * ]] || { echo '✘ Test one() recorded an issue at A.swift:1:1: Expectation failed'; bad=1; } ;;
+  module) [ -z "$modules" ] || bad=1 ;;
+  crash) [[ "$*" != *--skip\ * ]] || exit 0 ;;
+esac
+echo "Test run with 1 test in 1 suite"
+exit "${bad:-0}"
+S
+  chmod +x "$repo/tools/"*.sh "$repo/apple/Tools/"*.sh "$ship/stubs/"*
+  git -C "$repo" init -q -b main; git -C "$repo" add .; git -C "$repo" -c user.name=t -c user.email=t@example.com commit -qm one
+  git init -q --bare -b main "$ship/origin"; git clone -q "$ship/origin" "$copy" 2>/dev/null
+  mkdir "$copy/tools"; printf '#!/usr/bin/env bash\n' > "$copy/tools/check.sh"; chmod +x "$copy/tools/check.sh"; echo old > "$copy/file"
+  git -C "$copy" checkout -q -B main; git -C "$copy" add .; git -C "$copy" -c user.name=t -c user.email=t@example.com commit -qm old; git -C "$copy" push -q origin main
+  public() { git -C "$ship/origin" rev-parse main; }
+  shipping() {
+    : > "$ship/log"; code=0; before="$(public)"
+    out="$(cd "$repo" && PATH="$ship/stubs:$top/stubs:$PATH" SWIFT_SAYS="$1" tools/ship.sh "${@:2}" 2>&1)" || code=$?
+  }
+  stopped() { [ "$code" != 0 ] && [ "$(public)" = "$before" ] && [ "$(cat "$ship/log")" = "swift tests of $(git -C "$repo" rev-parse main)" ]; }
+  for what in nightly release; do
+    for says in fail skip uncompared module crash; do
+      shipping "$says" "$what"
+      check "$what: nothing is built or public after Swift tests that say: $says" stopped
+    done
+    shipping pass "$what"
+    check "$what: with all Swift tests passed it is public" same "$code $(tail -n +2 "$ship/log" | tr '\n' ' ')" "0 server apps sums publish "
+    check "$what: and the public code is pushed" test "$(public)" != "$before"
+  done
+  shipping skip nightly
+  check "it names the skipped test and its reason" grep -q 'Test one() skipped: "GitHub has no key window"' <<<"$out"
+  shipping apart nightly
+  check "a test that needs a live server is named and does not stop it" same "$code $(grep -c 'askGivesTheAnswer' <<<"$out")" "0 1"
+  shipping skip nightly --build
+  check "a build without publishing needs the tests too" stopped
+  shipping pass nightly --no-tests
+  check "there is no option to leave them out" same "$code $(cat "$ship/log")" "2 "
+fi
+
 if [ -e "$root/tools/public-copy.sh" ]; then # not part of the public copy itself
   copy() { ACORN_PRIVATE_WORDS="${words:-}" "$root/tools/public-copy.sh" "$1"; }
   mkdir "$top/other"; git -C "$top/other" init -q; echo work > "$top/other/file"

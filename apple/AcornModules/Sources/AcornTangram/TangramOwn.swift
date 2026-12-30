@@ -18,18 +18,24 @@ public struct TangramOwnShape: Hashable, Sendable {
     let figure: Figure
     private let key: [Double]
 
-    public init?(tiles: [[Double]], order: [String], eyes: [(String, [Double])], eyeSize: Double, talk: [(String, [Double])], life: [(String, [Double])]) {
-        let order = order.compactMap(Tile.init(named:))
-        guard tiles.count == Tile.allCases.count, tiles.allSatisfy({ $0.count == 4 }), Set(order).count == Tile.allCases.count, order.count == Tile.allCases.count,
+    public init?(tiles: [[Double]], order names: [String], eyes: [(String, [Double])], eyeSize: Double, talk: [(String, [Double])], life: [(String, [Double])]) {
+        let order = names.compactMap(Tile.init(named:))
+        let whole = switch tiles.count {
+        case Tile.classic.count: Set(order) == Set(Tile.classic) && tiles.allSatisfy { $0.count == 4 }
+        case Tile.allCases.count: !order.isEmpty && tiles.allSatisfy { $0.count == 6 && $0[4] > 0 }
+        default: false
+        }
+        guard whole, names.count == order.count, Set(order).count == order.count,
               (1...2).contains(eyes.count), (tiles.joined() + [eyeSize]).allSatisfy(\.isFinite) else { return nil }
         let holes = eyes.compactMap { e in Tile(named: e.0).flatMap { t in e.1.count == 2 ? Eye(t, e.1[0], e.1[1]) : nil } }
-        guard holes.count == eyes.count else { return nil }
+        guard holes.count == eyes.count, holes.allSatisfy({ order.contains($0.tile) }) else { return nil }
         func moves(_ list: [(String, [Double])]) -> [Move] {
             list.compactMap { m in Tile(named: m.0).flatMap { t in m.1.count == 4 ? Move(t, x: m.1[0], y: m.1[1], turn: m.1[2], speed: m.1[3]) : nil } }
         }
-        figure = Figure(pieces: tiles.map { P($0[0], $0[1], $0[2], $0[3] == 1 ? -1 : 1) }, order: order, eyes: holes, eyeSize: eyeSize, talk: moves(talk), life: moves(life))
+        figure = Figure(pieces: tiles.map { P($0[0], $0[1], $0[2], $0[3] == 1 ? -1 : 1, size: $0.count > 4 ? $0[4] : 1) },
+                        tones: tiles.count > Tile.classic.count ? Dictionary(uniqueKeysWithValues: zip(Tile.allCases, tiles.map { max(0, min(9, $0[5])) })) : [:], order: order, eyes: holes, eyeSize: eyeSize, talk: moves(talk), life: moves(life))
         func numbers(_ list: [(String, [Double])]) -> [Double] { list.flatMap { [Double(Tile(named: $0.0)?.rawValue ?? -1)] + $0.1 } + [.infinity] }
-        key = tiles.joined() + order.map { Double($0.rawValue) } + numbers(eyes) + [eyeSize] + numbers(talk) + numbers(life)
+        key = tiles.joined() + [.infinity] + order.map { Double($0.rawValue) } + numbers(eyes) + [eyeSize] + numbers(talk) + numbers(life)
     }
 
     public static func == (a: Self, b: Self) -> Bool { a.key == b.key }

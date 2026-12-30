@@ -319,8 +319,7 @@ public struct ShareSheetView: View {
                             if !c.role.isEmpty { Text(c.role).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1) }
                         }
                         Spacer(minLength: Space.s)
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 19))
-                            .foregroundStyle(on ? AcornColor.accent : AcornColor.hairlineStrong).accessibilityHidden(true)
+                        SelectionMark(on: on)
                     }
                     .padding(.horizontal, Space.m).padding(.vertical, Space.s + 1)
                     .contentShape(Rectangle())

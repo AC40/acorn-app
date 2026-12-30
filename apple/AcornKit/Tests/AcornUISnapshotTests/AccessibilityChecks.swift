@@ -107,6 +107,7 @@ struct VoiceOverNode {
         let f = ask("accessibilityFrame") { $0.accessibilityFrame() } ?? .zero
         return [f.minX, f.minY, f.width, f.height].allSatisfy { $0.isFinite && abs($0) < 1_000_000 } ? f : .zero
     }
+    var isSelected: Bool { ask("isAccessibilitySelected") { $0.isAccessibilitySelected() } ?? false }
     var isEnabled: Bool { ask("isAccessibilityEnabled") { $0.isAccessibilityEnabled() } ?? true }
     var children: [VoiceOverNode] { (ask("accessibilityChildren") { $0.accessibilityChildren() } ?? []).compactMap { $0 as? NSObject }.map(VoiceOverNode.init) }
 }

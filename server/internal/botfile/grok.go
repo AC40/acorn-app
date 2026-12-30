@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,12 +12,16 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"acorn/internal/bots"
+	"acorn/internal/domain"
 )
 
 type grokPage struct {
 	name, about, author   string
 	knows                 []string
 	playbooks, jobs, apps [][2]string
+	color, shape          string
 }
 
 const (
@@ -26,6 +31,51 @@ const (
 	grokApps      = "integrations"
 )
 
+var grokShapes = map[string]string{
+	"arch":      "house",
+	"bean":      "acorn",
+	"blob":      "dog",
+	"capsule":   "rocket",
+	"cloud":     "dog",
+	"clover":    "crown",
+	"crystal":   "gem",
+	"cylinder":  "mug",
+	"dome":      "house",
+	"egg":       "owl",
+	"flower":    "crown",
+	"gem":       "gem",
+	"heart":     "dog",
+	"hex":       "gem",
+	"house":     "house",
+	"leaf":      "acorn",
+	"pebble":    "dog",
+	"pumpkin":   "acorn",
+	"shield":    "crown",
+	"snowflake": "gem",
+	"sparkle":   "gem",
+	"square":    "cat",
+	"squircle":  "cat",
+	"star":      "crown",
+	"tablet":    "scholar",
+	"teardrop":  "acorn",
+	"turkey":    "bird",
+	"wedge":     "house",
+}
+
+func (g grokPage) avatar() avatar {
+	h := fnv.New32a()
+	h.Write([]byte(strings.ToLower(g.name)))
+	seed := h.Sum32() >> 1
+	a := avatar{Seed: int64(seed), Shape: grokShapes[strings.ToLower(strings.TrimSpace(g.shape))], Colors: domain.AvatarTheme(strings.TrimSpace(g.color))}
+	if a.Shape == "" {
+		a.Shape = domain.AvatarChoices[int(seed)%len(domain.AvatarChoices)]
+	}
+	if a.Colors == nil {
+		a.Colors = bots.RandomAvatar().Colors
+	}
+	return a
+}
+
 func fromGrok(page []byte, link string) (contents, error) {
 	g, ok := readGrokPage(page)
 	if !ok {
@@ -33,6 +83,7 @@ func fromGrok(page []byte, link string) (contents, error) {
 	}
 	c := contents{texts: map[string]string{}, from: Source{Kind: SourceGrok, URL: link, Author: g.author}}
 	c.Bot.Name = g.name
+	c.Bot.Avatar = g.avatar()
 	c.Bot.Role = firstSentence(g.about)
 	c.Bot.Instructions = g.about
 	c.Bot.Permissions = permissions{Shell: true, Network: true}
@@ -82,6 +133,7 @@ func fromGrokShare(page []byte, link string) (contents, error) {
 	}
 	c := contents{texts: map[string]string{}, from: Source{Kind: SourceGrok, URL: link, Author: g.author}}
 	c.Bot.Name = g.name
+	c.Bot.Avatar = g.avatar()
 	c.Bot.Role = firstSentence(g.about)
 	c.Bot.Instructions = g.about
 	c.Bot.Permissions = permissions{Shell: true, Network: true}
@@ -93,6 +145,8 @@ type grokShared struct {
 	Name   string `json:"botName"`
 	About  string `json:"description"`
 	Author string `json:"sharerName"`
+	Color  any    `json:"color"`
+	Shape  any    `json:"shape"`
 }
 
 func flightShared(flight string) (grokShared, bool) {
@@ -154,6 +208,8 @@ func readGrokShare(page []byte) (grokPage, bool) {
 	}
 	if d, ok := flightShared(flight); ok && (g.name == "" || strings.TrimSpace(d.Name) == g.name) {
 		g.name = strings.TrimSpace(d.Name)
+		g.color, _ = d.Color.(string)
+		g.shape, _ = d.Shape.(string)
 		if a := strings.TrimSpace(d.Author); a != "" {
 			g.author = a
 		}
@@ -170,6 +226,11 @@ func readGrokShare(page []byte) (grokPage, bool) {
 // grokCron reads "Cron 44 8 * * 1-5 (weekdays 8:44 local). Scans …".
 var grokCron = regexp.MustCompile(`(?is)^\s*cron:?\s+((?:[\d*/,\-A-Za-z?]+\s+){4}[\d*/,\-A-Za-z?]+)\s*(?:\([^)]*\))?[.:;,]?\s*(.*)$`)
 
+var (
+	grokMark      = regexp.MustCompile(`^\s*width:\s*(\d+)px;.*--share-coat-light:\s*([^;]*)`)
+	grokMarkShape = regexp.MustCompile(`"style":\{"width":(\d+),[^{}]*"--share-coat-light"[^{}]*\},"children":\["\$","[^"]*",null,\{"size":\d+,"shape":"([^"]*)"`)
+)
+
 func firstSentence(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if i := strings.Index(s, ". "); i >= 10 && i < 199 {
@@ -184,10 +245,13 @@ func readGrokPage(page []byte) (grokPage, bool) {
 	if err != nil {
 		return g, false
 	}
-	var title, flight string
+	var title, flight, width string
 	var walk func(n *html.Node, part string)
 	walk = func(n *html.Node, part string) {
 		if n.Type == html.ElementNode {
+			if m := grokMark.FindStringSubmatch(attr(n, "style")); m != nil && width == "" {
+				width, g.color = m[1], m[2]
+			}
 			switch n.DataAtom {
 			case atom.Meta:
 				switch attr(n, "name") + attr(n, "property") {
@@ -244,6 +308,12 @@ func readGrokPage(page []byte) (grokPage, bool) {
 	if g.name == "" {
 		g.name, _, _ = strings.Cut(title, " · ")
 		g.name = strings.TrimSpace(g.name)
+	}
+	for _, m := range grokMarkShape.FindAllStringSubmatch(flight, -1) {
+		if m[1] == width {
+			g.shape = m[2]
+			break
+		}
 	}
 	if all := flightNotes(flight); len(all) > 0 && len(all) >= len(g.knows) {
 		g.knows = all

@@ -9,15 +9,12 @@ import (
 	"acorn/internal/domain"
 )
 
-const groupCols = `g.id, g.name, g.member_ids, g.max_answers, g.thread_id, g.created_at, g.updated_at, g.last_activity_at,
+var groupCols = `g.id, g.name, g.member_ids, g.max_answers, g.thread_id, g.created_at, g.updated_at, g.last_activity_at,
 	(SELECT COUNT(*) FROM items i WHERE i.thread_id = g.thread_id AND i.seq > g.last_read_seq AND i.kind IN ` + UnreadKinds + ` AND ` + notQuiet + `),
 	g.last_read_seq,
-	(SELECT CASE WHEN json_extract(i.author, '$.type') = 'bot' AND COALESCE(json_extract(i.author, '$.name'), '') != ''
-			THEN json_extract(i.author, '$.name') || ': ' || i.text ELSE i.text END
-		FROM items i WHERE i.thread_id = g.thread_id
-		AND i.kind IN ('user_message','assistant_message','bot_message') AND i.text IS NOT NULL AND i.text != ''
-		AND ` + notQuiet + `
-		ORDER BY i.seq DESC LIMIT 1)`
+	(SELECT CASE WHEN i.kind IN ('assistant_message','bot_message') AND COALESCE(json_extract(i.author, '$.name'), '') != ''
+			THEN json_extract(i.author, '$.name') || ': ' ELSE '' END || ` + itemPreview + `
+		FROM items i WHERE i.thread_id = g.thread_id` + newestPreviewWhere
 
 func scanGroup(row scanner) (g domain.Group, err error) {
 	g.MemberIDs = []string{}

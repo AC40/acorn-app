@@ -693,44 +693,71 @@
       {
        "angle": 180,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": 1.5,
        "y": 0.95
       },
       {
        "angle": 270,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": 1.5,
        "y": 0.95
       },
       {
        "angle": 45,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": 1.5,
        "y": -1.12
       },
       {
        "angle": 1.5,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": -2,
        "y": 0.9
       },
       {
        "angle": 90,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": 2,
        "y": 0.9
       },
       {
        "angle": 45,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": 1.5,
        "y": 0.25
       },
       {
        "angle": 20,
        "flip": true,
+       "size": 1.5,
+       "tone": 1.5,
        "x": 0.55,
        "y": -1.05
+      },
+      {
+       "angle": 90,
+       "size": 1.2,
+       "tone": 7.5,
+       "x": 1,
+       "y": -0.5
+      },
+      {
+       "angle": 0,
+       "tone": 5,
+       "x": 0,
+       "y": 0
       }
      ]
     },
@@ -835,44 +862,71 @@
      {
       "angle": 180,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 1.5,
       "y": 0.95
      },
      {
       "angle": 270,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 1.5,
       "y": 0.95
      },
      {
       "angle": 45,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 1.5,
       "y": -1.12
      },
      {
       "angle": 1.5,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": -2,
       "y": 0.9
      },
      {
       "angle": 90,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 2,
       "y": 0.9
      },
      {
       "angle": 45,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 1.5,
       "y": 0.25
      },
      {
       "angle": 20,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 0.55,
       "y": -1.05
+     },
+     {
+      "angle": 90,
+      "size": 1.2,
+      "tone": 7.5,
+      "x": 1,
+      "y": -0.5
+     },
+     {
+      "angle": 0,
+      "tone": 5,
+      "x": 0,
+      "y": 0
      }
     ]
    },
@@ -4803,6 +4857,8 @@
      {
       "angle": 1.5,
       "flip": true,
+      "size": 1.5,
+      "tone": 1.5,
       "x": 1.5,
       "y": 1.5
      }

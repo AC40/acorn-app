@@ -129,6 +129,63 @@ func TestQuietAnswer(t *testing.T) {
 	}
 }
 
+func TestPreviewShowsCardsAndNotOnlyMessages(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	b := newBot(t, s, "ada")
+	now := time.Now()
+	g := domain.Group{ID: "grp_1", Name: "Team", MemberIDs: []string{b.ID}, ThreadID: "thr_grp_1", CreatedAt: now, UpdatedAt: now}
+	if err := s.CreateGroup(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	inGroup := b
+	inGroup.ThreadID = g.ThreadID
+	for _, c := range []struct {
+		kind domain.ItemKind
+		text string
+		data map[string]any
+		want string
+	}{
+		{domain.KindMeeting, "", map[string]any{"title": "Checkin", "detail": "Done"}, "Meeting: Checkin"},
+		{domain.KindMeeting, "", map[string]any{"title": "", "detail": "Joining"}, "Meeting: Joining"},
+		{domain.KindFiles, "", map[string]any{"files": []any{map[string]any{"name": "chart.png"}}}, "Sent chart.png"},
+		{domain.KindFiles, "Numbers", map[string]any{"files": []any{map[string]any{"name": "chart.png"}}}, "Numbers"},
+		{domain.KindFiles, "", map[string]any{"files": []any{map[string]any{"name": "a.png"}, map[string]any{"name": "b.png"}, map[string]any{"name": "c.png"}}}, "Sent a.png +2"},
+		{domain.KindUserMessage, "", map[string]any{"attachments": []any{map[string]any{"name": "photo.jpg"}}}, "photo.jpg"},
+		{domain.KindUserMessage, "", map[string]any{"attachments": []any{map[string]any{"name": "photo.jpg"}, map[string]any{"name": "b.jpg"}}}, "photo.jpg +1"},
+		{domain.KindUserMessage, "Look", map[string]any{"attachments": []any{map[string]any{"name": "photo.jpg"}}}, "Look"},
+		{domain.KindUserMessage, "", map[string]any{"attachments": []any{}, "quotes": []any{map[string]any{"itemId": "a"}, map[string]any{"comment": "Shorter"}}}, "Shorter"},
+		{domain.KindUserMessage, "Dear Ada", map[string]any{"source": map[string]any{"kind": "email", "subject": "Invoice"}}, "Email: Invoice"},
+		{domain.KindUserMessage, "Dear Ada", map[string]any{"source": map[string]any{"kind": "email"}}, "Email: (no subject)"},
+		{domain.KindError, "No credits", nil, "⚠︎ No credits"},
+		{domain.KindRoutineNotice, "Disk is full", nil, "Disk is full"},
+		{domain.KindRoutineNotice, "All fine", map[string]any{"quiet": true}, "Disk is full"},
+		{domain.KindRoutineSuggestion, "A daily overview?", nil, "A daily overview?"},
+		{domain.KindSignIn, "Sign in to Notion", nil, "Sign in to Notion"},
+		{domain.KindToolCall, "ls", nil, "Sign in to Notion"},
+	} {
+		addItem(t, s, b, c.kind, domain.ItemDone, c.text, c.data, now)
+		addItem(t, s, inGroup, c.kind, domain.ItemDone, c.text, c.data, now)
+		bot, err := s.Bot(ctx, b.ID)
+		if err != nil || domain.Deref(bot.LastItemPreview) != c.want {
+			t.Errorf("%s in a chat: %q %v, want %q", c.kind, domain.Deref(bot.LastItemPreview), err, c.want)
+		}
+		group, err := s.Group(ctx, g.ID)
+		if err != nil || domain.Deref(group.LastItemPreview) != c.want {
+			t.Errorf("%s in a group: %q %v, want %q", c.kind, domain.Deref(group.LastItemPreview), err, c.want)
+		}
+	}
+}
+
+func TestPreviewForgetsAMessageRemovedFromTheQueue(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	b := newBot(t, s, "ada")
+	addItem(t, s, b, domain.KindUserMessage, domain.ItemDone, "kept", nil, time.Now())
+	addItem(t, s, b, domain.KindUserMessage, domain.ItemCancelled, "removed", nil, time.Now())
+	if got, err := s.Bot(ctx, b.ID); err != nil || domain.Deref(got.LastItemPreview) != "kept" {
+		t.Fatalf("preview %q %v", domain.Deref(got.LastItemPreview), err)
+	}
+}
+
 func TestItemByClientUsesItsIndex(t *testing.T) {
 	steps, err := list(context.Background(), openTest(t).db, func(row scanner) (step string, err error) {
 		var id, parent, x int

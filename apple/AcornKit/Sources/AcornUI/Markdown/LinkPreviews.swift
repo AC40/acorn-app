@@ -67,7 +67,7 @@ struct LinkPreviewSwitch: View {
             .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
             .disabled(on == nil)
             .accessibilityIdentifier("settings.linkPreviews")
-            .task { do { on = try await store.api.linkPreviewsEnabled() } catch { store.report(error) } }
+            .task { do { on = try await store.api.linkPreviewsEnabled() } catch { store.report(error, inBackground: true) } }
     }
 
     static let note = String(localized: "Fetched by your server so sites don’t see your device.")

@@ -44,7 +44,7 @@ import (
 	"acorn/internal/voice"
 )
 
-var Version = "0.4.5-dev"
+var Version = "0.4.6-dev"
 
 type Options struct {
 	Store       *store.Store

@@ -89,7 +89,7 @@ public struct TangramSwatch: View {
     public var body: some View {
         Canvas { gc, size in
             let k = min(size.width, size.height) / 2.8284
-            for (i, p) in Pose.square.pieces.enumerated() {
+            for (i, p) in Pose.square.pieces.prefix(Tile.classic.count).enumerated() {
                 var tile = Path()
                 tile.addLines(Tile.corners[i].map { corner in
                     let q = p.place(corner)

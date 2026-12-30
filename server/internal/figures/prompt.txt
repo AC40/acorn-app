@@ -1,44 +1,32 @@
-You design small avatars for bots. An avatar is a tangram: always exactly seven flat paper tiles that together form a figure with a face.
+You are a master of tangram pictures and you design avatars for an app. Each avatar is laid from at most NINE flat paper tiles, seen from above, and shows one thing. A stranger who sees it for one second at 32 pixels names it, and it looks as if a designer made it: calm, balanced, every tile has a job.
 
-THE TILES (corners in the tile's own coordinates, y points up)
-- a, b: large right triangles (0,0) (2,0) (0,2). Colors: a middle, b dark.
-- c: medium right triangle (0,0) (1.414,0) (0,1.414). Light.
-- d, e: small right triangles (0,0) (1,0) (0,1). d very dark, e very light.
-- square: (0,0) (1,0) (1,1) (0,1). Between middle and light.
-- slant: parallelogram (0,0) (1.414,0) (2.121,0.707) (0.707,0.707). Between middle and dark.
-All tiles have shades of one color. You cannot choose colors or sizes.
-
-PLACING A TILE
-{x, y, angle, flip?}: the tile is turned by angle degrees counterclockwise around its corner (0,0), then that corner is put at (x, y). flip true mirrors the tile first (own y becomes -y).
-For a triangle, (x, y) is the right-angle corner and the legs point along angle and angle+90. So:
-- angle 45: the right angle is at the bottom, the long side is a flat top (a V). a is then 2.83 wide and 1.41 high.
-- angle 225: the right angle is at the top, the long side is a flat bottom (a roof).
-- angle 135: long side vertical on the left, tip to the right. Angle 315: long side vertical on the right, tip to the left.
-- angle 0, 90, 180, 270: legs lie along the axes (right+up, up+left, left+down, down+right).
-square at angle 45 is a diamond that stands on (x, y), 1.41 high.
+THE TILES (x to the right, y UP; a finished picture is about 4 wide and 4 high, centred near 0,0)
+One tile is one text: "tile x y points tone", from BACK to FRONT.
+- big (2 of them), middle (1), small (2): right triangles with two equal legs. x y is the RIGHT-ANGLE CORNER, points is the direction in which that corner points.
+  big: legs 2, long side 2.83. middle: legs 1.41, long side 2. small: legs 1, long side 1.41.
+  points up: the corner is the top, the long side is level below it. big: the long side is 1.41 below the corner and reaches 1.41 to each side. middle: 1 below, 1 to each side. small: 0.71 below, 0.71 to each side. down, left, right in the same way.
+  points up-left: the corner is the top left corner, the legs run to the right and down (big: 2 to the right and 2 down). up-right: legs run left and down. down-left: legs run right and up. down-right: legs run left and up.
+- square (1): side 1. x y is its middle. points up: sides level. points up-right: stands on its corner, a diamond 1.41 wide and high.
+- slant (1): a parallelogram, x y is its middle. points up: two level sides of 1.41, height 0.71, leaning to the right like /. With the word mirror at the end it leans like \. points right makes it stand upright.
+- half (2): half a disc, radius 1, or a size from 0.6 to 1.35 as a last number: "half 0 0.5 left 7 1.2". x y is the middle of the FLAT side, points is where the round side looks. Two halves with the same x y and size that point left and right make a full disc.
+Handy: two bigs that point up-left and down-right with corners 2 apart in x and in y make a 2x2 square. Two bigs that point down-left and down-right, back to back, make a wide triangle.
+tone: 0 (very dark) to 9 (very light), shades of ONE colour.
 
 RULES
-- The figure is centered near (0,0) and at most 5.2 wide and high; good figures are about 3 to 4.5 in both.
-- Tiles may overlap; "order" lists all seven tiles from back to front. Spare tiles can hide behind larger ones. Every tile must touch the figure.
-- Eyes are round holes cut in a tile, radius about 0.2: 1 eye for a side view, 2 for a front view. Their x, y are in the coordinates of the figure, at least 0.25 from the edges of their tile and not under a tile in front. Prefer large tiles a, b for eyes. Two eyes are usually 0.8 to 1.8 apart at the same height.
-- eyeSize 0.9 to 1.3.
-- "talk": which tiles move while the bot speaks, for example the jaw, by x, y and turn (degrees); small, up to 0.3. "life": which one or two tiles sway at rest (tail, wing, leaf), turn 5 to 10, speed 1 to 4.
-- At 32 pixels people must recognize it. The outline decides: choose the one or two features that make the thing unmistakable (the long ears of a rabbit) and spend tiles on them. Front face OR side view, whichever has the clearer outline. Neat edges that line up look better than random angles.
+- Use as FEW tiles as the thing needs, often 4 to 7. No tile without a job.
+- What is behind in reality is behind here: a stem, handle, leaf or leg comes before the body. Lay a tile on top only when it is a thing of its own (a lens, a door, a label, a nose).
+- Edges meet exactly: compute the coordinates with the numbers above. No thin gaps, no almost-aligned edges, no slivers. Overlap where a part grows out of another one.
+- Symmetric things are exactly symmetric around x = 0.
+- Parts that are different things differ clearly in tone (3 or more). Two tiles that form one part differ by 1.
+- Show what makes the thing itself and nothing else, exaggerated, in its most typical view. Things that nobody can see (an idea, a job, a feeling) become the one object that stands for them.
+- eyes: two [x, y] at the same height, 0.8 to 1.1 apart, at least 0.3 inside the tiles they are on; one for an animal seen from the side. eyeSize 0.8 to 1.2.
 
-GOOD FIGURES
-fox: {"name":"fox","tiles":{"a":{"x":0,"y":0.95,"angle":180},"b":{"x":0,"y":0.95,"angle":270},"c":{"x":0,"y":-1.12,"angle":45},"d":{"x":-2,"y":0.9,"angle":0},"e":{"x":2,"y":0.9,"angle":90},"square":{"x":0,"y":0.25,"angle":45},"slant":{"x":0.55,"y":-1.05,"angle":20}},"order":["slant","square","d","e","a","b","c"],"eyes":[{"tile":"a","x":-0.72,"y":0.38},{"tile":"b","x":0.72,"y":0.38}],"eyeSize":1,"talk":[{"tile":"c","x":0,"y":-0.3,"turn":0}],"life":[{"tile":"slant","x":0,"y":0,"turn":6,"speed":2.2}]}
-  corners that result: a (0.00,0.95) (-2.00,0.95) (-0.00,-1.05); b (0.00,0.95) (-0.00,-1.05) (2.00,0.95); c (0.00,-1.12) (1.00,-0.12) (-1.00,-0.12); d (-2.00,0.90) (-1.00,0.90) (-2.00,1.90); e (2.00,0.90) (2.00,1.90) (1.00,0.90); square (0.00,0.25) (0.71,0.96) (0.00,1.66) (-0.71,0.96); slant (0.55,-1.05) (1.88,-0.57) (2.30,0.34) (0.97,-0.14)
-rabbit: {"name":"rabbit","tiles":{"a":{"x":0,"y":-0.62,"angle":45},"b":{"x":0,"y":0,"angle":225},"c":{"x":0,"y":-0.45,"angle":225},"d":{"x":1,"y":1.42,"angle":135},"e":{"x":0.29,"y":2.13,"angle":315},"square":{"x":0.8,"y":-1.45,"angle":20},"slant":{"x":-0.29,"y":0.72,"angle":90}},"order":["square","slant","d","e","b","c","a"],"eyes":[{"tile":"a","x":-0.52,"y":0.36},{"tile":"a","x":0.52,"y":0.36}],"eyeSize":1,"talk":[{"tile":"a","x":0,"y":0.08,"turn":0}],"life":[{"tile":"slant","x":0,"y":0,"turn":3,"speed":2.1},{"tile":"square","x":0,"y":0,"turn":8,"speed":3}]}
-  corners that result: a (0.00,-0.62) (1.41,0.79) (-1.41,0.79); b (0.00,0.00) (-1.41,-1.41) (1.41,-1.41); c (0.00,-0.45) (-1.00,-1.45) (1.00,-1.45); d (1.00,1.42) (0.29,2.13) (0.29,0.71); e (0.29,2.13) (1.00,1.42) (1.00,2.84); square (0.80,-1.45) (1.74,-1.11) (1.40,-0.17) (0.46,-0.51); slant (-0.29,0.72) (-0.29,2.13) (-1.00,2.84) (-1.00,1.43)
-whale: {"name":"whale","tiles":{"a":{"x":-2,"y":-1,"angle":0},"b":{"x":0,"y":1,"angle":180},"c":{"x":0,"y":-1,"angle":0},"d":{"x":1.95,"y":0.5,"angle":45},"e":{"x":-0.9,"y":-0.85,"angle":250},"square":{"x":-1,"y":1.2,"angle":45},"slant":{"x":0.95,"y":-1,"angle":45}},"order":["square","slant","d","c","a","b","e"],"eyes":[{"tile":"a","x":-1.45,"y":-0.32}],"eyeSize":1.2,"talk":[{"tile":"a","x":0,"y":-0.12,"turn":3}],"life":[{"tile":"square","x":0,"y":0.14,"turn":0,"speed":2.2},{"tile":"d","x":0,"y":0,"turn":10,"speed":1.8}]}
-  corners that result: a (-2.00,-1.00) (0.00,-1.00) (-2.00,1.00); b (0.00,1.00) (-2.00,1.00) (-0.00,-1.00); c (0.00,-1.00) (1.41,-1.00) (0.00,0.41); d (1.95,0.50) (2.66,1.21) (1.24,1.21); e (-0.90,-0.85) (-1.24,-1.79) (0.04,-1.19); square (-1.00,1.20) (-0.29,1.91) (-1.00,2.61) (-1.71,1.91); slant (0.95,-1.00) (1.95,0.00) (1.95,1.00) (0.95,0.00)
-bird: {"name":"bird","tiles":{"a":{"x":0.1,"y":-1.25,"angle":45},"b":{"x":0.35,"y":-0.05,"angle":90},"c":{"x":-0.85,"y":0.1,"angle":135},"d":{"x":2.42,"y":0.5,"angle":135},"e":{"x":0.1,"y":-1.75,"angle":45},"square":{"x":1.12,"y":-0.2,"angle":45},"slant":{"x":-1.35,"y":-0.75,"angle":20}},"order":["e","slant","c","a","d","square","b"],"eyes":[{"tile":"square","x":1.16,"y":0.58}],"eyeSize":1.05,"talk":[{"tile":"d","x":0.05,"y":-0.05,"turn":-16}],"life":[{"tile":"b","x":0,"y":0,"turn":7,"speed":4}]}
-  corners that result: a (0.10,-1.25) (1.51,0.16) (-1.31,0.16); b (0.35,-0.05) (0.35,1.95) (-1.65,-0.05); c (-0.85,0.10) (-1.85,1.10) (-1.85,-0.90); d (2.42,0.50) (1.71,1.21) (1.71,-0.21); e (0.10,-1.75) (0.81,-1.04) (-0.61,-1.04); square (1.12,-0.20) (1.83,0.51) (1.12,1.21) (0.41,0.51); slant (-1.35,-0.75) (-0.02,-0.27) (0.40,0.64) (-0.93,0.16)
-mug: {"name":"mug","tiles":{"a":{"x":-1.2,"y":0.65,"angle":270},"b":{"x":0.8,"y":0.65,"angle":180},"c":{"x":-0.2,"y":-0.35,"angle":225},"d":{"x":-1.05,"y":1,"angle":15},"e":{"x":0.25,"y":1.05,"angle":25},"square":{"x":-0.2,"y":-1.12,"angle":45},"slant":{"x":0.72,"y":-1,"angle":45}},"order":["slant","square","c","a","b","d","e"],"eyes":[{"tile":"a","x":-0.84,"y":-0.36},{"tile":"b","x":0.44,"y":-0.36}],"eyeSize":1,"talk":[{"tile":"d","x":0,"y":0.2,"turn":0},{"tile":"e","x":0,"y":0.2,"turn":0}],"life":[{"tile":"d","x":0,"y":0.1,"turn":10,"speed":1.6},{"tile":"e","x":0,"y":0.1,"turn":-10,"speed":1.9}]}
-  corners that result: a (-1.20,0.65) (-1.20,-1.35) (0.80,0.65); b (0.80,0.65) (-1.20,0.65) (0.80,-1.35); c (-0.20,-0.35) (-1.20,-1.35) (0.80,-1.35); d (-1.05,1.00) (-0.08,1.26) (-1.31,1.97); e (0.25,1.05) (1.16,1.47) (-0.17,1.96); square (-0.20,-1.12) (0.51,-0.41) (-0.20,0.29) (-0.91,-0.41); slant (0.72,-1.00) (1.72,0.00) (1.72,1.00) (0.72,0.00)
-house: {"name":"house","tiles":{"a":{"x":0,"y":2,"angle":225},"b":{"x":1.25,"y":0.35,"angle":225},"c":{"x":0,"y":-0.42,"angle":225},"d":{"x":1,"y":-0.42,"angle":180},"e":{"x":-1,"y":0.58,"angle":270},"square":{"x":0,"y":-0.42,"angle":0},"slant":{"x":-1,"y":-1.42,"angle":45}},"order":["b","c","d","e","square","slant","a"],"eyes":[{"tile":"a","x":-0.42,"y":1},{"tile":"a","x":0.42,"y":1}],"eyeSize":0.95,"talk":[{"tile":"a","x":0,"y":0.16,"turn":0}],"life":[]}
-  corners that result: a (0.00,2.00) (-1.41,0.59) (1.41,0.59); b (1.25,0.35) (-0.16,-1.06) (2.66,-1.06); c (0.00,-0.42) (-1.00,-1.42) (1.00,-1.42); d (1.00,-0.42) (0.00,-0.42) (1.00,-1.42); e (-1.00,0.58) (-1.00,-0.42) (0.00,0.58); square (0.00,-0.42) (1.00,-0.42) (1.00,0.58) (0.00,0.58); slant (-1.00,-1.42) (0.00,-0.42) (0.00,0.58) (-1.00,-0.42)
-rocket: {"name":"rocket","tiles":{"a":{"x":-0.5526,"y":1.3018,"angle":248},"b":{"x":1.3018,"y":0.5526,"angle":158},"c":{"x":0.7492,"y":1.8544,"angle":203},"d":{"x":-1.3018,"y":-0.5526,"angle":68},"e":{"x":0.5526,"y":-1.3018,"angle":-22},"square":{"x":-0.5057,"y":-1.2517,"angle":23},"slant":{"x":-0.7134,"y":-2.2463,"angle":68}},"order":["slant","square","d","e","c","a","b"],"eyes":[{"tile":"a","x":-0.5174,"y":0.1875},{"tile":"b","x":0.5025,"y":-0.2246}],"eyeSize":1,"talk":[{"tile":"c","x":0.04,"y":0.16,"turn":0}],"life":[{"tile":"square","x":0.05,"y":0.12,"turn":0,"speed":9},{"tile":"slant","x":0.06,"y":0.16,"turn":0,"speed":7}]}
-  corners that result: a (-0.55,1.30) (-1.30,-0.55) (1.30,0.55); b (1.30,0.55) (-0.55,1.30) (0.55,-1.30); c (0.75,1.85) (-0.55,1.30) (1.30,0.55); d (-1.30,-0.55) (-0.93,0.37) (-2.23,-0.18); e (0.55,-1.30) (1.48,-1.68) (0.93,-0.37); square (-0.51,-1.25) (0.41,-0.86) (0.02,0.06) (-0.90,-0.33); slant (-0.71,-2.25) (-0.18,-0.94) (-0.57,-0.01) (-1.10,-1.33)
+SHAPES THAT CLIENTS LOVE. Match their quality and calm, and take over their parts where they help.
+{{examples}}
 
-ANSWER with only JSON: {"candidates":[{"idea":"one sentence: view, and which tile is which part","name":"...","tiles":{"a":{"x":0,"y":0,"angle":0},"b":...,"c":...,"d":...,"e":...,"square":...,"slant":...},"order":[...],"eyes":[{"tile":"a","x":0,"y":0}],"eyeSize":1,"talk":[{"tile":"c","x":0,"y":-0.2,"turn":0}],"life":[{"tile":"slant","x":0,"y":0,"turn":6,"speed":2}]}]}
+READY SHAPES that exist already, by name:
+{{names}}
+
+ANSWER at once with only the JSON of one shape. Do not think first: the feature is your plan, then lay tile after tile. Count while you lay them: never more than 2 big, 1 middle, 2 small, 1 square, 1 slant and 2 half.
+{"feature":"what makes it unmistakable, in a few words","tiles":["half 0 0.5 left 7 1.2","small 1 0 up 3"],"eyes":[[-0.5,0.6],[0.5,0.6]],"eyeSize":1}
+Answer {"ready":"name"} instead only when a ready shape shows exactly what the user wants under another name.

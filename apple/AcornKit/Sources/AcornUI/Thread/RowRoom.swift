@@ -350,7 +350,7 @@ private struct BuiltRow: View, Equatable {
 
     var body: some View {
         ThreadRowView(row: row, bot: bot, authors: authors, isCommand: isCommand).equatable()
-            .threadWidth()
+            .threadWidth(steadyLines: row.isBotText)
             .frame(maxWidth: .infinity)
             .modifier(TrackPlace(id: row.id, place: place))
             .modifier(SeenEnd(seq: row.lastSeq, seen: seen, thread: thread))

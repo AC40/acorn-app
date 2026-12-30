@@ -59,38 +59,53 @@ struct ErrorMessageView: View {
     }
 }
 
+struct ErrorBesideBanner: Equatable {
+    var error: AcornError?
+    var isSaidByBanner = false
+
+    init(_ error: AcornError?, isLostLoad: Bool, _ state: StreamState) {
+        self.error = error
+        guard let error, error.isLostConnection, ConnectionBanner.message(state) != nil else { return }
+        if isLostLoad { isSaidByBanner = true } else { self.error = .unfinished }
+    }
+}
+
 struct ErrorToast: View {
     var error: AcornError?
+    var isSaidElsewhere: Bool
     var clear: () -> Void
 
-    init(_ error: AcornError?, clear: @escaping () -> Void) {
+    init(_ error: AcornError?, isSaidElsewhere: Bool = false, clear: @escaping () -> Void) {
         self.error = error
+        self.isSaidElsewhere = isSaidElsewhere
         self.clear = clear
     }
 
     var body: some View {
-        if let e = error {
-            HStack(spacing: Space.s) {
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(AcornColor.rust)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(e.message).font(.acornCallout.weight(.semibold))
-                    if let hint = e.hint { Text(markdown: hint).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
-                }
-                Spacer(minLength: 0)
-                Button(action: clear) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundStyle(AcornColor.inkTertiary)
-                    .accessibilityLabel("Dismiss")
-            }
-            .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
-            .frame(maxWidth: 460)
-            .acornFloating(in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            .padding(Space.m)
-            .transition(.toastFromTop)
-            .task(id: e) {
-                Speak.now(e)
+        ZStack { if let error, !isSaidElsewhere { card(error).transition(.toastFromTop) } }
+            .task(id: error) {
+                guard let error else { return }
+                if !isSaidElsewhere { Speak.now(error) }
                 guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
                 clear()
             }
+    }
+
+    private func card(_ e: AcornError) -> some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(AcornColor.rust)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(e.message).font(.acornCallout.weight(.semibold))
+                if let hint = e.hint { Text(markdown: hint).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
+            }
+            Spacer(minLength: 0)
+            Button(action: clear) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                .buttonStyle(.plain).foregroundStyle(AcornColor.inkTertiary)
+                .accessibilityLabel("Dismiss")
         }
+        .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
+        .frame(maxWidth: 460)
+        .acornFloating(in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+        .padding(Space.m)
     }
 }

@@ -83,7 +83,7 @@ extension Avatar {
 
 extension AvatarFigure {
     var drawn: TangramOwnShape? {
-        TangramOwnShape(tiles: tiles.map { [$0.x, $0.y, $0.angle, $0.flip == true ? 1 : 0] }, order: order, eyes: eyes.map { ($0.tile, [$0.x, $0.y]) }, eyeSize: eyeSize,
+        TangramOwnShape(tiles: tiles.map { [$0.x, $0.y, $0.angle, $0.flip == true ? 1 : 0] + (tiles.count > 7 ? [$0.size ?? 1, $0.tone ?? 5] : []) }, order: order, eyes: eyes.map { ($0.tile, [$0.x, $0.y]) }, eyeSize: eyeSize,
                         talk: Self.moves(talk), life: Self.moves(life))
     }
 

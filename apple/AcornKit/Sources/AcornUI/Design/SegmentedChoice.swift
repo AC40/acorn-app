@@ -74,6 +74,23 @@ struct SegmentedChoice<Value: Hashable>: View {
     }
 }
 
+struct ToolbarChoice<Choice: View>: ToolbarContent {
+    @ViewBuilder var choice: Choice
+
+    #if os(iOS)
+    var body: some ToolbarContent { ToolbarItem(placement: .principal) { choice.frame(width: 210) } }
+    #else
+    private var drawsItsOwnPill: Bool { TextScale.current != 1 }
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            if drawsItsOwnPill { choice.frame(width: 220 * max(1, TextScale.current)) } else { choice }
+        }
+        .sharedBackgroundVisibility(drawsItsOwnPill ? .hidden : .automatic)
+    }
+    #endif
+}
+
 struct ChoiceRow<Value: Hashable>: View {
     var title: String
     var subtitle: String?

@@ -59,7 +59,7 @@ public struct MeetingView: View {
         .toolbar {
             if standalone { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             if app.isWide, !standalone { ToolbarItem(placement: .topBarLeading) { Button { goBack() } label: { Image(systemName: "chevron.left") }.accessibilityLabel(backLabel) } }
-            if showsParts { ToolbarItem(placement: .principal) { parts.frame(width: 210) } }
+            if showsParts { ToolbarChoice { parts } }
             ToolbarItem(placement: .primaryAction) { menu }
         }
         .toolbar(standalone ? .automatic : .hidden, for: .tabBar)
@@ -67,7 +67,7 @@ public struct MeetingView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) { ToolbarBackButton(label: backLabel, action: goBack).accessibilityIdentifier("meeting.back") }
             if showsParts {
-                ToolbarItem(placement: .principal) { parts.frame(width: 220 * max(1, TextScale.current)) }
+                ToolbarChoice { parts }
             } else {
                 ToolbarSpacer(.flexible)
             }

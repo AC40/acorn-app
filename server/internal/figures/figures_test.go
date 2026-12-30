@@ -5,28 +5,42 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
-	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"acorn/internal/domain"
 )
 
-func examples(t *testing.T) map[string]string {
-	t.Helper()
-	out := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?m)^(\w+): (\{"name".*\})$`).FindAllStringSubmatch(system, -1) {
-		out[m[1]] = m[2]
-	}
-	if len(out) != 7 {
-		t.Fatalf("found %d examples in the prompt", len(out))
-	}
-	return out
+const swan = `{"feature":"long neck","tiles":["middle 1.6 0.2 up-right 4","half 0.3 -0.6 down 7 1.3","slant -0.9 0.3 right 8","square -1 1.2 up 8","small -1.9 1.2 left 1"],"eyes":[[-0.95,1.25]],"eyeSize":0.9}`
+
+func answer(shape string) string { return "Here you are:\n```json\n" + shape + "\n```" }
+
+func noBrain(context.Context, string, string) (string, error) {
+	return "", errors.New("the brain was asked")
 }
 
-func answer(candidates ...string) string {
-	return "Here you are:\n```json\n{\"candidates\":[" + strings.Join(candidates, ",") + "]}\n```"
+func brain(t *testing.T, reply func(prompt string) string) (Ask, func() []string) {
+	var mu sync.Mutex
+	var asked []string
+	return func(_ context.Context, sys, prompt string) (string, error) {
+			if sys != system() {
+				t.Error("the rules are missing")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			asked = append(asked, prompt)
+			return reply(prompt), nil
+		}, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(asked)
+		}
 }
 
 func TestTheAppsDrawTheGeometryThatIsCheckedHere(t *testing.T) {
@@ -37,7 +51,9 @@ func TestTheAppsDrawTheGeometryThatIsCheckedHere(t *testing.T) {
 			"let r = 2.0.squareRoot()",
 			"[[0, 0], [leg, 0], [0, leg]]",
 			"[triangle(2), triangle(2), triangle(r), triangle(1), triangle(1),",
-			"[[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [r, 0], [r * 1.5, r / 2], [r / 2, r / 2]]]",
+			"[[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [r, 0], [r * 1.5, r / 2], [r / 2, r / 2]], half, half]",
+			fmt.Sprintf("let halfSteps = %d", halfSteps),
+			"case a, b, c, d, e, square, slant, f, g",
 		},
 		"TangramDrawing.swift": {fmt.Sprintf("size: side / 2 * %v * ", eyeRadius)},
 	} {
@@ -53,126 +69,177 @@ func TestTheAppsDrawTheGeometryThatIsCheckedHere(t *testing.T) {
 	}
 }
 
-func TestTheExamplesHaveNoFaults(t *testing.T) {
-	for name, raw := range examples(t) {
-		good, faults := read(answer(raw), "My  "+name)
-		if len(good) != 1 || good[0].Name != "My "+name {
-			t.Errorf("%s: %v", name, faults)
+func TestEveryReadyShapeIsWholeAndHasItsOwnName(t *testing.T) {
+	names := map[string]bool{}
+	for _, r := range library() {
+		name := r.Names[0]
+		if names[name] {
+			t.Errorf("%s is there twice", name)
 		}
+		names[name] = true
+		f, err := r.figure(name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		again, err := written(f).figure(name)
+		if err != nil || !slices.Equal(written(again).Tiles, written(f).Tiles) {
+			t.Errorf("%s changes when it is written down: %v\n%v\n%v", name, err, written(f), written(again))
+		}
+	}
+	for _, name := range lovedExamples {
+		if !names[name] {
+			t.Errorf("the example %s is not a ready shape", name)
+		}
+	}
+	if len(names) < 340 || strings.Contains(system(), "{{") {
+		t.Errorf("%d ready shapes", len(names))
 	}
 }
 
-func TestFaults(t *testing.T) {
-	fox := examples(t)["fox"]
-	for _, c := range []struct{ old, new, want string }{
-		{`"slant":{"x":0.55,"y":-1.05`, `"slant":{"x":2.9,"y":-2.9`, "float apart from tile a: slant"},
-		{`"slant":{"x":0.55,"y":-1.05`, `"slant":{"x":30,"y":-1.05`, "tile slant is out of reach"},
-		{`"slant":{"x":0.55,"y":-1.05,"angle":20}`, `"slant":{"x":0.55}`, "tile slant has no place"},
-		{`{"tile":"a","x":-0.72,"y":0.38}`, `{"tile":"a","x":1.72,"y":0.38}`, "eye 1 is not on tile a"},
-		{`{"tile":"b","x":0.72,"y":0.38}`, `{"tile":"c","x":0,"y":2.9}`, "eye 2 is not on tile c"},
-		{`"order":["slant",`, `"order":["a",`, "name each tile once"},
-	} {
-		if !strings.Contains(fox, c.old) {
-			t.Fatalf("the fox has no %s", c.old)
+func TestKnownThingsNeedNoBrain(t *testing.T) {
+	for idea, want := range map[string]string{"egg": "egg", "an EGG!": "egg", "Ein Ei": "egg", "the capital letter C": "C", "c": "C", "Buchstabe Ä": "", "rockets": "rocket", "Raketen": "rocket",
+		"magnifying glass": "magnifying glass", "Lupe": "magnifying glass", "7": "7", "?": "question mark", "a dragon with a hat": ""} {
+		got, err := Draw(t.Context(), noBrain, Wish{Idea: idea})
+		if want == "" {
+			if err == nil {
+				t.Errorf("%q gave %v", idea, written(got[0]))
+			}
+			continue
 		}
-		good, faults := read(answer(strings.Replace(fox, c.old, c.new, 1)), "fox")
-		if len(good) != 0 || !strings.Contains(strings.Join(faults, "\n"), c.want) {
-			t.Errorf("want %q, got %d shapes and %v", c.want, len(good), faults)
+		r, _ := readyFor(want)
+		f, _ := r.figure(want)
+		if err != nil || !slices.Equal(written(got[0]).Tiles, written(f).Tiles) || got[0].Name != idea {
+			t.Errorf("%q is not %s: %v", idea, want, err)
+		}
+	}
+	if got, err := Draw(t.Context(), noBrain, Wish{Idea: "Birne"}); err != nil || len(got) != 2 {
+		t.Errorf("Birne is a pear and a light bulb: %d, %v", len(got), err)
+	}
+}
+
+func TestATileIsLaidWhereItsWordsSay(t *testing.T) {
+	for line, want := range map[string][]point{
+		"big 0 1 up 5":            {{0, 1}, {-1.414, -0.414}, {1.414, -0.414}},
+		"small 1 2 up-left 5":     {{1, 2}, {1, 1}, {2, 2}},
+		"middle 0 0 right 5":      {{0, 0}, {-1, 1}, {-1, -1}},
+		"square 1 1 up 5":         {{0.5, 0.5}, {1.5, 0.5}, {1.5, 1.5}, {0.5, 1.5}},
+		"square 0 0 up-right 5":   {{0.707, 0}, {-0.707, 0}, {0, 0.707}, {0, -0.707}},
+		"slant 0 0 up 5":          {{-1.061, -0.354}, {0.354, -0.354}, {1.061, 0.354}, {-0.354, 0.354}},
+		"slant 0 0 up 5 mirror":   {{1.061, -0.354}, {-0.354, -0.354}, {-1.061, 0.354}, {0.354, 0.354}},
+		"slant 0 0 right 5":       {{-0.354, 1.061}, {-0.354, -0.354}, {0.354, -1.061}, {0.354, 0.354}},
+		"half 1 0 up 5 1.2":       {{-0.2, 0}, {2.2, 0}, {1, 1.2}},
+		"half 0 0 down-left 5 .6": {{-0.424, 0.424}, {0.424, -0.424}, {-0.424, -0.424}},
+	} {
+		kind, at, err := tile(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !slices.ContainsFunc(corners[kinds[kind][0]], func(q point) bool { p := turned(q, at); return math.Hypot(p.x-w.x, p.y-w.y) < 0.002 }) {
+				t.Errorf("%s has no corner at %v", line, w)
+			}
 		}
 	}
 }
 
 func TestDraw(t *testing.T) {
-	ex := examples(t)
-	var asked []string
-	replies := []string{"I cannot draw.", answer(ex["fox"], `{"tiles":5}`, ex["rabbit"], ex["whale"], ex["bird"])}
-	ask := func(_ context.Context, sys, prompt string) (string, error) {
-		if sys != system {
-			t.Error("the rules are missing")
+	ask, asked := brain(t, func(prompt string) string {
+		switch {
+		case strings.Contains(prompt, "earlier try"):
+			return answer(`{"ready":"Duck"}`)
+		case strings.Contains(prompt, drawWays[0]):
+			return "I cannot draw."
 		}
-		asked = append(asked, prompt)
-		return replies[len(asked)-1], nil
+		return answer(swan)
+	})
+	got, err := Draw(t.Context(), ask, Wish{Idea: `a "swan" on a sailboat`})
+	all := strings.Join(asked(), "\n")
+	if err != nil || len(got) != 2 || len(asked()) != 4 || !strings.Contains(all, `"a \"swan\" on a sailboat"`) || !strings.Contains(all, "\nsailboat: {") || !strings.Contains(all, "not the JSON") {
+		t.Fatalf("%d shapes, %v, asked %s", len(got), err, all)
 	}
-	got, err := Draw(t.Context(), ask, Wish{Idea: `a "fox"`})
-	if err != nil || len(got) != 3 || len(asked) != 2 || !strings.Contains(asked[0], `"a \"fox\""`) || !strings.Contains(asked[1], "not the JSON") {
-		t.Fatalf("%d shapes, %v, asked %q", len(got), err, asked)
-	}
-
-	asked, replies = nil, []string{"no", "no"}
-	if _, err := Draw(t.Context(), ask, Wish{Idea: "x"}); !errors.Is(err, ErrNone) {
+	swanNow := got[1]
+	ask, _ = brain(t, func(string) string { return "no" })
+	if _, err := Draw(t.Context(), ask, Wish{Idea: "xyz"}); !errors.Is(err, ErrNone) {
 		t.Fatal(err)
 	}
-
-	asked, replies = nil, []string{answer(ex["fox"])}
-	if _, err := Draw(t.Context(), ask, Wish{Idea: "fox", From: &got[0], Change: "bigger ears"}); err != nil || !strings.Contains(asked[0], "bigger ears") || !strings.Contains(asked[0], `"slant":{"x":0.55`) {
-		t.Fatal(err, asked)
+	ask, asked = brain(t, func(string) string { return answer(swan) })
+	if got, err := Draw(t.Context(), ask, Wish{Idea: "egg", From: &swanNow, Change: "bigger beak"}); err != nil || len(got) != 1 || !strings.Contains(asked()[0], "bigger beak") || !strings.Contains(asked()[0], `"small -1.9 1.2 left 1"`) {
+		t.Fatal(err, asked())
+	}
+	ask, asked = brain(t, func(string) string { return answer(swan) })
+	if _, err := Draw(t.Context(), ask, Wish{Idea: "egg", Again: true}); err != nil || !strings.Contains(asked()[0], "has seen this") || !strings.Contains(asked()[0], "\negg: {") {
+		t.Fatal(err, asked())
 	}
 }
 
-func TestAnEyeThatIsCutIsMoved(t *testing.T) {
-	good, faults := read(answer(strings.Replace(examples(t)["fox"], `{"tile":"a","x":-0.72,"y":0.38}`, `{"tile":"a","x":-0.72,"y":0.9}`, 1)), "fox")
-	if len(good) != 1 || good[0].Eyes[0].Y > 0.75 || good[0].Eyes[0].Y < 0.5 || good[0].Eyes[1].Y != 0.38 {
-		t.Fatal(good, faults)
+func TestASlowAnswerDoesNotHoldBackTheShapesThatAreReady(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		got, err := Draw(t.Context(), func(ctx context.Context, _, prompt string) (string, error) {
+			if strings.Contains(prompt, drawWays[0]) {
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+			time.Sleep(5 * time.Second)
+			return answer(swan), nil
+		}, Wish{Idea: "swan lake"})
+		if took := time.Since(start); err != nil || len(got) != 1 || took != 5*time.Second+patience {
+			t.Fatal(len(got), err, took)
+		}
+	})
+}
+
+func TestABrainThatFailsSaysSo(t *testing.T) {
+	broken := errors.New("no such model")
+	if _, err := Draw(t.Context(), func(context.Context, string, string) (string, error) { return "", broken }, Wish{Idea: "xyz"}); !errors.Is(err, broken) {
+		t.Fatal(err)
 	}
 }
 
-func TestSmallSlipsAreMended(t *testing.T) {
-	fox := examples(t)["fox"]
-	for name, c := range map[string]struct {
-		old, new string
-		ok       func(domain.AvatarFigure) bool
-	}{
-		"a tile that floats comes back": {`"slant":{"x":0.55,"y":-1.05`, `"slant":{"x":1.2,"y":-1.5`, func(f domain.AvatarFigure) bool {
-			at := placed(f)
-			return f.Tiles[6].X < 1.2 && min(gap(at["slant"], at["b"]), gap(at["slant"], at["c"])) < 0.01
-		}},
-		"an eye that names the wrong tile": {`{"tile":"b","x":0.72,"y":0.38}`, `{"tile":"c","x":0.72,"y":0.38}`, func(f domain.AvatarFigure) bool {
-			return len(f.Eyes) == 2 && f.Eyes[1].Tile == "b"
-		}},
-		"two eyes in one place": {`{"tile":"b","x":0.72,"y":0.38}`, `{"tile":"a","x":-0.7,"y":0.38}`, func(f domain.AvatarFigure) bool {
-			return len(f.Eyes) == 1
-		}},
+func TestTheOldSevenTilesCanBeChanged(t *testing.T) {
+	old := domain.AvatarFigure{Order: []string{"slant", "square", "d", "e", "a", "b", "c"}, Eyes: []domain.AvatarEye{{Tile: "a", X: -0.72, Y: 0.38}}, EyeSize: 1,
+		Tiles: []domain.AvatarTile{{Y: 0.95, Angle: 180}, {Y: 0.95, Angle: 270}, {Y: -1.12, Angle: 45}, {X: -2, Y: 0.9}, {X: 2, Y: 0.9, Angle: 90}, {Y: 0.25, Angle: 45}, {X: 0.55, Y: -1.05, Angle: 20, Flip: true}}}
+	if d := written(old); len(d.Tiles) != 7 || d.Tiles[4] != "big 0 0.95 up-right 4.5" || d.Tiles[5] != "big 0 0.95 up-left 1.5" {
+		t.Fatal(d)
+	}
+}
+
+func TestFaults(t *testing.T) {
+	for old, c := range map[string]struct{ new, want string }{
+		`"square -1 1.2 up 8"`:       {`"slant 0 0 up 8"`, "more than 1 of the tile slant"},
+		`"small -1.9 1.2 left 1"`:    {`"beak -1.9 1.2 left 1"`, "does not say"},
+		`"slant -0.9 0.3 right 8"`:   {`"slant -0.9 0.3 sideways 8"`, "does not say"},
+		`"middle 1.6 0.2 up-right 4`: {`"middle 16 -9 up-right 4`, "out of reach"},
+		`[-0.95,1.25]`:               {`[3,3]`, "the eyes are not on a tile"},
+		`[[-0.95,1.25]]`:             {`[]`, "no eyes"},
 	} {
-		if !strings.Contains(fox, c.old) {
-			t.Fatalf("the fox has no %s", c.old)
+		if !strings.Contains(swan, old) {
+			t.Fatalf("the swan has no %s", old)
 		}
-		good, faults := read(answer(strings.Replace(fox, c.old, c.new, 1)), "fox")
-		if len(good) != 1 || !c.ok(good[0]) {
-			t.Errorf("%s: %v %v", name, good, faults)
-		}
-	}
-}
-
-func TestTheLowerSideOfATileCoversAnEye(t *testing.T) {
-	front := []point{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
-	if got := distance(front, point{0.5, -0.1}); got != -1 {
-		t.Error("just below:", got)
-	}
-	if got := distance(front, point{0.5, 1.1}); got < 0.09 {
-		t.Error("just above:", got)
-	}
-}
-
-func TestOneSlipDoesNotCostTheOthers(t *testing.T) {
-	ex := examples(t)
-	extra := strings.Replace(ex["fox"], `}},"order"`, `}}},"order"`, 1)
-	if extra == ex["fox"] {
-		t.Fatal("no slip")
-	}
-	for want, list := range map[int][]string{2: {extra, ex["bird"]}, 1: {strings.Replace(ex["fox"], `"order":[`, `"order":[[`, 1), ex["bird"]}} {
-		if good, faults := read(answer(list...), "x"); len(good) != want {
-			t.Errorf("want %d, got %d: %v", want, len(good), faults)
+		if _, err := read(answer(strings.Replace(swan, old, c.new, 1)), "swan"); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("want %q, got %v", c.want, err)
 		}
 	}
 }
 
-func TestWildMotionsBecomeSmall(t *testing.T) {
-	var s sketch
-	if err := json.Unmarshal([]byte(strings.Replace(examples(t)["fox"], `"talk":[`, `"talk":[{"tile":"mouth","x":1,"y":1,"turn":1},{"tile":"d","x":9,"y":-9,"turn":900},`, 1)), &s); err != nil {
+func TestEyesLieWhollyOnOneTileThatNothingCovers(t *testing.T) {
+	var d design
+	if err := json.Unmarshal([]byte(`{"tiles":["big -1 1 up-left 5","big 1 -1 down-right 6","square 0 0.9 up 2"],"eyes":[[-0.5,0.3],[0.5,0.3]],"eyeSize":1}`), &d); err != nil {
 		t.Fatal(err)
 	}
-	f, err := s.figure("fox")
-	if err != nil || len(f.Talk) != 2 || f.Talk[0] != (domain.AvatarMove{Tile: "d", X: 0.3, Y: -0.3, Turn: 16}) {
-		t.Fatal(err, f.Talk)
+	f, err := d.figure("gift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := placed(f)
+	for _, e := range f.Eyes {
+		p, need := point{e.X, e.Y}, eyeRadius*frame(at)*f.EyeSize
+		if !inside(at[e.Tile], p) || toEdge(at[e.Tile], p) < need || e.Tile != "square" && distance(at["square"], p) < need {
+			t.Errorf("the eye at %v on %s is cut", p, e.Tile)
+		}
+	}
+	if len(f.Eyes) != 2 || f.Eyes[0].Y != f.Eyes[1].Y {
+		t.Error(f.Eyes)
 	}
 }

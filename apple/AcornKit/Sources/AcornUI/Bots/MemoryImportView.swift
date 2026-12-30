@@ -271,9 +271,7 @@ private struct MemoryImportRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button { draft.on.toggle() } label: {
-                Image(systemName: draft.on ? "checkmark.circle.fill" : "circle").font(.system(size: 16, weight: draft.on ? .semibold : .regular))
-                    .foregroundStyle(draft.on ? AcornColor.moss : AcornColor.inkTertiary)
-                    .frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                SelectionMark(on: draft.on).frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remember: \(draft.item.text)").accessibilityValue(draft.on ? "On" : "Off")

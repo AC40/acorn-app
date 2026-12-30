@@ -21,7 +21,19 @@ struct PagesTests {
         #expect(AcornStore.preview(for: it) == "Numbers")
         var bare = it
         bare.text = nil
-        #expect(AcornStore.preview(for: bare) == "Sent chart.png")
+        #expect(AcornStore.preview(for: bare) == "Sent chart.png +2")
+    }
+
+    @Test func aMessageWithoutWordsHasAPreview() throws {
+        func preview(_ kind: String, _ data: String) throws -> String? {
+            AcornStore.preview(for: try decode(Item.self, #"{"id":"i","threadId":"t","seq":1,"kind":"\#(kind)","author":{"type":"user"},"createdAt":"2026-12-18T10:00:00Z","status":"done","text":"","data":\#(data)}"#))
+        }
+        let photo = #"{"id":"u1","name":"photo.jpg","mimeType":"image/jpeg","size":1,"url":"/api/uploads/u1"}"#
+        #expect(try preview("user_message", #"{"attachments":[\#(photo)]}"#) == "You: photo.jpg")
+        #expect(try preview("user_message", #"{"attachments":[\#(photo),\#(photo)]}"#) == "You: photo.jpg +1")
+        #expect(try preview("user_message", #"{"quotes":[{"itemId":"a"},{"itemId":"b","comment":"Shorter"}]}"#) == "You: Shorter")
+        #expect(try preview("user_message", "{}") == nil)
+        #expect(try preview("approval", "{}") == nil)
     }
 
     @Test func pageCardDecodes() throws {

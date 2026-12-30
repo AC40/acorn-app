@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"acorn/internal/domain"
 )
 
 func targz(t *testing.T, pairs ...string) []byte {
@@ -174,6 +176,7 @@ const grokTestPage = `<!DOCTYPE html><html><head><title>Desk Owl · Bot Marketpl
 <script>(self.__next_f=self.__next_f||[]).push([0])</script>
 <header><nav><ul><li><a href="/pricing">Pricing</a></li></ul></nav></header>
 <h1>Desk <span>Owl</span></h1><p>Keeps the team desk tidy. Sorts what comes in…</p>
+<div><span aria-hidden="true" class="share-template-mark" style="width:132px;height:132px;--share-coat-light:#1CC3B0;--share-coat-dark:#00A592"><svg></svg></span></div>
 <dl><div><dt>Made by</dt><dd><span><img alt="" src="x.png"/>Mira Stone</span></dd></div><div><dt>Apps</dt><dd><ul><li><button aria-label="Tracker"></button></li></ul></dd></div></dl>
 <section aria-labelledby="knows"><h2 id="knows">What it already knows</h2><ul>
 <li><div><p>The desk opens at nine.</p></div></li><li><div><p>Invoices go to Mira.</p></div></li></ul><button>Show all 3</button></section>
@@ -183,9 +186,11 @@ const grokTestPage = `<!DOCTYPE html><html><head><title>Desk Owl · Bot Marketpl
 <li><div><p>morning-sort</p><p>Cron 30 7 * * 1-5 (weekdays 7:30 local). Sorts the mail of the night; stays quiet when there is none.</p></div></li>
 <li><div><p>on-request</p><p>Runs when a teammate asks for a summary.</p></div></li></ul></section>
 <section aria-labelledby="integrations"><h2 id="integrations">Apps it can use</h2><ul><li><span><img alt=""/></span><div><p>Tracker</p><p>Tasks of the team.</p></div></li></ul></section>
-<section aria-labelledby="related"><h2 id="related">More</h2><ul><li><div><p>Another Bot</p><p>Not this one.</p></div></li></ul></section>
+<section aria-labelledby="related"><h2 id="related">More</h2><ul><li><span class="share-template-mark" style="width:40px;height:40px;--share-coat-light:#FF5EB1;--share-coat-dark:#E02A88"></span><div><p>Another Bot</p><p>Not this one.</p></div></li></ul></section>
 <script>self.__next_f.push([1,"5:[\"$\",\"$L60\",null,{\"notes\":[\"The desk opens at nine.\",\"Invoices go to Mira.\",\"Say \\\"we\\\", not \\\"I\\\".\"]}]\n"])</script>
-</body></html>`
+` + grokMarks + `</body></html>`
+
+const grokMarks = `<script>self.__next_f.push([1,"66:[\"$\",\"li\",\"another-bot\",{\"children\":[[\"$\",\"span\",null,{\"aria-hidden\":true,\"style\":{\"width\":40,\"height\":40,\"--share-coat-light\":\"#FF5EB1\",\"--share-coat-dark\":\"#E02A88\"},\"children\":[\"$\",\"$L59\",null,{\"size\":40,\"shape\":\"cylinder\",\"state\":\"idle\"}]}]]}]\n67:[\"$\",\"span\",null,{\"aria-hidden\":true,\"style\":{\"width\":132,\"height\":132,\"--share-coat-light\":\"#1CC3B0\",\"--share-coat-dark\":\"#00A592\"},\"children\":[\"$\",\"$L59\",null,{\"size\":132,\"shape\":\"wedge\",\"state\":\"idle\"}]}]\n"])</script>`
 
 func TestAGrokPageIsRead(t *testing.T) {
 	t.Parallel()
@@ -337,5 +342,79 @@ func TestTheLinkOfASharedGrokBotIsRead(t *testing.T) {
 	}
 	if _, err = fromGrokShare([]byte(`<html><body><h1>Page not found</h1></body></html>`), ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a page with no bot: %v", err)
+	}
+}
+
+func TestAGrokBotKeepsItsColorAndTheClosestShape(t *testing.T) {
+	t.Parallel()
+	market := func(old, now string) avatar {
+		t.Helper()
+		if !strings.Contains(grokTestPage, old) {
+			t.Fatalf("the page has no %s", old)
+		}
+		c, err := fromGrok([]byte(strings.ReplaceAll(grokTestPage, old, now)), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Bot.Avatar
+	}
+	shared := func(old, now string) avatar {
+		t.Helper()
+		if !strings.Contains(grokSharePage, old) {
+			t.Fatalf("the page has no %s", old)
+		}
+		c, err := fromGrokShare([]byte(strings.ReplaceAll(grokSharePage, old, now)), "")
+		if err != nil || c.from.Author != "Mira Stone" {
+			t.Fatalf("%+v %v", c.from, err)
+		}
+		return c.Bot.Avatar
+	}
+	const color, shape = `\"color\":\"#00C972\"`, `\"shape\":\"flower\"`
+	cyan, green := []string{"#1CC3B0", "#088E7F", "#A0E6DE"}, []string{"#00C972", "#00954E", "#94E8C4"}
+
+	if a := market("wedge", "wedge"); a.Shape != "house" || !slices.Equal(a.Colors, cyan) {
+		t.Errorf("a page of the marketplace: %+v", a)
+	}
+	if a := shared("flower", "flower"); a.Shape != "crown" || !slices.Equal(a.Colors, green) {
+		t.Errorf("a shared bot: %+v", a)
+	}
+	for grok, acorn := range grokShapes {
+		if !slices.Contains(domain.AvatarChoices, acorn) {
+			t.Errorf("%s becomes %s, which nobody can choose", grok, acorn)
+		}
+		if a := shared("flower", grok); a.Shape != acorn {
+			t.Errorf("%s became %s, not %s", grok, a.Shape, acorn)
+		}
+	}
+	if a := shared("flower", " Teardrop "); a.Shape != "acorn" {
+		t.Errorf("a name in other letters: %+v", a)
+	}
+
+	stable := shared("flower", "dodecahedron")
+	if !slices.Contains(domain.AvatarChoices, stable.Shape) || !slices.Equal(stable.Colors, green) {
+		t.Errorf("an unknown shape: %+v", stable)
+	}
+	for name, now := range map[string]string{"missing": `\"other\":1`, "null": `\"shape\":null`, "a number": `\"shape\":7`, "a list": `\"shape\":[\"flower\"]`,
+		"empty": `\"shape\":\"\"`, "a path": `\"shape\":\"../../fox\"`, "very long": `\"shape\":\"` + strings.Repeat("x", 9000) + `\"`} {
+		if a := shared(shape, now); a.Shape != stable.Shape || a.Seed != stable.Seed || !slices.Equal(a.Colors, green) {
+			t.Errorf("a shape that is %s: %+v, not %+v", name, a, stable)
+		}
+	}
+	if a := market("wedge", "dodecahedron"); a.Shape != market("--share-coat-light\\", "--other\\").Shape || !slices.Equal(a.Colors, cyan) {
+		t.Errorf("an unknown shape in the marketplace: %+v", a)
+	}
+
+	if a := market(" style=", " data-style="); len(a.Colors) != 3 || slices.Equal(a.Colors, cyan) || a.Shape == "mug" {
+		t.Errorf("a page without its own mark took the one of another bot: %+v", a)
+	}
+	for name, now := range map[string]string{"missing": `\"other\":1`, "null": `\"color\":null`, "a number": `\"color\":7`, "a name": `\"color\":\"green\"`,
+		"short": `\"color\":\"#0C7\"`, "no hex": `\"color\":\"#00C97G\"`, "more than a color": `\"color\":\"#00C972;x\"`} {
+		a := shared(color, now)
+		if a.Shape != "crown" || len(a.Colors) != 3 || slices.Equal(a.Colors, green) || slices.ContainsFunc(a.Colors, func(c string) bool { return !hexColor.MatchString(c) }) {
+			t.Errorf("a color that is %s: %+v", name, a)
+		}
+	}
+	if a := market("#1CC3B0", "url(x)"); a.Shape != "house" || len(a.Colors) != 3 || !hexColor.MatchString(a.Colors[0]) {
+		t.Errorf("a malformed color in the marketplace: %+v", a)
 	}
 }

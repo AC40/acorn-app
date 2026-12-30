@@ -1,4 +1,6 @@
 #if os(macOS)
+import AcornFixtures
+import AcornKit
 import AppKit
 import Testing
 @testable import AcornUI
@@ -18,7 +20,7 @@ struct SendKeyTests {
     }
 
     @Test func commandReturnInACommentSendsTheMessage() throws {
-        let app = AppModel()
+        let app = AppModel(credentials: InMemoryCredentialStore(), transport: FixtureTransport())
         var sent = 0
         app.composerHasDraft = { true }
         app.composerSendFromComment = { sent += 1; return true }
@@ -27,14 +29,14 @@ struct SendKeyTests {
     }
 
     @Test func theKeyStaysWithTheCardWhenNothingIsWritten() throws {
-        let app = AppModel()
+        let app = AppModel(credentials: InMemoryCredentialStore(), transport: FixtureTransport())
         app.composerHasDraft = { false }
         app.composerSendFromComment = { Issue.record("sent an empty message"); return true }
         #expect(try !press(app))
     }
 
     @Test func theKeyStaysWithTheCardWhenReturnSends() throws {
-        let app = AppModel()
+        let app = AppModel(credentials: InMemoryCredentialStore(), transport: FixtureTransport())
         app.composerHasDraft = { true }
         app.composerSendFromComment = { Issue.record("sent with the wrong key"); return true }
         #expect(try !press(app, sendKey: .return))

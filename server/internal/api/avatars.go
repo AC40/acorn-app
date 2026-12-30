@@ -23,6 +23,7 @@ func (s *Server) drawShapes(w http.ResponseWriter, r *http.Request) error {
 		Brain  *domain.Brain        `json:"brain"`
 		From   *domain.AvatarFigure `json:"from"`
 		Change string               `json:"change"`
+		Again  bool                 `json:"again"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -56,11 +57,9 @@ func (s *Server) drawShapes(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), drawShapesTimeoutBelowApp270s)
 	defer cancel()
-	// Low effort: tried on 2026-12-26, the shapes are as good as with more, in
-	// 25 seconds and not in 100.
 	shapes, err := figures.Draw(ctx, func(ctx context.Context, system, prompt string) (string, error) {
 		return s.Engine.AskPlain(ctx, bot, brain, "low", system, prompt, runtime.UseAvatar)
-	}, figures.Wish{Idea: in.Idea, From: in.From, Change: in.Change})
+	}, figures.Wish{Idea: in.Idea, Again: in.Again, From: in.From, Change: in.Change})
 	if errors.Is(err, figures.ErrNone) {
 		return httpx.Err(502, "no_shape", "The brain drew nothing that looks right.", "Try again, or say it in another way. Things with a clear outline work best.")
 	}
