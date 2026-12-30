@@ -352,7 +352,7 @@ struct BackupRow: View {
         }
         .groupRow(vertical: Space.s + 2)
         .contentShape(Rectangle())
-        .contextMenu { if !busy { items } }
+        .steadyMenu { if !busy { items } }
         .accessibilityElement(children: .contain)
     }
 

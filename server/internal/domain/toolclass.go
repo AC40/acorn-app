@@ -1,10 +1,11 @@
 package domain
 
 type ToolClass struct {
-	Effect            Effect `json:"effect,omitempty"`
-	Asks              Asks   `json:"asks,omitempty"`
-	SpokenYesIsEnough bool   `json:"told,omitempty"`
-	AtOnce            bool   `json:"atOnce,omitempty"`
+	Effect               Effect `json:"effect,omitempty"`
+	Asks                 Asks   `json:"asks,omitempty"`
+	AsksUnlessAutonomous bool   `json:"asksUnlessAutonomous,omitempty"`
+	SpokenYesIsEnough    bool   `json:"told,omitempty"`
+	AtOnce               bool   `json:"atOnce,omitempty"`
 }
 
 type Effect string

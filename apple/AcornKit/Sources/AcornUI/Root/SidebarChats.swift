@@ -41,7 +41,7 @@ struct SidebarChats: View {
         } else {
             ChatRow(entry: entry, layout: .sidebar, showsUnread: !selected || store.keepsUnread(thread: entry.threadId), isSelected: selected, number: numbers[entry.id])
                 .tag(item)
-                .contextMenu { ChatMenuItems(chat: entry) }
+                .steadyMenu { ChatMenuItems(chat: entry) }
         }
     }
 

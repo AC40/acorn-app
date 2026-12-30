@@ -86,6 +86,7 @@ func stepData(tc runtime.ToolCall) domain.ToolCallData {
 	if d.Title == "" {
 		d.Title = tc.Tool
 	}
+	nameForm(&d, tc.Tool)
 	return d
 }
 

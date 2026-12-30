@@ -564,7 +564,7 @@ struct Sidebar: View {
     private func libraryRow(_ page: LibraryPage) -> some View {
         let pinned = app.libraryPrefs.pins.contains(page)
         return sidebarRow(.library(page), page.title, page.symbol, badge: page.count(store), tint: page.tint)
-        .contextMenu {
+        .steadyMenu {
             Button(pinned ? "Move to More" : "Pin to Library", systemImage: pinned ? "pin.slash" : "pin") {
                 change { $0.setPinned(page, !pinned) }
             }

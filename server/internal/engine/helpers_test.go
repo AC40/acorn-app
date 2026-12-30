@@ -64,6 +64,12 @@ func (s *sink) FinishRun(ctx context.Context, runID string, res routines.RunResu
 	s.finals, s.oks = append(s.finals, res.FinalText), append(s.oks, res.OK)
 }
 
+func (s *sink) ends() []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.oks)
+}
+
 func (s *sink) last() (string, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

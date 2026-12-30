@@ -18,7 +18,7 @@ func (p *Provider) memoryTool() tools.Tool {
 		From string `json:"from"`
 	}
 	return tools.Tool{
-		Name: "memory", Class: remembers, Answer: tools.HandledByTool,
+		Name: "memory", Always: true, Class: remembers, Answer: tools.HandledByTool,
 		Description: memoryDescription,
 		InputSchema: tools.Schema(tools.Props{
 			"command":     tools.Enum("What to do.", "view", "create", "str_replace", "insert", "delete", "rename"),

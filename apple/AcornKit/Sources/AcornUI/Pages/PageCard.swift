@@ -48,7 +48,7 @@ struct PageCardView: View {
             }
             .buttonStyle(.acornTile(Radius.l))
             .disabled(deleted)
-            .contextMenu {
+            .steadyMenu {
                 if !deleted {
                     Button("Open", systemImage: "doc.richtext", action: open)
                     #if os(macOS)

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"acorn/internal/domain"
@@ -113,6 +114,19 @@ func allChoices(r domain.ApprovalRequest) []choice {
 		}
 		out = append(out, choice{RuleChoice: domain.RuleChoice{ID: ChoiceKind, Title: "Any web address", Wide: true,
 			Match: domain.RuleMatch{Kind: r.Kind}}, what: "any web address"})
+	case req.own() && r.Kind == KindComputer && r.Tool == ToolComputerAct && subject != "":
+		c := exact("Only exactly these steps", "exactly these steps: "+subject, domain.RuleMatch{Kind: r.Kind, Server: r.Server, Tool: r.Tool, Pattern: subject})
+		c.standard = true
+		out = append(out, c)
+	case req.own() && r.Kind == KindComputer && r.Tool == ToolComputerLook && subject != "":
+		m := domain.RuleMatch{Kind: r.Kind, Server: r.Server, Tool: r.Tool, Pattern: subject}
+		c := exact("Only this: "+subject, subject, m)
+		c.standard = true
+		out = append(out, c)
+		if l, err := ParseComputerLook(r.Input); err == nil && l.App != "" {
+			m.Pattern = l.form() + "*"
+			out = append(out, choice{RuleChoice: domain.RuleChoice{ID: ChoiceTool, Title: "The same for every app", Wide: true, Match: m}, what: l.form() + "any app"})
+		}
 	case r.Tool != "":
 		m := domain.RuleMatch{Kind: r.Kind, Server: r.Server, Tool: r.Tool, Exact: true}
 		what := r.Tool
@@ -150,6 +164,49 @@ func allChoices(r domain.ApprovalRequest) []choice {
 		out = append(out, c)
 	}
 	return out
+}
+
+func everyChoices(r domain.ApprovalRequest) (out []choice) {
+	req := requestOf(r)
+	if r.Kind != KindComputer || !req.own() {
+		return nil
+	}
+	every := func(id, tool, title, what string) {
+		if !slices.ContainsFunc(out, func(c choice) bool { return c.Match.Tool == tool }) {
+			out = append(out, choice{RuleChoice: domain.RuleChoice{ID: "every_" + id, Title: title, Wide: true,
+				Match: domain.RuleMatch{Kind: r.Kind, Server: r.Server, Tool: tool, Exact: true}}, what: what})
+		}
+	}
+	if a, err := ParseComputerAct(r.Input); r.Tool == ToolComputerAct && err == nil {
+		for _, s := range a.Steps {
+			every(s.Do, stepTools[s.Do].tool, "Every “"+s.Do+"” step, in any app", "every “"+s.Do+"” step")
+		}
+	}
+	if l, err := ParseComputerLook(r.Input); r.Tool == ToolComputerLook && err == nil {
+		for _, f := range l.forms() {
+			words := map[string]string{"computer_ui_tree": "Reading the text of any app", "computer_window_screenshot": "Pictures of any window", "computer_screenshot": "Pictures of the whole screen"}[f.tool]
+			every(strings.TrimPrefix(f.tool, "computer_"), f.tool, words, LowerFirst(words))
+		}
+	}
+	return out
+}
+
+func denyChoices(r domain.ApprovalRequest) []choice {
+	out, every := allChoices(r), everyChoices(r)
+	if len(every) == 0 {
+		return out
+	}
+	for i := range out {
+		out[i].standard = false
+	}
+	if len(every) == 1 {
+		every[0].standard = true
+		return append(every, out...)
+	}
+	title := map[string]string{ToolComputerAct: "Any steps on the computer", ToolComputerLook: "Looking at the computer"}[r.Tool]
+	all := choice{RuleChoice: domain.RuleChoice{ID: "every", Title: title, Wide: true, Match: domain.RuleMatch{Kind: r.Kind, Server: r.Server, Tool: r.Tool, Exact: true}},
+		what: LowerFirst(title), standard: true}
+	return append(append([]choice{all}, every...), out...)
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -279,7 +336,7 @@ func inBotFolder(r domain.ApprovalRequest) bool {
 
 func exactMatches(r domain.ApprovalRule, req Request) bool {
 	m := r.Match
-	if (m.Kind != "" && m.Kind != req.Kind) || (m.Server != "" && m.Server != req.Server) || (m.Tool != "" && m.Tool != req.Tool) {
+	if (m.Kind != "" && m.Kind != req.Kind) || (m.Server != "" && m.Server != req.Server) || (m.Tool != "" && m.Tool != req.Tool && !namesMerged(r, req)) {
 		return false
 	}
 	if m.Pattern == "" {

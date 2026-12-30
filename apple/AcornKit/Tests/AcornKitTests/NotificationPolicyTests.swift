@@ -36,6 +36,15 @@ struct NotificationPolicyTests {
         #expect(a.count == 1 && a.first?.approvalId == nil)
     }
 
+    @Test func stepsThatDoNotFitHaveNoAllowInTheNotification() {
+        for (count, offers) in [(2, true), (20, false)] {
+            var p = NotificationPolicy()
+            let steps = (1...count).map { "\($0). press “Send” in Mail" }.joined(separator: "\n")
+            let a = approval("steps", kind: "computer", preview: steps, ["tool": "computer_act", "server": "acorn"])
+            #expect((posts(p.handle(.approvalRequested(a), ctx())).first?.approvalId != nil) == offers)
+        }
+    }
+
     @Test func approvalRequestNotifiesWithActions() {
         var p = NotificationPolicy()
         let alerts = posts(p.handle(.approvalRequested(approval("ap1")), ctx()))

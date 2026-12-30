@@ -318,7 +318,9 @@ struct ChatMenuItems: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
-    var body: some View {
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
         #if os(macOS)
         if app.windowChat == nil { item(.openWindow) }
         #endif
@@ -343,13 +345,18 @@ struct ChatMenuItems: View {
         item(.exportChat)
         if store.maySetUp {
             Divider()
-            Button("Delete", systemImage: "trash", role: .destructive) { app.requestDelete(chat) }
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                if store.maySetUp, let now = store.chat(chat.id) { app.requestDelete(now) }
+            }
         }
     }
 
     private func item(_ action: AppAction) -> some View {
-        let facts = ChatFacts(chat, in: store)
-        return Button(action.title(for: facts), systemImage: action.symbol(for: facts)) { app.perform(action, on: chat) }
+        let facts = ChatFacts(chat, in: store), title = action.title(for: facts)
+        return Button(title, systemImage: action.symbol(for: facts)) {
+            guard let now = store.chat(chat.id), action.title(for: ChatFacts(now, in: store)) == title, store.maySetUp || !action.needsEverything else { return }
+            app.perform(action, on: now)
+        }
     }
 }
 
@@ -358,7 +365,14 @@ private struct MoveChatMenu: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
-    var body: some View {
+    private func move(to section: String?) {
+        guard store.chat(chat.id) != nil, section == nil || store.chatList.sections.contains(where: { $0.id == section }) else { return }
+        app.move(chat.id, toSection: section)
+    }
+
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
         let list = store.chatList
         let pinned = list.isPinned(chat.id), section = list.place(chat.id).sectionId
         Menu("Move", systemImage: "folder") {
@@ -368,11 +382,11 @@ private struct MoveChatMenu: View {
                 Divider()
             }
             ForEach(list.sections) { s in
-                Toggle(s.name, isOn: Binding(get: { section == s.id && !pinned }, set: { on in app.move(chat.id, toSection: on ? s.id : nil) }))
+                Toggle(s.name, isOn: Binding(get: { section == s.id && !pinned }, set: { on in move(to: on ? s.id : nil) }))
             }
-            if section != nil { Button("No Section") { app.move(chat.id, toSection: nil) } }
+            if section != nil { Button("No Section") { move(to: nil) } }
             Divider()
-            Button("New Section…", systemImage: "folder.badge.plus") { app.namingSection = .new(chatId: chat.id) }
+            Button("New Section…", systemImage: "folder.badge.plus") { if store.chat(chat.id) != nil { app.namingSection = .new(chatId: chat.id) } }
         }
     }
 }

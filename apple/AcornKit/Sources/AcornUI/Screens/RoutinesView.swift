@@ -113,7 +113,7 @@ struct RoutineRow: View {
         }
         .groupRow(vertical: 10)
         .opens(onOpen)
-        .contextMenu {
+        .steadyMenu {
             Button("Open", systemImage: "list.bullet.rectangle", action: onOpen)
             Button("Run Now", systemImage: "play", action: run).disabled(running || routine.running)
             if routine.pausedText != nil {

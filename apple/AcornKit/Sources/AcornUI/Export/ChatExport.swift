@@ -15,6 +15,9 @@ final class ChatExport {
     }
 
     private(set) var state = State.idle
+    private let folder: URL
+
+    init(folder: URL = FilePreviewLoader.folder) { self.folder = folder }
 
     var isRunning: Bool {
         switch state {
@@ -40,17 +43,17 @@ final class ChatExport {
         var pdf: URL?
         if format == .pdf {
             let text = try await api.exportChat(thread: thread, options)
-            let file = FilePreviewLoader.urlDeletedAtNextLaunch(name: name + ".pdf")
+            let file = FilePreviewLoader.urlDeletedAtNextLaunch(name: name + ".pdf", in: folder)
             try await ChatPDF.write(String(decoding: text, as: UTF8.self), to: file) { state = .drawing($0) }
             state = .reading
             pdf = file
         }
         if withFiles {
-            let zip = FilePreviewLoader.urlDeletedAtNextLaunch(name: name + ".zip")
+            let zip = FilePreviewLoader.urlDeletedAtNextLaunch(name: name + ".zip", in: folder)
             try await api.exportChatZip(thread: thread, options, pdf: pdf, to: zip)
             return zip
         }
         if let pdf { return pdf }
-        return try FileExport.temporaryFile(try await api.exportChat(thread: thread, options), name: name + ".md")
+        return try FileExport.temporaryFile(try await api.exportChat(thread: thread, options), name: name + ".md", in: folder)
     }
 }

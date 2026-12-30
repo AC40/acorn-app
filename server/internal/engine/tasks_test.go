@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,10 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 		}
 		if strings.Contains(text, "BREAK") {
 			return runtime.TurnResult{}, errors.New("the model broke")
+		}
+		if strings.Contains(text, "HANG") {
+			<-ctx.Done()
+			return runtime.TurnResult{}, ctx.Err()
 		}
 		if strings.Contains(text, "LISTEN") {
 			c.mu.Lock()
@@ -141,9 +146,22 @@ func (c *crew) mains() []string {
 
 type taskEnv struct {
 	*env
-	crew *crew
-	dir  string
-	bus  *events.Bus
+	crew  *crew
+	dir   string
+	bus   *events.Bus
+	heard atomic.Pointer[func(msg string)]
+}
+
+type heardLog struct {
+	slog.Handler
+	te *taskEnv
+}
+
+func (h heardLog) Handle(ctx context.Context, r slog.Record) error {
+	if f := h.te.heard.Load(); f != nil {
+		(*f)(r.Message)
+	}
+	return h.Handler.Handle(ctx, r)
 }
 
 var taskPerms = domain.BotPermissions{MessageBots: true, Shell: true, Network: true}
@@ -166,6 +184,7 @@ func (te *taskEnv) start(t *testing.T, sink engine.RoutineSink) {
 	bus := events.NewBus(8192)
 	ref := new(engine.Ref)
 	deps := testDeps(st, bus, ref, te.dir)
+	deps.Log = slog.New(heardLog{Handler: slog.Default().Handler(), te: te})
 	fake := &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: te.crew.script, Resume: true}
 	if sink != nil {
 		deps.Routines = sink
@@ -667,8 +686,66 @@ func TestStopRoutineRunStopsItsTasks(t *testing.T) {
 	}
 	te.waitFor("stopped", func() bool { return te.states(b) == "stopped,stopped" })
 	te.settle()
-	if _, n := s.last(); n != 1 || len(te.woken()) != 0 {
-		t.Fatalf("ends %d, woken %d", n, len(te.woken()))
+	if oks := s.ends(); len(oks) != 1 || oks[0] || len(te.woken()) != 0 {
+		t.Fatalf("ends %v, woken %d", oks, len(te.woken()))
+	}
+}
+
+func TestStopRoutineRunAsItsTurnEnds(t *testing.T) {
+	t.Parallel()
+	s := &sink{}
+	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b WAIT")}}, s)
+	b := te.bot("ada", taskPerms)
+	r := domain.Routine{ID: domain.NewID(), BotID: b.ID, Name: "Morning", Prompt: "split", Notify: domain.NotifyAlways, Enabled: true, CreatedAt: domain.Now()}
+	if err := te.store.CreateRoutine(te.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	stop := func(msg string) {
+		if msg != "engine: turn ended" {
+			return
+		}
+		once.Do(func() {
+			if !te.eng.StopRoutineRun(te.ctx, b.ID, "run1") {
+				t.Error("not stopped")
+			}
+		})
+	}
+	te.heard.Store(&stop)
+	if err := te.eng.EnqueueRoutine(te.ctx, r, domain.RoutineRun{ID: "run1", RoutineID: r.ID, Trigger: domain.TriggerManual, ScheduledFor: domain.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("stopped", func() bool { return te.states(b) == "stopped,stopped" })
+	te.settle()
+	if oks := s.ends(); len(oks) != 1 || oks[0] || len(te.woken()) != 0 {
+		t.Fatalf("ends %v, woken %d", oks, len(te.woken()))
+	}
+}
+
+func TestStopRoutineRunAsShutdownCutsItsTurn(t *testing.T) {
+	t.Parallel()
+	s := &sink{}
+	te := newTaskEnv(t, nil, s)
+	b := te.bot("ada", taskPerms)
+	r := domain.Routine{ID: domain.NewID(), BotID: b.ID, Name: "Morning", Prompt: "look HANG", Enabled: true, CreatedAt: domain.Now()}
+	if err := te.store.CreateRoutine(te.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	held := false
+	stop := func(msg string) {
+		if msg == "engine: turn ended" {
+			once.Do(func() { held = te.eng.StopRoutineRun(te.ctx, b.ID, "run1") })
+		}
+	}
+	te.heard.Store(&stop)
+	if err := te.eng.EnqueueRoutine(te.ctx, r, domain.RoutineRun{ID: "run1", RoutineID: r.ID, Trigger: domain.TriggerManual, ScheduledFor: domain.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("working", func() bool { return len(te.crew.mains()) == 1 })
+	te.eng.Stop()
+	if _, n := s.last(); held && n == 0 {
+		t.Fatal("the stop said that the turn ends the run, and nothing ended it")
 	}
 }
 

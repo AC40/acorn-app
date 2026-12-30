@@ -135,7 +135,9 @@ func TestAccountWithoutAppleData(t *testing.T) {
 	}
 	w.want("calendar_events", map[string]any{"from": "2026-03-05", "to": "2026-03-05"}, false, "Review")
 	w.want("calendar_events", map[string]any{"from": "2026-03-05", "to": "2026-03-05", "device": "MacBook"}, true, "no device named")
-	w.want("apple_data_status", map[string]any{}, false, `{"data":"calendar","state":"ready","device":"Fastmail"}`)
+	if p := w.s.Prompt(w.ctx, w.bot.ID); strings.Contains(p, "may not use: Calendar") {
+		t.Errorf("the bot has a calendar: %s", p)
+	}
 	if len(w.b.calls) != 0 {
 		t.Fatal(w.b.calls)
 	}

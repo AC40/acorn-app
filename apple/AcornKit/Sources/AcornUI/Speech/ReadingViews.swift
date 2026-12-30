@@ -113,18 +113,25 @@ struct ReadAloudButton: View {
     var item: Item
     var bot: Bot
     @Environment(AcornStore.self) private var store
+    @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     private let center = SpeechCenter.shared
+
+    private enum Reading { case another, paused, playing }
+    private var reading: Reading { center.reading != item.id ? .another : center.reader.phase == .playing ? .playing : .paused }
 
     static func fits(_ item: Item) -> Bool {
         item.kind == .assistantMessage && item.status != .streaming && item.text?.isEmpty == false
     }
 
-    var body: some View {
+    var body: some View { SteadyItems { button } }
+
+    @ViewBuilder private var button: some View {
         if Self.fits(item), store.has(.voice) || center.reading == item.id {
-            let mine = center.reading == item.id
-            let playing = mine && center.reader.phase == .playing
+            let shown = reading, mine = shown != .another, playing = shown == .playing
             Button(playing ? "Pause Reading" : mine ? "Go On Reading" : "Read Aloud", systemImage: playing ? "pause.fill" : "speaker.wave.2") {
-                center.read(item, bot: bot, store: store)
+                let latest = focus.latest(item)
+                guard reading == shown, Self.fits(latest) else { return }
+                center.read(latest, bot: bot, store: store)
             }
             .help(playing ? "Pause reading" : "Read aloud")
             .accessibilityIdentifier("message.readAloud")

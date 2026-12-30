@@ -175,7 +175,7 @@ recorder.remove(files.id)                        // only when the server has eve
   gives it back at `stop`.
 - `ACORN_RECORDER_STANDIN=<json>` (`RecorderStandIn`: `me`, `others`, `drift`, `speed`,
   `permission`, `silent`, `free`, `loops`) plays files instead of the devices, for
-  UI tests and pictures of the app.
+  UI tests and pictures of the app. Its time waits for the files on a busy computer.
 
 How it works: both devices put time stamps of the same clock (the host's) on
 their sound. `Track` puts each piece at its place, closes drift by playing at

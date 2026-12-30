@@ -73,6 +73,7 @@ type Request struct {
 	SecretRequest *domain.SecretAsk
 	Review        *domain.ApprovalReview
 	Outside       []string
+	noCard        bool
 }
 
 func (r Request) own() bool { return ownServer(r.Server) }
@@ -92,7 +93,7 @@ func (r Request) unknown() bool {
 	case KindExecute, KindFetch, KindQuestion, KindSecret, KindSecretRequest:
 		return false
 	}
-	return r.Server == "acorn" && r.Class.Effect == ""
+	return r.Server == "acorn" && r.Class.Effect == "" || r.Server == "" && strings.HasPrefix(r.Tool, "mcp_")
 }
 
 func (r Request) needsPerson() bool { return r.Class.Asks == domain.Person }
@@ -113,6 +114,7 @@ type Decision struct {
 	Edits       []domain.ApprovalChange
 	Answers     []domain.QuestionAnswer
 	Attachments []domain.AttachmentRef
+	spoken      bool
 }
 
 const (
@@ -228,7 +230,7 @@ func (s *Service) newRequest(ctx context.Context, req Request, now time.Time) do
 func (s *Service) Ask(ctx context.Context, req Request) Decision { return s.ask(ctx, req, nil) }
 
 func (s *Service) ask(ctx context.Context, req Request, onCard func(id string)) Decision {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || req.noCard {
 		return Decision{Allowed: false, Outcome: OutcomeCancelled}
 	}
 	call := ctx
@@ -300,6 +302,7 @@ var ErrBadDecision = errors.New("unknown decision")
 
 type Answer struct {
 	Decision    string
+	Spoken      bool
 	Note        string
 	Scope       *domain.RuleScope
 	Email       *EmailEdit
@@ -328,7 +331,7 @@ func (s *Service) DecideWith(ctx context.Context, id string, in Answer, decidedB
 	if in.Decision == domain.DecisionAllowAlways && cur.Class.Asks == domain.Person {
 		in.Decision, in.Scope = domain.DecisionAllowOnce, nil
 	}
-	d := Decision{Outcome: in.Decision, RequestID: id}
+	d := Decision{Outcome: in.Decision, RequestID: id, spoken: in.Spoken}
 	state := domain.ApprovalDenied
 	var rule *domain.ApprovalRule
 	denies := in.Decision == domain.DecisionDeny || in.Decision == domain.DecisionDenyAlways
@@ -399,7 +402,7 @@ func offers(r domain.ApprovalRequest, decision string) bool {
 }
 
 func (s *Service) ruleFor(ctx context.Context, r domain.ApprovalRequest, in Answer) (*domain.ApprovalRule, error) {
-	choices, action := allChoices(r), domain.ActionDeny
+	choices, action := denyChoices(r), domain.ActionDeny
 	if in.Decision == domain.DecisionAllowAlways {
 		rules, err := s.rulesFor(ctx, requestOf(r))
 		if err != nil {

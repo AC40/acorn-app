@@ -24,9 +24,20 @@ private nonisolated final class Zipper: URLProtocol {
     }
 }
 
+private nonisolated final class FolderOfOneTest: Sendable {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-chat-export-\(UUID().uuidString)")
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
 @Suite("Making the file of a chat")
 struct ChatExportTests {
-    private let export = ChatExport()
+    private let folder: FolderOfOneTest
+    private let export: ChatExport
+
+    init() {
+        folder = FolderOfOneTest()
+        export = ChatExport(folder: folder.url)
+    }
 
     private func file(_ format: ChatExport.Format, withFiles: Bool = false, _ answer: ScriptedTransport.Answer = .json(200, "# Chat with Pip\n\n**You** · 15:04\n\nHello Pip.")) async -> URL? {
         let api = APIClient(baseURL: URL(string: "http://\(Zipper.host)")!, transport: ScriptedTransport(answers: ["GET /api/threads/t/export": answer]))
@@ -41,6 +52,7 @@ struct ChatExportTests {
 
     @Test func aPDFIsDrawnFromIt() async throws {
         let file = try #require(await file(.pdf))
+        #expect(file.path.hasPrefix(folder.url.path + "/"))
         #expect(file.lastPathComponent == "Chat with Pip.pdf" && PDFDocument(url: file)?.string?.contains("Hello Pip.") == true)
     }
 

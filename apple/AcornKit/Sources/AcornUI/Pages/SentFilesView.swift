@@ -70,7 +70,7 @@ private struct SentImage: View {
         .help(file.name)
         .accessibilityLabel("Picture \(file.name)")
         .accessibilityHint("Opens it large")
-        .contextMenu { SentFileMenu(file: file, open: open) }
+        .steadyMenu { SentFileMenu(file: file, open: open) }
         .filePreview($previewURL)
     }
 
@@ -122,7 +122,7 @@ private struct SentFileCard: View {
         }
         .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 7)
         .acornSurface()
-        .contextMenu { SentFileMenu(file: file, open: open) }
+        .steadyMenu { SentFileMenu(file: file, open: open) }
         .filePreview($previewURL)
     }
 
@@ -151,7 +151,9 @@ private struct SentFileMenu: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
 
-    var body: some View {
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
         Button("Open", systemImage: "eye", action: open)
         #if os(macOS)
         Button("Save…", systemImage: "square.and.arrow.down") { export() }

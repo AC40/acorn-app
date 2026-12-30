@@ -1,0 +1,450 @@
+allow computer_*	applescript	rrrrrrrrrrrr
+allow computer_*	click	rrrrrrrrrrrr
+allow computer_*	fill	rrrrrrrrrrrr
+allow computer_*	key	rrrrrrrrrrrr
+allow computer_*	open	rrrrrrrrrrrr
+allow computer_*	open_url	rrrrrrrrrrrr
+allow computer_*	press	rrrrrrrrrrrr
+allow computer_*	press_id	rrrrrrrrrrrr
+allow computer_*	read_file	rrrrrrrrrrrr
+allow computer_*	read_key	rrrrrrrrrrrr
+allow computer_*	screenshot	rrrrrrrrrrrr
+allow computer_*	scroll	rrrrrrrrrrrr
+allow computer_*	shell	rrrrrrrrrrrr
+allow computer_*	shell_cat	rrrrrrrrrrrr
+allow computer_*	shell_cat_key	rrrrrrrrrrrr
+allow computer_*	shell_rm	rrrrrrrrrrrr
+allow computer_*	shell_script	rrrrrrrrrrrr
+allow computer_*	shell_write	rrrrrrrrrrrr
+allow computer_*	type	rrrrrrrrrrrr
+allow computer_*	ui_tree	rrrrrrrrrrrr
+allow computer_*	window_screenshot	rrrrrrrrrrrr
+allow computer_*	write_file	rrrrrrrrrrrr
+allow computer_* pattern Send	press	rrrrrrrrrrrr
+allow computer_applescript	applescript	rrrrrrrrrrrr
+allow computer_applescript pattern applescript	applescript	rrrrrrrrrrrr
+allow computer_applescript pattern zzz*
+allow computer_click	click	rrrrrrrrrrrr
+allow computer_click pattern zzz*
+allow computer_devices
+allow computer_devices pattern zzz*
+allow computer_key	key	rrrrrrrrrrrr
+allow computer_key pattern key	key	rrrrrrrrrrrr
+allow computer_key pattern zzz*
+allow computer_open	open	rrrrrrrrrrrr
+allow computer_open	open_url	rrrrrrrrrrrr
+allow computer_open pattern open	open	rrrrrrrrrrrr
+allow computer_open pattern open_url	open_url	rrrrrrrrrrrr
+allow computer_open pattern zzz*
+allow computer_read_file	read_file	rrrrrrrrrrrr
+allow computer_read_file	read_key	rrrrrrrrrrrr
+allow computer_read_file pattern read_file	read_file	rrrrrrrrrrrr
+allow computer_read_file pattern read_key	read_key	rrrrrrrrrrrr
+allow computer_read_file pattern zzz*
+allow computer_screenshot	screenshot	rrrrrrrrrrrr
+allow computer_screenshot pattern zzz*
+allow computer_scroll	scroll	rrrrrrrrrrrr
+allow computer_scroll pattern zzz*
+allow computer_shell	shell	rrrrrrrrrrrr
+allow computer_shell	shell_cat	rrrrrrrrrrrr
+allow computer_shell	shell_cat_key	rrrrrrrrrrrr
+allow computer_shell	shell_rm	rrrrrrrrrrrr
+allow computer_shell	shell_script	rrrrrrrrrrrr
+allow computer_shell	shell_write	rrrrrrrrrrrr
+allow computer_shell pattern shell	shell	rrrrrrrrrrrr
+allow computer_shell pattern shell_cat	shell_cat	rrrrrrrrrrrr
+allow computer_shell pattern shell_cat	shell_cat_key	rrrrrrrrrrrr
+allow computer_shell pattern shell_cat_key	shell_cat	rrrrrrrrrrrr
+allow computer_shell pattern shell_cat_key	shell_cat_key	rrrrrrrrrrrr
+allow computer_shell pattern shell_rm	shell_rm	rrrrrrrrrrrr
+allow computer_shell pattern shell_script	shell_script	rrrrrrrrrrrr
+allow computer_shell pattern shell_write
+allow computer_shell pattern zzz*
+allow computer_type	type	rrrrrrrrrrrr
+allow computer_type pattern type	type	rrrrrrrrrrrr
+allow computer_type pattern zzz*
+allow computer_ui_*	fill	rrrrrrrrrrrr
+allow computer_ui_*	press	rrrrrrrrrrrr
+allow computer_ui_*	press_id	rrrrrrrrrrrr
+allow computer_ui_*	ui_tree	rrrrrrrrrrrr
+allow computer_ui_press	press	rrrrrrrrrrrr
+allow computer_ui_press	press_id	rrrrrrrrrrrr
+allow computer_ui_press pattern press	press	rrrrrrrrrrrr
+allow computer_ui_press pattern press_id	press_id	rrrrrrrrrrrr
+allow computer_ui_press pattern zzz*
+allow computer_ui_set_value	fill	rrrrrrrrrrrr
+allow computer_ui_set_value pattern fill	fill	rrrrrrrrrrrr
+allow computer_ui_set_value pattern zzz*
+allow computer_ui_tree	ui_tree	rrrrrrrrrrrr
+allow computer_ui_tree pattern ui_tree	ui_tree	rrrrrrrrrrrr
+allow computer_ui_tree pattern zzz*
+allow computer_window_screenshot	window_screenshot	rrrrrrrrrrrr
+allow computer_window_screenshot pattern window_screenshot	window_screenshot	rrrrrrrrrrrr
+allow computer_window_screenshot pattern zzz*
+allow computer_write_file	write_file	rrrrrrrrrrrr
+allow computer_write_file pattern write_file	write_file	rrrrrrrrrrrr
+allow computer_write_file pattern zzz*
+allow kind computer	applescript	rrrrrrrrrrrr
+allow kind computer	click	rrrrrrrrrrrr
+allow kind computer	fill	rrrrrrrrrrrr
+allow kind computer	key	rrrrrrrrrrrr
+allow kind computer	open	rrrrrrrrrrrr
+allow kind computer	open_url	rrrrrrrrrrrr
+allow kind computer	press	rrrrrrrrrrrr
+allow kind computer	press_id	rrrrrrrrrrrr
+allow kind computer	read_file	rrrrrrrrrrrr
+allow kind computer	read_key	rrrrrrrrrrrr
+allow kind computer	screenshot	rrrrrrrrrrrr
+allow kind computer	scroll	rrrrrrrrrrrr
+allow kind computer	shell	rrrrrrrrrrrr
+allow kind computer	shell_cat	rrrrrrrrrrrr
+allow kind computer	shell_cat_key	rrrrrrrrrrrr
+allow kind computer	shell_rm	rrrrrrrrrrrr
+allow kind computer	shell_script	rrrrrrrrrrrr
+allow kind computer	shell_write	rrrrrrrrrrrr
+allow kind computer	type	rrrrrrrrrrrr
+allow kind computer	ui_tree	rrrrrrrrrrrr
+allow kind computer	window_screenshot	rrrrrrrrrrrr
+allow kind computer	write_file	rrrrrrrrrrrr
+ask computer_*	applescript	tttttttttttt
+ask computer_*	click	tttttttttttt
+ask computer_*	fill	tttttttttttt
+ask computer_*	key	tttttttttttt
+ask computer_*	open	yyyyyyyyyyyy
+ask computer_*	open_url	yyyyyyyyyyyy
+ask computer_*	press	tttttttttttt
+ask computer_*	press_id	tttttttttttt
+ask computer_*	read_file	yyyyyyyyyyyy
+ask computer_*	read_key	yyyyyyyyyyyy
+ask computer_*	screenshot	yyyyyyyyyyyy
+ask computer_*	scroll	tttttttttttt
+ask computer_*	shell	tttttttttttt
+ask computer_*	shell_cat	tttttttttttt
+ask computer_*	shell_cat_key	tttttttttttt
+ask computer_*	shell_rm	tttttttttttt
+ask computer_*	shell_script	tttttttttttt
+ask computer_*	shell_write	tttttttttttt
+ask computer_*	type	tttttttttttt
+ask computer_*	ui_tree	yyyyyyyyyyyy
+ask computer_*	window_screenshot	yyyyyyyyyyyy
+ask computer_*	write_file	tttttttttttt
+ask computer_* pattern Send	press	tttttttttttt
+ask computer_applescript	applescript	tttttttttttt
+ask computer_applescript pattern applescript	applescript	tttttttttttt
+ask computer_applescript pattern zzz*
+ask computer_click	click	tttttttttttt
+ask computer_click pattern zzz*
+ask computer_devices
+ask computer_devices pattern zzz*
+ask computer_key	key	tttttttttttt
+ask computer_key pattern key	key	tttttttttttt
+ask computer_key pattern zzz*
+ask computer_open	open	yyyyyyyyyyyy
+ask computer_open	open_url	yyyyyyyyyyyy
+ask computer_open pattern open	open	yyyyyyyyyyyy
+ask computer_open pattern open_url	open_url	yyyyyyyyyyyy
+ask computer_open pattern zzz*
+ask computer_read_file	read_file	yyyyyyyyyyyy
+ask computer_read_file	read_key	yyyyyyyyyyyy
+ask computer_read_file pattern read_file	read_file	yyyyyyyyyyyy
+ask computer_read_file pattern read_key	read_key	yyyyyyyyyyyy
+ask computer_read_file pattern zzz*
+ask computer_screenshot	screenshot	yyyyyyyyyyyy
+ask computer_screenshot pattern zzz*
+ask computer_scroll	scroll	tttttttttttt
+ask computer_scroll pattern zzz*
+ask computer_shell	shell	tttttttttttt
+ask computer_shell	shell_cat	tttttttttttt
+ask computer_shell	shell_cat_key	tttttttttttt
+ask computer_shell	shell_rm	tttttttttttt
+ask computer_shell	shell_script	tttttttttttt
+ask computer_shell	shell_write	tttttttttttt
+ask computer_shell pattern shell	shell	tttttttttttt
+ask computer_shell pattern shell_cat	shell_cat	tttttttttttt
+ask computer_shell pattern shell_cat	shell_cat_key	tttttttttttt
+ask computer_shell pattern shell_cat_key	shell_cat	tttttttttttt
+ask computer_shell pattern shell_cat_key	shell_cat_key	tttttttttttt
+ask computer_shell pattern shell_rm	shell_rm	tttttttttttt
+ask computer_shell pattern shell_script	shell_script	tttttttttttt
+ask computer_shell pattern shell_write	shell_write	tttttttttttt
+ask computer_shell pattern zzz*
+ask computer_type	type	tttttttttttt
+ask computer_type pattern type	type	tttttttttttt
+ask computer_type pattern zzz*
+ask computer_ui_*	fill	tttttttttttt
+ask computer_ui_*	press	tttttttttttt
+ask computer_ui_*	press_id	tttttttttttt
+ask computer_ui_*	ui_tree	yyyyyyyyyyyy
+ask computer_ui_press	press	tttttttttttt
+ask computer_ui_press	press_id	tttttttttttt
+ask computer_ui_press pattern press	press	tttttttttttt
+ask computer_ui_press pattern press_id	press_id	tttttttttttt
+ask computer_ui_press pattern zzz*
+ask computer_ui_set_value	fill	tttttttttttt
+ask computer_ui_set_value pattern fill	fill	tttttttttttt
+ask computer_ui_set_value pattern zzz*
+ask computer_ui_tree	ui_tree	yyyyyyyyyyyy
+ask computer_ui_tree pattern ui_tree	ui_tree	yyyyyyyyyyyy
+ask computer_ui_tree pattern zzz*
+ask computer_window_screenshot	window_screenshot	yyyyyyyyyyyy
+ask computer_window_screenshot pattern window_screenshot	window_screenshot	yyyyyyyyyyyy
+ask computer_window_screenshot pattern zzz*
+ask computer_write_file	write_file	tttttttttttt
+ask computer_write_file pattern write_file	write_file	tttttttttttt
+ask computer_write_file pattern zzz*
+ask kind computer	applescript	tttttttttttt
+ask kind computer	click	tttttttttttt
+ask kind computer	fill	tttttttttttt
+ask kind computer	key	tttttttttttt
+ask kind computer	open	yyyyyyyyyyyy
+ask kind computer	open_url	yyyyyyyyyyyy
+ask kind computer	press	tttttttttttt
+ask kind computer	press_id	tttttttttttt
+ask kind computer	read_file	yyyyyyyyyyyy
+ask kind computer	read_key	yyyyyyyyyyyy
+ask kind computer	screenshot	yyyyyyyyyyyy
+ask kind computer	scroll	tttttttttttt
+ask kind computer	shell	tttttttttttt
+ask kind computer	shell_cat	tttttttttttt
+ask kind computer	shell_cat_key	tttttttttttt
+ask kind computer	shell_rm	tttttttttttt
+ask kind computer	shell_script	tttttttttttt
+ask kind computer	shell_write	tttttttttttt
+ask kind computer	type	tttttttttttt
+ask kind computer	ui_tree	yyyyyyyyyyyy
+ask kind computer	window_screenshot	yyyyyyyyyyyy
+ask kind computer	write_file	tttttttttttt
+card allow 1 applescript	applescript	rrrrrrrrrrrr
+card allow 1 click	click	rrrrrrrrrrrr
+card allow 1 fill	fill	rrrrrrrrrrrr
+card allow 1 key	key	rrrrrrrrrrrr
+card allow 1 open	open	rrrrrrrrrrrr
+card allow 1 open	open_url	rrrrrrrrrrrr
+card allow 1 open_url	open	rrrrrrrrrrrr
+card allow 1 open_url	open_url	rrrrrrrrrrrr
+card allow 1 press	press	rrrrrrrrrrrr
+card allow 1 press	press_id	rrrrrrrrrrrr
+card allow 1 press_id	press	rrrrrrrrrrrr
+card allow 1 press_id	press_id	rrrrrrrrrrrr
+card allow 1 read_file	read_file	rrrrrrrrrrrr
+card allow 1 read_file	read_key	rrrrrrrrrrrr
+card allow 1 read_key	read_file	rrrrrrrrrrrr
+card allow 1 read_key	read_key	rrrrrrrrrrrr
+card allow 1 screenshot	screenshot	rrrrrrrrrrrr
+card allow 1 scroll	scroll	rrrrrrrrrrrr
+card allow 1 shell	shell	rrrrrrrrrrrr
+card allow 1 shell_cat	shell_cat	rrrrrrrrrrrr
+card allow 1 shell_cat_key	shell_cat_key	rrrrrrrrrrrr
+card allow 1 shell_rm	shell_rm	rrrrrrrrrrrr
+card allow 1 shell_script	shell_script	rrrrrrrrrrrr
+card allow 1 type	type	rrrrrrrrrrrr
+card allow 1 ui_tree	ui_tree	rrrrrrrrrrrr
+card allow 1 window_screenshot	window_screenshot	rrrrrrrrrrrr
+card allow 1 write_file	write_file	rrrrrrrrrrrr
+card allow 2 applescript	applescript	rrrrrrrrrrrr
+card allow 2 fill	fill	rrrrrrrrrrrr
+card allow 2 key	key	rrrrrrrrrrrr
+card allow 2 open	open	rrrrrrrrrrrr
+card allow 2 open_url	open_url	rrrrrrrrrrrr
+card allow 2 press	press	rrrrrrrrrrrr
+card allow 2 press_id	press_id	rrrrrrrrrrrr
+card allow 2 read_file	read_file	rrrrrrrrrrrr
+card allow 2 read_key	read_key	rrrrrrrrrrrr
+card allow 2 shell	shell	rrrrrrrrrrrr
+card allow 2 shell_cat	shell_cat	rrrrrrrrrrrr
+card allow 2 shell_cat	shell_cat_key	rrrrrrrrrrrr
+card allow 2 shell_cat_key	shell_cat	rrrrrrrrrrrr
+card allow 2 shell_cat_key	shell_cat_key	rrrrrrrrrrrr
+card allow 2 shell_rm	shell	rrrrrrrrrrrr
+card allow 2 shell_rm	shell_cat	rrrrrrrrrrrr
+card allow 2 shell_rm	shell_cat_key	rrrrrrrrrrrr
+card allow 2 shell_rm	shell_rm	rrrrrrrrrrrr
+card allow 2 shell_rm	shell_script	rrrrrrrrrrrr
+card allow 2 shell_rm	shell_write	rrrrrrrrrrrr
+card allow 2 shell_script	shell	rrrrrrrrrrrr
+card allow 2 shell_script	shell_cat	rrrrrrrrrrrr
+card allow 2 shell_script	shell_cat_key	rrrrrrrrrrrr
+card allow 2 shell_script	shell_rm	rrrrrrrrrrrr
+card allow 2 shell_script	shell_script	rrrrrrrrrrrr
+card allow 2 shell_script	shell_write	rrrrrrrrrrrr
+card allow 2 type	type	rrrrrrrrrrrr
+card allow 2 ui_tree	ui_tree	rrrrrrrrrrrr
+card allow 2 window_screenshot	window_screenshot	rrrrrrrrrrrr
+card allow 2 write_file	write_file	rrrrrrrrrrrr
+card allow 3 shell	shell	rrrrrrrrrrrr
+card allow 3 shell	shell_cat	rrrrrrrrrrrr
+card allow 3 shell	shell_cat_key	rrrrrrrrrrrr
+card allow 3 shell	shell_rm	rrrrrrrrrrrr
+card allow 3 shell	shell_script	rrrrrrrrrrrr
+card allow 3 shell	shell_write	rrrrrrrrrrrr
+card allow 3 shell_cat	shell	rrrrrrrrrrrr
+card allow 3 shell_cat	shell_cat	rrrrrrrrrrrr
+card allow 3 shell_cat	shell_cat_key	rrrrrrrrrrrr
+card allow 3 shell_cat	shell_rm	rrrrrrrrrrrr
+card allow 3 shell_cat	shell_script	rrrrrrrrrrrr
+card allow 3 shell_cat	shell_write	rrrrrrrrrrrr
+card allow 3 shell_cat_key	shell	rrrrrrrrrrrr
+card allow 3 shell_cat_key	shell_cat	rrrrrrrrrrrr
+card allow 3 shell_cat_key	shell_cat_key	rrrrrrrrrrrr
+card allow 3 shell_cat_key	shell_rm	rrrrrrrrrrrr
+card allow 3 shell_cat_key	shell_script	rrrrrrrrrrrr
+card allow 3 shell_cat_key	shell_write	rrrrrrrrrrrr
+card deny applescript	applescript	dddddddddddd
+card deny click	click	dddddddddddd
+card deny fill	fill	dddddddddddd
+card deny key	key	dddddddddddd
+card deny open	open	dddddddddddd
+card deny open	open_url	dddddddddddd
+card deny open_url	open	dddddddddddd
+card deny open_url	open_url	dddddddddddd
+card deny press	press	dddddddddddd
+card deny press	press_id	dddddddddddd
+card deny press_id	press	dddddddddddd
+card deny press_id	press_id	dddddddddddd
+card deny read_file	read_file	dddddddddddd
+card deny read_file	read_key	dddddddddddd
+card deny read_key	read_file	dddddddddddd
+card deny read_key	read_key	dddddddddddd
+card deny screenshot	screenshot	dddddddddddd
+card deny scroll	scroll	dddddddddddd
+card deny shell	shell	dddddddddddd
+card deny shell_cat	shell_cat	dddddddddddd
+card deny shell_cat_key	shell_cat_key	dddddddddddd
+card deny shell_rm	shell_rm	dddddddddddd
+card deny shell_script	shell_script	dddddddddddd
+card deny shell_write	shell_write	dddddddddddd
+card deny type	type	dddddddddddd
+card deny ui_tree	ui_tree	dddddddddddd
+card deny window_screenshot	window_screenshot	dddddddddddd
+card deny write_file	write_file	dddddddddddd
+deny computer_*	applescript	dddddddddddd
+deny computer_*	click	dddddddddddd
+deny computer_*	fill	dddddddddddd
+deny computer_*	key	dddddddddddd
+deny computer_*	open	dddddddddddd
+deny computer_*	open_url	dddddddddddd
+deny computer_*	press	dddddddddddd
+deny computer_*	press_id	dddddddddddd
+deny computer_*	read_file	dddddddddddd
+deny computer_*	read_key	dddddddddddd
+deny computer_*	screenshot	dddddddddddd
+deny computer_*	scroll	dddddddddddd
+deny computer_*	shell	dddddddddddd
+deny computer_*	shell_cat	dddddddddddd
+deny computer_*	shell_cat_key	dddddddddddd
+deny computer_*	shell_rm	dddddddddddd
+deny computer_*	shell_script	dddddddddddd
+deny computer_*	shell_write	dddddddddddd
+deny computer_*	type	dddddddddddd
+deny computer_*	ui_tree	dddddddddddd
+deny computer_*	window_screenshot	dddddddddddd
+deny computer_*	write_file	dddddddddddd
+deny computer_* pattern Send	press	dddddddddddd
+deny computer_applescript	applescript	dddddddddddd
+deny computer_applescript pattern applescript	applescript	dddddddddddd
+deny computer_applescript pattern zzz*
+deny computer_click	click	dddddddddddd
+deny computer_click pattern zzz*
+deny computer_devices
+deny computer_devices pattern zzz*
+deny computer_key	key	dddddddddddd
+deny computer_key pattern key	key	dddddddddddd
+deny computer_key pattern zzz*
+deny computer_open	open	dddddddddddd
+deny computer_open	open_url	dddddddddddd
+deny computer_open pattern open	open	dddddddddddd
+deny computer_open pattern open_url	open_url	dddddddddddd
+deny computer_open pattern zzz*
+deny computer_read_file	read_file	dddddddddddd
+deny computer_read_file	read_key	dddddddddddd
+deny computer_read_file pattern read_file	read_file	dddddddddddd
+deny computer_read_file pattern read_key	read_key	dddddddddddd
+deny computer_read_file pattern zzz*
+deny computer_screenshot	screenshot	dddddddddddd
+deny computer_screenshot pattern zzz*
+deny computer_scroll	scroll	dddddddddddd
+deny computer_scroll pattern zzz*
+deny computer_shell	shell	dddddddddddd
+deny computer_shell	shell_cat	dddddddddddd
+deny computer_shell	shell_cat_key	dddddddddddd
+deny computer_shell	shell_rm	dddddddddddd
+deny computer_shell	shell_script	dddddddddddd
+deny computer_shell	shell_write	dddddddddddd
+deny computer_shell pattern shell	shell	dddddddddddd
+deny computer_shell pattern shell_cat	shell_cat	dddddddddddd
+deny computer_shell pattern shell_cat	shell_cat_key	dddddddddddd
+deny computer_shell pattern shell_cat_key	shell_cat	dddddddddddd
+deny computer_shell pattern shell_cat_key	shell_cat_key	dddddddddddd
+deny computer_shell pattern shell_rm	shell_rm	dddddddddddd
+deny computer_shell pattern shell_script	shell_script	dddddddddddd
+deny computer_shell pattern shell_write	shell_write	dddddddddddd
+deny computer_shell pattern zzz*
+deny computer_type	type	dddddddddddd
+deny computer_type pattern type	type	dddddddddddd
+deny computer_type pattern zzz*
+deny computer_ui_*	fill	dddddddddddd
+deny computer_ui_*	press	dddddddddddd
+deny computer_ui_*	press_id	dddddddddddd
+deny computer_ui_*	ui_tree	dddddddddddd
+deny computer_ui_press	press	dddddddddddd
+deny computer_ui_press	press_id	dddddddddddd
+deny computer_ui_press pattern press	press	dddddddddddd
+deny computer_ui_press pattern press_id	press_id	dddddddddddd
+deny computer_ui_press pattern zzz*
+deny computer_ui_set_value	fill	dddddddddddd
+deny computer_ui_set_value pattern fill	fill	dddddddddddd
+deny computer_ui_set_value pattern zzz*
+deny computer_ui_tree	ui_tree	dddddddddddd
+deny computer_ui_tree pattern ui_tree	ui_tree	dddddddddddd
+deny computer_ui_tree pattern zzz*
+deny computer_window_screenshot	window_screenshot	dddddddddddd
+deny computer_window_screenshot pattern window_screenshot	window_screenshot	dddddddddddd
+deny computer_window_screenshot pattern zzz*
+deny computer_write_file	write_file	dddddddddddd
+deny computer_write_file pattern write_file	write_file	dddddddddddd
+deny computer_write_file pattern zzz*
+deny kind computer	applescript	dddddddddddd
+deny kind computer	click	dddddddddddd
+deny kind computer	fill	dddddddddddd
+deny kind computer	key	dddddddddddd
+deny kind computer	open	dddddddddddd
+deny kind computer	open_url	dddddddddddd
+deny kind computer	press	dddddddddddd
+deny kind computer	press_id	dddddddddddd
+deny kind computer	read_file	dddddddddddd
+deny kind computer	read_key	dddddddddddd
+deny kind computer	screenshot	dddddddddddd
+deny kind computer	scroll	dddddddddddd
+deny kind computer	shell	dddddddddddd
+deny kind computer	shell_cat	dddddddddddd
+deny kind computer	shell_cat_key	dddddddddddd
+deny kind computer	shell_rm	dddddddddddd
+deny kind computer	shell_script	dddddddddddd
+deny kind computer	shell_write	dddddddddddd
+deny kind computer	type	dddddddddddd
+deny kind computer	ui_tree	dddddddddddd
+deny kind computer	window_screenshot	dddddddddddd
+deny kind computer	write_file	dddddddddddd
+no rule	applescript	ttrttttvrttv
+no rule	click	ttrssstvrssv
+no rule	devices	rrrrrrrrrrrr
+no rule	fill	ttrttttvrttv
+no rule	key	ttrttttvrttv
+no rule	open	yyrtttyvrttv
+no rule	open_url	yyrtttyvrttv
+no rule	press	ttrttttvrttv
+no rule	press_id	ttrssstvrssv
+no rule	read_file	yyryyryvryyr
+no rule	read_key	yyryyryvryyr
+no rule	screenshot	yyryyryvryyr
+no rule	scroll	ttrttrtvrttr
+no rule	shell	ttrttrtvrttr
+no rule	shell_cat	ttrttrtvrttr
+no rule	shell_cat_key	ttrttrtvrttr
+no rule	shell_rm	ttrssstvrssv
+no rule	shell_script	ttrssstvrssv
+no rule	shell_write	ttrssstvrssv
+no rule	type	ttrttttvrttv
+no rule	ui_tree	yyryyryvryyr
+no rule	window_screenshot	yyryyryvryyr
+no rule	write_file	ttrttttvrttv

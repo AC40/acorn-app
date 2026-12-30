@@ -208,7 +208,7 @@ struct NoteCard: View {
         .acornSurface(stroke: .clear)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         #endif
-        .contextMenu { menu }
+        .steadyMenu { menu }
     }
 
     private var header: some View {

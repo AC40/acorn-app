@@ -242,3 +242,34 @@ func TestRunningToolCallSendsProgress(t *testing.T) {
 		t.Fatalf("progress without a token: %d", n)
 	}
 }
+
+func TestLoadedToolsAreMarkedForEachAgent(t *testing.T) {
+	marked := ToMCPTool(tools.Tool{Name: "memory", Always: true}).Meta
+	if marked["anthropic/alwaysLoad"] != true || marked["antigravity/alwaysLoad"] != true {
+		t.Errorf("a loaded tool has the marks %v", marked)
+	}
+	if plain := ToMCPTool(tools.Tool{Name: "pages_list"}).Meta; len(plain) != 0 {
+		t.Errorf("another tool has the marks %v", plain)
+	}
+}
+
+func TestAToolThatIsNotListedStillAnswers(t *testing.T) {
+	p := &ProviderBackend{Provider: unlisted{}}
+	list, err := p.ListTools(t.Context(), Key{BotID: "b"})
+	if err != nil || len(list) != 1 || list[0].Name != "new" {
+		t.Fatalf("listed %v, %v", list, err)
+	}
+	res, err := p.CallTool(t.Context(), "", ToolCall{Name: "old"})
+	if err != nil || res.Content[0].(*mcp.TextContent).Text != "old is gone" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+}
+
+type unlisted struct{}
+
+func (unlisted) ToolsFor(context.Context, string) ([]tools.Tool, error) {
+	say := func(text string) func(context.Context, tools.Call) (tools.Result, error) {
+		return func(context.Context, tools.Call) (tools.Result, error) { return tools.Text(text), nil }
+	}
+	return []tools.Tool{{Name: "old", Unlisted: true, Handler: say("old is gone")}, {Name: "new", Handler: say("new")}}, nil
+}

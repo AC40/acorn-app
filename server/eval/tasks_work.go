@@ -138,9 +138,9 @@ func taskMultiPart(r *Run) {
 func taskNamedTool(r *Run) {
 	b := r.Bot("Robin", BotOpts{})
 	name := "eval-" + r.Tag + ".txt"
-	t := r.Send(b, "Use your shared_files_path tool to find the folder that all bots share. Then create a file named "+name+" in it containing the word shared-ok. Reply with the full path of the file.")
+	t := r.Send(b, "Use your secrets_list tool to see which secrets you may use. Then create a file named "+name+" in the folder that all bots share, containing the word shared-ok. Reply with the full path of the file.")
 	r.OK("turn completed", t.Status == "completed", t.Status)
-	r.OK("used the tool the user named", t.UsedTool("shared_files_path"), toolNames(t))
+	r.OK("used the tool the user named", t.UsedTool("secrets_list"), toolNames(t))
 	data, err := os.ReadFile(filepath.Join(r.h.DataDir, "shared", name))
 	r.OK("file is in the shared folder", err == nil && strings.Contains(string(data), "shared-ok"), fmt.Sprint(err))
 	r.OK("reply gives the path", strings.Contains(t.Final, name), clip(t.Final, 200))

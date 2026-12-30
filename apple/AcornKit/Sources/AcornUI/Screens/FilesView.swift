@@ -15,11 +15,11 @@ enum FileIcon {
 }
 
 enum FilePreviewLoader {
-    private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AcornPreview")
+    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AcornPreview")
 
     static func removeCopiesOfLastLaunch() { try? FileManager.default.removeItem(at: folder) }
 
-    static func urlDeletedAtNextLaunch(name: String) -> URL {
+    static func urlDeletedAtNextLaunch(name: String, in folder: URL = FilePreviewLoader.folder) -> URL {
         let dir = folder.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(name)
@@ -374,7 +374,7 @@ public struct FilesView: View {
 
     private func row(_ entry: FileEntry, in shown: [FileEntry], hit: FileHit? = nil) -> some View {
         rowBody(entry, shown, hit)
-            .contextMenu {
+            .steadyMenu {
                 if TextFiles.isText(name: entry.name, mime: entry.mimeType ?? "", size: entry.size), !entry.isDir {
                     Button("Open", systemImage: "doc.text") { open(entry) }
                 }

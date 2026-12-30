@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/engine"
 )
 
 func TestMarkedCountsLikeTheApps(t *testing.T) {
@@ -133,5 +134,19 @@ func TestParseSince(t *testing.T) {
 		if _, err := parseSince(in, now, loc); err == nil {
 			t.Errorf("%q was accepted", in)
 		}
+	}
+}
+
+func TestShowingAfterTheEntryWasClearedAway(t *testing.T) {
+	c := onComputer{p: &Provider{}, dev: domain.Device{ID: "d1"}, at: engine.CallPlace{Session: domain.ChatSession("b1")}}
+	o := outline{app: "Desk", windows: 1, lines: []outlineLine{{"w0", `w0 window "Desk"`}}}
+	c.remember("Desk", nil, o)
+	e := c.p.seen.apps[c.seenKey("Desk")]
+	e.at = e.at.Add(-2 * controlTime)
+	c.p.seen.apps[c.seenKey("Desk")] = e
+	c.remember("Other", nil, o)
+	c.show("Desk", o.lines)
+	if n := c.neverShown("Desk", o.lines); n != 1 {
+		t.Errorf("%d lines count as never shown", n)
 	}
 }

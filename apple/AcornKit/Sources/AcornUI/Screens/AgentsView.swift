@@ -338,7 +338,7 @@ struct ProviderRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow)
-        .contextMenu {
+        .steadyMenu {
             if canRemove {
                 Button(words.remove, systemImage: "trash", role: .destructive) { confirmRemove = true }
             }

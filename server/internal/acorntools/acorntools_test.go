@@ -54,7 +54,7 @@ func TestMemoryAndRoutineTools(t *testing.T) {
 	if r = call(t, ctx, find(ts, "memory"), b.ID, map[string]any{"command": "view", "path": "/memories/wifi.md"}); !strings.Contains(text(r), "     3\tThe wifi password hint is 'acorn'") {
 		t.Fatalf("view %s", text(r))
 	}
-	prompt, _ := a.Engine.SystemPrompt(ctx, b)
+	prompt, _ := a.Engine.SystemPrompt(ctx, b, domain.ChatSession(b.ID))
 	if !strings.Contains(prompt, "### /memories/wifi.md\n\n# Wifi\n\nThe wifi password hint") {
 		t.Fatal("memory not in system prompt")
 	}

@@ -64,13 +64,26 @@ enum InputEvents {
         send(.leftMouseUp, b)
     }
 
+    struct Post {
+        let event: CGEvent
+        let place: CGEventTapLocation
+    }
+
+    static func scrollPosts(at p: CGPoint, dx: Int32, dy: Int32) -> some Sequence<Post> {
+        let steps = max(abs(dx), abs(dy)) / 120 + 1
+        return (0..<steps).lazy.compactMap { _ -> Post? in
+            guard let e = CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 2,
+                                  wheel1: -dy / steps, wheel2: -dx / steps, wheel3: 0) else { return nil }
+            e.location = p
+            return Post(event: e, place: .cgSessionEventTap)
+        }
+    }
+
     static func scroll(at p: CGPoint, dx: Int32, dy: Int32) async throws {
         move(to: p)
-        let steps = max(abs(dx), abs(dy)) / 120 + 1
-        for _ in 0..<steps {
+        for post in scrollPosts(at: p, dx: dx, dy: dy) {
             try await Task.sleep(for: .milliseconds(16))
-            post(CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 2,
-                         wheel1: -dy / steps, wheel2: -dx / steps, wheel3: 0))
+            post.event.post(tap: post.place)
         }
     }
 

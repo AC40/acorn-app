@@ -28,6 +28,14 @@ struct RecorderTests {
         #expect(await until { r.elapsed >= .seconds(seconds) })
     }
 
+    private func startsApart(_ h: StandInHardware) throws -> Double {
+        try (#require(h.sources[1].began) - #require(h.sources[0].began)) * 48000
+    }
+
+    private func silentPlaces(_ x: [Float], from: Int) -> [Int] {
+        stride(from: from, to: x.count - 9600, by: 2400).filter { rms(x[$0..<$0 + 2400]) < 0.15 }
+    }
+
     @Test func aCallMakesThreeFilesInStep() async throws {
         let (me, others) = try files()
         let (r, h) = recorder(.init(me: me, others: others, drift: 200, speed: 5))
@@ -47,13 +55,31 @@ struct RecorderTests {
         let a = try read(f.parts[.me]!.url), b = try read(f.parts[.others]!.url), m = try read(f.parts[.mix]!.url)
         #expect(a.count == b.count && b.count == m.count && abs(a.count - f.durationMs * 48) <= 48)
         let x = try #require(a.firstIndex { abs($0) > 0.05 }), y = try #require(b.firstIndex { abs($0) > 0.05 })
-        #expect(abs(y - x - 24000) < 480)
+        #expect(try abs(Double(y - x - 24000) - startsApart(h)) < 480)
         #expect(abs(pitch(a[96000..<144_000]) - 440) < 3 && abs(pitch(b[96000..<144_000]) - 1000) < 3)
         #expect(abs(rms(m[96000..<144_000]) - 0.3) < 0.02)
         #expect(r.unfinished().map(\.isFinished) == [true])
         #expect(try await r.finish("m1") == f)
         r.remove("m1")
         #expect(r.unfinished().isEmpty)
+    }
+
+    @Test func soundThatTheStandInDeliversLateIsNotCutOut() async throws {
+        let (me, others) = try files()
+        let (r, h) = recorder(.init(me: me, others: others, speed: 5))
+        try await r.start(request())
+        await record(r, 2)
+        for s in h.sources { s.deliversLate(byRealSeconds: 0.6) }
+        await record(r, 5)
+        h.sources[0].deliversLate(byRealSeconds: 0.6)
+        await record(r, 8)
+        await r.pause()
+        let f = try await r.stop()
+        let a = try read(f.parts[.me]!.url), b = try read(f.parts[.others]!.url)
+        let x = try #require(a.firstIndex { abs($0) > 0.05 }), y = try #require(b.firstIndex { abs($0) > 0.05 })
+        #expect(a.count >= 8 * 48000 - 48 && a.count == b.count)
+        #expect(silentPlaces(a, from: x).isEmpty && silentPlaces(b, from: y).isEmpty)
+        #expect(try abs(Double(y - x - 24000) - startsApart(h)) < 480)
     }
 
     @Test func aPauseIsLeftOut() async throws {
@@ -217,6 +243,7 @@ struct RecorderTests {
         let q = MeetingRecorder(store: scratch.store, hardware: h, freeBytes: { _ in free.value })
         let events = q.events()
         try await q.start(request(.room))
+        await record(q, 1.5)
         free.change { $0 = 300_000_000 }
         #expect(await until { q.notices.map(\.kind) == [.diskLow] })
         free.change { $0 = 100_000_000 }
@@ -235,6 +262,51 @@ struct RecorderTests {
         await #expect(throws: RecorderProblem.self) { try await r.start(request(.room, "same")) }
         #expect(r.unfinished().map(\.id) == ["same"])
         await #expect(throws: RecorderProblem.missing) { try await r.finish("nothing") }
+    }
+}
+
+struct StandInClockTests {
+    private let real = Box(100.0)
+
+    private func pass(_ seconds: Double) { real.change { $0 += seconds } }
+
+    @Test func itsTimeWaitsForEverySourceThatPlaysAndNeverJumps() {
+        let clock = StandInClock(speed: 5, real: HostClock { [real] in real.value })
+        pass(1)
+        #expect(clock.now() == 105)
+        let me = UUID(), others = UUID()
+        #expect(clock.waits(for: me) == 105 && clock.waits(for: others) == 105)
+        pass(1)
+        #expect(clock.now() == 105 + StandInClock.slack)
+        clock.delivered(me, upTo: 107)
+        pass(1)
+        #expect(clock.now() == 105 + StandInClock.slack)
+        pass(1)
+        clock.delivered(others, upTo: 106)
+        #expect(clock.now() == 105 + StandInClock.slack)
+        pass(0.0625)
+        #expect(clock.now() == 105.3125 + StandInClock.slack)
+    }
+
+    @Test func aSourceThatEndedDoesNotHoldIt() {
+        let clock = StandInClock(speed: 5, real: HostClock { [real] in real.value })
+        let me = UUID(), others = UUID()
+        _ = (clock.waits(for: me), clock.waits(for: others))
+        clock.delivered(me, upTo: 103)
+        pass(1)
+        clock.waitsNoLonger(for: others)
+        #expect(clock.now() == 100 + StandInClock.slack)
+        pass(1)
+        #expect(clock.now() == 103 + StandInClock.slack)
+        clock.waitsNoLonger(for: me)
+        clock.delivered(me, upTo: 103)
+        pass(1)
+        #expect(clock.now() == 108 + StandInClock.slack)
+    }
+
+    @Test func aSourceNeverWaitsForATimeThatTheClockCannotReach() {
+        #expect(1 / FileSource.piecesPerSecond < StandInClock.slack && StandInClock.slack < RecordingSession.settling)
+        #expect(RecordingSession.settling < Double(RecordingSession.patience) / Track.rate)
     }
 }
 

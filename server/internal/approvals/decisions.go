@@ -89,7 +89,7 @@ func decisionChoices(d domain.AutoDecision) ([]choice, string) {
 	}
 	req := requestOf(r)
 	var out []choice
-	for _, c := range allChoices(r) {
+	for _, c := range append(allChoices(r), everyChoices(r)...) {
 		if ruleMatches(c.rule(&r.BotID, domain.ActionDeny, nil), req) {
 			c.AllBots = true
 			out = append(out, c)
@@ -118,6 +118,9 @@ func (s *Service) RuleFromDecision(ctx context.Context, id string, action domain
 		return domain.ApprovalRule{}, err
 	}
 	choices, _ := decisionChoices(d)
+	if action != domain.ActionAllow && scope.Choice == "" {
+		choices = denyChoices(autoRequest(d))
+	}
 	for _, c := range choices {
 		if c.ID != scope.Choice && (scope.Choice != "" || !c.standard) {
 			continue

@@ -9,6 +9,7 @@ import (
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
+	"acorn/internal/tools"
 )
 
 func (w *world) lastCard() approvals.Request { return w.a.reqs[len(w.a.reqs)-1] }
@@ -44,11 +45,19 @@ func TestWhatTheAppsGetForAChange(t *testing.T) {
 		{"contact_update", m{"id": event, "jobTitle": "", "emails": []m{}}, m{"id": "X", "jobTitle": "", "emails": []m{}}},
 		{"note_create", m{"title": "Ideas", "text": "a", "folder": "Work"}, m{"title": "Ideas", "text": "a", "folder": "Work"}},
 	} {
-		w.want(c.tool, c.args, false)
 		var want m
 		_ = json.Unmarshal(domain.MustJSON(c.want), &want)
-		if !reflect.DeepEqual(w.b.last, want) {
-			t.Errorf("%s:\n got %s\nwant %s", c.tool, domain.MustJSON(w.b.last), domain.MustJSON(want))
+		var card approvals.Request
+		for i, name := range []string{c.tool, tools.ListedName(c.tool)} {
+			w.want(name, c.args, false)
+			if !reflect.DeepEqual(w.b.last, want) {
+				t.Errorf("%s, called as %s:\n got %s\nwant %s", c.tool, name, domain.MustJSON(w.b.last), domain.MustJSON(want))
+			}
+			if i == 0 {
+				card = w.lastCard()
+			} else if got := w.lastCard(); !reflect.DeepEqual(got, card) {
+				t.Errorf("%s, called as %s, asks\n%+v\nnot\n%+v", c.tool, name, got, card)
+			}
 		}
 	}
 }
@@ -184,7 +193,7 @@ func TestNoToolChangesAnythingWithoutAYes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range ts {
-		if tool.Class.Effect == domain.Reads {
+		if tool.Class.Effect == domain.Reads || tool.Forms() != nil {
 			continue
 		}
 		a, ok := args[tool.Name]
@@ -192,13 +201,15 @@ func TestNoToolChangesAnythingWithoutAYes(t *testing.T) {
 			t.Errorf("%s changes something: give it arguments here", tool.Name)
 			continue
 		}
-		w.a.answer = approvals.Decision{Allowed: true}
-		w.want(tool.Name, a, false)
-		change := w.b.calls[len(w.b.calls)-1]
-		w.a.answer, w.b.calls = approvals.Decision{Outcome: domain.DecisionDeny}, nil
-		w.want(tool.Name, a, true, "The user did not allow this")
-		if slices.Contains(w.b.calls, change) {
-			t.Errorf("%s: %s without a yes", tool.Name, change)
+		for _, name := range []string{tool.Name, tools.ListedName(tool.Name)} {
+			w.a.answer = approvals.Decision{Allowed: true}
+			w.want(name, a, false)
+			change := w.b.calls[len(w.b.calls)-1]
+			w.a.answer, w.b.calls = approvals.Decision{Outcome: domain.DecisionDeny}, nil
+			w.want(name, a, true, "The user did not allow this")
+			if slices.Contains(w.b.calls, change) {
+				t.Errorf("%s: %s without a yes", name, change)
+			}
 		}
 	}
 }

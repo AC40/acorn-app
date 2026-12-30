@@ -68,7 +68,7 @@ struct QueuedList: View {
         .background(AcornColor.sunken.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .modifier(Drags(isOn: canChange, id: item.id, text: summary(item)))
-        .contextMenu { menuItems(item, index: index, count: count) }
+        .steadyMenu { menuItems(item, index: index, count: count) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Queued: \(summary(item))")
         .accessibilityActions { menuItems(item, index: index, count: count) }
@@ -120,21 +120,31 @@ struct QueuedList: View {
 
     @ViewBuilder private func menuItems(_ item: Item, index: Int, count: Int) -> some View {
         if item.id != editingId, canChange {
-            Button("Edit", systemImage: "pencil") { onEdit(item) }
+            Button("Edit", systemImage: "pencil") { ifQueued(item, onEdit) }
             if bot.status.canSteer {
-                Button("Steer", systemImage: "arrow.turn.down.right") { steer(item) }
+                Button("Steer", systemImage: "arrow.turn.down.right") { ifQueued(item, steer) }
             }
-            Button("Interrupt", systemImage: "forward.end.fill") { sendNow(item) }
+            Button("Interrupt", systemImage: "forward.end.fill") { ifQueued(item, sendNow) }
         }
         if count > 1, canChange {
             Divider()
-            Button("Move Up", systemImage: "arrow.up") { move(item.id, to: index - 1) }.disabled(index == 0)
-            Button("Move Down", systemImage: "arrow.down") { move(item.id, to: index + 1) }.disabled(index == count - 1)
+            Button("Move Up", systemImage: "arrow.up") { move(item, by: -1) }.disabled(index == 0)
+            Button("Move Down", systemImage: "arrow.down") { move(item, by: 1) }.disabled(index == count - 1)
         }
         if item.id != editingId {
             Divider()
-            Button("Remove", systemImage: "trash", role: .destructive) { remove(item) }
+            Button("Remove", systemImage: "trash", role: .destructive) { ifQueued(item, remove) }
         }
+    }
+
+    private func ifQueued(_ item: Item, _ act: (Item) -> Void) {
+        if let now = thread.queued.first(where: { $0.id == item.id }) { act(now) }
+    }
+
+    private func move(_ item: Item, by step: Int) {
+        let queued = thread.queued
+        guard let i = queued.firstIndex(where: { $0.id == item.id }), queued.indices.contains(i + step) else { return }
+        move(item.id, to: i + step)
     }
 
     private func summary(_ item: Item) -> String {

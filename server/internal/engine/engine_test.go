@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"acorn/internal/memory"
 	"acorn/internal/runtime"
 	"acorn/internal/threads"
+	"acorn/internal/tools"
 	"acorn/internal/usertz"
 )
 
@@ -511,7 +514,14 @@ func TestOfflineStatusWithoutRuntime(t *testing.T) {
 
 func TestAbilityChangeReopensSession(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, nil)
+	var e *env
+	e = newEnvCfg(t, nil, nil, engine.Config{Tools: func(ctx context.Context, botID string) ([]tools.Tool, error) {
+		b, err := e.store.Bot(ctx, botID)
+		if err != nil || !b.Permissions.ManageBots {
+			return nil, err
+		}
+		return []tools.Tool{{Name: "bot_create"}}, nil
+	}})
 	e.fake.Resume = true
 	b := e.bot("ada", domain.BotPermissions{MessageBots: true})
 	send := func(text string, turns int) {
@@ -775,7 +785,7 @@ func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 	if err := usertz.Set(e.ctx, e.store, "Europe/Berlin"); err != nil {
 		t.Fatal(err)
 	}
-	p, err := e.eng.SystemPrompt(e.ctx, b)
+	p, err := e.eng.SystemPrompt(e.ctx, b, domain.ChatSession(b.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -797,22 +807,30 @@ func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 
 func TestComputerGuidePutsBackgroundWorkBeforeThePointer(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, nil)
-	p, err := e.eng.SystemPrompt(e.ctx, e.bot("ada", domain.BotPermissions{UseComputer: true}))
+	e := newEnvCfg(t, nil, nil, engine.Config{Tools: func(context.Context, string) ([]tools.Tool, error) {
+		return []tools.Tool{{Name: "computer_look"}}, nil
+	}})
+	b := e.bot("ada", domain.BotPermissions{UseComputer: true})
+	p, err := e.eng.SystemPrompt(e.ctx, b, domain.ChatSession(b.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(p, "Take a screenshot first") {
 		t.Error("the computer guide still tells the bot to start with a screenshot of the whole screen")
 	}
-	background, wholeScreen, pointer := strings.Index(p, "computer_ui_tree"), strings.Index(p, "computer_screenshot"), strings.Index(p, "computer_click")
+	background, wholeScreen, pointer := strings.Index(p, "computer_look reads an app"), strings.Index(p, "a picture of the whole screen"), strings.Index(p, "click and scroll")
 	if background < 0 || wholeScreen < 0 || pointer < 0 {
-		t.Fatalf("computer guide lacks a tool: ui_tree %d, screenshot %d, click %d", background, wholeScreen, pointer)
+		t.Fatalf("computer guide lacks a part: outline %d, whole screen %d, click %d", background, wholeScreen, pointer)
 	}
-	if background > wholeScreen || background > pointer {
-		t.Errorf("background tools must come first: ui_tree %d, screenshot %d, click %d", background, wholeScreen, pointer)
+	if background > wholeScreen || wholeScreen > pointer {
+		t.Errorf("background work must come first, the pointer last: outline %d, whole screen %d, click %d", background, wholeScreen, pointer)
 	}
-	for _, tool := range []string{"computer_devices", "computer_ui_press", "computer_ui_set_value", "computer_window_screenshot", "computer_type", "computer_key", "computer_scroll", "computer_open", "computer_shell", "computer_applescript", "computer_read_file", "computer_write_file"} {
+	for _, tool := range regexp.MustCompile(`computer_[a-z_]+`).FindAllString(p, -1) {
+		if !slices.Contains([]string{"computer_apps", "computer_look", "computer_act", "computer_shell"}, tool) {
+			t.Errorf("the prompt names %s, which is not listed", tool)
+		}
+	}
+	for _, tool := range []string{"computer_apps", "computer_look", "computer_act", "computer_shell"} {
 		if !strings.Contains(p, tool) {
 			t.Errorf("computer guide lacks %s", tool)
 		}

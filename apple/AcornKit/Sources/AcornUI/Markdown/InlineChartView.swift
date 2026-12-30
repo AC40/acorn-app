@@ -44,7 +44,7 @@ struct InlineChartView: View {
         #if os(macOS)
         .onHover { hovering = $0 }
         #endif
-        .contextMenu { actions }
+        .steadyMenu { actions }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Chart. \(chart.title ?? "") \(summary)")
     }

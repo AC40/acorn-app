@@ -19,7 +19,7 @@ func (p *Provider) gated(t tools.Tool, preview func(json.RawMessage) string, cha
 		var reason string
 		call.Args, reason = takeReason(call.Args)
 		req := approvals.RequestFor(call, p.Engine.TurnOf(ctx, call))
-		req.Title, req.Reason = titleFor(t, call.Args), reason
+		req.Title, req.Reason = approvals.ToolTitle(cmp.Or(t.Title, t.Name), call.Args), reason
 		if changes != nil {
 			req.Changes = changes(ctx, call)
 		}
@@ -48,19 +48,6 @@ func denied(d approvals.Decision, said, expired string) string {
 var allowOrDeny = []domain.ApprovalOption{
 	{ID: domain.DecisionAllowOnce, Name: "Allow", Kind: domain.DecisionAllowOnce},
 	{ID: domain.DecisionDeny, Name: "Deny", Kind: domain.DecisionDeny},
-}
-
-func titleFor(t tools.Tool, args json.RawMessage) string {
-	title := cmp.Or(t.Title, t.Name)
-	var m map[string]any
-	if json.Unmarshal(args, &m) == nil {
-		for _, k := range []string{"command", "text", "target", "name", "bot", "path", "keys"} {
-			if v, ok := m[k].(string); ok && v != "" {
-				return title + ": " + domain.Truncate(v, 80)
-			}
-		}
-	}
-	return title
 }
 
 func argString(key string) func(json.RawMessage) string {

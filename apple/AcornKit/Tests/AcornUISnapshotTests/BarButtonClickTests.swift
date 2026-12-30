@@ -30,6 +30,15 @@ import Testing
 
         #expect(clicks.count == 0)
     }
+
+    @Test func aBackButtonThatFindsNoRoomInTheBarKeepsItsNameInTheMenu() async throws {
+        let window = try await BarWindow.showing { ToolbarBackButton(label: "Back") {} }
+        defer { window.close() }
+
+        let names = (window.toolbar?.items ?? []).compactMap { $0.menuFormRepresentation?.title }
+
+        #expect(names.contains("Back"))
+    }
 }
 
 @MainActor private final class Clicks {

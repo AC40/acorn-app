@@ -16,7 +16,7 @@ struct ToolbarBackButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: "chevron.left").clickableWhereItsBarButtonLightsUp() }.help(label).accessibilityLabel(label)
+        Button(action: action) { Label(label, systemImage: "chevron.left").clickableWhereItsBarButtonLightsUp() }.help(label).accessibilityLabel(label)
     }
 }
 

@@ -249,7 +249,7 @@ func (e *Engine) skillsSection(ctx context.Context) string {
 	fmt.Fprintf(&b, `
 ## Skills
 
-Skills are written instructions for particular kinds of tasks. Each one is a folder in the skill library %s with a SKILL.md and sometimes more files (scripts, templates) that you can read but not change. When a task matches a skill, call skill_read with its name and follow what it says before you start. When the user invokes a skill ($name in the message), its SKILL.md comes with the message. skills_list shows the current list; skill_create saves a new skill when the user asks for one.
+Skills are written instructions for particular kinds of tasks. Each one is a folder in the skill library %s with a SKILL.md and sometimes more files (scripts, templates) that you can read but not change. When a task matches a skill, call skill_read with its name and follow what it says before you start. When the user invokes a skill ($name in the message), its SKILL.md comes with the message. Without a name, skill_read shows the current list; skill_create saves a new skill when the user asks for one.
 `, e.Skills.Dir())
 	if len(list) == 0 {
 		b.WriteString("\nNo skills were installed when this session started.\n")
@@ -258,7 +258,7 @@ Skills are written instructions for particular kinds of tasks. Each one is a fol
 	b.WriteString("\nInstalled skills when this session started:\n")
 	for i, s := range list {
 		if i == maxSkillListed {
-			fmt.Fprintf(&b, "- … and %d more (skills_list shows all)\n", len(list)-i)
+			fmt.Fprintf(&b, "- … and %d more (skill_read without a name shows all)\n", len(list)-i)
 			break
 		}
 		fmt.Fprintf(&b, "- %s: %s\n", s.Name, domain.Truncate(strings.ReplaceAll(s.Description, "\n", " "), maxSkillDescInPro))

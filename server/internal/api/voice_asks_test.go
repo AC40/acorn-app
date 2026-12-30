@@ -202,6 +202,42 @@ func TestVoiceTakesAWeightyRequestAfterASecondYes(t *testing.T) {
 	}
 }
 
+func TestAVoiceYesToStepsIsNoYesToReading(t *testing.T) {
+	t.Parallel()
+	c := newCall(t, nil)
+	ctx := context.Background()
+	if err := c.app.Store.UpdateBot(ctx, c.bot.ID, func(b *domain.Bot) error { b.ApprovalPreset = domain.PresetBalanced; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	act := approvals.ComputerAct{App: "Mail", Steps: []approvals.ComputerStep{{Do: "press", Name: "Send"}}}
+	req := approvals.Request{Kind: approvals.KindComputer, Server: "acorn", Tool: approvals.ToolComputerAct, Class: act.Class(), Input: domain.MustJSON(act), Preview: act.Preview()}
+	sight := func(answer func(id string)) approvals.Sight {
+		r, done := c.ask(req)
+		answer(r.ID)
+		req := req
+		req.BotID = c.bot.ID
+		return c.app.Approvals.SightAfter(ctx, req, act, <-done)
+	}
+	if got := sight(func(id string) {
+		var next struct{ Ask *voice.Ask }
+		if c.worker("GET", "/asks/next", nil, 200, &next); next.Ask == nil || !next.Ask.ByVoice || strings.Contains(next.Ask.Text, "I read what") {
+			t.Errorf("read out: %+v", next.Ask)
+		}
+		c.say(id, "Yes.")
+		c.say(id, "Yes.")
+		c.worker("POST", "/asks/"+id+"/commit", nil, 200, nil)
+	}); got != approvals.SeesNothing {
+		t.Errorf("by voice: %v", got)
+	}
+	if got := sight(func(id string) {
+		if _, err := c.app.Approvals.Decide(ctx, id, domain.DecisionAllowOnce, "", "x"); err != nil {
+			t.Error(err)
+		}
+	}); got != approvals.SeesNamedApp {
+		t.Errorf("on the screen: %v", got)
+	}
+}
+
 func TestVoiceForgetsTheFirstYesWhenSomethingElseIsSaid(t *testing.T) {
 	t.Parallel()
 	c := newCall(t, nil)

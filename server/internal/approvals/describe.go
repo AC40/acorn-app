@@ -123,7 +123,19 @@ func Summary(req Request) string {
 			return "delete the page " + quoted(text("name"))
 		case "skill_create":
 			return "save a new skill for all bots"
-		case "computer_shell":
+		case ToolComputerApps:
+			return "see which apps are open on your computer"
+		case ToolComputerLook:
+			if l, err := ParseComputerLook(req.Input); err == nil {
+				return l.summary()
+			}
+			return "look at your computer"
+		case ToolComputerAct:
+			if a, err := ParseComputerAct(req.Input); err == nil {
+				return a.summary()
+			}
+			return "do steps in an app on your computer"
+		case ToolComputerShell:
 			return "run a command on your computer"
 		case "computer_applescript":
 			return "run a script on your computer"
@@ -235,6 +247,8 @@ func presetBecause(preset domain.Preset, req Request) *domain.ApprovalBecause {
 		b.Text = name + " asks before mail goes to the bin or to spam."
 	case preset == domain.PresetCareful:
 		b.Text = "Careful asks before everything that is more than reading."
+	case req.Class.AsksUnlessAutonomous:
+		b.Text = name + " asks before a bot makes or changes a group chat."
 	case req.Kind == KindDelete:
 		b.Text = name + " asks before something is deleted."
 	case !acorn:
@@ -259,6 +273,7 @@ var (
 )
 
 func Warnings(req Request) []domain.ApprovalWarning {
+	req = asCommand(req)
 	var out []domain.ApprovalWarning
 	add := func(kind, text string) {
 		for _, w := range out {
@@ -310,6 +325,9 @@ func Warnings(req Request) []domain.ApprovalWarning {
 		return out
 	case runsShell(req):
 		commandWarnings(cmp.Or(req.Preview, req.Title), add)
+		if req.Kind == KindComputer && slices.ContainsFunc(behindCommand(req), func(h hiddenCall) bool { return h.Class.Effect == domain.RunsCode }) {
+			add(domain.WarnAdmin, "Can control the apps on your computer")
+		}
 		return out
 	case req.own():
 		switch req.Tool {

@@ -18,6 +18,7 @@ import (
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
 	"acorn/internal/threads"
+	"acorn/internal/tools"
 	"acorn/internal/usage"
 )
 
@@ -273,6 +274,9 @@ func (a *actor) settleResultsThenShowIdle(ctx context.Context, in *input, out tu
 
 	a.mu.Lock()
 	a.turn = nil
+	if in.runID != "" && out.end != turnCut {
+		a.ending = in
+	}
 	a.doing = ""
 	a.state, a.detail = domain.StateIdle, nil
 	if out.end == turnFailed {
@@ -296,6 +300,7 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 		e.taskTurnEnded(a, out)
 		return
 	}
+	stopped, waits := e.endOfInput(a, in, t.id, out.end == turnCompleted)
 	final, reason, sorry := out.final, "", ""
 	switch out.end {
 	case turnCut:
@@ -306,16 +311,16 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 	case turnStopped:
 		sorry = "(My turn was stopped before I could answer.)"
 	case turnCompleted:
-		if e.openWork(ctx, in, t.id) {
+		if waits {
 			return
 		}
-		if a.RoutineID() != "" {
+		if a.RoutineID() != "" && !stopped {
 			e.noteBeside(ctx, bot, in, final)
 		}
 	}
 	if in.runID != "" {
 		_, atLimit := spendingOut(out.err)
-		e.Routines.FinishRun(ctx, in.runID, routines.RunResult{OK: out.end == turnCompleted, Cancelled: out.end == turnStopped, Held: atLimit, Reason: reason,
+		e.Routines.FinishRun(ctx, in.runID, routines.RunResult{OK: out.end == turnCompleted && !stopped, Cancelled: out.end == turnStopped || stopped, Held: atLimit, Reason: reason,
 			FinalText: final, ItemID: domain.StrPtr(in.itemID), Notified: t.host.toolSucceeded("acorn", "notify_user"), Told: t.host.toldUser()})
 	}
 	a.mu.Lock()
@@ -515,8 +520,20 @@ type turnHost struct {
 }
 
 type toolCall struct {
-	item *domain.Item
-	data domain.ToolCallData
+	item   *domain.Item
+	data   domain.ToolCallData
+	called string
+}
+
+func nameForm(d *domain.ToolCallData, called string) {
+	if domain.Deref(d.Server) != "acorn" || called == "" || !d.Ended() && len(d.Input) <= len("{}") {
+		return
+	}
+	form := tools.FormOf(called, d.Input)
+	if tools.ListedName(d.Title) == tools.ListedName(called) {
+		d.Title = form
+	}
+	d.Tool = &form
 }
 
 func (h *turnHost) saveLocked(c *toolCall) {
@@ -783,7 +800,7 @@ func (h *turnHost) tool(ctx context.Context, tc runtime.ToolCall) {
 		d.Server = domain.Ptr(tc.Server)
 	}
 	if tc.Tool != "" {
-		d.Tool = domain.Ptr(tc.Tool)
+		d.Tool, c.called = domain.Ptr(tc.Tool), tc.Tool
 	}
 	if len(tc.Locations) > 0 {
 		d.Locations = tc.Locations
@@ -794,6 +811,7 @@ func (h *turnHost) tool(ctx context.Context, tc runtime.ToolCall) {
 	if d.Title == "" {
 		d.Title = domain.Deref(d.Tool)
 	}
+	nameForm(d, c.called)
 	h.timingLocked(d, tc)
 	h.markTool(*d, false)
 	if !ok {

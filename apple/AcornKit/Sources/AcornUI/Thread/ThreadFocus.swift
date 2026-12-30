@@ -133,3 +133,17 @@ final class ThreadPreviews {
         }
     }
 }
+
+extension ThreadFocus? {
+    func now(_ item: Item) -> Item? {
+        guard let thread = self?.thread else { return item }
+        return thread.item(item.id) ?? item.clientId.flatMap { id in thread.items.first { $0.clientId == id } }
+    }
+
+    func latest(_ item: Item) -> Item { now(item) ?? item }
+
+    func reply(to item: Item) {
+        guard let found = now(item) ?? (self?.thread?.threadId == item.threadId ? item : nil) else { return }
+        self?.draft.reply(to: found)
+    }
+}

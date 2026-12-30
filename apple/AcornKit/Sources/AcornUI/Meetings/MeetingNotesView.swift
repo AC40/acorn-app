@@ -310,7 +310,7 @@ private struct ActionsPart: View {
                 .accessibilityLabel("Actions for \(a.text)")
         }
         .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 8)
-        .contextMenu { items(a) }
+        .steadyMenu { items(a) }
     }
 
     @ViewBuilder private func items(_ a: MeetingAction) -> some View {

@@ -18,7 +18,7 @@ type guard struct {
 func (g guard) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error) {
 	ts, err := g.inner.ToolsFor(ctx, botID)
 	for i := range ts {
-		ts[i] = g.p.guarded(ts[i])
+		ts[i] = tools.EachForm(ts[i], g.p.guarded)
 	}
 	return ts, err
 }

@@ -4,7 +4,9 @@ struct NoteMenuItems: View {
     var notes: [AcornNotification]
     @Environment(AppModel.self) private var app
 
-    var body: some View {
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
         if let newest = notes.first, notes.allSatisfy(\.read) {
             Button("Mark as Unread", systemImage: "envelope.badge") { app.store?.attempt { try await $0.markNotificationsUnread([newest.id]) } }
         }

@@ -339,7 +339,9 @@ extension APIClient {
         try await request(.get, "/api/approvals", query: state.map { [URLQueryItem(name: "state", value: $0)] } ?? [])
     }
     public func decide(approval id: String, _ body: ApprovalDecisionRequest) async throws {
-        try await send(.post, "/api/approvals/\(Self.esc(id))", body: body)
+        var req = try makeRequest(.post, "/api/approvals/\(Self.esc(id))", body: AcornJSON.encoder.encode(body))
+        req.setValue("1", forHTTPHeaderField: "X-Acorn-Shows-All-Steps")
+        _ = try await raw(req)
     }
     public func saveSecret(approval id: String, value: String, allBots: Bool) async throws {
         struct Body: Encodable { var value: String; var allBots: Bool }

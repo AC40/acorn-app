@@ -18,6 +18,7 @@ import (
 
 	"acorn/internal/acp"
 	"acorn/internal/domain"
+	"acorn/internal/mcpx"
 	"acorn/internal/vault"
 )
 
@@ -59,6 +60,7 @@ func (ses *session) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 		if err != nil {
 			return nil, err
 		}
+		delete(t.Meta, mcpx.MetaAntigravityLoad)
 		list = append(list, t)
 	}
 	if len(list) > 0 {

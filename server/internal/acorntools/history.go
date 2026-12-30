@@ -40,10 +40,10 @@ func (p *Provider) historyTools() []tools.Tool {
 		Seq    int64  `json:"seq"`
 		Remove bool   `json:"remove"`
 	}
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		{
-			Name: "search_history", Class: reads, Answer: tools.HandledByTool,
-			Description: "Search your own conversation with the user (all of it, also parts you no longer remember): messages, bot messages, routine prompts and tool-call titles. Every word must match; words match as prefixes; \"double quotes\" find an exact phrase; -word leaves out messages with that word. Best matches first. Each hit starts with #seq: read the messages around it with read_history.",
+			Name: "search_history", Always: true, Class: reads, Answer: tools.HandledByTool,
+			Description: "Search your own conversation with the user (all of it, also parts you no longer remember): messages, bot messages, routine prompts and tool-call titles. Every word must match; words match as prefixes; \"double quotes\" find an exact phrase; -word leaves out messages with that word. Best matches first. Each hit starts with #seq: call it again with around: that number, without a query, to read the messages before and after it, oldest first. Tool calls there show the start of their output.",
 			InputSchema: tools.Schema(tools.Props{
 				"query":  tools.Str("Words to search for."),
 				"limit":  tools.Num(fmt.Sprintf("Most hits to return (default 10, at most %d).", historySearchMax)),
@@ -104,7 +104,7 @@ func (p *Provider) historyTools() []tools.Tool {
 				}
 				before, after := clampAround(a.Before), clampAround(a.After)
 				if a.Seq < 1 {
-					return tools.Result{}, errors.New("seq must be a #seq number from search_history")
+					return tools.Result{}, errors.New("seq must be a #seq number from a search")
 				}
 				from := max(a.Seq-int64(before), 1)
 				items, err := p.Store.ItemsBetween(ctx, bot.ThreadID, from, a.Seq+int64(after))
@@ -125,7 +125,7 @@ func (p *Provider) historyTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "react", Class: works, Answer: tools.Clean,
+			Name: "react", Always: true, Class: works, Answer: tools.Clean,
 			Description: "Put one emoji under a message in your thread, as a quick sign to the user: for example 👀 when you start a long job, ✅ when it is done, 👍 to acknowledge. Without itemId or seq it goes on the message you are answering. You have one reaction per message: a new one replaces yours; remove: true takes it away. Use it sparingly; it does not replace an answer.",
 			InputSchema: tools.Schema(tools.Props{
 				"emoji":  tools.Str("One emoji, like 👀 or 👍."),
@@ -170,7 +170,12 @@ func (p *Provider) historyTools() []tools.Tool {
 				return tools.Text("Reacted with " + strings.TrimSpace(a.Emoji) + "."), nil
 			}),
 		},
-	}
+	}, tools.Tool{Name: "search_history"}, tools.Props{
+		"around": tools.Num("Instead of a query: read the messages around this #seq."),
+		"limit":  tools.Num(fmt.Sprintf("Most hits, or messages around it (default 10, at most %d).", historySearchMax)),
+		"before": tools.Num("For a search: only messages older than this #seq."),
+		"seq":    nil, "after": nil,
+	})
 }
 
 func (p *Provider) keptText(ctx context.Context, call tools.Call, label, text string) tools.Result {

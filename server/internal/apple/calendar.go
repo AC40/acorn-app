@@ -224,7 +224,7 @@ type eventArgs struct {
 
 const calendarDeviceHelp = "Name of the user's device or calendar account to ask (default: the best one, together with all calendar accounts)."
 
-const eventCalendarHelp = "Name of the calendar (calendar_list shows them). Default: the user's default calendar."
+const eventCalendarHelp = "Name of the calendar (calendar_events with calendars: true shows them). Default: the user's default calendar."
 
 func eventProps() tools.Props {
 	return tools.Props{
@@ -314,9 +314,9 @@ func (s *Service) calendarTools() []tools.Tool {
 	create["calendar"], create["repeat"], create["device"] = tools.Str(eventCalendarHelp), repeatSchema(), tools.Str(calendarDeviceHelp)
 	update := eventProps()
 	update["id"], update["scope"], update["repeat"] = tools.Str("Event id."), scopeProp(), repeatSchema()
-	return []tools.Tool{
+	ts := tools.Merge([]tools.Tool{
 		tool(s, "calendar_list", "List calendars", "List the user's calendars.", reads, tools.Kept, tools.Schema(tools.Props{"device": tools.Str(calendarDeviceHelp)}), s.calendarList),
-		tool(s, "calendar_events", "Read the calendar", "List events between two dates, soonest first, repeating events as single dates. An all-day event has days as start and end (the end day is part of it).",
+		tool(s, "calendar_events", "Read the calendar", "List events between two dates, soonest first, repeating events as single dates. An all-day event has days as start and end (the end day is part of it). With id: read that one event with notes, people and alerts. With calendars: true: list the calendars.",
 			reads, tools.Kept, tools.Schema(tools.Props{"from": tools.Str("First day or time (default: today)."), "to": tools.Str("Last day (included) or time (default: 7 days after from; at most 366 days)."),
 				"query": tools.Str("Only events with this text in the title, place, notes or people."), "calendar": tools.Str("Only this calendar (name)."),
 				"limit": tools.Int("Default 50, at most 200."), "cursor": tools.Str(cursorHelp), "device": tools.Str(calendarDeviceHelp)}), s.calendarEvents),
@@ -327,7 +327,11 @@ func (s *Service) calendarTools() []tools.Tool {
 		tool(s, "calendar_event_create", "Add an event", "Add an event to the user's calendar. It cannot invite people.", changes, tools.Kept, tools.Schema(create, "title", "start"), s.calendarCreate),
 		tool(s, "calendar_event_update", "Change an event", "Change an event. Fields you leave out stay as they are; an empty text removes a field. When only start changes, the length stays.", changes, tools.Kept, tools.Schema(update, "id"), s.calendarUpdate),
 		tool(s, "calendar_event_delete", "Delete an event", "Delete an event. The user is always asked.", deletes, tools.Kept, tools.Schema(tools.Props{"id": tools.Str("Event id."), "scope": scopeProp()}, "id"), s.calendarDelete),
-	}
+	}, tools.Tool{Name: "calendar_events"}, tools.Props{"id": tools.Str("Read this event."), "calendars": tools.Flag("List the calendars instead of events.")})
+	return tools.Merge(ts, tools.Tool{Name: "calendar_event_save", Title: "Add or change an event",
+		Description: "Add an event to the user's calendar, or change one. With id it changes that event: fields you leave out stay as they are, an empty text removes a field, and when only start changes, the length stays. Without id it adds a new event, which needs title and start. To move or change an event that exists, find its id first with calendar_events. It cannot invite people.",
+	}, tools.Props{"id": tools.Str("The event to change. Leave it out to add one."), "scope": tools.Enum("With id, for a repeating event: this (default) or future (this one and all after it).", "this", "future"),
+		"calendar": tools.Str("For a new event: name of the calendar (calendar_events with calendars: true shows them). Default: the user's default calendar.")})
 }
 
 func (s *Service) calendarList(ctx context.Context, call tools.Call, a struct{ Device string }) (tools.Result, error) {

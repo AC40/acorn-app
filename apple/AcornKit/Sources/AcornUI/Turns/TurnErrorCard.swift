@@ -10,6 +10,7 @@ struct TurnErrorCard: View {
     var recovery: Recovery
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
+    @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @Environment(\.threadKind) private var kind
     @Environment(\.threadLastUserSeq) private var lastUserSeq
     @State private var working = false
@@ -31,7 +32,7 @@ struct TurnErrorCard: View {
         Group {
             if recovery.state == .resumed { resumed } else { card }
         }
-        .contextMenu { menu }
+        .steadyMenu { menu }
         .sheet(item: $signingIn) { AgentSignInSheet(agent: $0) }
         .sheet(item: $addingKey) { ProviderKeySheet(id: $0.id, kind: $0.kind, existing: $0.provider) }
         .loads {
@@ -192,9 +193,16 @@ struct TurnErrorCard: View {
         }
     }
 
+    private static func canGoOn(_ r: Recovery) -> Bool { r.state != .resumed && r.canRetry && r.state != .queued }
+
+    private var canGoOnNow: Bool {
+        guard case .error(let data)? = focus.now(item)?.payload, let recovery = data.recovery else { return false }
+        return Self.canGoOn(recovery)
+    }
+
     @ViewBuilder private var menu: some View {
-        if recovery.state != .resumed, recovery.canRetry, recovery.state != .queued {
-            Button(plan.goesOn ? "Continue" : "Try Again", systemImage: "arrow.clockwise") { act(.goOn) }
+        if Self.canGoOn(recovery) {
+            Button(plan.goesOn ? "Continue" : "Try Again", systemImage: "arrow.clockwise") { if canGoOnNow { act(.goOn) } }
         }
         if bot != nil { Button("Change Brain…", systemImage: "brain") { changeBrain() } }
         Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy([plan.message, data.hint].compactMap { $0 }.joined(separator: "\n")) }

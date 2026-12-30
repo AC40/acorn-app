@@ -232,7 +232,7 @@ How the group works:
 - Each of your turns starts with the group messages you have not seen yet (each with its #seq and author), then says why it is your turn.
 - Your final message is posted to the group under your name. Write as yourself, short, like in a chat. Do not repeat what others already said; build on it or disagree.
 - Writing @handle asks that member to answer: it starts their turn after yours. Use it only when you need them; refer to members by name without @ otherwise. Do not use bot_message for members of this group.
-- The user's reactions and replies, search_history, read_history and react work on this group's thread.
+- The user's reactions and replies, search_history and react work on this group's thread.
 `)
 	return b.String()
 }

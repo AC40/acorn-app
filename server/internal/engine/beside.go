@@ -64,7 +64,7 @@ func keepsSettings(from, to runtime.Brain) bool {
 const besidePrompt = `
 ## This session
 
-This session runs one of your routines beside your chat with the user. You do not see the chat here; if the task needs it, read it with search_history and read_history. Your home folder and your memory are the same as in the chat, and the chat may work with them at the same time. Only your final message goes to the user.
+This session runs one of your routines beside your chat with the user. You do not see the chat here; if the task needs it, read it with search_history. Your home folder and your memory are the same as in the chat, and the chat may work with them at the same time. Only your final message goes to the user.
 `
 
 func (a *actor) takeSlot() bool {
@@ -151,10 +151,24 @@ func (e *Engine) actorOfRun(botID, runID string) *actor {
 func (a *actor) hasRun(runID string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.turn != nil && a.turn.in.runID == runID {
+	if a.turn != nil && a.turn.in.runID == runID || a.ending != nil && a.ending.runID == runID {
 		return true
 	}
 	return slices.ContainsFunc(a.queue, func(in *input) bool { return in.runID == runID })
+}
+
+func (a *actor) stopRunInput(runID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	in := a.ending
+	if a.turn != nil {
+		in = a.turn.in
+	}
+	if in == nil || in.runID != runID {
+		return false
+	}
+	in.runStopped = true
+	return true
 }
 
 func (a *actor) publishBeside() {

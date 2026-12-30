@@ -7,6 +7,7 @@ var (
 	classWorks     = domain.ToolClass{Effect: domain.Works}
 	classRemembers = domain.ToolClass{Effect: domain.Remembers}
 	classSteers    = domain.ToolClass{Effect: domain.Steers}
+	classGroups    = domain.ToolClass{Effect: domain.Steers, AsksUnlessAutonomous: true}
 	classControls  = domain.ToolClass{Effect: domain.Controls}
 	classShell     = domain.ToolClass{Effect: domain.RunsShell}
 	classScript    = domain.ToolClass{Effect: domain.RunsCode}

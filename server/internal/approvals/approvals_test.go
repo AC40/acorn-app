@@ -100,6 +100,12 @@ func TestPresets(t *testing.T) {
 		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "bot_delete", Class: classDeleteBot, Server: "acorn"}, domain.ActionAsk},
 		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "new_tool", Server: "acorn"}, domain.ActionAsk},
 		{domain.PresetAutonomous, Request{Kind: KindQuestion}, domain.ActionAsk},
+		{domain.PresetCareful, Request{Kind: "acorn", Tool: "group_create", Class: classGroups, Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetBalanced, Request{Kind: "acorn", Tool: "group_create", Class: classGroups, Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "group_create", Class: classGroups, Server: "acorn"}, domain.ActionAllow},
+		{domain.PresetCareful, Request{Kind: "acorn", Tool: "routine_create", Class: classSteers, Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetBalanced, Request{Kind: "acorn", Tool: "routine_create", Class: classSteers, Server: "acorn"}, domain.ActionAllow},
+		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "routine_create", Class: classSteers, Server: "acorn"}, domain.ActionAllow},
 	}
 	for _, c := range cases {
 		if got := PresetAction(c.preset, c.req); got != c.want {

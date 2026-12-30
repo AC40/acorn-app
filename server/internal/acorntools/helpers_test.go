@@ -20,9 +20,14 @@ import (
 
 func setup(t *testing.T) (*app.App, context.Context) {
 	t.Helper()
+	return setupBrain(t, &fakeruntime.Factory{})
+}
+
+func setupBrain(t *testing.T, brain *fakeruntime.Factory) (*app.App, context.Context) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	a, err := app.New(ctx, app.Options{DataDir: storetest.Dir(t), Sealer: store.NewDevSealer(),
-		Factories: []runtime.Factory{&fakeruntime.Factory{}}})
+		Factories: []runtime.Factory{brain}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,4 +171,18 @@ func change(r domain.ApprovalRequest, label string) (c domain.ApprovalChange) {
 		}
 	}
 	return c
+}
+
+type args = map[string]any
+
+func sameAnswer(t *testing.T, ctx context.Context, ts []tools.Tool, botID, tool string, a args, old string, b args) string {
+	t.Helper()
+	if tl := find(ts, old); tl == nil || !tl.Unlisted && old != tool {
+		t.Errorf("%s is gone or still shown", old)
+	}
+	got, want := call(t, ctx, find(ts, tool), botID, a), call(t, ctx, find(ts, old), botID, b)
+	if text(got) != text(want) || got.IsError != want.IsError {
+		t.Errorf("%s %v answers\n%s\nbut %s %v\n%s", tool, a, text(got), old, b, text(want))
+	}
+	return text(got)
 }

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import AcornUI
 import AcornKit
@@ -74,4 +75,23 @@ struct TaskViewTests {
         #expect(ThreadLayout.rows(for: [item(.queued)]).isEmpty && ThreadLayout.rows(for: [item(.cancelled)]).isEmpty)
         #expect(ThreadLayout.rows(for: [item(.done)]).count == 1)
     }
+
+    #if os(macOS)
+    @Test(arguments: [("running", "Stop"), ("failed", "Try Again")])
+    func theMenuBesideTheMainButtonDoesNotRepeatIt(state: String, main: String) async throws {
+        let task = try Self.task("t1", state)
+        let app = await app([task])
+        let store = try #require(app.store)
+        func items(besideMainButton: Bool) -> [NSMenuItem] {
+            let menu = NSHostingMenu(rootView: TaskMenuItems(task: task, inside: true, besideMainButton: besideMainButton).environment(app).environment(store))
+            menu.update()
+            return menu.items
+        }
+        #expect(items(besideMainButton: false).contains { $0.title == main })
+        let beside = items(besideMainButton: true)
+        #expect(beside.contains { $0.title == "Show in Chat" })
+        #expect(!beside.contains { $0.title == main })
+        #expect(beside.last?.isSeparatorItem == false)
+    }
+    #endif
 }

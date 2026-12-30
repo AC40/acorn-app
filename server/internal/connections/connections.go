@@ -355,6 +355,18 @@ func (c *Service) saveTools(connID string, list []byte) {
 	_ = c.Store.SetSetting(ctx, toolListKey(connID), string(list))
 }
 
+func (c *Service) ToolNames(ctx context.Context, connID string) []string {
+	var list []struct {
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(c.loadTools(ctx, connID), &list)
+	out := make([]string, len(list))
+	for i, t := range list {
+		out[i] = t.Name
+	}
+	return out
+}
+
 func (c *Service) loadTools(ctx context.Context, connID string) []byte {
 	v, _ := c.Store.Setting(ctx, toolListKey(connID))
 	return []byte(v)

@@ -83,7 +83,9 @@ struct FileTidyItems: View {
     var entry: FileEntry
     var shown: [FileEntry]
 
-    var body: some View {
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
         let list = tidy.targets(entry, in: shown)
         let movable = FileTidy.changeable(list, in: place.root)
         if !movable.isEmpty {

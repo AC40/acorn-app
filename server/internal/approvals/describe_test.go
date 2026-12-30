@@ -73,11 +73,11 @@ func TestWebSearchSaysWhatItSearches(t *testing.T) {
 	if what != "search the web for “tide tables”" {
 		t.Errorf("summary %q", what)
 	}
-	if d := spokenDetails(req, what); d != (details{}) {
+	if d := spokenDetails(req, what, false); d != (details{}) {
 		t.Errorf("read out %+v", d)
 	}
 	req.Input = json.RawMessage(`{"query":"` + strings.Repeat("tide ", 200) + `"}`)
-	if d := spokenDetails(req, Summary(req)); !d.partial {
+	if d := spokenDetails(req, Summary(req), false); !d.partial {
 		t.Error("a long query is read out whole")
 	}
 }

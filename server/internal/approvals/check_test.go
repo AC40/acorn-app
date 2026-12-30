@@ -168,6 +168,8 @@ func TestWhoDecides(t *testing.T) {
 	command := Request{Kind: KindExecute, Preview: "python3 x.py"}
 	secret := Request{Kind: KindSecret, Server: "acorn", Tool: "secret_run", Preview: "npm publish"}
 	mac := Request{Kind: KindComputer, Server: "acorn", Tool: "computer_click", Class: classControls}
+	group := Request{Kind: KindAcorn, Server: "acorn", Tool: "group_create", Class: classGroups}
+	routine := Request{Kind: KindAcorn, Server: "acorn", Tool: "routine_create", Class: classSteers}
 	for _, c := range []struct {
 		name         string
 		preset       domain.Preset
@@ -191,6 +193,15 @@ func TestWhoDecides(t *testing.T) {
 		{"a secret after outside text, yes", domain.PresetBalanced, secret, true, domain.ReviewDecide, domain.ReviewAllow, card, true},
 		{"the Mac, yes", domain.PresetBalanced, mac, false, domain.ReviewDecide, domain.ReviewAllow, run, true},
 		{"the Mac after outside text, yes", domain.PresetBalanced, mac, true, domain.ReviewDecide, domain.ReviewAllow, card, true},
+		{"a group chat, yes", domain.PresetBalanced, group, false, domain.ReviewDecide, domain.ReviewAllow, card, true},
+		{"a group chat, no", domain.PresetBalanced, group, false, domain.ReviewDecide, domain.ReviewDeny, blocked, true},
+		{"a group chat, no reviewer", domain.PresetBalanced, group, false, domain.ReviewOff, domain.ReviewAllow, card, false},
+		{"a group chat after outside text, yes", domain.PresetBalanced, group, true, domain.ReviewDecide, domain.ReviewAllow, card, true},
+		{"a group chat, careful, yes", domain.PresetCareful, group, false, domain.ReviewDecide, domain.ReviewAllow, card, true},
+		{"a group chat, autonomous", domain.PresetAutonomous, group, false, domain.ReviewDecide, domain.ReviewDeny, run, false},
+		{"a group chat, autonomous, after outside text, yes", domain.PresetAutonomous, group, true, domain.ReviewDecide, domain.ReviewAllow, run, true},
+		{"a routine", domain.PresetBalanced, routine, false, domain.ReviewDecide, domain.ReviewDeny, run, false},
+		{"a routine after outside text, yes", domain.PresetBalanced, routine, true, domain.ReviewDecide, domain.ReviewAllow, run, true},
 		{"deleting a bot", domain.PresetAutonomous, Request{Kind: "acorn", Server: "acorn", Tool: "bot_delete", Class: classDeleteBot}, false, domain.ReviewDecide, domain.ReviewAllow, card, false},
 		{"a tool that says nothing about itself", domain.PresetAutonomous, Request{Kind: "acorn", Server: "acorn", Tool: "new_tool"}, false, domain.ReviewDecide, domain.ReviewAllow, card, false},
 	} {

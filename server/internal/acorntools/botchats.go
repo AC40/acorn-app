@@ -101,7 +101,7 @@ func (r *chatReader) other(ctx context.Context, ref string) (domain.Bot, error) 
 		return b, fmt.Errorf("there is no bot %q; bots_list shows the bots", ref)
 	}
 	if b.ID == r.me.ID {
-		return b, errors.New("that is your own chat: read it with search_history and read_history")
+		return b, errors.New("that is your own chat: read it with search_history")
 	}
 	return b, nil
 }

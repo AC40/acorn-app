@@ -302,7 +302,7 @@ struct TranscriptLine: View {
             }
         }
         .onHover { hovers = $0 && !PlatformTouch.isTouch }
-        .contextMenu {
+        .steadyMenu {
             if canPlay { Button("Play From Here", systemImage: "play") { act(.play, s) } }
             Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(s.text) }
             Button("Copy Link to This Moment", systemImage: "link") { act(.copyLink, s) }

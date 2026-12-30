@@ -93,9 +93,9 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 	if self.Permissions.MessageBots {
 		spec["bot"] = tools.Str("Give the job to this bot (@handle): it works with its own instructions, files and connections, beside its chat. Default: you.")
 	}
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		{
-			Name: "task_start", Class: works, Answer: tools.Clean,
+			Name: "task_start", Always: true, Class: works, Answer: tools.Clean,
 			Description: "Start one or more background tasks. They run at the same time, each in a session of its own, while you stay free to talk. This returns at once. When all of them have ended, their results wake you as a new message, so do not wait or poll. The user sees each task live.",
 			InputSchema: tools.Schema(tools.Props{
 				"tasks": map[string]any{"type": "array", "minItems": 1, "maxItems": domain.TaskMaxPerCall,
@@ -162,7 +162,7 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 		},
 		{
 			Name: "task_read", Class: reads, Answer: tools.Kept,
-			Description: "Read one background task: its state, its last steps, and its whole result when it has ended. Use it when the user asks how a task is going, not to wait for it.",
+			Description: "Look at your background tasks. Without id: a list of the open ones with what they do now, and the latest that ended. With id: that task, with its last steps, and its whole result when it has ended. Use it when the user asks how a task is going, not to wait for it.",
 			InputSchema: tools.Schema(tools.Props{"id": tools.Str("Task id.")}, "id"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a idArgs) (tools.Result, error) {
 				group := p.Engine.PlaceOfCall(ctx, call).Group.ID
@@ -233,7 +233,10 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 				return tools.Text(strings.TrimSpace(b.String())), nil
 			}),
 		},
-	}
+	}, tools.Tool{Name: "task_read"}, tools.Props{
+		"id":    tools.Str("Task id. Leave it out to list the tasks."),
+		"state": tools.Enum("For the list: open, ended or all (default)", "open", "ended", "all"),
+	})
 }
 
 func taskErr(err error) error {

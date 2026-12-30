@@ -33,7 +33,7 @@ func (s *Service) Handler() http.Handler {
 		}
 		for _, k := range in.Kinds {
 			if !slices.ContainsFunc(kinds, func(i kindInfo) bool { return i.id == k }) {
-				return httpx.Invalid("Unknown kind of data: "+k+".", "Use: "+strings.ToLower(names(every))+".")
+				return httpx.Invalid("Unknown kind of data: "+k+".", "Use: "+strings.ToLower(named(allKinds))+".")
 			}
 		}
 		b, err := s.Store.Bot(r.Context(), r.PathValue("botId"))

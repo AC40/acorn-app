@@ -68,11 +68,11 @@ struct MacChatPage: View {
     @ViewBuilder private var title: some View {
         if let waiting = store.waitingApproval(in: chat) {
             MacChatTitle(chat: chat, room: titleRoom, onName: { app.perform(.details) }, nameHelp: titleHelp, onStatus: { app.open(approval: waiting) })
-                .contextMenu { ChatMenuItems(chat: chat) }
+                .steadyMenu { ChatMenuItems(chat: chat) }
         } else {
             Button { app.perform(.details) } label: { MacChatTitle(chat: chat, room: titleRoom).clickableWhereItsBarButtonLightsUp() }
                 .help(titleHelp)
-                .contextMenu { ChatMenuItems(chat: chat) }
+                .steadyMenu { ChatMenuItems(chat: chat) }
                 .accessibilityIdentifier("thread.title")
         }
     }

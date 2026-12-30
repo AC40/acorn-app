@@ -205,7 +205,7 @@ struct FilePathLabel: View {
                 }
                 .buttonStyle(.plain)
                 .help("Open \(found.file.name)")
-                .contextMenu {
+                .steadyMenu {
                     Button("Open", systemImage: "eye") { open(found, focus) }
                     if let app, app.store?.maySetUp != false { Button("Show in Files", systemImage: "folder") { if found.file.isDir { open(found, focus) } else { app.showInFiles(found.source) } } }
                     Button("Copy Path", systemImage: "doc.on.doc") { Clipboard.copy(path) }

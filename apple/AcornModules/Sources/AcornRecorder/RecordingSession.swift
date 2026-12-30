@@ -9,6 +9,7 @@ package enum SoundOrigin: Sendable, Hashable {
 package final class RecordingSession: @unchecked Sendable {
     static let piece = Int(Track.rate / 10)
     static let patience = Int(Track.rate)
+    static let settling = 0.4
 
     private let queue = DispatchQueue(label: "app.acorn.recorder", qos: .userInitiated)
     private let folder: URL
@@ -72,7 +73,7 @@ package final class RecordingSession: @unchecked Sendable {
     }
 
     private func settle(_ host: Double, clock: HostClock) async {
-        let limit = clock.now() + 0.4
+        let limit = clock.now() + Self.settling
         while clock.now() < limit {
             let ready = queue.sync { since == nil || tracks.values.allSatisfy { $0.end >= place(host) } }
             if ready { return }

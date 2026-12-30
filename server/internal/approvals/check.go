@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"acorn/internal/domain"
@@ -92,6 +93,11 @@ func (s *Service) Check(ctx context.Context, req Request) Decision {
 	if because != nil && because.Kind == domain.BecauseRule {
 		if action == domain.ActionAsk {
 			s.hit(ctx, because.RuleID)
+			if req.Kind == KindComputer {
+				if marks, danger := s.marksFor(ctx, s.SafetySettings(ctx), s.turnOf(ctx, req), req); danger != "" {
+					req.Outside = labels(marks)
+				}
+			}
 			return s.askBecause(ctx, req, because)
 		}
 		return s.byRule(ctx, req, action, because)
@@ -101,10 +107,7 @@ func (s *Service) Check(ctx context.Context, req Request) Decision {
 	}
 
 	set := s.SafetySettings(ctx)
-	info := s.Engine.TurnInfo(ctx, req.BotID, req.TurnID, req.ThreadID)
-	if req.TurnID == "" && !req.Session.IsZero() {
-		info.Session = req.Session
-	}
+	info := s.turnOf(ctx, req)
 	marks, danger := s.marksFor(ctx, set, info, req)
 	outsideRisk := len(marks) > 0 && danger != ""
 	if action == domain.ActionAllow && !outsideRisk {
@@ -139,6 +142,9 @@ func (s *Service) Check(ctx context.Context, req Request) Decision {
 	if ctx.Err() != nil {
 		return Decision{Allowed: false, Outcome: OutcomeCancelled}
 	}
+	if req.noCard && rev.Decision != domain.ReviewAllow {
+		return Decision{Outcome: OutcomeReview}
+	}
 	switch {
 	case rev.Decision == domain.ReviewAllow && !s.mayAllow(ctx, req, presetAllows, len(marks) > 0):
 	case rev.Decision == domain.ReviewAllow, rev.Decision == domain.ReviewDeny:
@@ -148,12 +154,76 @@ func (s *Service) Check(ctx context.Context, req Request) Decision {
 	return s.askBecause(ctx, req, because)
 }
 
+func (s *Service) turnOf(ctx context.Context, req Request) TurnInfo {
+	info := s.Engine.TurnInfo(ctx, req.BotID, req.TurnID, req.ThreadID)
+	if req.TurnID == "" && !req.Session.IsZero() {
+		info.Session = req.Session
+	}
+	return info
+}
+
 func (s *Service) Forbidden(ctx context.Context, req Request) (d Decision, ok bool) {
 	action, because, err := s.evaluate(ctx, req)
 	if err != nil || action != domain.ActionDeny || because.Kind != domain.BecauseRule {
 		return Decision{}, false
 	}
 	return s.byRule(ctx, req, action, because), true
+}
+
+type Sight int
+
+const (
+	SeesNothing Sight = iota
+	SeesNamedApp
+	SeesLikeALook
+)
+
+func (s *Service) SightAfter(ctx context.Context, act Request, a ComputerAct, d Decision) Sight {
+	if !d.Allowed || s.ReadingHeld(ctx, act, a) {
+		return SeesNothing
+	}
+	look := lookAfter(act, a, ShowOutline)
+	action, _, err := s.evaluate(ctx, look)
+	saysSo := d.ByPerson() && !d.spoken
+	switch {
+	case err != nil:
+		return SeesNothing
+	case saysSo && action != domain.ActionAllow:
+		return SeesNamedApp
+	case s.Check(ctx, look).Allowed:
+		return SeesLikeALook
+	case saysSo:
+		return SeesNamedApp
+	}
+	return SeesNothing
+}
+
+func (s *Service) ReadingHeld(ctx context.Context, act Request, a ComputerAct) bool {
+	return slices.ContainsFunc([]string{ShowOutline, ShowPicture, ShowBoth}, func(show string) bool {
+		action, because, err := s.evaluate(ctx, lookAfter(act, a, show))
+		return err != nil || because != nil && because.Kind == domain.BecauseRule && action != domain.ActionAllow
+	})
+}
+
+func (s *Service) readsAfter(ctx context.Context, r domain.ApprovalRequest) bool {
+	req := requestOf(r)
+	if !req.own() || req.Tool != ToolComputerAct {
+		return false
+	}
+	a, err := ParseComputerAct(req.Input)
+	if err != nil || a.App == "" || s.ReadingHeld(ctx, req, a) {
+		return false
+	}
+	action, _, err := s.evaluate(ctx, lookAfter(req, a, ShowOutline))
+	return err == nil && action == domain.ActionAllow
+}
+
+func lookAfter(act Request, a ComputerAct, show string) Request {
+	l := ComputerLook{Device: a.Device, App: a.App, Window: a.Window, Show: show}
+	r := Request{BotID: act.BotID, ThreadID: act.ThreadID, TurnID: act.TurnID, Session: act.Session, Kind: act.Kind, Server: act.Server, Reason: act.Reason,
+		Tool: ToolComputerLook, Class: domain.ToolClass{Effect: domain.Reads}, Input: domain.MustJSON(l), Preview: l.Preview(), noCard: true}
+	r.Title = Summary(r)
+	return r
 }
 
 func (s *Service) byRule(ctx context.Context, req Request, action domain.RuleAction, because *domain.ApprovalBecause) Decision {
@@ -275,6 +345,9 @@ func (s *Service) mayAllow(ctx context.Context, req Request, presetAllows, marke
 		return true
 	}
 	if p, err := s.presetOf(ctx, req.BotID); err != nil || p == domain.PresetCareful {
+		return false
+	}
+	if req.Class.AsksUnlessAutonomous {
 		return false
 	}
 	if marked && (req.Kind == KindSecret || req.Kind == KindComputer) {

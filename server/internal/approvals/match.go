@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"acorn/internal/domain"
+	"acorn/internal/tools"
 )
 
 func Glob(pattern, s string) bool {
@@ -37,7 +38,7 @@ func Glob(pattern, s string) bool {
 	return pi == len(p)
 }
 
-func ruleMatches(r domain.ApprovalRule, req Request) bool {
+func plainMatches(r domain.ApprovalRule, req Request) bool {
 	if r.BotID != nil && *r.BotID != req.BotID {
 		return false
 	}
@@ -57,7 +58,10 @@ func ruleMatches(r domain.ApprovalRule, req Request) bool {
 	if m.Server != "" && !Glob(m.Server, req.Server) {
 		return false
 	}
-	if m.Tool != "" && !Glob(m.Tool, req.Tool) {
+	if m.Tool != "" && !Glob(m.Tool, req.Tool) && !namesMerged(r, req) {
+		return false
+	}
+	if req.Tool == ToolComputerApps && req.own() && r.Action == domain.ActionAllow && m.Tool != "" && !strings.EqualFold(m.Tool, req.Tool) && !Glob(m.Tool, "computer_devices") {
 		return false
 	}
 	if m.Pattern != "" {
@@ -75,6 +79,17 @@ func ruleMatches(r domain.ApprovalRule, req Request) bool {
 		}
 	}
 	return true
+}
+
+func namesMerged(r domain.ApprovalRule, req Request) bool {
+	name := tools.NewNameOf(req.Tool)
+	if name == "" || !req.own() || req.Kind == KindComputer {
+		return false
+	}
+	if r.Match.Exact {
+		return r.Match.Tool == name
+	}
+	return strings.EqualFold(r.Match.Tool, name) || r.Action != domain.ActionAllow && Glob(r.Match.Tool, name)
 }
 
 func hasDotSteps(path string) bool {
@@ -176,11 +191,11 @@ func strictness(action domain.RuleAction) int {
 	return 0
 }
 
-func bestRule(rules []domain.ApprovalRule, req Request) *domain.ApprovalRule {
+func bestOf(rules []domain.ApprovalRule, covers func(domain.ApprovalRule) bool) *domain.ApprovalRule {
 	var best *domain.ApprovalRule
 	for i := range rules {
 		r := &rules[i]
-		if !ruleMatches(*r, req) {
+		if !covers(*r) {
 			continue
 		}
 		if best == nil {
@@ -222,7 +237,7 @@ func PresetAction(preset domain.Preset, req Request) domain.RuleAction {
 	if readOnly && !destructive && !(preset == domain.PresetCareful && req.Kind == KindMCP) {
 		return domain.ActionAllow
 	}
-	if preset == domain.PresetCareful {
+	if preset == domain.PresetCareful || req.Class.AsksUnlessAutonomous {
 		return domain.ActionAsk
 	}
 	if destructive || req.Kind == KindDelete {
@@ -232,6 +247,7 @@ func PresetAction(preset domain.Preset, req Request) domain.RuleAction {
 }
 
 func Risk(req Request) string {
+	req = asCommand(req)
 	readOnly := req.readOnly()
 	destructive := req.destructive()
 	// Some connections mark every tool that is not read-only as destructive

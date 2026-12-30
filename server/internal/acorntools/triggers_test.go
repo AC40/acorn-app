@@ -1,6 +1,7 @@
 package acorntools_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -78,5 +79,69 @@ func TestRoutineTriggerTools(t *testing.T) {
 	r = call(t, ctx, find(pts, "routine_create"), plain.ID, map[string]any{"name": "P", "prompt": "x"})
 	if !r.IsError {
 		t.Fatal("a routine without schedule or triggers was made")
+	}
+}
+
+func TestTheScheduleIsDescribedOnceAndAcceptedInBothPlaces(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	b := mkBotWith(t, a, ctx, "Clock", domain.BotPermissions{}, domain.PresetAutonomous)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	for _, name := range []string{"routine_create", "routine_update", "routine_suggest"} {
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		}
+		tool := find(ts, name)
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(tool.InputSchema), `"everySeconds":{`); n != 1 || !strings.Contains(string(schema.Properties["schedule"]), `"everySeconds":{`) {
+			t.Errorf("%s describes the schedule %d times", name, n)
+		}
+		if name == "routine_update" && !slices.Equal(schema.Required, []string{"id"}) {
+			t.Errorf("%s needs %v", name, schema.Required)
+		}
+	}
+	cron := func(at string) map[string]any {
+		return map[string]any{"type": "cron", "cron": at, "timezone": "Europe/Berlin"}
+	}
+	inside := func(at string) []map[string]any { return []map[string]any{{"type": "schedule", "schedule": cron(at)}} }
+	starts := func() (out []string) {
+		t.Helper()
+		rs, err := a.Routines.List(ctx, b.ID)
+		if err != nil || len(rs) != 1 {
+			t.Fatalf("%d routines, %v", len(rs), err)
+		}
+		for _, tr := range rs[0].Triggers {
+			out = append(out, tr.Schedule.Cron)
+		}
+		return out
+	}
+	if r := call(t, ctx, find(ts, "routine_create"), b.ID, map[string]any{"name": "News", "prompt": "Read the news.", "schedule": cron("0 8 * * 1-5"), "triggers": inside("0 10 * * 0,6")}); r.IsError {
+		t.Fatal(text(r))
+	}
+	if got := starts(); !slices.Equal(got, []string{"0 8 * * 1-5", "0 10 * * 0,6"}) {
+		t.Errorf("made with %v", got)
+	}
+	rs, _ := a.Routines.List(ctx, b.ID)
+	for _, c := range []struct {
+		in   map[string]any
+		want []string
+	}{
+		{map[string]any{"schedule": cron("0 9 * * 1-5")}, []string{"0 9 * * 1-5", "0 10 * * 0,6"}},
+		{map[string]any{"name": "Headlines"}, []string{"0 9 * * 1-5", "0 10 * * 0,6"}},
+		{map[string]any{"triggers": inside("30 7 * * *")}, []string{"30 7 * * *"}},
+	} {
+		c.in["id"] = rs[0].ID
+		if r := call(t, ctx, find(ts, "routine_update"), b.ID, c.in); r.IsError {
+			t.Fatal(text(r))
+		}
+		if got := starts(); !slices.Equal(got, c.want) {
+			t.Errorf("after %v: %v, want %v", c.in, got, c.want)
+		}
+	}
+	if rs, _ = a.Routines.List(ctx, b.ID); rs[0].Name != "Headlines" || rs[0].Prompt != "Read the news." {
+		t.Errorf("a change took more along: %+v", rs[0])
 	}
 }

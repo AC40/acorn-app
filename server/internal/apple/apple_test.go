@@ -124,7 +124,7 @@ func (w *world) names() []string {
 		w.t.Fatal(err)
 	}
 	var out []string
-	for _, t := range ts {
+	for _, t := range tools.Listed(ts) {
 		out = append(out, t.Name)
 	}
 	return out
@@ -191,11 +191,10 @@ type m = map[string]any
 
 func TestToolsFollowTheGrants(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin")
-	if got := w.names(); len(got) != 1 || got[0] != "apple_data_status" {
+	if got := w.names(); len(got) != 0 {
 		t.Fatalf("a bot without grants has %v", got)
 	}
 	key := w.s.SessionKey(w.ctx, w.bot.ID)
-	w.want("apple_data_status", m{}, false, `"data":"calendar","state":"not allowed for you"`, "Pip's settings in Acorn, Access")
 	if err := w.s.SetGrants(w.ctx, w.bot.ID, []string{"notes", "calendar", "notes", "mail", "nonsense"}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,11 +205,11 @@ func TestToolsFollowTheGrants(t *testing.T) {
 	if w.s.SessionKey(w.ctx, w.bot.ID) == key {
 		t.Fatal("the session key does not change with the grants")
 	}
-	if p := w.s.Prompt(w.ctx, w.bot.ID); !strings.Contains(p, "Calendar, Notes") || !strings.Contains(p, "may not use Reminders, Contacts, Messages, Location, Health:") {
+	if p := w.s.Prompt(w.ctx, w.bot.ID); !strings.Contains(p, "Calendar, Notes") || !strings.Contains(p, "may not use: Reminders, Contacts, Messages, Location, Health.") {
 		t.Fatal(p)
 	}
 	for _, kind := range allKinds {
-		if n := len(newWorld(t, "Europe/Berlin", kind).names()); n < 2 {
+		if n := len(newWorld(t, "Europe/Berlin", kind).names()); n == 0 {
 			t.Errorf("%s gives no tools", kind)
 		}
 	}
@@ -233,6 +232,50 @@ func TestToolsFollowTheGrants(t *testing.T) {
 	}
 }
 
+func TestThePromptSaysHowToGetAppleData(t *testing.T) {
+	w := newWorld(t, "Europe/Berlin")
+	device := func(id, kinds string) { w.s.HandleStatus(w.ctx, id, json.RawMessage(`{"kinds":{`+kinds+`}}`)) }
+	const access, connections = "turn it on in your settings in Acorn, under Access.", "in Settings › Connections; there they also choose the bots that may use it."
+	want := func(step string, parts ...string) {
+		t.Helper()
+		p := w.s.Prompt(w.ctx, w.bot.ID)
+		for _, part := range parts {
+			if !strings.Contains(p, part) {
+				t.Errorf("%s: %q is missing in\n%s", step, part, p)
+			}
+		}
+		if strings.Contains(p, "may not use:") != strings.Contains(p, access) || strings.Contains(p, "no device offers") != strings.Contains(p, connections) || strings.Contains(p, "apple_data_status") {
+			t.Errorf("%s: %s", step, p)
+		}
+		if text, bad := w.call("apple_data_status", m{}); bad || !strings.Contains(text, "is gone") || !strings.Contains(text, strings.TrimSpace(p)) {
+			t.Errorf("%s: the old tool says %s", step, text)
+		}
+	}
+	device("mac", "")
+	device("phone", "")
+	none := w.s.SessionKey(w.ctx, w.bot.ID)
+	want("nothing on", "no device offers yet: only a Mac can offer Notes, Messages; only an iPhone can offer Location, Health; a Mac or an iPhone can offer Calendar, Reminders, Contacts.")
+	device("mac", `"notes":{"on":true,"permission":"granted"},"messages":{"on":true,"permission":"denied"}`)
+	want("notes offered", "may not use: Notes.", "offers yet: only a Mac can offer Messages; only an iPhone can offer Location, Health; a Mac or an iPhone can offer Calendar, Reminders, Contacts.")
+	offered := w.s.SessionKey(w.ctx, w.bot.ID)
+	if offered == none {
+		t.Error("a session keeps its old prompt when a device begins to offer something")
+	}
+	w.b.online["mac"] = false
+	want("the Mac sleeps", "may not use: Notes.")
+	if w.s.SessionKey(w.ctx, w.bot.ID) != offered {
+		t.Error("a Mac that goes to sleep opens every session again")
+	}
+	device("mac", allOn[len(`{"kinds":{`):len(allOn)-2])
+	device("phone", phoneOn[len(`{"kinds":{`):len(phoneOn)-2])
+	if err := w.s.SetGrants(w.ctx, w.bot.ID, allKinds); err != nil {
+		t.Fatal(err)
+	}
+	if p := w.s.Prompt(w.ctx, w.bot.ID); strings.Contains(p, "may not use:") || strings.Contains(p, "no device offers") {
+		t.Errorf("all is given: %s", p)
+	}
+}
+
 func TestErrorsSayWhatToDo(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin", allKinds...)
 	set := func(dev, rep string) { w.s.HandleStatus(w.ctx, dev, json.RawMessage(rep)) }
@@ -250,7 +293,6 @@ func TestErrorsSayWhatToDo(t *testing.T) {
 	set("mac", allOn)
 	w.b.online["mac"] = false
 	w.want("note_search", m{}, true, "MacBook cannot be reached", "wake MacBook")
-	w.want("apple_data_status", m{}, false, `"data":"notes","state":"not reachable"`)
 	set("phone", `{"kinds":{"calendar":{"on":false,"permission":"not_asked"}}}`)
 	w.want("calendar_events", m{}, true, "wake MacBook", "Or use another device: Calendar is turned off in Acorn on iPhone")
 	w.want("note_search", m{"device": "Fridge"}, true, `no device named "Fridge"`, "MacBook, iPhone")

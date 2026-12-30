@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"acorn/internal/domain"
 )
@@ -24,7 +25,10 @@ type Tool struct {
 	Answer      Answer
 	Kind        string
 	Always      bool
+	Unlisted    bool
 	Handler     func(ctx context.Context, call Call) (Result, error)
+	forms       []Tool
+	takes       map[string]any
 }
 
 type Answer string
@@ -81,6 +85,10 @@ func Text(s string) Result { return Result{Content: []Content{{Type: "text", Tex
 
 func Error(s string) Result {
 	return Result{Content: []Content{{Type: "text", Text: s}}, IsError: true}
+}
+
+func Listed(all []Tool) []Tool {
+	return slices.DeleteFunc(slices.Clone(all), func(t Tool) bool { return t.Unlisted })
 }
 
 type Provider interface {

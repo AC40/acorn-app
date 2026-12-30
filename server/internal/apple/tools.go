@@ -3,8 +3,8 @@ package apple
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"acorn/internal/approvals"
@@ -20,7 +20,7 @@ func (s *Service) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, err
 	}
 	byKind := map[string]func() []tools.Tool{Calendar: s.calendarTools, Reminders: s.reminderTools, Contacts: s.contactTools, Notes: s.noteTools,
 		Messages: s.messageTools, Location: s.locationTools, Health: s.healthTools}
-	out := []tools.Tool{s.statusTool()}
+	out := []tools.Tool{s.goneTool()}
 	for _, k := range grants {
 		out = append(out, byKind[k]()...)
 	}
@@ -109,51 +109,12 @@ func nextOffset(offset, length int) int {
 	return 0
 }
 
-func (s *Service) statusTool() tools.Tool {
-	return tools.Tool{Name: "apple_data_status", Title: "Check Apple data", Class: reads, Answer: tools.Kept, InputSchema: tools.Schema(tools.Props{}),
-		Description: "Show which of the user's Apple data (" + names(every) + ") you may use, which device answers for it, and what the user must do when something is off or out of reach. Call it when a tool you need is missing.",
+func (s *Service) goneTool() tools.Tool {
+	return tools.Tool{Name: "apple_data_status", Title: "Check Apple data", Class: reads, Answer: tools.Kept, InputSchema: tools.Schema(tools.Props{}), Unlisted: true,
+		Description: "Gone: the system prompt says which Apple data a bot may use.",
 		Handler: func(ctx context.Context, call tools.Call) (tools.Result, error) {
-			ov, err := s.Overview(ctx)
-			if err != nil {
-				return tools.Error(err.Error()), nil
-			}
-			name := "this bot"
-			if b, err := s.Store.Bot(ctx, call.BotID); err == nil {
-				name = b.Name
-			}
-			type row struct {
-				Data   string `json:"data"`
-				State  string `json:"state"`
-				Device string `json:"device,omitempty"`
-				ToDo   string `json:"toDo,omitempty"`
-			}
-			accounts, err := s.accounts(ctx, call.BotID)
-			if err != nil {
-				return tools.Error(err.Error()), nil
-			}
-			var rows []row
-			for _, k := range kinds {
-				r := row{Data: k.id}
-				list := candidates(ov.Devices, k.id)
-				switch granted := slices.Contains(ov.Bots[call.BotID], k.id); {
-				case k.id == Calendar && len(accounts) > 0:
-					if granted && len(list) > 0 {
-						accounts = append(accounts, list[0])
-					}
-					r.State, r.Device = "ready", deviceNames(accounts)
-				case granted && len(list) > 0:
-					r.State, r.Device = "ready", list[0].Name
-				case granted:
-					r.State, r.ToDo = "not reachable", s.unavailable(ov.Devices, k.id).Error()
-				case len(list) > 0:
-					r.State, r.Device = "not allowed for you", list[0].Name
-					r.ToDo = fmt.Sprintf("The user opens %s's settings in Acorn, Access, and turns on %s.", name, k.name)
-				default:
-					r.State, r.ToDo = "off", howToOffer(k.id).Error()+" In the same step they choose the bots that may use it."
-				}
-				rows = append(rows, r)
-			}
-			return tools.Text(tools.Table(tools.Props{"timeZone": s.loc(ctx).String()}, "appleData", rows, "")), nil
+			text := "The tool apple_data_status is gone. This is how it stands now:\n" + s.Prompt(ctx, call.BotID)
+			return tools.Text(strings.TrimSpace(text)), nil
 		}}
 }
 

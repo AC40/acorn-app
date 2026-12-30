@@ -29,7 +29,7 @@ func (p *Provider) attachTool(pages bool) tools.Tool {
 		Caption string   `json:"caption"`
 	}
 	return tools.Tool{
-		Name: "attach_file", Class: works, Answer: tools.Clean,
+		Name: "attach_file", Always: true, Class: works, Answer: tools.Clean,
 		Description: fmt.Sprintf("Send files from your home folder or the shared folder into the chat, so the user sees them in the conversation: pictures show inline, PDFs and text files get a preview, other files a download. Give path (or paths, at most %d, each at most %d MB) and an optional one-line caption. The chat keeps a copy of each file as it is now: later changes to the file do not change what was sent. Read a file you did not make before you send it.", maxAttachFiles, maxAttachMB) + hint,
 		InputSchema: tools.Schema(tools.Props{
 			"path":    tools.Str("A file path: absolute, ~/…, or relative to your home folder."),

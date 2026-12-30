@@ -19,7 +19,7 @@ type optionArgs struct {
 }
 
 func withOptions(props map[string]any) map[string]any {
-	props["beside"] = tools.Flag("Run in a session of its own next to the chat, so the chat stays free while it works. The run does not see the chat; its result still goes into the chat. Default false.")
+	props["beside"] = tools.Flag("Run in a session of its own next to the chat, so the chat stays free while it works; good for long or frequent work. The run does not see the chat; its result still goes into the chat. Default false.")
 	props["missed"] = tools.Enum("What happens with runs that were due while the server was off: run_once (default) runs once, late; skip waits for the next time; tell does not run and tells the user", domain.MissedRunOnce, domain.MissedSkip, domain.MissedTell)
 	props["endsAt"] = tools.Str("When the routine ends: local time like 2026-12-24T09:00, or a date like 2026-12-24 (to the end of that day). Leave it out for no end.")
 	props["maxRuns"] = tools.Num("End after this many runs. Leave it out for no limit.")

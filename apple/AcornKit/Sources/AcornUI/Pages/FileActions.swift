@@ -7,8 +7,8 @@ import AppKit
 
 @MainActor
 enum FileExport {
-    static func temporaryFile(_ data: Data, name: String) throws -> URL {
-        let url = FilePreviewLoader.urlDeletedAtNextLaunch(name: name)
+    static func temporaryFile(_ data: Data, name: String, in folder: URL = FilePreviewLoader.folder) throws -> URL {
+        let url = FilePreviewLoader.urlDeletedAtNextLaunch(name: name, in: folder)
         try data.write(to: url)
         return url
     }

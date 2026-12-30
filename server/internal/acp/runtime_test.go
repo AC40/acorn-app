@@ -314,7 +314,7 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 	}{
 		{"title only", ToolCallFields{Title: str("mcp__acorn__bot_delete")}, "", ""},
 		{"name", ToolCallFields{Name: str("mcp__acorn__memory")}, "acorn", "memory"},
-		{"a server that starts like Acorn's", ToolCallFields{Name: str("mcp__acorn__x__tool")}, "", ""},
+		{"a server that starts like Acorn's", ToolCallFields{Name: str("mcp__acorn__x__tool")}, "", "mcp__acorn__x__tool"},
 		{"claude meta", ToolCallFields{Title: str("whatever"), Meta: Meta{"claudeCode": map[string]any{"toolName": "mcp__github__create_issue"}}}, "github", "create_issue"},
 		{"native name wins over title", ToolCallFields{Name: str("Bash"), Title: str("mcp__acorn__x")}, "", ""},
 		{"codex rawInput", ToolCallFields{Title: str("Tool: acorn/memory"), RawInput: json.RawMessage(`{"server":"acorn","tool":"memory","arguments":{"content":"x"}}`)}, "acorn", "memory"},
@@ -323,7 +323,7 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 		{"shell rawInput", ToolCallFields{Title: str("mcp__acorn__x"), RawInput: json.RawMessage(`{"command":"rm -rf ~"}`)}, "", ""},
 	}
 	for _, c := range cases {
-		s, tl := mcpServerTool(c.f)
+		s, tl := mcpServerTool(c.f, nil)
 		if s != c.server || tl != c.tool {
 			t.Errorf("%s: got %q %q, want %q %q", c.name, s, tl, c.server, c.tool)
 		}
@@ -372,6 +372,49 @@ func TestAntigravityToolCalls(t *testing.T) {
 	}
 	if c = call("mcp__files__put", "other", "put", `{"Path":"/h/a"}`); !same(c.Input, `{"Path":"/h/a"}`) || c.Server != "files" {
 		t.Errorf("other agent: %+v %s", c, c.Input)
+	}
+}
+
+func TestEveryFormOfAToolNameIsTheSameCall(t *testing.T) {
+	str := func(s string) *string { return &s }
+	servers := []runtime.MCPServer{
+		{Name: "acorn", Tools: []string{"routine_create", "routine_list"}, Loaded: []string{"routine_create"}},
+		{Name: "acorn_routine", Tools: []string{"list", "create"}},
+		{Name: "github", Tools: []string{"create_issue"}, Loaded: []string{"create_issue"}},
+	}
+	forms := func(server, tool string) map[string]ToolCallFields {
+		in, args := `{"server":"`+server+`","tool":"`+tool+`","arguments":{"a":1}}`, json.RawMessage(`{"a":1}`)
+		return map[string]ToolCallFields{
+			"claude":             {Title: str("x"), RawInput: args, Meta: Meta{"claudeCode": map[string]any{"toolName": "mcp__" + server + "__" + tool}}},
+			"codex":              {Title: str("Tool: " + server + "/" + tool), RawInput: json.RawMessage(in)},
+			"name":               {Name: str("mcp__" + server + "__" + tool), RawInput: args},
+			"antigravity":        {Name: str("call_mcp_tool"), Kind: str("execute"), RawInput: json.RawMessage(`{"Arguments":{"a":1},"ServerName":"` + server + `","ToolName":"` + tool + `"}`)},
+			"antigravity loaded": {Name: str("mcp_" + server + "_" + tool), Kind: str("other"), Title: str("Run mcp_" + server + "_" + tool), RawInput: json.RawMessage(`{"a":1,"toolSummary":"why"}`)},
+		}
+	}
+	merge := func(f ToolCallFields) runtime.ToolCall {
+		r := New(runtime.Brain{}, Options{})
+		r.cfg.MCPServers = servers
+		f.ToolCallID = "x"
+		r.mergeToolLocked(f, true)
+		r.mergeToolLocked(ToolCallFields{ToolCallID: "x", Status: str("completed")}, false)
+		return r.tools["x"].ToolCall
+	}
+	for _, c := range []struct{ server, tool, kind string }{{"acorn", "routine_create", "acorn"}, {"github", "create_issue", "mcp"}} {
+		for form, f := range forms(c.server, c.tool) {
+			got := merge(f)
+			if got.Server != c.server || got.Tool != c.tool || got.Kind != c.kind {
+				t.Errorf("%s/%s, %s: got %q %q %q", c.server, c.tool, form, got.Server, got.Tool, got.Kind)
+			}
+			if strings.HasPrefix(form, "antigravity") && (got.Title != c.tool || string(got.Input) != `{"a":1}`) {
+				t.Errorf("%s/%s, %s: title %q, input %s", c.server, c.tool, form, got.Title, got.Input)
+			}
+		}
+	}
+	for _, name := range []string{"mcp_acorn_routine_list", "mcp_acorn_routine_other", "mcp_other_create_issue", "mcp__acorn___memory", "mcp__acorn__x__tool"} {
+		if got := merge(ToolCallFields{Name: str(name), Kind: str("read"), Title: str("Look")}); got.Server != "" || got.Tool != name || got.Kind != "other" {
+			t.Errorf("%s: got %q %q %q, want an unknown tool", name, got.Server, got.Tool, got.Kind)
+		}
 	}
 }
 

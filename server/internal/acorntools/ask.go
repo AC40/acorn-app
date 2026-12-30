@@ -76,7 +76,7 @@ func (p *Provider) askTool() tools.Tool {
 		return m
 	}
 	return tools.Tool{
-		Name: "ask_user", Class: waits, Answer: tools.Clean,
+		Name: "ask_user", Always: true, Class: waits, Answer: tools.Clean,
 		Description: "Ask the user and wait for the answer. Offer options when the answer is a choice; set multiple when several can be right. Put questions that belong together into one call (questions, at most 6) instead of asking one after the other. The user can answer with files and pictures. If the call ends before the user answers, the question stays open and the answer comes to you as a message. Use it only for a choice that is really the user's; do not use it in a routine run, where nobody is there to answer. Never ask for a password or key here: use secret_request.",
 		InputSchema: tools.Schema(question(map[string]any{
 			"questions": map[string]any{"type": "array", "description": "Several questions on one card, in place of question.", "items": tools.Schema(question(nil), "question")},
@@ -143,7 +143,7 @@ func (p *Provider) secretRequestTool() tools.Tool {
 		Replace bool   `json:"replace"`
 	}
 	return tools.Tool{
-		Name: "secret_request", Class: works, Answer: tools.Clean,
+		Name: "secret_request", Always: true, Class: works, Answer: tools.Clean,
 		Description: "Ask the user for a password, token or key that you need. They type it on a secure card and it goes straight into the vault; you never see the value, only that it is there. Then use it by its name: {{secret:NAME}} in tool arguments, or `acorn secret run`. Never ask for such a value in the chat. If the call ends before the user answers, the request stays open and you get a message.",
 		InputSchema: tools.Schema(tools.Props{
 			"name":    tools.Str("Name of the secret in UPPER_SNAKE_CASE, e.g. GITHUB_TOKEN."),

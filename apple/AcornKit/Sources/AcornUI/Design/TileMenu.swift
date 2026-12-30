@@ -15,7 +15,7 @@ private struct TileMenu<Items: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .contextMenu(menuItems: items)
+            .steadyMenu(items: items)
             .acornOutline(radius: radius, stroke: isOpen ? AcornColor.accent : .clear, lineWidth: 2)
             .overlay { TileMenuArea(isOpen: $isOpen, items: items).accessibilityHidden(true) }
     }
@@ -29,7 +29,7 @@ private struct TileMenuArea<Items: View>: NSViewRepresentable {
 
     func updateNSView(_ view: TileMenuView, context: Context) {
         let environment = context.environment
-        view.makeMenu = { NSHostingMenu(rootView: items().environment(\.self, environment)) }
+        view.makeMenu = { NSHostingMenu(rootView: SteadyItems(items: items).environment(\.self, environment)) }
         view.onOpenChange = { isOpen = $0 }
     }
 }

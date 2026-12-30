@@ -378,7 +378,7 @@ func (e *Engine) gapText(ctx context.Context, bot domain.Bot, after, before int6
 	var b strings.Builder
 	b.WriteString("[While your brain was not available, another brain answered as you in this chat. You do not remember it, so here is what was said:\n")
 	if cut {
-		b.WriteString("(The start is left out; read_history has it.)\n")
+		b.WriteString("(The start is left out; search_history has it.)\n")
 	}
 	b.WriteString(strings.Join(lines, ""))
 	b.WriteString("End of what you missed.]\n\n")

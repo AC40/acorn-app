@@ -609,7 +609,7 @@ public struct BrainPicker: View {
             if let key { KeyCap(key, prominent: true).fixedSize().padding(.trailing, 8).allowsHitTesting(false) }
         }
         .onHover { inside in if inside { hovered = row.id } else if hovered == row.id { hovered = nil } }
-        .contextMenu {
+        .steadyMenu {
             if canMark { Button(Self.markTitle(isFavorite), systemImage: isFavorite ? "star.slash" : "star") { mark(row, !isFavorite) } }
         }
     }

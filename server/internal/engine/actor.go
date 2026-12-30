@@ -36,6 +36,7 @@ type input struct {
 
 	routine      *domain.Routine
 	runID        string
+	runStopped   bool
 	runTrigger   domain.TriggerType
 	senders      []string
 	scheduledFor time.Time
@@ -125,6 +126,7 @@ type actor struct {
 	drained   bool
 	heldEnd   *turnOutcome
 	turn      *turnState
+	ending    *input
 	sw        *switchReq
 	controls  []func()
 	live      bool

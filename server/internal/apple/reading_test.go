@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/tools"
 )
 
 func characters(all []string, p m) (text string, offset int) {
@@ -83,23 +84,31 @@ func TestReadingToolsAskWithTheirOwnName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range ts {
-		if tool.Class.Effect != domain.Reads {
-			continue
-		}
+	check := func(called string, args m, f tools.Tool) {
+		t.Helper()
 		w.a.reqs, w.a.marks = nil, nil
-		w.want(tool.Name, m{"id": id, "chat": id, "query": "x"}, false)
-		if tool.Name == "apple_data_status" {
-			if len(w.a.reqs) != 0 {
-				t.Error("the status needs no rule")
-			}
+		w.want(called, args, false)
+		if len(w.a.reqs) != 1 || w.a.reqs[0].Tool != f.Name || w.a.reqs[0].Title != f.Title || w.a.reqs[0].Class != f.Class {
+			t.Errorf("%s, called as %s: %+v", f.Name, called, w.a.reqs)
+		}
+		if f.Answer.Marked() != (len(w.a.marks) == 1) {
+			t.Errorf("%s, called as %s: answers %q, marked %+v", f.Name, called, f.Answer, w.a.marks)
+		}
+	}
+	forms := map[string]m{
+		"calendar_events": {"calendars": false}, "calendar_event_read": {"id": id, "query": "x"}, "calendar_list": {"calendars": true},
+		"contact_find": {"query": "x"}, "contact_read": {"id": id, "query": "x"}, "note_search": {"query": "x"}, "note_read": {"id": id, "query": "x"},
+		"message_read": {"chat": id}, "message_search": {"query": "x"}, "message_chats": {"who": "x"},
+	}
+	for _, tool := range ts {
+		if tool.Class.Effect != domain.Reads || tool.Name == "apple_data_status" {
 			continue
 		}
-		if len(w.a.reqs) != 1 || w.a.reqs[0].Tool != tool.Name || w.a.reqs[0].Title != tool.Title || w.a.reqs[0].Class != tool.Class {
-			t.Errorf("%s: %+v", tool.Name, w.a.reqs)
+		if tool.Forms() == nil {
+			check(tool.Name, m{"id": id, "chat": id, "query": "x"}, tool)
 		}
-		if tool.Answer.Marked() != (len(w.a.marks) == 1) {
-			t.Errorf("%s: answers %q, marked %+v", tool.Name, tool.Answer, w.a.marks)
+		for _, f := range tool.Forms() {
+			check(tool.Name, forms[f.Name], f)
 		}
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"acorn/internal/httpx"
 )
 
+const showsAllSteps = "X-Acorn-Shows-All-Steps"
+
 func (s *Server) approvalRoutes() {
 	s.device("GET /api/approvals", s.listApprovals)
 	s.device("POST /api/approvals/{id}", s.decideApproval)
@@ -32,6 +34,9 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) error {
 	if err := s.mayDecide(r, in.Decision); err != nil {
 		return err
 	}
+	if err := s.sawAllSteps(r, in.Decision); err != nil {
+		return err
+	}
 	if err := s.checkUploads(r, in.Attachments); err != nil {
 		return err
 	}
@@ -41,6 +46,21 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) error {
 		return toNotFound(err, "approval")
 	}
 	httpx.Write(w, 200, ar)
+	return nil
+}
+
+func (s *Server) sawAllSteps(r *http.Request, decision string) error {
+	if r.Header.Get(showsAllSteps) != "" || decision != domain.DecisionAllowOnce && decision != domain.DecisionAllowAlways {
+		return nil
+	}
+	ar, err := s.Store.ApprovalRequest(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return toNotFound(err, "approval")
+	}
+	if ar.State == domain.ApprovalPending && approvals.OldAppsHideSteps(ar) {
+		return httpx.Err(409, "app_too_old", "This version of Acorn is too old to allow this many steps. Update it, or allow this on a device with a newer version.",
+			"You can still deny it here.")
+	}
 	return nil
 }
 

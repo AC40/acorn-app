@@ -40,7 +40,7 @@ struct TaskPanel: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             TaskMainButton(task: task, look: .barButton)
-            Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
+            Menu { TaskMenuItems(task: task, inside: true, besideMainButton: true) } label: { Image(systemName: "ellipsis") }
                 .menuIndicator(.hidden).accessibilityLabel("More")
         }
     }
@@ -61,7 +61,7 @@ struct TaskHeader: View {
             }
             Spacer(minLength: 4)
             TaskMainButton(task: task)
-            Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
+            Menu { TaskMenuItems(task: task, inside: true, besideMainButton: true) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.button).menuIndicator(.hidden)
                 .buttonStyle(.acornIcon(size: 28))
                 .fixedSize()
@@ -92,7 +92,7 @@ struct TaskPaneHead: View {
             }
         } controls: {
             TaskMainButton(task: task, look: .icon)
-            Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
+            Menu { TaskMenuItems(task: task, inside: true, besideMainButton: true) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.button).menuIndicator(.hidden)
                 .buttonStyle(.acornIcon(size: PanelMetrics.control))
                 .fixedSize()

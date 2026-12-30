@@ -2,6 +2,7 @@ package approvals
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -41,7 +42,13 @@ func commandByVoice(line string) bool {
 	})
 }
 
-func Speak(r domain.ApprovalRequest) Spoken {
+func (s *Service) Speak(ctx context.Context, r domain.ApprovalRequest) Spoken {
+	return speak(r, s.readsAfter(ctx, r))
+}
+
+func Speak(r domain.ApprovalRequest) Spoken { return speak(r, false) }
+
+func speak(r domain.ApprovalRequest, readsAfter bool) Spoken {
 	req := requestOf(r)
 	out := Spoken{What: cmp.Or(r.Summary, Summary(req), LowerFirst(r.Title))}
 	if r.Because != nil {
@@ -62,7 +69,7 @@ func Speak(r domain.ApprovalRequest) Spoken {
 	case KindSecretRequest:
 		d.screen = "Please don't say it out loud, type it there."
 	default:
-		d = spokenDetails(req, out.What)
+		d = spokenDetails(req, out.What, readsAfter)
 	}
 	switch {
 	case d.screen != "":
@@ -151,12 +158,17 @@ func questionDetails(r domain.ApprovalRequest) details {
 	return details{text: strings.Join(out, " ")}
 }
 
-func spokenDetails(req Request, what string) details {
+func spokenDetails(req Request, what string, readsAfter bool) details {
+	req = asCommand(req)
 	if command, runs := commandOf(req); runs && command != "" {
 		return commandDetails(command)
 	}
 	var m Email
 	switch {
+	case req.own() && req.Tool == ToolComputerAct:
+		return stepDetails(req, what, readsAfter)
+	case req.own() && req.Tool == ToolComputerLook:
+		return lookDetails(req)
 	case req.Kind == KindSite:
 		return hostDetails(req.Preview)
 	case IsFileKind(req.Kind):
@@ -177,6 +189,63 @@ func spokenDetails(req Request, what string) details {
 		return details{text: "I can't tell you what is at that place.", partial: true}
 	}
 	return inputDetails(req.Input, what)
+}
+
+func stepDetails(req Request, what string, readsAfter bool) details {
+	a, err := ParseComputerAct(req.Input)
+	if err != nil {
+		return details{screen: "I can't read the steps out loud."}
+	}
+	var out []string
+	unseen := false
+	for i, line := range a.Lines() {
+		if strings.ContainsAny(domain.Deref(a.Steps[i].Text), "\n\r\t") {
+			return details{screen: "The text has several lines, and I can't read out where they end."}
+		}
+		said := oneLine(secretPlaceholder.ReplaceAllString(line, "the secret $1"))
+		if strings.ContainsFunc(said, silent) {
+			return details{screen: "There are signs in it that I can't read out loud."}
+		}
+		unseen = unseen || a.Steps[i].Do == "click" || a.Steps[i].Do == "scroll"
+		switch {
+		case len(a.Steps) > 1:
+			out = append(out, sentence(fmt.Sprintf("Step %d: %s", i+1, said)))
+		case said != what:
+			out = append(out, sentence("All of it: "+said))
+		}
+	}
+	if unseen {
+		out = append(out, "I can't tell you what is at that place.")
+	}
+	if a.App != "" && readsAfter {
+		out = append(out, "Then I read what "+appWords(a.App)+" shows.")
+	}
+	if a.Device != "" {
+		out = append(out, "It is on the computer "+sentence(a.Device))
+	}
+	text := strings.Join(out, " ")
+	if len([]rune(text)) > spokenLimit {
+		return details{screen: "The steps are too long to read out loud."}
+	}
+	return details{text: text, partial: unseen}
+}
+
+var secretPlaceholder = regexp.MustCompile(`\{\{secret:([A-Za-z0-9_.-]+)\}\}`)
+
+func silent(r rune) bool {
+	clean, ok := sayable(string(r))
+	return !ok || clean == " " && !unicode.IsSpace(r)
+}
+
+func lookDetails(req Request) details {
+	l, err := ParseComputerLook(req.Input)
+	switch {
+	case err != nil:
+		return details{screen: "I can't read it out loud."}
+	case l.Device != "":
+		return details{text: "It is on the computer " + sentence(l.Device)}
+	}
+	return details{}
 }
 
 func commandOf(req Request) (command string, runs bool) {

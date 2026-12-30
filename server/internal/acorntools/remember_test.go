@@ -133,7 +133,7 @@ func TestAReportStandsBesideTheUsersLine(t *testing.T) {
 	if m.asked != 0 {
 		t.Fatalf("an ordinary fact was checked %d times", m.asked)
 	}
-	prompt, err := m.app.Engine.SystemPrompt(m.ctx, m.bot)
+	prompt, err := m.app.Engine.SystemPrompt(m.ctx, m.bot, domain.ChatSession(m.bot.ID))
 	if err != nil || !strings.Contains(prompt, "number 333"+says("Anna <anna@example.org>")) || !strings.Contains(prompt, memory.SaidGuide) {
 		t.Error(prompt, err)
 	}

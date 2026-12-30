@@ -295,6 +295,20 @@ func (e *Engine) openWork(ctx context.Context, in *input, turnID string) bool {
 	return e.owesLocked(ctx, o.ID)
 }
 
+func (e *Engine) endOfInput(a *actor, in *input, turnID string, completed bool) (stopped, waits bool) {
+	e.tasks.beforeActorMu.Lock()
+	defer e.tasks.beforeActorMu.Unlock()
+	if o := originOf(in, turnID); completed && o.ID != "" && o.Owes() {
+		waits = e.owesLocked(a.ctx, o.ID)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ending == in {
+		a.ending = nil
+	}
+	return in.runStopped, waits && !in.runStopped
+}
+
 func (e *Engine) ReadTask(ctx context.Context, botID, groupID, id string) (domain.Task, error) {
 	t, err := e.ownTask(ctx, botID, id)
 	if err != nil {
@@ -316,7 +330,7 @@ func (e *Engine) ReadTask(ctx context.Context, botID, groupID, id string) (domai
 func (e *Engine) ownTask(ctx context.Context, botID, id string) (domain.Task, error) {
 	t, err := e.Store.Task(ctx, strings.TrimSpace(id))
 	if err != nil || t.OwnerID != botID {
-		return t, badTask("there is no task %q of yours; task_list shows them", id)
+		return t, badTask("there is no task %q of yours; task_read without id lists them", id)
 	}
 	return t, nil
 }

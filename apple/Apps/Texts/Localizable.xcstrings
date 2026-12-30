@@ -6272,6 +6272,17 @@
         }
       }
     },
+    "Add or change an event" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Ereignis hinzufügen oder ändern"
+          }
+        }
+      }
+    },
     "Add Rule" : {
       "extractionState" : "manual",
       "localizations" : {

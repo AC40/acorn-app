@@ -328,7 +328,11 @@ func (a *App) buildEngine(eng *engine.Ref) error {
 			o.Log.Warn("limits: tell the user", "err", err)
 		}
 	}})
-	cfg := engine.Config{Factories: o.Factories, BaseURL: o.BaseURL, ReviewDir: filepath.Join(o.DataDir, "review"), Extensions: []engine.Extension{a.Apple, a.Mail, a.Meetings}}
+	cfg := engine.Config{Factories: o.Factories, BaseURL: o.BaseURL, ReviewDir: filepath.Join(o.DataDir, "review"), Extensions: []engine.Extension{a.Apple, a.Mail, a.Meetings},
+		Tools: func(ctx context.Context, botID string) ([]tools.Tool, error) { return a.BotTools.ToolsFor(ctx, botID) }}
+	if o.Full {
+		cfg.ConnectionTools = func(ctx context.Context, connID string) []string { return a.connections.ToolNames(ctx, connID) }
+	}
 	if err := a.buildSandbox(&cfg); err != nil {
 		return err
 	}

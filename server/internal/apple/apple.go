@@ -43,6 +43,13 @@ var kinds = []kindInfo{
 	{Health, "Health", "", "Settings › Privacy & Security › Health › Acorn"},
 }
 
+var allKinds = func() (out []string) {
+	for _, k := range kinds {
+		out = append(out, k.id)
+	}
+	return out
+}()
+
 func info(kind string) kindInfo {
 	return kinds[slices.IndexFunc(kinds, func(k kindInfo) bool { return k.id == kind })]
 }
@@ -56,18 +63,6 @@ func known(ids []string) []string {
 	}
 	return out
 }
-
-func names(keep func(kind string) bool) string {
-	var out []string
-	for _, k := range kinds {
-		if keep(k.id) {
-			out = append(out, k.name)
-		}
-	}
-	return strings.Join(out, ", ")
-}
-
-func every(string) bool { return true }
 
 const (
 	PermGranted  = "granted"
@@ -263,25 +258,75 @@ func (s *Service) SetGrants(ctx context.Context, botID string, kinds []string) e
 }
 
 func (s *Service) SessionKey(ctx context.Context, botID string) string {
-	key := "apple:" + strings.Join(s.grantsOrNone(ctx, botID), ",")
-	for _, a := range s.accountsOrNone(ctx, botID) {
+	accounts := s.accountsOrNone(ctx, botID)
+	g := s.grantsOrNone(ctx, botID)
+	key := "apple:" + strings.Join(g, ",") + "/" + strings.Join(s.closed(ctx, g, accounts, true), ",")
+	for _, a := range accounts {
 		key += "+" + a.ID + a.Name
 	}
 	return key
 }
 
 func (s *Service) Prompt(ctx context.Context, botID string) string {
-	g, accounts := s.grantsOrNone(ctx, botID), accountsPrompt(s.accountsOrNone(ctx, botID))
-	if len(g) == 0 {
-		none := "- Apple data of the user (" + names(every) + "): not given to you yet. When the user asks for something that needs it, call apple_data_status; it says how they turn it on.\n"
-		if accounts == "" {
-			return none
+	g, accounts := s.grantsOrNone(ctx, botID), s.accountsOrNone(ctx, botID)
+	guide := accountsPrompt(accounts)
+	if len(g) > 0 {
+		guide += "- Apple data: you may use the user's " + named(g) + " through the tools with these names (calendar_events, reminders_list, note_search and so on). Prefer them over computer_* tools and AppleScript. The data is read live from the user's Mac or iPhone, so a device can be out of reach; the error then says what the user can do.\n"
+	}
+	rules := ""
+	if guide != "" {
+		rules = dataRules
+	}
+	return guide + s.closedPrompt(ctx, g, accounts) + rules
+}
+
+func (s *Service) closedPrompt(ctx context.Context, granted []string, accounts []Device) string {
+	guide := ""
+	if l := s.closed(ctx, granted, accounts, true); len(l) > 0 {
+		guide += "- Apple data that you may not use: " + named(l) + ". When the user asks for it, tell them to turn it on in your settings in Acorn, under Access.\n"
+	}
+	if l := s.closed(ctx, granted, accounts, false); len(l) > 0 {
+		guide += "- Apple data that no device offers yet:" + bySource(l) + ". When the user asks for it, tell them to turn it on in Acorn on such a device, in Settings › Connections; there they also choose the bots that may use it.\n"
+	}
+	return guide
+}
+
+func (s *Service) closed(ctx context.Context, granted []string, accounts []Device, offered bool) (out []string) {
+	ov, err := s.Overview(ctx)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		s.Log.Error("apple: read what the devices offer", "err", err)
+	}
+	for _, k := range kinds {
+		if slices.Contains(granted, k.id) || k.id == Calendar && len(accounts) > 0 {
+			continue
 		}
-		return accounts + none + dataRules
+		if offered == slices.ContainsFunc(ov.Devices, func(d Device) bool { return d.Kinds[k.id].usable() }) {
+			out = append(out, k.id)
+		}
 	}
-	missing := ""
-	if others := names(func(k string) bool { return !slices.Contains(g, k) }); others != "" {
-		missing = " You may not use " + others + ": when the user asks for that, tell them to turn it on in your Bot Settings › Access."
+	return out
+}
+
+func bySource(ids []string) string {
+	var out []string
+	for _, source := range []struct {
+		text        string
+		mac, iphone bool
+	}{{" only a Mac can offer ", true, false}, {" only an iPhone can offer ", false, true}, {" a Mac or an iPhone can offer ", true, true}} {
+		if l := slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+			k := info(id)
+			return (k.macPane != "") != source.mac || (k.iosPane != "") != source.iphone
+		}); len(l) > 0 {
+			out = append(out, source.text+named(l))
+		}
 	}
-	return accounts + "- Apple data: you may use the user's " + names(func(k string) bool { return slices.Contains(g, k) }) + " through the tools with these names (calendar_events, reminders_list, note_search and so on)." + missing + " Prefer them over computer_* tools and AppleScript. The data is read live from the user's Mac or iPhone, so a device can be out of reach; the error then says what the user can do.\n" + dataRules
+	return strings.Join(out, ";")
+}
+
+func named(ids []string) string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, info(id).name)
+	}
+	return strings.Join(out, ", ")
 }

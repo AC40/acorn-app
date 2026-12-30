@@ -15,7 +15,7 @@ func (p *Provider) notifyTool() tools.Tool {
 		Body  string `json:"body"`
 	}
 	return tools.Tool{
-		Name: "notify_user", Class: works, Answer: tools.Clean,
+		Name: "notify_user", Always: true, Class: works, Answer: tools.Clean,
 		Description: "Send a notification to the user's devices. Use it when the user asked to be notified, and for results they should see when they are not watching the thread. Not needed for the result of a routine run: Acorn sends that itself.",
 		InputSchema: tools.Schema(tools.Props{"title": tools.Str("Short title."), "body": tools.Str("The message.")}, "title", "body"),
 		Handler: handler(func(ctx context.Context, call tools.Call, a notifyArgs) (tools.Result, error) {
@@ -33,7 +33,7 @@ func (p *Provider) notifyTool() tools.Tool {
 func (p *Provider) secretsListTool() tools.Tool {
 	return tools.Tool{
 		Name: "secrets_list", Class: reads, Answer: tools.Clean,
-		Description: "List the names of secrets you may use (never values). Use them as {{secret:NAME}} in connection tool arguments and computer_type, or with `acorn secret run`.",
+		Description: "List the names of secrets you may use (never values). Use them as {{secret:NAME}} in connection tool arguments and in the text of a computer_act step, or with `acorn secret run`.",
 		InputSchema: tools.Schema(tools.Props{}),
 		Handler: handler(func(ctx context.Context, call tools.Call, _ struct{}) (tools.Result, error) {
 			bot, err := p.Store.Bot(ctx, call.BotID)
@@ -58,13 +58,13 @@ func (p *Provider) secretsListTool() tools.Tool {
 	}
 }
 
-func (p *Provider) sharedFilesTool() tools.Tool {
+func (p *Provider) goneTool() tools.Tool {
 	return tools.Tool{
-		Name: "shared_files_path", Class: reads, Answer: tools.Clean,
-		Description: "Return the path of the folder shared by all bots (also linked as ~/shared).",
+		Name: "shared_files_path", Class: reads, Answer: tools.Clean, Unlisted: true,
+		Description: "Gone: the system prompt says where the shared folder is.",
 		InputSchema: tools.Schema(tools.Props{}),
 		Handler: handler(func(ctx context.Context, call tools.Call, _ struct{}) (tools.Result, error) {
-			return tools.Text(p.Files.SharedDir()), nil
+			return tools.Text("The tool shared_files_path is gone. The folder that all bots share is " + p.Files.SharedDir() + ", also linked as shared in your home folder."), nil
 		}),
 	}
 }

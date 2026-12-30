@@ -134,7 +134,7 @@ extension ToolTitle {
     static let appleTools: [String: String] = [
         "apple_data_status": String(localized: "Check your Apple data"),
         "calendar_list": String(localized: "List your calendars"), "calendar_events": String(localized: "Look at your calendar"), "calendar_event_read": String(localized: "Open an event"), "calendar_free": String(localized: "Find free time"),
-        "calendar_event_create": String(localized: "Add an event"), "calendar_event_update": String(localized: "Change an event"), "calendar_event_delete": String(localized: "Delete an event"),
+        "calendar_event_create": String(localized: "Add an event"), "calendar_event_update": String(localized: "Change an event"), "calendar_event_delete": String(localized: "Delete an event"), "calendar_event_save": String(localized: "Add or change an event"),
         "reminders_list": String(localized: "Look at your reminders"), "reminder_create": String(localized: "Add a reminder"), "reminder_update": String(localized: "Change a reminder"), "reminder_delete": String(localized: "Delete a reminder"),
         "contact_find": String(localized: "Look in your contacts"), "contact_read": String(localized: "Open a contact"), "contact_create": String(localized: "Add a contact"), "contact_update": String(localized: "Change a contact"),
         "note_search": String(localized: "Search your notes"), "note_read": String(localized: "Read a note"), "note_create": String(localized: "Add a note"),

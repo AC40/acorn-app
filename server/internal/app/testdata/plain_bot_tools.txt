@@ -1,0 +1,38 @@
+memory (loaded)
+routine_create (only in: chat, task) (loaded)
+routine_list
+routine_update
+routine_delete
+routine_run
+event_sources
+routine_suggest (only in: chat, task)
+notify_user (loaded)
+ask_user (only in: chat, task) (loaded)
+secret_request (loaded)
+secrets_list
+search_history (loaded)
+react (loaded)
+skill_read (loaded)
+skill_create
+attach_file (loaded)
+page_write
+page_update
+page_read
+page_list
+page_delete
+read_usage
+bots_list
+bot_message
+bot_reply
+groups_list
+task_start (only in: chat, routine) (loaded)
+task_read
+task_message
+task_stop
+meeting_list
+meeting_read
+meeting_search
+meeting_join
+meeting_leave
+meeting_notes_save
+meeting_action

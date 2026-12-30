@@ -338,7 +338,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		"items": map[string]any{"type": "object", "properties": map[string]any{
 			"id":       tools.Str("Id of an existing trigger to keep (routine_update)."),
 			"type":     tools.Enum("schedule, webhook, watch or event", "schedule", "webhook", "watch", "event"),
-			"schedule": scheduleSchema,
+			"schedule": map[string]any{"type": "object", "description": "For schedule: the same fields as in the schedule of the routine, for example {type: \"cron\", cron: \"0 8 * * 1-5\"}."},
 			"watch":    watchSchema,
 			"event":    eventSchema,
 			"paused":   tools.Flag("Pause this trigger."),
@@ -370,7 +370,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 	}
 	return []tools.Tool{
 		p.gated(tools.Tool{
-			Name: "routine_create", Class: steers, Answer: tools.Clean,
+			Name: "routine_create", Always: true, Class: steers, Answer: tools.Clean,
 			Description: "Make a routine: a prompt that runs for you later, regularly (schedule), when something happens in an app (event), when another service calls a webhook, or when something you watch changes. Write the prompt as an instruction to yourself. It does not run when it is made.",
 			InputSchema: tools.Schema(withOptions(map[string]any{"name": tools.Str("Short name."), "prompt": tools.Str("What to do when it runs."),
 				"schedule": scheduleSchema, "triggers": triggersSchema, "notify": notifyEnum, "bot": tools.Str("Other bot's @handle (needs manage bots permission).")}),
@@ -411,15 +411,11 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		{
 			Name: "routine_list", Class: reads, Answer: tools.Kept,
 			Description: "List routines (yours by default).",
-			InputSchema: tools.Schema(tools.Props{"bot": tools.Str("Other bot's @handle.")}),
+			InputSchema: tools.Schema(tools.Props{"bot": tools.Str("Other bot's @handle (needs manage bots permission).")}),
 			Handler: handler(func(ctx context.Context, call tools.Call, a listArgs) (tools.Result, error) {
-				bid := call.BotID
-				if a.Bot != "" {
-					b, err := p.Bots.Get(ctx, a.Bot)
-					if err != nil {
-						return tools.Result{}, err
-					}
-					bid = b.ID
+				bid, err := targetBot(ctx, call.BotID, a.Bot)
+				if err != nil {
+					return tools.Result{}, err
 				}
 				rs, err := p.Routines.List(ctx, bid)
 				if err != nil {
@@ -437,7 +433,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		},
 		p.gated(tools.Tool{
 			Name: "routine_update", Class: steers, Answer: tools.Kept,
-			Description: "Change a routine: name, prompt, schedule (replaces the first schedule), triggers (replaces all triggers), enabled, notify, and the options beside, missed, endsAt, maxRuns, model (\"\" or 0 takes endsAt, model or maxRuns away).",
+			Description: "Change a routine. Give its id and only what changes; the rest stays. schedule replaces the first schedule, triggers replaces all triggers; \"\" or 0 takes endsAt, model or maxRuns away.",
 			InputSchema: tools.Schema(withOptions(map[string]any{"id": tools.Str("Routine id."), "name": tools.Str("New name."), "prompt": tools.Str("New prompt."),
 				"schedule": scheduleSchema, "triggers": triggersSchema, "enabled": tools.Flag("Turn on or off."), "notify": notifyEnum}), "id"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a routineUpdateArgs) (tools.Result, error) {

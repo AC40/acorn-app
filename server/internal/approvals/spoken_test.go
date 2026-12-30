@@ -8,9 +8,11 @@ import (
 	"acorn/internal/domain"
 )
 
-func spokenOf(req Request) Spoken {
-	return Speak(domain.ApprovalRequest{Kind: req.Kind, Server: req.Server, Tool: req.Tool, Class: req.Class, Title: req.Title, Input: req.Input,
-		Preview: domain.StrPtr(req.Preview), Risk: Risk(req), ApprovalDetails: domain.ApprovalDetails{Summary: Summary(req), Warnings: Warnings(req)}})
+func spokenOf(req Request) Spoken { return Speak(spokenRequest(req)) }
+
+func spokenRequest(req Request) domain.ApprovalRequest {
+	return domain.ApprovalRequest{Kind: req.Kind, Server: req.Server, Tool: req.Tool, Class: req.Class, Title: req.Title, Input: req.Input,
+		Preview: domain.StrPtr(req.Preview), Risk: Risk(req), ApprovalDetails: domain.ApprovalDetails{Summary: Summary(req), Warnings: Warnings(req)}}
 }
 
 type spokenCase struct {

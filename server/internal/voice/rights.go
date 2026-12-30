@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Service) spoken(ctx context.Context, sess *Session, r domain.ApprovalRequest) approvals.Spoken {
-	sp := approvals.Speak(r)
+	sp := s.d.Approvals.Speak(ctx, r)
 	if r.Kind == approvals.KindQuestion {
 		return sp
 	}

@@ -11,6 +11,8 @@ import (
 	"acorn/internal/tools"
 )
 
+const groupsNeedYes = "It needs the user's yes, unless they chose Autonomous for you or have a rule for it."
+
 type groupInfo struct {
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`
@@ -80,8 +82,8 @@ func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 	}
 	out = append(out,
 		p.gated(tools.Tool{
-			Name: "group_create", Class: steers, Answer: tools.Clean,
-			Description: fmt.Sprintf("Create a group chat of %d to %d bots (@handles or ids; the first leads). The user is asked first.", domain.GroupMinMembers, domain.GroupMaxMembers),
+			Name: "group_create", Class: regroups, Answer: tools.Clean,
+			Description: fmt.Sprintf("Create a group chat of %d to %d bots (@handles or ids; the first leads). "+groupsNeedYes, domain.GroupMinMembers, domain.GroupMaxMembers),
 			InputSchema: tools.Schema(tools.Props{
 				"name":    tools.Str("Name of the group (optional; default: the members' names)."),
 				"members": tools.List("Bots in the group, the lead first."),
@@ -95,8 +97,8 @@ func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 			}),
 		}, membersPreview, nil),
 		p.gated(tools.Tool{
-			Name: "group_update", Class: steers, Answer: tools.Clean,
-			Description: "Rename a group chat, set its members (the whole list, the lead first) or how many bots answer a message that names nobody (maxAnswers, 1–10). The user is asked first.",
+			Name: "group_update", Class: regroups, Answer: tools.Clean,
+			Description: "Rename a group chat, set its members (the whole list, the lead first) or how many bots answer a message that names nobody (maxAnswers, 1–10). " + groupsNeedYes,
 			InputSchema: tools.Schema(tools.Props{
 				"group":      tools.Str("Group id or exact name."),
 				"name":       tools.Str("New name (optional)."),

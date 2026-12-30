@@ -177,7 +177,7 @@ struct ShortcutsEditor: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(isRecording ? AcornColor.accentSoft.opacity(0.5) : .clear)
-        .contextMenu {
+        .steadyMenu {
             Button("Change Shortcut") { startRecording(action) }
             Button("Clear Shortcut") { set(nil, for: action) }.disabled(combo == nil)
             Button("Restore Default (\(action.defaultCombo.display))") { set(nil, reset: true, for: action) }.disabled(!custom.isCustom(action))

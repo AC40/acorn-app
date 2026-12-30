@@ -26,6 +26,7 @@ import (
 	"acorn/internal/skills"
 	"acorn/internal/store"
 	"acorn/internal/threads"
+	"acorn/internal/tools"
 	"acorn/internal/usage"
 )
 
@@ -74,6 +75,8 @@ type Config struct {
 	SourceName               func(ctx context.Context, kind runtime.BrainKind, id string) string
 	ReviewDir                string
 	SmallBrain               func(ctx context.Context, b runtime.Brain) runtime.Brain
+	Tools                    func(ctx context.Context, botID string) ([]tools.Tool, error)
+	ConnectionTools          func(ctx context.Context, connID string) []string
 }
 
 func (c *Config) defaults() {
@@ -527,19 +530,16 @@ func (e *Engine) StopRoutineRun(ctx context.Context, botID, runID string) bool {
 		return false
 	}
 	a := e.actorOfRun(botID, runID)
+	held := a != nil && a.stopRunInput(runID)
 	tasks := e.stopRunTasks(ctx, botID, runID)
-	if a == nil {
-		if tasks {
-			e.finishStoppedRun(ctx, runID)
-		}
-		return tasks
-	}
-	runs := false
-	a.cancelTurnIf(func(t *turnState) bool { runs = t.in.runID == runID; return runs })
-	if runs {
+	if held {
+		a.cancelTurnIf(func(t *turnState) bool { return t.in.runID == runID })
 		return true
 	}
-	in := a.removeQueuedRun(runID)
+	var in *input
+	if a != nil {
+		in = a.removeQueuedRun(runID)
+	}
 	if in == nil {
 		if tasks {
 			e.finishStoppedRun(ctx, runID)

@@ -51,7 +51,9 @@ struct UnsentActions: View {
     @Environment(AcornStore.self) private var store
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
 
-    var body: some View {
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
         if let id = item.unsentId, let send = item.localSend, send.stage != .sending {
             if send.stage == .failed {
                 Button("Resend", systemImage: "arrow.clockwise") { store.outbox.resend(id) }

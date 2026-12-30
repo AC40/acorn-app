@@ -219,3 +219,59 @@ func TestAskAgain(t *testing.T) {
 	h.do("POST", "/api/approvals/"+again.ID, map[string]any{"decision": "deny"}, 200, nil)
 	h.do("POST", "/api/approvals/nope/again", nil, 404, nil)
 }
+
+func TestAnAppThatCutsStepsCannotAllowThem(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	b := h.createBot("Operator", nil)
+	steps := func(n int, text string) approvals.ComputerAct {
+		a := approvals.ComputerAct{App: "Mail"}
+		for range n {
+			a.Steps = append(a.Steps, approvals.ComputerStep{Do: "fill", Name: "Subject", Text: &text})
+		}
+		return a
+	}
+	for name, c := range map[string]struct {
+		tool, server string
+		act          approvals.ComputerAct
+		allows       bool
+	}{
+		"two short steps":              {approvals.ToolComputerAct, "acorn", steps(2, "Hello"), true},
+		"steps that do not fit":        {approvals.ToolComputerAct, "acorn", steps(12, "Hello"), false},
+		"one step that does not fit":   {approvals.ToolComputerAct, "acorn", steps(1, strings.Repeat("long ", 80)), false},
+		"a tool of a connection":       {approvals.ToolComputerAct, "other", steps(12, "Hello"), true},
+		"another tool of the computer": {approvals.ToolComputerShell, "acorn", steps(12, "Hello"), true},
+	} {
+		for _, decision := range []string{"allow_once", "allow_always", "deny"} {
+			ch := make(chan approvals.Decision, 1)
+			go func() {
+				ch <- h.app.Approvals.Ask(context.Background(), approvals.Request{BotID: b.ID, Kind: approvals.KindComputer, Server: c.server, Tool: c.tool,
+					Title: "Act in Mail", Input: domain.MustJSON(c.act), Preview: c.act.Preview()})
+			}()
+			r := h.pendingApproval()
+			path, body := "/api/approvals/"+r.ID, map[string]any{"decision": decision}
+			if decision != "deny" && !c.allows {
+				var e struct {
+					Error struct{ Code, Message string } `json:"error"`
+				}
+				if h.do("POST", path, body, 409, &e); e.Error.Code != "app_too_old" || !strings.Contains(e.Error.Message, "Update it, or allow this on a device with a newer version.") {
+					t.Fatalf("%s: %+v", name, e)
+				}
+				req := h.request(h.token, "POST", path, body)
+				req.Header.Set("X-Acorn-Shows-All-Steps", "1")
+				h.send(req, 200, nil)
+			} else {
+				h.do("POST", path, body, 200, nil)
+			}
+			if d := <-ch; d.Allowed != (decision != "deny") {
+				t.Errorf("%s, %s: %+v", name, decision, d)
+			}
+			rules, _ := h.app.Store.Rules(context.Background())
+			for _, rule := range rules {
+				if err := h.app.Store.DeleteRule(context.Background(), rule.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+}

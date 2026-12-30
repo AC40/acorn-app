@@ -34,10 +34,12 @@ struct MessageChrome: ViewModifier {
             }
         }
         .popover(isPresented: $showsPicker, attachmentAnchor: .rect(.rect(pickerPlace)), arrowEdge: .bottom) { picker }
-        .contextMenu { fittingMenu }
+        .steadyMenu { fittingMenu }
         .padding(.bottom, hasLineBelow ? -min(gapBelow, MessageActions.height) : 0)
         #endif
     }
+
+    private var now: Item? { focus.now(item) }
 
     @ViewBuilder private var fittingMenu: some View {
         if item.unsentId != nil { unsentMenu } else if item.isMessage { menu } else { copyOnly }
@@ -86,7 +88,7 @@ struct MessageChrome: ViewModifier {
         .acornLiftGround(!trailing)
         #endif
         #if os(iOS)
-        .contextMenu { fittingMenu }
+        .steadyMenu { fittingMenu }
         .popover(isPresented: $showsPicker) { picker }
         .sheet(isPresented: $selectsText) {
             SelectTextSheet(text: item.text ?? "") { focus?.draft.quote(MessageQuote(ReplyRef(item: item, quote: $0))) }
@@ -100,7 +102,7 @@ struct MessageChrome: ViewModifier {
 
     @ViewBuilder private var menu: some View {
         #if os(macOS)
-        ReactionPalette(isMine: item.hasUserReaction, toggle: toggle) {
+        ReactionPalette(isMine: item.hasUserReaction, toggle: { if now?.hasUserReaction($0) == item.hasUserReaction($0) { toggle($0) } }) {
             pickerPlace = CGRect(origin: pointer.place, size: CGSize(width: 1, height: 1))
             showsPicker = true
         }
@@ -117,7 +119,7 @@ struct MessageChrome: ViewModifier {
         Button("More Reactions…", systemImage: "face.smiling") { showsPicker = true }
         #endif
         Divider()
-        Button("Reply", systemImage: "arrowshape.turn.up.left") { focus?.draft.reply(to: item) }
+        Button("Reply", systemImage: "arrowshape.turn.up.left") { focus.reply(to: item) }
         #if os(iOS)
         if item.text?.isEmpty == false {
             Button("Select Text…", systemImage: "selection.pin.in.out") { selectsText = true }
@@ -133,8 +135,8 @@ struct MessageChrome: ViewModifier {
     }
 
     @ViewBuilder private var copyOnly: some View {
-        if let text = item.text, !text.isEmpty {
-            Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(text) }
+        if item.text?.isEmpty == false {
+            Button("Copy", systemImage: "doc.on.doc") { if let text = focus.latest(item).text { Clipboard.copy(text) } }
         }
         ReadAloudButton(item: item, bot: bot)
     }
@@ -307,6 +309,7 @@ private struct ThreadChrome: ViewModifier {
     var continues: Bool
     var gapBelow: CGFloat
     @Environment(\.threadKind) private var kind
+    @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @State private var selectsText = false
 
     func body(content: Content) -> some View {
@@ -318,12 +321,12 @@ private struct ThreadChrome: ViewModifier {
                 #if os(iOS)
                 .acornLiftGround(!trailing)
                 #endif
-                .contextMenu {
-                    if let text = item.text, !text.isEmpty {
+                .steadyMenu {
+                    if item.text?.isEmpty == false {
                         #if os(iOS)
                         Button("Select Text…", systemImage: "selection.pin.in.out") { selectsText = true }
                         #endif
-                        Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(text) }
+                        Button("Copy", systemImage: "doc.on.doc") { if let text = focus.latest(item).text { Clipboard.copy(text) } }
                     }
                     ReadAloudButton(item: item, bot: bot)
                 }

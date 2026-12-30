@@ -11,6 +11,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
+	"acorn/internal/tools"
 )
 
 func (e *Engine) TurnAlive(turnID string) bool {
@@ -233,7 +234,7 @@ func askAgainText(r domain.ApprovalRequest) string {
 	}
 	text := "Please try this again: " + approvals.LowerFirst(what)
 	if r.Server == "acorn" && r.Tool != "" && r.Kind != approvals.KindSecret {
-		text += " (" + r.Tool + ")"
+		text += " (" + tools.ListedName(r.Tool) + ")"
 	}
 	text += ". Your request " + ended + "." + now
 	if p := domain.Deref(r.Preview); p != "" && !strings.Contains(what, p) {

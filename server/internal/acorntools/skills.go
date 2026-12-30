@@ -18,7 +18,7 @@ func (p *Provider) skillTools() []tools.Tool {
 	type createArgs struct {
 		Content string `json:"content"`
 	}
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		{
 			Name: "skills_list", Class: reads, Answer: tools.Clean,
 			Description: "List the installed skills (name, description, folder). A skill is written instructions for one kind of task; read one with skill_read before you follow it.",
@@ -39,13 +39,13 @@ func (p *Provider) skillTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "skill_read", Class: reads, Answer: tools.Clean,
-			Description: "Read a skill: its SKILL.md instructions and the folder that holds its other files (scripts, templates). Call it before you follow a skill.",
-			InputSchema: tools.Schema(tools.Props{"name": tools.Str("The skill's name, as skills_list shows it (without $).")}, "name"),
+			Name: "skill_read", Always: true, Class: reads, Answer: tools.Clean,
+			Description: "Read a skill: its SKILL.md instructions and the folder that holds its other files (scripts, templates). Call it before you follow a skill. A skill is written instructions for one kind of task. Without name: list the installed skills (name, description, folder).",
+			InputSchema: tools.Schema(tools.Props{"name": tools.Str("The skill's name, without $. Leave it out to list the skills.")}, "name"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a nameArgs) (tools.Result, error) {
 				s, err := p.Skills.Get(ctx, strings.TrimPrefix(a.Name, "$"))
 				if errors.Is(err, skills.ErrNotFound) {
-					return tools.Error(fmt.Sprintf("There is no skill named %q. skills_list shows the installed ones.", a.Name)), nil
+					return tools.Error(fmt.Sprintf("There is no skill named %q. Without name, skill_read lists the installed ones.", a.Name)), nil
 				}
 				if err != nil {
 					return tools.Result{}, err
@@ -71,7 +71,7 @@ func (p *Provider) skillTools() []tools.Tool {
 				return tools.Text(fmt.Sprintf("Saved the skill %s in %s.", s.Name, s.Path)), nil
 			}),
 		}, skillPreview, nil),
-	}
+	}, tools.Tool{Name: "skill_read"}, nil)
 }
 
 func skillPreview(raw json.RawMessage) string {

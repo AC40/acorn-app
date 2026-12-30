@@ -199,9 +199,11 @@ public struct NotificationPolicy: Sendable {
                 alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: String(localized: "\(name) needs a secret"),
                                    body: Self.clip([what, a.reason].compactMap { $0 }.joined(separator: "\n")), link: .approval(a.id))
             } else {
+                let body = Self.clip(Self.bodyWithSeriousWarningFirst(a))
+                let hidesSteps = a.tool == "computer_act" && body.hasSuffix("…")
                 alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .approval, botId: chat, title: String(localized: "\(name) needs your OK"), subtitle: task,
-                                   body: Self.clip(Self.bodyWithSeriousWarningFirst(a)), link: .approval(a.id),
-                                   approvalId: a.sendsText || a.site != nil ? nil : a.id)
+                                   body: body, link: .approval(a.id),
+                                   approvalId: a.sendsText || a.site != nil || hidesSteps ? nil : a.id)
                 alert.isHighRisk = a.isHighRisk
             }
             return post(alert, createdAt: a.createdAt, ctx)

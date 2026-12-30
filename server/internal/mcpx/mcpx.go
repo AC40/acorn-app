@@ -208,7 +208,7 @@ func (p *ProviderBackend) ListTools(ctx context.Context, key Key) ([]*mcp.Tool, 
 		return nil, err
 	}
 	out := make([]*mcp.Tool, 0, len(ts))
-	for _, t := range ts {
+	for _, t := range tools.Listed(ts) {
 		out = append(out, ToMCPTool(t))
 	}
 	return out, nil
@@ -250,7 +250,10 @@ func safeCall(ctx context.Context, t tools.Tool, c tools.Call) (res tools.Result
 	return t.Handler(ctx, c)
 }
 
-const MetaAtOnce = "acorn/atOnce"
+const (
+	MetaAtOnce          = "acorn/atOnce"
+	MetaAntigravityLoad = "antigravity/alwaysLoad"
+)
 
 func ToMCPTool(t tools.Tool) *mcp.Tool {
 	schema := t.InputSchema
@@ -262,7 +265,7 @@ func ToMCPTool(t tools.Tool) *mcp.Tool {
 		Annotations: &mcp.ToolAnnotations{Title: t.Title, ReadOnlyHint: t.Class.Effect == domain.Reads, DestructiveHint: &destroys}}
 	mt.Meta = mcp.Meta{}
 	if t.Always {
-		mt.Meta["anthropic/alwaysLoad"] = true
+		mt.Meta["anthropic/alwaysLoad"], mt.Meta[MetaAntigravityLoad] = true, true
 	}
 	if t.Class.AtOnce {
 		mt.Meta[MetaAtOnce] = true

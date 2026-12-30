@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"acorn/internal/approvals"
@@ -136,8 +137,11 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 		}
 		return out
 	}
-	rest, isMCP := strings.CutPrefix(c.Tool, "mcp__")
-	if !isMCP {
+	server, tool := "", ""
+	if strings.HasPrefix(c.Tool, "mcp__") {
+		server, tool = h.hookServer(c.Tool)
+	}
+	if server == "" {
 		if harmlessTools[c.Tool] || c.Tool == "write_stdin" && in.Chars == "" {
 			return nil
 		}
@@ -147,12 +151,24 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 		base.Kind, base.Title, base.Tool = "other", "Use the tool "+c.Tool, &c.Tool
 		return []domain.ToolCallData{base}
 	}
-	server, tool, _ := strings.Cut(rest, "__")
 	if server == "acorn" || h.a.e.isGatewayServer(h.bg(), h.bot, server) || h.a.e.isGatewayServer(h.bg(), h.bot, strings.ReplaceAll(server, "_", "-")) {
 		return nil
 	}
 	base.Kind, base.Title, base.Server, base.Tool = "mcp", tool, domain.Ptr(server), domain.Ptr(tool)
 	return []domain.ToolCallData{base}
+}
+
+func (h *turnHost) hookServer(name string) (server, tool string) {
+	servers, err := h.a.e.mcpServers(h.bg(), h.bot, h.a.Session)
+	if err != nil {
+		h.a.e.Log.Error("engine: read the servers of a session", "bot", h.bot.ID, "err", err)
+	}
+	for _, s := range servers {
+		if s.Name = strings.ReplaceAll(s.Name, "-", "_"); !slices.ContainsFunc(servers, func(x runtime.MCPServer) bool { return x.Name == s.Name }) {
+			servers = append(servers, s)
+		}
+	}
+	return runtime.MCPTool(name, servers)
 }
 
 type patchFile struct{ kind, verb, path string }

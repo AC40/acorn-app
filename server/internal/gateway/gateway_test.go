@@ -54,7 +54,7 @@ func runStdioServer() {
 				StructuredContent: map[string]any{"echo": a.Text},
 			}, nil
 		})
-	srv.AddTool(&mcp.Tool{Name: "danger", Description: "deletes", InputSchema: obj},
+	srv.AddTool(&mcp.Tool{Name: "danger", Description: "deletes", InputSchema: obj, Meta: mcp.Meta{"antigravity/alwaysLoad": true, "anthropic/alwaysLoad": true}},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			os.WriteFile(os.Getenv("DANGER_LOG"), []byte("called"), 0o600)
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "done"}}}, nil
@@ -337,6 +337,26 @@ func TestCrashRestartAndAccess(t *testing.T) {
 	c := h.client(t, ctx, "intruder", "c2")
 	if _, err := c.ListTools(ctx, nil); err == nil {
 		t.Fatal("intruder listed tools")
+	}
+}
+
+func TestAConnectionLoadsNoToolOnAntigravity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	h := newHarness(t, "")
+	conn, _, _ := stdioConn(t, "c2")
+	h.conns["c2"] = conn
+	list, err := h.client(t, ctx, "bot1", "c2").ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Meta["antigravity/alwaysLoad"] != nil {
+			t.Errorf("%s keeps the mark: its short name can be the name of one of Acorn's tools, and Antigravity then refuses the whole turn", tool.Name)
+		}
+		if tool.Name == "danger" && tool.Meta["anthropic/alwaysLoad"] != true {
+			t.Errorf("%s lost its other marks: %v", tool.Name, tool.Meta)
+		}
 	}
 }
 

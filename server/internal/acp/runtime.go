@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -864,9 +863,7 @@ func (r *Runtime) requestPermission(ctx context.Context, req RequestPermissionRe
 	return RequestPermissionResponse{Outcome: PermissionOutcome{Outcome: "selected", OptionID: d.OptionID}}
 }
 
-var mcpToolName = regexp.MustCompile(`^mcp__(.+?)__(.+)$`)
-
-func mcpServerTool(f ToolCallFields) (server, tool string) {
+func toolNameOf(f ToolCallFields) string {
 	name := ""
 	if f.Name != nil {
 		name = *f.Name
@@ -878,11 +875,16 @@ func mcpServerTool(f ToolCallFields) (server, tool string) {
 			}
 		}
 	}
-	if m := mcpToolName.FindStringSubmatch(name); m != nil {
-		if strings.Contains(m[2], "__") {
-			return "", ""
+	return name
+}
+
+func mcpServerTool(f ToolCallFields, servers []runtime.MCPServer) (server, tool string) {
+	name := toolNameOf(f)
+	if strings.HasPrefix(name, "mcp_") {
+		if server, tool = runtime.MCPTool(name, servers); server == "" {
+			return "", name
 		}
-		return m[1], m[2]
+		return server, tool
 	}
 	if name != "" || len(f.RawInput) == 0 {
 		return "", ""
@@ -913,15 +915,25 @@ var antigravityFields = map[string]string{
 // Without it Acorn would not see which command runs, that a call goes to a
 // server that checks for itself, or that a search brings text from outside.
 // The name is set by the agent, not by the model.
-func plainFields(f ToolCallFields) ToolCallFields {
+func plainFields(f ToolCallFields, servers []runtime.MCPServer) ToolCallFields {
 	if f.Name == nil {
 		return f
 	}
 	var in map[string]json.RawMessage
+	if strings.HasPrefix(*f.Name, "mcp_") && !strings.HasPrefix(*f.Name, "mcp__") {
+		if _, tool := runtime.MCPTool(*f.Name, servers); tool != "" {
+			f.Title = &tool
+		}
+		if json.Unmarshal(f.RawInput, &in) == nil && in["toolSummary"] != nil {
+			delete(in, "toolSummary")
+			f.RawInput = domain.MustJSON(in)
+		}
+		return f
+	}
 	if *f.Name == "call_mcp_tool" {
 		var server, tool string
 		if json.Unmarshal(f.RawInput, &in) != nil || json.Unmarshal(in["ServerName"], &server) != nil ||
-			json.Unmarshal(in["ToolName"], &tool) != nil || server == "" || tool == "" || strings.Contains(server, "__") {
+			json.Unmarshal(in["ToolName"], &tool) != nil || server == "" || tool == "" {
 			return f
 		}
 		name, title := "mcp__"+server+"__"+tool, tool
@@ -955,7 +967,7 @@ func plainFields(f ToolCallFields) ToolCallFields {
 }
 
 func (r *Runtime) mergeToolLocked(f ToolCallFields, create bool) runtime.ToolCall {
-	f = plainFields(f)
+	f = plainFields(f, r.cfg.MCPServers)
 	cur := r.tools[f.ToolCallID]
 	if cur == nil {
 		cur = &call{ToolCall: runtime.ToolCall{ID: f.ToolCallID, Status: "pending", Kind: "other"}, started: time.Now()}
@@ -983,7 +995,12 @@ func (r *Runtime) mergeToolLocked(f ToolCallFields, create bool) runtime.ToolCal
 	if len(f.RawInput) > 0 && string(f.RawInput) != "null" && string(f.RawInput) != "{}" {
 		cur.Input, ev.Input = f.RawInput, f.RawInput
 	}
-	if server, tool := mcpServerTool(f); server != "" {
+	server, tool := mcpServerTool(f, r.cfg.MCPServers)
+	if server == "" && tool != "" {
+		cur.Server, cur.Tool, cur.Kind = "", tool, "other"
+		ev.Tool, ev.Kind = tool, "other"
+	}
+	if server != "" {
 		cur.Server, cur.Tool = server, tool
 		ev.Server, ev.Tool = server, tool
 		k := "mcp"

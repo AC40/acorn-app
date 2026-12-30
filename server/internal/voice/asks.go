@@ -430,7 +430,7 @@ func (s *Service) decide(ctx context.Context, sess *Session, r domain.ApprovalRe
 	if d, err := s.d.Store.Device(ctx, sess.DeviceID); err == nil && d.Name != "" {
 		by = d.Name + ", by voice"
 	}
-	_, err := s.d.Approvals.DecideWith(context.WithoutCancel(ctx), r.ID, approvals.Answer{Decision: decision, Note: note}, by)
+	_, err := s.d.Approvals.DecideWith(context.WithoutCancel(ctx), r.ID, approvals.Answer{Decision: decision, Spoken: true, Note: note}, by)
 	if errors.Is(err, approvals.ErrNotPending) {
 		return httpx.Err(409, "ask_gone", "The request was already answered.", "")
 	}

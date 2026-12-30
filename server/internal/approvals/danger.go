@@ -45,6 +45,7 @@ var effectDanger = map[domain.Effect]string{
 }
 
 func Danger(req Request, known func(address string) bool) string {
+	req = asCommand(req)
 	readOnly := req.readOnly()
 	destructive := req.destructive()
 	own := req.own()

@@ -8,6 +8,7 @@ private let account = ServerAccount(serverURL: URL(string: "http://box:7777")!, 
 private final class RequestServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var log: [String] = []
+    private var steps: String?
     var request: String
     var state = "pending"
     var decidedBy = "null"
@@ -18,10 +19,14 @@ private final class RequestServer: HTTPTransport, @unchecked Sendable {
     init(_ fields: String = #""kind":"execute","risk":"medium","summary":"run a command","preview":"brew upgrade""#) { request = fields }
 
     var calls: [String] { lock.withLock { log } }
+    var showsAllSteps: String? { lock.withLock { steps } }
 
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let line = "\(r.httpMethod ?? "GET") \(r.url!.path)" + (r.httpBody.map { " " + String(decoding: $0, as: UTF8.self) } ?? "")
-        lock.withLock { log.append(line) }
+        lock.withLock {
+            log.append(line)
+            steps = r.value(forHTTPHeaderField: "X-Acorn-Shows-All-Steps")
+        }
         if offline { throw URLError(.cannotConnectToHost) }
         var status = 200, body = "[]"
         switch (r.httpMethod ?? "GET", r.url!.path) {
@@ -56,6 +61,7 @@ struct WidgetAnswerTests {
         let yes = await answer(s)
         #expect(yes.outcome == .allowed)
         #expect(s.calls.last == #"POST /api/approvals/a1 {"decision":"allow_once"}"#)
+        #expect(s.showsAllSteps == "1")
         #expect(space.read(.widgetAnswer, as: WidgetAnswer.self)?.text == "Allowed once")
         #expect(await answer(s, allow: false).outcome == .denied)
         #expect(s.calls.last == #"POST /api/approvals/a1 {"decision":"deny"}"#)

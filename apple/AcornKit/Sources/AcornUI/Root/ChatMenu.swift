@@ -305,7 +305,7 @@ struct ChatPartHeader: View {
     var body: some View {
         if folds {
             SidebarFoldHeader(title: title, folded: part.folded, news: accessibilityNews, identifier: "section.\(title)", toggle: toggle) { badge }
-            .contextMenu { if case .section(let id) = part.kind, let s = store.chatList.sections.first(where: { $0.id == id }) { menu(s) } }
+            .steadyMenu { if case .section(let id) = part.kind, let s = store.chatList.sections.first(where: { $0.id == id }) { menu(s) } }
         } else {
             Text(title).modifier(PartHeaderFrame()).accessibilityAddTraits(.isHeader)
         }
@@ -354,11 +354,19 @@ struct ChatPartHeader: View {
     @ViewBuilder private func menu(_ s: ChatSection) -> some View {
         let sections = store.chatList.sections
         let i = sections.firstIndex(of: s) ?? 0
-        Button("Rename…", systemImage: "pencil") { app.namingSection = .rename(s) }
-        Button("Move Up", systemImage: "arrow.up") { app.store?.attempt { try await $0.updateSection(s.id, index: i - 1) } }.disabled(i == 0)
-        Button("Move Down", systemImage: "arrow.down") { app.store?.attempt { try await $0.updateSection(s.id, index: i + 1) } }.disabled(i >= sections.count - 1)
+        Button("Rename…", systemImage: "pencil") { if let now = sectionNow(s) { app.namingSection = .rename(now) } }
+        Button("Move Up", systemImage: "arrow.up") { move(s, by: -1) }.disabled(i == 0)
+        Button("Move Down", systemImage: "arrow.down") { move(s, by: 1) }.disabled(i >= sections.count - 1)
         Divider()
-        Button("Remove Section", systemImage: "folder.badge.minus") { app.store?.attempt { try await $0.deleteSection(s.id) } }
+        Button("Remove Section", systemImage: "folder.badge.minus") { if sectionNow(s) != nil { store.attempt { try await $0.deleteSection(s.id) } } }
+    }
+
+    private func sectionNow(_ s: ChatSection) -> ChatSection? { store.chatList.sections.first { $0.id == s.id } }
+
+    private func move(_ s: ChatSection, by step: Int) {
+        let sections = store.chatList.sections
+        guard let i = sections.firstIndex(where: { $0.id == s.id }), sections.indices.contains(i + step) else { return }
+        store.attempt { try await $0.updateSection(s.id, index: i + step) }
     }
 }
 

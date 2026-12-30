@@ -54,7 +54,7 @@ struct MeetingCardView: View {
             .frame(maxWidth: 460, alignment: .leading)
             .acornSurface(stroke: m.state.isNow && !deleted ? m.state.tint.opacity(0.35) : AcornColor.hairline)
             .animation(Motion.standard, value: m.state)
-            .contextMenu {
+            .steadyMenu {
                 if !deleted {
                     Button("Open", systemImage: "arrow.up.forward.square") { app.open(meeting: data.meetingId) }
                     Button("Copy Link", systemImage: "link") { Clipboard.copy("acorn://meeting/\(data.meetingId)") }

@@ -149,7 +149,7 @@ struct TaskRow: View {
         }
         .buttonStyle(.acornRow)
         .animation(Motion.quick, value: task.line)
-        .contextMenu { TaskMenuItems(task: task) }
+        .steadyMenu { TaskMenuItems(task: task) }
         .accessibilityLabel("\(task.title), \(task.state.label), \(line)")
         .accessibilityHint("Opens the task")
         .accessibilityIdentifier("task.\(task.id)")
@@ -164,28 +164,42 @@ struct TaskRow: View {
 struct TaskMenuItems: View {
     var task: BotTask
     var inside = false
+    var besideMainButton = false
     var onDelete: (() -> Void)?
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
-    var body: some View {
-        if !inside { Button("Open", systemImage: "arrow.up.forward.app") { app.open(task: task) } }
-        Button("Show in Chat", systemImage: "bubble.left") { app.showInChat(task) }
-        if let result = task.result, !result.isEmpty {
-            Button("Copy Result", systemImage: "doc.on.doc") { Clipboard.copy(result) }
+    private var now: BotTask? { store.task(task.id) }
+    private var latest: BotTask { now ?? task }
+
+    var body: some View { SteadyItems { items } }
+
+    @ViewBuilder private var items: some View {
+        if !inside { Button("Open", systemImage: "arrow.up.forward.app") { app.open(task: latest) } }
+        Button("Show in Chat", systemImage: "bubble.left") { app.showInChat(latest) }
+        if task.result?.isEmpty == false {
+            Button("Copy Result", systemImage: "doc.on.doc") { if let result = latest.result { Clipboard.copy(result) } }
         }
         if task.kind == .command {
-            Button("Copy Command", systemImage: "terminal") { Clipboard.copy(task.prompt) }
+            Button("Copy Command", systemImage: "terminal") { Clipboard.copy(latest.prompt) }
         }
-        Divider()
         if task.state.isOpen {
-            Button("Stop", systemImage: "stop.fill") { store.attempt { try await $0.stopTask(task.id) } }
+            if !besideMainButton {
+                Divider()
+                Button("Stop", systemImage: "stop.fill") {
+                    if let now, now.state.isOpen { store.attempt { try await $0.stopTask(now.id) } }
+                }
+            }
         } else {
-            if task.state != .done {
-                Button("Try Again", systemImage: "arrow.clockwise") { store.attempt { try await $0.retryTask(task.id) } }
+            Divider()
+            if task.state != .done, !besideMainButton {
+                Button("Try Again", systemImage: "arrow.clockwise") {
+                    if let now, !now.state.isOpen, now.state != .done { store.attempt { try await $0.retryTask(now.id) } }
+                }
             }
             Button("Delete", systemImage: "trash", role: .destructive) {
-                if let onDelete { onDelete() } else { app.delete(task: task) }
+                guard let now, !now.state.isOpen else { return }
+                if let onDelete { onDelete() } else { app.delete(task: now) }
             }
         }
     }

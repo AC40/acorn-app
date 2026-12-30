@@ -53,7 +53,10 @@ type Deps struct {
 	Extra     tools.Provider
 }
 
-type Provider struct{ Deps }
+type Provider struct {
+	Deps
+	seen seenApps
+}
 
 func New(d Deps) *Provider {
 	deps.Check("acorntools", d, "Limits")
@@ -74,7 +77,7 @@ func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, er
 	if has(features.Routines) {
 		out = append(out, p.routineTools(ctx, bot)...)
 	}
-	out = append(out, p.notifyTool(), p.askTool(), p.secretRequestTool(), p.secretsListTool(), p.sharedFilesTool())
+	out = append(out, p.notifyTool(), p.askTool(), p.secretRequestTool(), p.secretsListTool(), p.goneTool())
 	out = append(out, p.historyTools()...)
 	if has(features.Skills) {
 		out = append(out, p.skillTools()...)
@@ -102,10 +105,17 @@ func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, er
 		return nil, err
 	}
 	out = append(out, more...)
+	hidden := hiddenIn[tools.CallOf(ctx).Kind]
 	for i := range out {
 		out[i] = tools.Bind(out[i])
+		out[i].Unlisted = out[i].Unlisted || slices.Contains(hidden, out[i].Name)
 	}
 	return out, nil
+}
+
+var hiddenIn = map[domain.SessionKind][]string{
+	domain.SessionRoutine: {"routine_create", "routine_suggest", "ask_user"},
+	domain.SessionTask:    {"task_start"},
 }
 
 var (
@@ -114,6 +124,7 @@ var (
 	works     = domain.ToolClass{Effect: domain.Works}
 	remembers = domain.ToolClass{Effect: domain.Remembers}
 	steers    = domain.ToolClass{Effect: domain.Steers}
+	regroups  = domain.ToolClass{Effect: domain.Steers, AsksUnlessAutonomous: true}
 	controls  = domain.ToolClass{Effect: domain.Controls}
 	deletes   = domain.ToolClass{Effect: domain.Deletes}
 )
