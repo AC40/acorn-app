@@ -154,25 +154,47 @@ func copies(ctx context.Context, p offsitePlace, id string) ([]Copy, error) {
 	return out, nil
 }
 
-func (s *Service) TestOffsite(ctx context.Context) (err error) {
+func (s *Service) TestOffsite(ctx context.Context, in OffsitePatch) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	defer func() { err = offsiteProblem(because(ctx, err)) }()
-	t, err := s.offsiteTarget(ctx)
+	before, err := s.offsiteTarget(ctx)
 	if err != nil {
 		return err
 	}
-	p, err := s.openOffsite(ctx, t)
+	t, err := s.patched(before, in)
 	if err != nil {
 		return err
+	}
+	hostKey, err := s.tryPlace(ctx, t)
+	if err != nil {
+		return err
+	}
+	moved, err := s.keepTested(ctx, before, t, in, hostKey)
+	if err != nil {
+		return err
+	}
+	if moved {
+		s.cancelCopy()
+	}
+	s.changed()
+	return nil
+}
+
+func (s *Service) tryPlace(ctx context.Context, t offsiteTarget) (hostKey string, err error) {
+	if err := t.complete(t.secrets); err != nil {
+		return "", err
+	}
+	p, hostKey, err := s.connect(ctx, t)
+	if err != nil {
+		return "", err
 	}
 	defer p.Close()
-	s.changed()
 	name, text := "acorn-"+t.state.ID+"-test.txt", "Acorn can write here. "+s.Now().Format(time.RFC3339)
 	if err := p.Put(ctx, name, strings.NewReader(text)); err != nil {
-		return err
+		return "", err
 	}
-	return errors.Join(checkTest(ctx, p, name, text), p.Delete(ctx, name))
+	return hostKey, errors.Join(checkTest(ctx, p, name, text), p.Delete(ctx, name))
 }
 
 func checkTest(ctx context.Context, p offsitePlace, name, text string) error {

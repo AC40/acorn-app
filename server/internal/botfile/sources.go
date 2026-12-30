@@ -149,28 +149,46 @@ func grokShare(u *url.URL, p []string) (string, bool) {
 	return id, grokShareID.MatchString(id)
 }
 
+const maxBranchParts = 8
+
 func (s *Service) hermesRepository(ctx context.Context, u *url.URL) (contents, error) {
 	p := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if len(p) < 2 || p[0] == "" || p[1] == "" || slices.Contains(p, "..") || len(p) > 2 && (p[2] != "tree" || len(p) < 4) {
 		return contents{}, invalid("this is not the address of a repository on GitHub: it looks like github.com/name/agent")
 	}
-	owner, repo, ref, folder := p[0], strings.TrimSuffix(p[1], ".git"), "HEAD", ""
-	if len(p) > 3 {
-		ref, folder = p[3], strings.Join(p[4:], "/")
+	owner, repo := p[0], strings.TrimSuffix(p[1], ".git")
+	at := "https://github.com/" + owner + "/" + repo
+	if len(p) == 2 {
+		return s.hermesAt(ctx, owner, repo, "HEAD", hermesFrom{name: repo, url: at, repository: true})
 	}
+	branchAndFolder := p[3:]
+	at += "/tree/" + strings.Join(branchAndFolder, "/")
+	failure := errNoBranch
+	for n := 1; n <= min(len(branchAndFolder), maxBranchParts); n++ {
+		branch, folder := strings.Join(branchAndFolder[:n], "/"), strings.Join(branchAndFolder[n:], "/")
+		c, err := s.hermesAt(ctx, owner, repo, branch, hermesFrom{name: repo, folder: folder, url: at, repository: true})
+		switch {
+		case errors.Is(err, errNoAgent):
+			failure = err
+		case !errors.Is(err, errNoBranch):
+			return c, err
+		}
+	}
+	return contents{}, failure
+}
+
+func (s *Service) hermesAt(ctx context.Context, owner, repo, ref string, from hermesFrom) (contents, error) {
 	data, err := s.download(ctx, "https://codeload.github.com/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+"/tar.gz/"+url.PathEscape(ref), skills.MaxArchive)
 	if errors.Is(err, errMissing) {
-		return contents{}, invalid("GitHub has no public repository or branch at this address")
+		return contents{}, errNoBranch
 	}
 	if err != nil {
 		return contents{}, err
 	}
-	at := "https://github.com/" + owner + "/" + repo
-	if len(p) > 3 {
-		at += "/tree/" + strings.Join(p[3:], "/")
-	}
-	return fromHermes(ctx, data, hermesFrom{name: repo, folder: folder, url: at, repository: true})
+	return fromHermes(ctx, data, from)
 }
+
+var errNoBranch = invalid("GitHub has no public repository or branch at this address")
 
 var errMissing = fmt.Errorf("%w: there is nothing at this address", ErrInvalid)
 

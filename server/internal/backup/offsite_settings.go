@@ -175,20 +175,27 @@ func (s *Service) SetOffsite(ctx context.Context, in OffsitePatch) error {
 func (s *Service) changeOffsite(ctx context.Context, in OffsitePatch) (moved bool, err error) {
 	s.offMu.Lock()
 	defer s.offMu.Unlock()
-	t, err := s.readTargetLocked(ctx)
+	old, err := s.readTargetLocked(ctx)
 	if err != nil {
 		return false, err
 	}
-	old, st := t.Offsite, t.state
-	o := old.with(in)
-	sec, err := t.secrets.with(in, old, o)
+	next, err := s.patched(old, in)
 	if err != nil {
 		return false, err
+	}
+	return !next.samePlace(old.Offsite), s.saveTargetLocked(ctx, next)
+}
+
+func (s *Service) patched(old offsiteTarget, in OffsitePatch) (offsiteTarget, error) {
+	o := old.with(in)
+	sec, err := old.secrets.with(in, old.Offsite, o)
+	if err != nil {
+		return offsiteTarget{}, err
 	}
 	if err := o.check(sec); err != nil {
-		return false, err
+		return offsiteTarget{}, err
 	}
-	moved = !o.samePlace(old)
+	st, moved := old.state, !o.samePlace(old.Offsite)
 	if st.ID == "" {
 		st.ID = newCopyID()
 	}
@@ -204,7 +211,32 @@ func (s *Service) changeOffsite(ctx context.Context, in OffsitePatch) (moved boo
 	if moved {
 		st.LastOK, st.LastTry = time.Time{}, time.Time{}
 	}
-	return moved, s.Store.SetSettings(ctx, map[string]string{offsiteKey: toJSON(o), offsiteStateKey: toJSON(st), offsiteSecretKey: toJSON(sec)})
+	return offsiteTarget{Offsite: o, secrets: sec, state: st}, nil
+}
+
+func (s *Service) saveTargetLocked(ctx context.Context, t offsiteTarget) error {
+	return s.Store.SetSettings(ctx, map[string]string{offsiteKey: toJSON(t.Offsite), offsiteStateKey: toJSON(t.state), offsiteSecretKey: toJSON(t.secrets)})
+}
+
+func (s *Service) keepTested(ctx context.Context, before, tested offsiteTarget, in OffsitePatch, hostKey string) (moved bool, err error) {
+	s.offMu.Lock()
+	defer s.offMu.Unlock()
+	now, err := s.readTargetLocked(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !now.samePlace(before.Offsite) || now.SignIn != before.SignIn || now.secrets != before.secrets {
+		return false, &Problem{"conflict", "The offsite storage was changed during the test.", "Look at the settings and test again."}
+	}
+	next, err := s.patched(now, in)
+	if err != nil {
+		return false, err
+	}
+	next.secrets, next.state.ID = tested.secrets, tested.state.ID
+	if next.state.HostKey == "" {
+		next.state.HostKey = hostKey
+	}
+	return !next.samePlace(now.Offsite), s.saveTargetLocked(ctx, next)
 }
 
 func toJSON(v any) string {

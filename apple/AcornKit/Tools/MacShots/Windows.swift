@@ -28,12 +28,12 @@ import SwiftUI
 
     private static func slide(_ how: SlideHow) async throws {
         guard let split = Shots.views(NSSplitView.self, in: Shots.main).first(where: { $0.arrangedSubviews.count > 1 }),
-              let owner = split.delegate as? NSSplitViewController else { throw Problem("no split view") }
+              split.delegate is NSSplitViewController else { throw Problem("no split view") }
         let start = Date(), window = Shots.main.frame.width
         var last = "", worst: CGFloat = 0
         switch how {
         case .key: Shots.app.perform(.sidebar)
-        case .button: owner.toggleSidebar(nil)
+        case .button: try Pointer.pressSidebarButton(in: Shots.main)
         }
         while Date().timeIntervalSince(start) < 0.7 {
             let columns = split.arrangedSubviews.map { $0.convert($0.bounds, to: nil) }
@@ -43,6 +43,7 @@ import SwiftUI
             last = line
             try await Task.sleep(for: .milliseconds(4))
         }
+        print("slide window", Int(window), "to", Int(Shots.main.frame.width), "floating sidebar", Shots.app.floatsSidebar)
         if worst > 1 { throw Problem("the split view was \(Int(worst)) points out of the window") }
     }
 

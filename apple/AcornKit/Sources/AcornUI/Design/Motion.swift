@@ -81,6 +81,11 @@ extension AnyTransition {
                     removal: .opacity.combined(with: .offset(x: 8)).animation(Motion.exit))
     }
 
+    @MainActor static var floatInFromLeading: AnyTransition {
+        Motion.reduced ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: -14)).animation(Motion.enter),
+                    removal: .opacity.combined(with: .offset(x: -8)).animation(Motion.exit))
+    }
+
     @MainActor static func riseFromMessageField(startsBehindIt: Bool) -> AnyTransition {
         guard !Motion.reduced else { return .opacity }
         let rise = AnyTransition.offset(y: 36).animation(Motion.expand)

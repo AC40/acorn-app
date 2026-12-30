@@ -285,8 +285,9 @@ struct LivePage: View {
         Group {
             if typeSize.isAccessibilitySize {
                 ScrollView {
-                    VStack(spacing: 0) { head }
-                    MeetingTranscriptView(meeting: meeting, lines: lines, target: $target).containerRelativeFrame(.vertical) { h, _ in h * 0.8 }
+                    VStack(spacing: 0) { head }.containerRelativeFrame(.horizontal)
+                    MeetingTranscriptView(meeting: meeting, lines: lines, target: $target)
+                        .containerRelativeFrame([.horizontal, .vertical]) { length, axis in axis == .vertical ? length * 0.8 : length }
                 }
             } else {
                 VStack(spacing: 0) {
@@ -304,10 +305,11 @@ struct LivePage: View {
     @ViewBuilder private var head: some View {
             VStack(alignment: .leading, spacing: 14) {
                 MeetingHead(meeting: meeting) { speaker = SpeakerRef(id: $0) }
-                let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                let below = AnyLayout(VStackLayout(alignment: .leading, spacing: 12)), beside = AnyLayout(HStackLayout(spacing: 12))
+                let layout = narrow || typeSize.isAccessibilitySize ? below : beside, controls = typeSize.isAccessibilitySize ? below : beside
                 layout {
                     state.frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 12) {
+                    controls {
                         if app.recordings.current?.meetingId == meeting.id { RecordingLanguageMenu(desk: app.recordings) }
                         LiveControls(meeting: meeting)
                     }

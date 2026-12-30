@@ -67,7 +67,22 @@ extension APIClient {
 
     public func saveOffsite(_ p: OffsitePatch) async throws -> BackupOverview { try await request(.patch, "/api/backups/offsite", body: p) }
 
-    public func testOffsite() async throws -> BackupOverview { try await request(.post, "/api/backups/offsite/test", body: Empty(), timeout: Self.placeTimeout) }
+    public func testOffsite(_ changes: OffsitePatch = OffsitePatch()) async throws -> BackupOverview {
+        try await request(.post, "/api/backups/offsite/test", body: changes, timeout: Self.placeTimeout)
+    }
+
+    public func offsiteTestReadsChanges() async throws -> Bool {
+        struct UnreadableChanges: Encodable { var port = "?" }
+        do {
+            _ = try await request(.post, "/api/backups/offsite/test", body: UnreadableChanges(), timeout: Self.placeTimeout, as: BackupOverview.self)
+            return false
+        } catch let e as AcornError where e.code == "bad_request" {
+            return true
+        } catch let e as AcornError where [400, 409].contains(e.status) {
+            return false
+        }
+    }
+
     public func copyOffsite() async throws -> BackupOverview { try await request(.post, "/api/backups/offsite/copy", body: Empty()) }
     public func offsiteCopies() async throws -> [OffsiteCopy] { try await request(.get, "/api/backups/offsite/files", timeout: Self.placeTimeout) }
 

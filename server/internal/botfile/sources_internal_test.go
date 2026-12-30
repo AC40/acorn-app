@@ -97,6 +97,46 @@ func TestAHermesExportIsRead(t *testing.T) {
 	}
 }
 
+func TestTheModelOfAHermesAgentIsRead(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ config, provider, model string }{
+		"openrouter":                        {"# Hermes\nmodel:\n  # the default\n  default: \"anthropic/claude-opus-4.6\"  # best\n\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n  api_key: private\nterminal:\n  default: other\n", "openrouter", "anthropic/claude-opus-4.6"},
+		"the key model, by Windows":         {"model:\r\n    provider: 'openrouter'\r\n    model: qwen/qwen3-coder:free\r\n", "openrouter", "qwen/qwen3-coder:free"},
+		"anthropic writes hyphens":          {"model:\n  default: anthropic/claude-opus-4.6\n  provider: anthropic\n", "anthropic", "claude-opus-4-6"},
+		"openai":                            {"model:\n  default: gpt-5.4\n  provider: openai-api\n  base_url: \"\"\n", "openai", "gpt-5.4"},
+		"gemini":                            {"model:\n  default: google/gemini-3-pro\n  provider: Gemini\n", "google", "gemini-3-pro"},
+		"what lies deeper is not the model": {"model:\n  provider: anthropic\n  extra:\n    default: x\n  default: claude-sonnet-5\n", "anthropic", "claude-sonnet-5"},
+
+		"no file":                      {"", "", ""},
+		"no model":                     {"terminal:\n  default: gpt-5\n  provider: openai\n", "", ""},
+		"an empty model":               {"model:\n  default: \"\"\n  provider: openrouter\n", "", ""},
+		"no provider":                  {"model: anthropic/claude-opus-4.6\n", "", ""},
+		"a provider found by its keys": {"model:\n  default: gpt-5\n  provider: auto\n", "", ""},
+		"a provider Acorn lacks":       {"model:\n  default: hermes-4\n  provider: nous\n", "", ""},
+		"a server of its own":          {"model:\n  default: gpt-5\n  provider: openai\n  base_url: http://127.0.0.1:1234/v1\n", "", ""},
+		"the model of another maker":   {"model:\n  default: openai/gpt-5\n  provider: anthropic\n", "", ""},
+		"openrouter without a maker":   {"model:\n  default: gpt-5\n  provider: openrouter\n", "", ""},
+		"a model that is a sentence":   {"model:\n  default: gpt-5 and more\n  provider: openai\n", "", ""},
+		"a model that does not end":    {"model:\n  default: " + strings.Repeat("x", 201) + "\n  provider: openai\n", "", ""},
+		"a key in place of a model":    {"model:\n  default: sk-fake-fake-fake-fake-fake\n  provider: openai\n", "", ""},
+		"no text":                      {"model:\n  default: gpt-5\n  provider: openai\n\xff", "", ""},
+		"too large":                    {"model:\n  default: gpt-5\n  provider: openai\n" + strings.Repeat("#", hermesText), "", ""},
+	} {
+		c, err := read(t.Context(), targz(t, "desk/SOUL.md", "Be kind.", "desk/config.yaml", tc.config, "desk/sessions/config.yaml", "model:\n  default: gpt-1\n  provider: openai\n"))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		b := c.Bot.Brain
+		switch {
+		case tc.model == "" && b != nil:
+			t.Errorf("%s: %+v", name, *b)
+		case tc.model != "" && (b == nil || b.Check() != nil || b.Provider != tc.provider || b.Model != tc.model):
+			t.Errorf("%s: %+v", name, b)
+		}
+	}
+}
+
 func TestWhereAHermesAgentLies(t *testing.T) {
 	t.Parallel()
 	soul := "Be kind."

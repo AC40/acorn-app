@@ -106,7 +106,7 @@ struct MainChrome<Content: View>: View {
         #if os(macOS)
         DemoBar()
         #endif
-        ConnectionBanner(state: store.streamState) { store.reconnectNow() }
+        ConnectionBanner(state: store.streamState) { store.reconnectNow() }.zIndex(1)
     }
 
     var body: some View {
@@ -151,6 +151,7 @@ public struct MacMainView: View {
     private var titleRoom: CGFloat { max(120, windowWidth - 400) }
     private var facesRoom: CGFloat { windowWidth - 270 - (showsPanel ? 370 : 120) - 400 }
     private static let sidebarFitsFrom: CGFloat = 900
+    private var sidebarFits: Bool { windowWidth >= Self.sidebarFitsFrom }
     nonisolated static let sidebarMinWidth: CGFloat = 220
     nonisolated static let pageMinWidth: CGFloat = 400
     nonisolated static let sidebarMargin: CGFloat = 8
@@ -159,6 +160,7 @@ public struct MacMainView: View {
     @State private var panelEcho = PanelEcho()
     @State private var sidebarAutoHidden = false
     @State private var keeper = PageKeeper()
+    @State private var sidebarSlide = SidebarSlide()
 
     public init() {}
 
@@ -167,7 +169,7 @@ public struct MacMainView: View {
 
     public var body: some View {
         @Bindable var app = app
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: askedColumns) {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: Self.sidebarMinWidth, ideal: min(260, Self.sidebarMaxWidth(window: windowWidth)),
                                                 max: Self.sidebarMaxWidth(window: windowWidth))
@@ -186,24 +188,27 @@ public struct MacMainView: View {
         // toolbar band is the system window colour, which takes a tint from
         // the desktop picture and does not match the pages below it.
         .acornWindowBackground()
+        .background { SidebarSlideWatch(slide: sidebarSlide) }
         // The width of the window itself: a split view that does not fit
         // reports its own, too wide, size to SwiftUI.
         .background { WindowSizeReader { size in if abs(size.width - windowSize.width) > 0.5 || abs(size.height - windowSize.height) > 0.5 { windowSize = size } } }
-        .onChange(of: windowWidth < Self.sidebarFitsFrom, initial: true) { _, narrow in
+        .onChange(of: sidebarFits, initial: true) { _, fits in
             var atOnce = Transaction(animation: nil)
             atOnce.disablesAnimations = true
             withTransaction(atOnce) {
-                if narrow, columns != .detailOnly {
+                if !fits, columns != .detailOnly {
                     sidebarAutoHidden = true
                     columns = .detailOnly
-                } else if !narrow, sidebarAutoHidden {
+                } else if fits, sidebarAutoHidden || app.floatsSidebar {
                     sidebarAutoHidden = false
+                    app.floatsSidebar = false
                     columns = .all
                 }
             }
         }
         .onChange(of: inspectorFits, initial: true) { app.panelFits = inspectorFits }
         .onChange(of: app.sidebarToggleToken) {
+            guard sidebarFits else { return app.floatsSidebar.toggle() }
             sidebarAutoHidden = false
             withAnimation(Motion.standard) { columns = columns == .detailOnly ? .all : .detailOnly }
         }
@@ -213,7 +218,7 @@ public struct MacMainView: View {
             if app.openPageWindow == nil { app.openPageWindow = { [openWindow] id in openWindow(id: PageWindow.id, value: id) } }
             if app.showMainWindow == nil { app.showMainWindow = { [openWindow] in openWindow(id: "main") } }
         }
-        .onChange(of: columns, initial: true) { app.showsSidebar = columns != .detailOnly }
+        .onChange(of: columns != .detailOnly || app.floatsSidebar, initial: true) { _, shows in app.showsSidebar = shows }
         .publishesMenuState(app)
         .sheet(item: $app.botSettings) { req in
             BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(app).environment(\.macWindowSize, windowSize)
@@ -229,9 +234,16 @@ public struct MacMainView: View {
         .undoToasts(isRoot: true, bottom: hasDetails ? 92 : 20)
         .overlay { PaletteHost() }
         .environment(\.macWindowSize, windowSize)
+        .environment(\.sidebarSlide, sidebarSlide)
     }
 
     static func panel(_ width: CGFloat) -> CGFloat { (width + textScaled(width)) / 2 }
+
+    private var askedColumns: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { columns }, set: { asked in
+            if !sidebarFits, asked != .detailOnly { app.floatsSidebar.toggle() } else { columns = asked }
+        })
+    }
 
     private var hasDetails: Bool { app.currentChat != nil }
 
@@ -259,6 +271,7 @@ public struct MacMainView: View {
             } }
         }
         .floatingDetails()
+        .floatingSidebar()
         .noToolbarBand(fades: !hasDetails)
         .background { PageStage(keeper: keeper).ignoresSafeArea() }
         .background { PagesAhead(details: app.showsInspector && inspectorFits) }

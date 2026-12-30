@@ -69,8 +69,8 @@ struct SidePanel: View {
             }
         }
         if !side.isDraft {
-            ToolbarItem(placement: .primaryAction) { SideMoveButton(side: side) }.sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                SideMoveButton(side: side, inBar: true)
                 Menu { SideMenuItems(side: side) } label: { Image(systemName: "ellipsis") }
                     .menuIndicator(.hidden).accessibilityLabel("More")
             }
@@ -149,17 +149,35 @@ enum SideWords {
 
 private struct SideMoveButton: View {
     var side: SideChat
+    var inBar = false
     @Environment(AppModel.self) private var app
 
     var body: some View {
         if !side.isDraft {
-            Button("Move to Chat") { app.moveSide(side) }
-                .buttonStyle(.acornSecondary(small: true))
-                .fixedSize()
+            button
                 .disabled(side.status.state.isBusy)
                 .help("Put the question and the answer into the chat, so that the bot goes on from them")
                 .accessibilityIdentifier("side.move")
         }
+    }
+
+    @ViewBuilder private var button: some View {
+        #if os(macOS)
+        if inBar {
+            Button { app.moveSide(side) } label: { Label("Move to Chat", systemImage: "arrow.turn.up.left").clickableWhereItsBarButtonLightsUp() }
+                .accessibilityLabel("Move to Chat")
+        } else {
+            words
+        }
+        #else
+        words
+        #endif
+    }
+
+    private var words: some View {
+        Button("Move to Chat") { app.moveSide(side) }
+            .buttonStyle(.acornSecondary(small: true))
+            .fixedSize()
     }
 }
 

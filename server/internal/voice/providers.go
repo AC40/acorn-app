@@ -194,6 +194,8 @@ func first(list []string, or string) string {
 
 var needsVoice = httpx.Err(409, "speech_voice", "Your speech server needs a voice.", "Pick one in Settings › Voice.")
 
+var noVoiceList = httpx.Err(502, "speech_no_voices", "Your speech server has no list of voices.", "Type the name of the voice.")
+
 type SpeechService struct {
 	Provider SpeechProvider `json:"provider"`
 	BaseURL  string         `json:"baseUrl"`

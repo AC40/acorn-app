@@ -156,7 +156,6 @@ private struct AccessTable: View {
             }
         }
     }
-    @State private var hasMore = false
     private var rows: [Row] { parts.flatMap { [.title($0.group)] + $0.items.map(Row.item) + ($0.folds ? [.fold($0)] : []) } }
 
     private func height(_ r: Row) -> CGFloat { if case .title = r { 24 + textScaled(16) } else { 14 + textScaled(24) } }
@@ -212,14 +211,7 @@ private struct AccessTable: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4 } action: { _, more in hasMore = more }
-                .mask {
-                    HStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .black.opacity(hasMore ? 0.1 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 28)
-                    }
-                    .animation(Motion.fade, value: hasMore)
-                }
+                .fadesWhereMoreFollows()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
                 .frame(maxWidth: CGFloat(store.bots.count) * least)
                 .layoutPriority(1)

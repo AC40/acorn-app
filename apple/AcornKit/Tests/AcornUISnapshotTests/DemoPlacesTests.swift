@@ -43,6 +43,7 @@ extension SerializedDemoTests {
         app.memoryQuery = "tea"
         app.botSettings = .init(botId: id)
         app.floatsDetails = true
+        app.floatsSidebar = true
         app.showsNewBot = true
         app.showsNewGroup = true
         app.editGroup = .init(groupId: "g")

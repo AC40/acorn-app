@@ -133,7 +133,7 @@ struct MessageLinks: ViewModifier {
             .environment(\.textLinks, TextLinks(bots: focus?.handles ?? [:], files: files))
             .environment(\.drawsBlocks, true)
             .linkPreviews(for: bot, finished: finished)
-            .task(id: finished) {
+            .loads(id: finished) {
                 guard finished, let text = item.text else { return }
                 if let now = try? await FileLinks.find(in: text, bot: kind.filesOwner(bot), api: store.api), now != files { found = now }
             }
@@ -216,7 +216,7 @@ struct FilePathLabel: View {
             }
         }
         .font(font).lineLimit(1).truncationMode(.head)
-        .task(id: path) {
+        .loads(id: path) {
             guard let botId, let store else { return }
             found = try? await FileLinks.find([path], bot: botId, api: store.api)[path]
         }

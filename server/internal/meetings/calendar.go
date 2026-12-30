@@ -44,6 +44,7 @@ type call struct {
 	Calendar string    `json:"calendar"`
 	People   []string  `json:"people"`
 	Declined bool      `json:"declined,omitempty"`
+	Series   []string  `json:"series,omitempty"`
 
 	choice
 }
@@ -297,7 +298,7 @@ func callOf(source string, a appevents.Appointment) (call, bool) {
 		return call{}, false
 	}
 	return call{Sources: []string{source + "|" + a.ID}, Title: titleOr(a.Title, l.Platform), Start: a.Start.UTC(), End: a.End.UTC(), Platform: l.Platform, URL: l.URL, Calendar: a.Calendar,
-		People: firstN(a.People, 50), Declined: a.MyAnswer == "declined"}, true
+		People: firstN(a.People, 50), Declined: a.MyAnswer == "declined", Series: seriesKeys(source, a.SeriesID(), a.ID)}, true
 }
 
 func callOfFeed(id, name string, e ics.Event) (call, bool) {
@@ -305,7 +306,14 @@ func callOfFeed(id, name string, e ics.Event) (call, bool) {
 	if !ok || e.AllDay || e.Cancelled {
 		return call{}, false
 	}
-	return call{Sources: []string{id + "|" + e.ID}, Title: titleOr(e.Title, l.Platform), Start: e.Start.UTC(), End: e.End.UTC(), Platform: l.Platform, URL: l.URL, Calendar: name, People: firstN(e.People, 50)}, true
+	return call{Sources: []string{id + "|" + e.ID}, Title: titleOr(e.Title, l.Platform), Start: e.Start.UTC(), End: e.End.UTC(), Platform: l.Platform, URL: l.URL, Calendar: name, People: firstN(e.People, 50), Series: seriesKeys(id, e.UID, e.ID)}, true
+}
+
+func seriesKeys(source, series, occurrence string) []string {
+	if series == "" || series == occurrence {
+		return nil
+	}
+	return []string{source + "|" + series}
 }
 
 func firstN(l []string, n int) []string {
@@ -319,11 +327,8 @@ func addCall(list []call, c call) []call {
 	for i := range list {
 		x := &list[i]
 		if x.URL == c.URL && x.Start.Equal(c.Start) {
-			for _, src := range c.Sources {
-				if !slices.Contains(x.Sources, src) {
-					x.Sources = append(x.Sources, src)
-				}
-			}
+			x.Sources = union(x.Sources, c.Sources)
+			x.Series = union(x.Series, c.Series)
 			if len(c.People) > len(x.People) {
 				x.People = c.People
 			}
@@ -332,6 +337,15 @@ func addCall(list []call, c call) []call {
 		}
 	}
 	return append(list, c)
+}
+
+func union(into, more []string) []string {
+	for _, k := range more {
+		if !slices.Contains(into, k) {
+			into = append(into, k)
+		}
+	}
+	return into
 }
 
 func keepChoices(now, old []call, at time.Time) {
@@ -500,14 +514,32 @@ func (s *Service) Upcoming(ctx context.Context) ([]Upcoming, error) {
 	if err != nil {
 		return nil, err
 	}
-	set, now := s.Settings(ctx), s.Now()
+	set := s.Settings(ctx)
 	out := []Upcoming{}
-	for _, x := range c.Calls {
-		if x.End.After(now) {
-			out = append(out, s.upcomingOf(ctx, x, set))
-		}
+	for _, x := range nextOfEachSeries(c.Calls, s.Now()) {
+		out = append(out, s.upcomingOf(ctx, x, set))
 	}
 	return out, nil
+}
+
+func nextOfEachSeries(calls []call, now time.Time) []call {
+	calls = slices.Clone(calls)
+	slices.SortStableFunc(calls, func(a, b call) int { return a.Start.Compare(b.Start) })
+	shown := map[string]bool{}
+	var out []call
+	for _, c := range calls {
+		if !c.End.After(now) {
+			continue
+		}
+		later := slices.ContainsFunc(c.Series, func(k string) bool { return shown[k] })
+		for _, k := range c.Series {
+			shown[k] = true
+		}
+		if !later {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (s *Service) Plan(ctx context.Context, id, plan, botID string) (Upcoming, error) {

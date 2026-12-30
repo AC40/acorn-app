@@ -256,6 +256,13 @@ struct Key {
         try await Task.sleep(for: .milliseconds(450))
     }
 
+    static func pressSidebarButton(in w: NSWindow) throws {
+        guard let button = w.toolbar?.items.first(where: { $0.itemIdentifier.rawValue.hasSuffix("toggleSidebar") })?.view else { throw Problem("no sidebar button in the toolbar") }
+        let area = areaThatLightsUp(button, in: w), middle = CGPoint(x: area.midX, y: area.midY)
+        w.sendEvent(mouse(.leftMouseDown, middle, in: w))
+        w.sendEvent(mouse(.leftMouseUp, middle, in: w))
+    }
+
     private static func barButtonsThatLightUp(in w: NSWindow) -> [NSView] {
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
         guard let frame = w.contentView?.superview else { return [] }

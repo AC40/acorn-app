@@ -72,7 +72,7 @@ public enum MacShortcuts {
         let own = ChatWindow.model(for: window)
         guard own != nil || isMain(window) else { return false }
         let model = own ?? app
-        if closesFloatingDetails(event, mods: mods, window: window, app: model) { return true }
+        if closesFloatingParts(event, mods: mods, window: window, app: model) { return true }
         if sendsMessage(event, window: window, app: model) || escapes(event, mods: mods, window: window, app: model) { return true }
         if typeAhead(event, mods: mods, window: window, app: model) { return true }
         guard let combo else { return false }
@@ -123,9 +123,10 @@ extension MacShortcuts {
         return true
     }
 
-    static func closesFloatingDetails(_ event: NSEvent, mods: NSEvent.ModifierFlags, window: NSWindow, app: AppModel) -> Bool {
-        guard event.keyCode == 53, mods.isEmpty, app.floatsDetails, !app.hasPanel, !app.showsCommandPalette, app.botSettings == nil,
+    static func closesFloatingParts(_ event: NSEvent, mods: NSEvent.ModifierFlags, window: NSWindow, app: AppModel) -> Bool {
+        guard event.keyCode == 53, mods.isEmpty, app.floatsSidebar || app.floatsDetails && !app.hasPanel, !app.showsCommandPalette, app.botSettings == nil,
               (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        app.floatsSidebar = false
         app.floatsDetails = false
         return true
     }

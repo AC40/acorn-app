@@ -59,6 +59,15 @@ struct KeyRouterTests {
         #expect(stops == 1)
     }
 
+    @Test func escClosesTheFloatingSidebar() async throws {
+        let app = await Stage.appWithGroup()
+        app.selection = .inbox
+        app.floatsSidebar = true
+        #expect(try press("\u{1b}", code: 53, app: app, in: window()))
+        #expect(!app.floatsSidebar)
+        #expect(try !press("\u{1b}", code: 53, app: app, in: window()))
+    }
+
     @Test func numbersOpenTheChatInTheMainWindow() async throws {
         let app = await Stage.appWithGroup()
         app.selection = .inbox

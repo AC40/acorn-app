@@ -120,6 +120,19 @@ extension APIClient {
     }
 }
 
+public enum SkillInstructions {
+    public static let maxBytes = 256 << 10
+
+    public static func read(_ url: URL) throws -> String {
+        let tooLarge = AcornError(code: "too_large", message: String(localized: "This is too large for a skill."), hint: String(localized: "A SKILL.md can have up to 256 KB."))
+        let data = try PickedFile.data(of: url, atMost: maxBytes, tooLarge: tooLarge)
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw AcornError(code: "invalid_input", message: String(localized: "This file has no text that Acorn can read."), hint: String(localized: "Choose a zip, a folder, or a SKILL.md."))
+        }
+        return text
+    }
+}
+
 public enum FolderZip {
     public static let maxBytes = 60 << 20
     public static let maxFiles = 5000

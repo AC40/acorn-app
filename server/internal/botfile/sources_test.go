@@ -170,6 +170,46 @@ func TestABotIsReadFromAnAddress(t *testing.T) {
 	}
 }
 
+func TestABranchOfAHermesRepositoryMayHaveSlashes(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	archive := func(ref string, pairs ...string) {
+		served.Store("https://codeload.github.com/ada/branches/tar.gz/"+ref, string(botfile.Targz(t, pairs...)))
+	}
+	archive("feature%2Fx", "branches-feature-x/SOUL.md", "At the top.", "branches-feature-x/agents/desk/SOUL.md", "In the folder.")
+	archive("a%2Fb%2Fc", "branches-a-b-c/SOUL.md", "Three parts.")
+	archive("v2", "branches-v2/SOUL.md", "The tag.", "branches-v2/agents/desk/SOUL.md", "The folder of the tag.")
+	archive("v2%2Fnext", "branches-v2-next/SOUL.md", "Beside a tag.")
+	archive("1%2F2%2F3%2F4%2F5%2F6%2F7%2F8%2F9", "branches/SOUL.md", "Too many parts.")
+
+	for path, want := range map[string]string{
+		"feature/x":             "At the top.",
+		"feature%2Fx":           "At the top.",
+		"feature/x/agents/desk": "In the folder.",
+		"a/b/c":                 "Three parts.",
+		"v2":                    "The tag.",
+		"v2/agents/desk":        "The folder of the tag.",
+		"v2/next":               "Beside a tag.",
+	} {
+		link := "https://github.com/ada/branches/tree/" + path
+		in, err := f.OfferLink(t.Context(), link)
+		if err != nil || in.Instructions != want || in.Name != "branches" || in.Source.URL != strings.ReplaceAll(link, "%2F", "/") {
+			t.Errorf("%s: %q %q %+v %v", path, in.Name, in.Instructions, in.Source, err)
+		}
+	}
+	for path, want := range map[string]string{
+		"feature/y":           "no public repository or branch",
+		"feature/x/agents/no": "no SOUL.md",
+		"v2/agents/no":        "no SOUL.md",
+		"feature/../v2":       "github.com/name/agent",
+		"1/2/3/4/5/6/7/8/9":   "no public repository or branch",
+	} {
+		if _, err := f.OfferLink(t.Context(), "https://github.com/ada/branches/tree/"+path); !errors.Is(err, botfile.ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
 func TestABotFileNamesItsSource(t *testing.T) {
 	t.Parallel()
 	f := setup(t)

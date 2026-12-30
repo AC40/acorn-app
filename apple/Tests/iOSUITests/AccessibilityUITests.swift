@@ -133,7 +133,8 @@ final class AccessibilityUITests: XCTestCase {
         for button in [add, brain] { XCTAssertGreaterThan(button.frame.midY, field.frame.maxY, "The buttons stand below the text") }
         field.typeText("Two lines of text that show how much room there is for a message")
         XCTAssertTrue(app.buttons["composer.send"].firstMatch.waitForExistence(timeout: 5), "The keyboard stays while the field opens")
-        let send = try XCTUnwrap(app.buttons.matching(identifier: "composer.send").allElementsBoundByIndex.first { !$0.frame.isEmpty })
+        XCTAssertEqual(app.buttons.matching(identifier: "composer.send").count, 1, "Only the visible button is Send")
+        let send = app.buttons["composer.send"].firstMatch
         XCTAssertGreaterThan(send.frame.midY, field.frame.maxY)
         for button in [add, brain, send] {
             XCTAssertGreaterThanOrEqual(button.frame.width, 44, button.label)

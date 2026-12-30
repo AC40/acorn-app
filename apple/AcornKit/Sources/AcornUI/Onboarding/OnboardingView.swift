@@ -442,11 +442,11 @@ struct BrainStep: View {
                     SettingsGroup(String(localized: "Ready")) {
                         ForEach(Array(ready.enumerated()), id: \.offset) { idx, brain in
                             if idx > 0 { RowDivider(inset: 52) }
+                            let selected = app.onboarding.brain?.sourceId == brain.sourceId
                             Button {
                                 app.onboarding.brain = brain
                                 Haptics.selection()
                             } label: {
-                                let selected = app.onboarding.brain?.sourceId == brain.sourceId
                                 HStack(spacing: Space.m) {
                                     BrainSourceIcon(brain: brain, size: 28)
                                     VStack(alignment: .leading, spacing: 2) {
@@ -456,15 +456,13 @@ struct BrainStep: View {
                                         }
                                     }
                                     Spacer(minLength: Space.s)
-                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 18))
-                                        .foregroundStyle(selected ? AcornColor.accent : AcornColor.inkTertiary)
-                                        .contentTransition(.symbolSwap)
+                                    SelectionMark(on: selected)
                                 }
                                 .padding(.horizontal, Space.m).padding(.vertical, 10)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.acornRow)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                 }

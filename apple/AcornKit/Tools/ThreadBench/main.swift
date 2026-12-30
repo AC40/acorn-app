@@ -82,6 +82,30 @@ func report(_ name: String, cpu: Double, wall: Double, stalls: [Double], extra: 
 
     static func settle(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
+    static func views<V: NSView>(_ type: V.Type) -> [V] {
+        var found: [V] = []
+        func walk(_ v: NSView) {
+            if let s = v as? V { found.append(s) }
+            v.subviews.forEach(walk)
+        }
+        walk(window.contentView!.superview ?? window.contentView!)
+        return found
+    }
+
+    static func film(_ name: String, ms: Double) -> Task<Void, any Error>? {
+        guard let dir = ProcessInfo.processInfo.environment["BENCH_SHOTS"] else { return nil }
+        let folder = URL(fileURLWithPath: dir).appendingPathComponent(name), number = window.windowNumber, begin = now()
+        return Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var frames: [(Double, CGImage)] = []
+            while now() - begin < ms {
+                if let image = OffscreenWindow.capture(number: number) { frames.append((now() - begin, image)) }
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            for (at, image) in frames { try OffscreenWindow.write(image, to: folder.appendingPathComponent(String(format: "%05.1f.png", at))) }
+        }
+    }
+
     static func threadScrollView() -> NSScrollView? {
         var found: [NSScrollView] = []
         func walk(_ v: NSView) {
@@ -131,6 +155,8 @@ enum Phase: String, CaseIterable {
     case idleReadup = "idle-readup"
     case reopen
     case jump
+    case sidebarKey = "sidebar-key"
+    case sidebarButton = "sidebar-button"
 }
 
 @MainActor struct Measure {
@@ -163,7 +189,7 @@ enum Phase: String, CaseIterable {
         // closes it without end (seen on 2026-12-22, with any build), and the numbers mean nothing.
         if ProcessInfo.processInfo.environment["BENCH_DETAILS"] == "0" { app.showsInspector = false }
         app.selection = .bot(short.id)
-        let size = CGSize(width: 1240, height: 820)
+        let size = CGSize(width: Double(ProcessInfo.processInfo.environment["BENCH_WIDTH"] ?? "") ?? 1240, height: 820)
         Bench.host = NSHostingController(rootView: AnyView(AcornRootView().environment(app).mainWindowMinimum()))
         Bench.host.sceneBridgingOptions = .all
         Bench.window = NSWindow(contentRect: NSRect(origin: OffscreenWindow.origin, size: size), styleMask: OffscreenWindow.style, backing: .buffered, defer: false)
@@ -203,7 +229,34 @@ enum Phase: String, CaseIterable {
             await Bench.settle(800)
             try await open(phase.rawValue, shot: "9-reopen")
         case .jump: try await jump()
+        case .sidebarKey: try await slide(phase, byKey: true)
+        case .sidebarButton: try await slide(phase, byKey: false)
         }
+    }
+
+    private func slide(_ phase: Phase, byKey: Bool) async throws {
+        guard let split = Bench.views(NSSplitView.self).first(where: { $0.arrangedSubviews.count > 1 && $0.delegate is NSSplitViewController }),
+              let owner = split.delegate as? NSSplitViewController else { throw Stop("no split view") }
+        var trips: [String] = []
+        let m = Measure()
+        for trip in 0..<6 {
+            let film = trip < 2 ? Bench.film("\(phase.rawValue)-\(trip)", ms: 400) : nil
+            let t0 = now()
+            if byKey { _ = app.perform(.sidebar) } else { owner.toggleSidebar(nil) }
+            let start = split.arrangedSubviews.map(\.frame)
+            var last = start, moves: [Double] = []
+            while now() - t0 < 600 {
+                let frames = split.arrangedSubviews.map(\.frame)
+                if frames != last { moves.append(now() - t0); last = frames }
+                await Bench.settle(2)
+            }
+            try await film?.value
+            let gaps = zip(moves.dropFirst(), moves).map { $0 - $1 }
+            trips.append(String(format: "%.0f/%.0f/%d/%.0f", moves.first ?? -1, moves.last ?? -1, moves.count, gaps.max() ?? 0))
+            await Bench.settle(300)
+        }
+        try Bench.shot(phase.rawValue)
+        m.report(phase.rawValue, "first-move/end/frames/worst-gap(ms) " + trips.joined(separator: " "))
     }
 
     private func scroll(_ phase: Phase, frames: Int, by points: Int32) async throws {

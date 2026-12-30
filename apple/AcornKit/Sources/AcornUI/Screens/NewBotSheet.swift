@@ -100,7 +100,7 @@ public struct NewBotSheet: View {
                         }
                     }
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 24) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }).frame(width: 300); fields.frame(minWidth: 300) }
+                        HStack(alignment: .top, spacing: 24) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }).frame(width: 300); fields.frame(minWidth: 300, idealWidth: 300) }
                         VStack(spacing: 20) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }); fields }
                     }
                     VStack(alignment: .leading, spacing: 6) {

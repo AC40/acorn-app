@@ -81,6 +81,45 @@ struct TangramTests {
         for (p, q) in zip(f.pieces, still.pieces) { #expect(abs(p.at.x - q.at.x) < 0.01 && abs(p.at.y - q.at.y) < 0.01) }
     }
 
+    @Test func aStillTileFarFromItsPlaceIsNotAtRest() {
+        var f = TangramFigure(look: Self.look, state: .idle)
+        #expect(f.isSettled)
+        let c = Tile.c.rawValue
+        f.held = (c, SIMD2(f.pieces[c].at.x + 0.8, f.pieces[c].at.y - 0.5))
+        f.step(to: .idle, time: 0, dt: 1.0 / 60)
+        f.held = nil
+        #expect(f.pieces.allSatisfy { abs($0.vx) + abs($0.vy) + abs($0.va) + abs($0.vf) < 0.02 })
+        #expect(!f.isSettled)
+        for i in 1...240 { f.step(to: .idle, time: Double(i) / 60, dt: 1.0 / 60) }
+        #expect(f.isSettled)
+    }
+
+    @Test func aSnapEndsAChangeThatIsStillUnderWay() {
+        var f = TangramFigure(look: Self.look, state: .reading)
+        for i in 0..<20 { f.step(to: .done, time: Double(i) / 60, dt: 1.0 / 60) }
+        #expect(!f.isSettled)
+        f.snap(to: .done, time: 1)
+        #expect(f.isSettled)
+        let still = TangramFigure(look: Self.look, state: .done)
+        for (p, q) in zip(f.pieces, still.pieces) { #expect(abs(p.at.x - q.at.x) < 1e-9 && abs(p.at.y - q.at.y) < 1e-9 && abs(p.at.angle - q.at.angle) < 1e-9) }
+    }
+
+    @Test func aFigureInTheBackgroundRestsInItsPoseBeforeItStops() {
+        func next(settled: Bool = false, overdue: Bool = true, quiet: Bool = true, background: Bool = true, _ state: TangramState = .idle, filmFits: Bool = false, lively: Bool = false) -> TangramPause.Next {
+            TangramPause(settled: settled, overdue: overdue, quiet: quiet, background: background, state: state, filmFits: filmFits, lively: lively).next
+        }
+        #expect(next() == .rest)
+        #expect(next(lively: true) == .rest)
+        #expect(next(.reading) == .rest)
+        #expect(next(.reading, filmFits: true) == .film)
+        #expect(next(.speaking) == .run)
+        #expect(next(overdue: false) == .run)
+        #expect(next(quiet: false) == .run)
+        #expect(next(background: false) == .run)
+        #expect(next(settled: true, overdue: false, background: false) == .rest)
+        #expect(next(settled: true, overdue: false, background: false, lively: true) == .run)
+    }
+
     @Test func colors() {
         #expect(TangramColor(hex: "#F6A66B")?.hex == "#F6A66B")
         #expect(TangramColor(hex: "nonsense") == nil)

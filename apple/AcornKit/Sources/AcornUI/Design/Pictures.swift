@@ -41,7 +41,7 @@ enum Pictures {
     }()
     private final class Box { let picture: Picture; init(_ p: Picture) { picture = p } }
     private static var aspects: [String: CGFloat] = [:]
-    private static var loading: [String: Task<Picture?, Never>] = [:]
+    private static var loading: [String: Task<Picture?, any Error>] = [:]
 
     private static func key(_ url: String, _ maxPixel: CGFloat, _ api: APIClient) -> String { "\(api.baseURL.absoluteString)|\(url)|\(Int(maxPixel))" }
 
@@ -51,18 +51,25 @@ enum Pictures {
     static func load(_ url: String, maxPixel: CGFloat, api: APIClient, keep: Bool = true) async -> Picture? {
         let key = key(url, maxPixel, api)
         if let hit = cache.object(forKey: key as NSString) { return hit.picture }
-        if let running = loading[key] { return await running.value }
-        let task = Task { () -> Picture? in
-            guard let data = try? await api.download(serverPath: url) else { return nil }
+        if let running = loading[key] { return await pictureNotingFaults(of: running) }
+        let task = Task { () async throws -> Picture? in
+            let data = try await api.download(serverPath: url)
             return await Task.detached(priority: .userInitiated) { decode(data, maxPixel: maxPixel) }.value
         }
         loading[key] = task
-        let picture = await task.value
+        let picture = await pictureNotingFaults(of: task)
         loading[key] = nil
         if let picture, keep {
             cache.setObject(Box(picture), forKey: key as NSString, cost: Int(picture.pixels.width * picture.pixels.height * 4))
             aspects[url] = picture.aspect
         }
         return picture
+    }
+
+    private static func pictureNotingFaults(of task: Task<Picture?, any Error>) async -> Picture? {
+        do { return try await task.value } catch {
+            ConnectionFaults.note(AcornError.from(error))
+            return nil
+        }
     }
 }

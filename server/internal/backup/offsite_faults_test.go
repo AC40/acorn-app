@@ -256,7 +256,7 @@ func TestOffsiteUnreadableSettingsStay(t *testing.T) {
 		if _, err := e.OffsiteStatus(t.Context()); err == nil {
 			t.Errorf("%s: the page shows a state", key)
 		}
-		if err := e.TestOffsite(t.Context()); err == nil {
+		if err := e.TestOffsite(t.Context(), OffsitePatch{}); err == nil {
 			t.Errorf("%s: it signed in", key)
 		}
 		e.day()
@@ -290,7 +290,7 @@ func TestOffsiteTestLeavesNothingBehind(t *testing.T) {
 	p := &fakePlace{files: map[string][]byte{}, fails: map[string]error{"get": &Problem{Code: "not_allowed", Message: "No."}}}
 	p.at(e)
 	var got *Problem
-	if err := e.TestOffsite(t.Context()); !errors.As(err, &got) || got.Code != "not_allowed" || len(p.files) != 0 {
+	if err := e.TestOffsite(t.Context(), OffsitePatch{}); !errors.As(err, &got) || got.Code != "not_allowed" || len(p.files) != 0 {
 		t.Fatalf("%v, there: %v", err, p.files)
 	}
 }
@@ -375,4 +375,105 @@ func TestTheLogDoesNotNameTheServerOfTheCopies(t *testing.T) {
 	}
 	e.idle(t)
 	said("fetch a copy")
+}
+
+func (e *env) storedPlace(t *testing.T) string {
+	t.Helper()
+	var all []string
+	for _, key := range []string{offsiteKey, offsiteStateKey, offsiteSecretKey} {
+		v, err := e.Store.Setting(context.Background(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, v)
+	}
+	return strings.Join(all, "\n")
+}
+
+func TestOffsiteTestThatFailsChangesNothing(t *testing.T) {
+	t.Parallel()
+	for name, patch := range map[string]OffsitePatch{
+		"the stored place": {},
+		"another server":   {Host: domain.Ptr("b.example"), Login: domain.Ptr("other password")},
+		"another user":     {User: domain.Ptr("you"), Login: domain.Ptr("other password")},
+		"another folder":   {Folder: domain.Ptr("other")},
+		"another password": {Login: domain.Ptr("other password")},
+		"a key":            {SignIn: domain.Ptr(SignInKey)},
+		"a new host key":   {ForgetHostKey: true},
+	} {
+		e := offsiteEnv(t, newFakeBox())
+		p := &fakePlace{files: map[string][]byte{}}
+		for _, known := range []string{"ssh-ed25519 AAAA", ""} {
+			if err := e.setOffsiteState(t.Context(), e.status(t).Offsite, func(st *offsiteState) { st.HostKey, st.LastOK, st.LastTry = known, e.now, e.now }); err != nil {
+				t.Fatal(err)
+			}
+			before := e.storedPlace(t)
+			for _, step := range []string{"sign in", "get", "list", "cancelled"} {
+				ctx, cancel := context.WithCancel(t.Context())
+				p.fails = map[string]error{step: os.ErrPermission}
+				e.connect = func(context.Context, offsiteTarget) (offsitePlace, string, error) {
+					if step == "cancelled" {
+						cancel()
+					}
+					return p, "ssh-ed25519 BBBB", p.fails["sign in"]
+				}
+				if err := e.TestOffsite(ctx, patch); err == nil {
+					t.Errorf("%s, %s: the test passed", name, step)
+				}
+				cancel()
+				if e.storedPlace(t) != before {
+					t.Fatalf("%s, %s, host key %q: the stored place changed", name, step, known)
+				}
+			}
+		}
+	}
+}
+
+func TestOffsiteTestThatPassesKeepsThePlace(t *testing.T) {
+	t.Parallel()
+	e := offsiteEnv(t, newFakeBox())
+	p := &fakePlace{files: map[string][]byte{}}
+	if err := e.setOffsiteState(t.Context(), e.status(t).Offsite, func(st *offsiteState) { st.LastOK = e.now }); err != nil {
+		t.Fatal(err)
+	}
+	var asked offsiteTarget
+	e.connect = func(_ context.Context, to offsiteTarget) (offsitePlace, string, error) {
+		asked = to
+		return p, "ssh-ed25519 BBBB", nil
+	}
+	if err := e.TestOffsite(t.Context(), OffsitePatch{Host: domain.Ptr("b.example"), Login: domain.Ptr("other password")}); err != nil {
+		t.Fatal(err)
+	}
+	now, err := e.offsiteTarget(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked.Host != "b.example" || asked.secrets.Login != "other password" || asked.state.HostKey != "" {
+		t.Errorf("tested %+v", asked)
+	}
+	if now.Offsite != asked.Offsite || now.secrets != asked.secrets || now.state.HostKey != "ssh-ed25519 BBBB" || !now.state.LastOK.IsZero() || !now.On {
+		t.Errorf("stored %+v", now)
+	}
+}
+
+func TestOffsiteTestDoesNotUndoAChangeMadeMeanwhile(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change OffsitePatch
+		code   string
+	}{
+		"another server": {OffsitePatch{Host: domain.Ptr("c.example"), Login: domain.Ptr("third password")}, "conflict"},
+		"more copies":    {OffsitePatch{Keep: domain.Ptr(9)}, ""},
+	} {
+		e := offsiteEnv(t, newFakeBox())
+		p := &fakePlace{files: map[string][]byte{}}
+		e.connect = func(context.Context, offsiteTarget) (offsitePlace, string, error) {
+			return p, "", e.SetOffsite(t.Context(), c.change)
+		}
+		err := e.TestOffsite(t.Context(), OffsitePatch{Folder: domain.Ptr("other")})
+		o := e.status(t).Offsite
+		if c.code == "" && (err != nil || o.Folder != "other" || o.Keep != 9) || c.code != "" && (problemCode(err) != c.code || o.Host != "c.example" || o.Folder != "box") {
+			t.Errorf("%s: %v, stored %+v", name, err, o)
+		}
+	}
 }

@@ -1,7 +1,9 @@
 package stack
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,6 +58,51 @@ func TestSetupStopsWhenItCannotReadItsFiles(t *testing.T) {
 		}
 		if _, err := write(Options{Dir: dir}); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, name)) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestTheStatusWaitsOnlyForASeatThatDoesNotAnswer(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	dir := t.TempDir()
+	if _, err := write(Options{Dir: dir, Project: "p", Seats: 2}); err != nil {
+		t.Fatal(err)
+	}
+	env, err := readEnv(filepath.Join(dir, "joiner.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		workers     string
+		seats, busy int
+		waited      bool
+	}{
+		"all answer":     {`{"jobs@a": [], "seat@b": [], "seat@c": [{"id": "1"}]}`, 2, 1, false},
+		"one is missing": {`{"jobs@a": [{"id": "2"}], "seat@b": []}`, 1, 0, true},
+		"none answers":   {`{}`, 0, 0, true},
+	} {
+		cmd := exec.Command(python, "testdata/joiner_status.py", filepath.Join(dir, "acorn_urls.py"), c.workers)
+		cmd.Env = os.Environ()
+		for k, v := range env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		cmd.Stderr = os.Stderr
+		raw, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got struct {
+			Status struct{ Seats, Busy int }
+			Waited bool
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatalf("%s: %s: %v", name, raw, err)
+		}
+		if got.Status.Seats != c.seats || got.Status.Busy != c.busy || got.Waited != c.waited {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
 }

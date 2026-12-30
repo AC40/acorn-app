@@ -10,16 +10,30 @@ private final class CopyPlaceServer: HTTPTransport, @unchecked Sendable {
     private var password: String?
     private var _refusesTest = true
     private var _isAway = false
+    private var _test: Test = .answers
+    private var _isTesting = false
+    private let readsChanges: Bool
 
-    init(_ status: OffsiteStatus) { self.status = status }
+    enum Test { case answers, stopsWhenCancelled, answersAfterCancel }
+
+    init(_ status: OffsiteStatus, readsChanges: Bool) {
+        self.status = status
+        self.readsChanges = readsChanges
+    }
 
     var refusesTest: Bool { get { lock.withLock { _refusesTest } } set { lock.withLock { _refusesTest = newValue } } }
     var goesAwayAtTest: Bool { get { lock.withLock { _isAway } } set { lock.withLock { _isAway = newValue } } }
+    var test: Test { get { lock.withLock { _test } } set { lock.withLock { _test = newValue } } }
+    var isTesting: Bool { lock.withLock { _isTesting } }
     var now: OffsiteStatus { lock.withLock { status } }
     var copiesPassword: String? { lock.withLock { password } }
     private var isGone = false
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if request.url!.path.hasSuffix("/offsite/test"), test != .answers {
+            lock.withLock { _isTesting = true }
+            do { try await Task.sleep(for: .seconds(600)) } catch { if test == .stopsWhenCancelled { throw URLError(.cancelled) } }
+        }
         let (code, body): (Int, Data) = try lock.withLock {
             if isGone { throw URLError(.cannotConnectToHost) }
             switch "\(request.httpMethod ?? "GET") \(request.url!.path)" {
@@ -28,7 +42,13 @@ private final class CopyPlaceServer: HTTPTransport, @unchecked Sendable {
                 guard change(try AcornJSON.decoder.decode(OffsitePatch.self, from: request.httpBody ?? Data())) else { return (400, Self.no) }
             case "POST /api/backups/offsite/test":
                 isGone = _isAway
+                var changes: OffsitePatch?
+                if readsChanges {
+                    guard let read = try? AcornJSON.decoder.decode(OffsitePatch.self, from: request.httpBody ?? Data()) else { return (400, Self.unreadable) }
+                    changes = read
+                }
                 if _refusesTest { return (400, Self.no) }
+                if let changes, !change(changes) { return (400, Self.no) }
             default: return (404, Self.no)
             }
             return (200, try overview())
@@ -37,6 +57,8 @@ private final class CopyPlaceServer: HTTPTransport, @unchecked Sendable {
     }
 
     private static let no = Data(#"{"error":{"code":"unreachable","message":"No answer.","hint":"Is it on?"}}"#.utf8)
+
+    private static let unreadable = Data(#"{"error":{"code":"bad_request","message":"The request is not valid."}}"#.utf8)
 
     private func overview() throws -> Data {
         let json = #"{"backups":[],"settings":{"every":"daily","time":"03:30","weekday":0,"keep":7,"maxBytes":1},"used":0,"offsite":"#
@@ -73,8 +95,8 @@ struct OffsiteChangeTests {
         return s
     }
 
-    private static func start(_ s: OffsiteStatus) -> (CopyPlaceServer, AcornStore) {
-        let server = CopyPlaceServer(s)
+    private static func start(_ s: OffsiteStatus, readsChanges: Bool = false) -> (CopyPlaceServer, AcornStore) {
+        let server = CopyPlaceServer(s, readsChanges: readsChanges)
         return (server, AcornStore(account: Fixtures.account, transport: server))
     }
 
@@ -84,11 +106,67 @@ struct OffsiteChangeTests {
         return p
     }
 
+    @Test(arguments: [false, true]) func aServerThatReadsNoChangesIsKnownWhetherItsOldPlaceWorksOrNot(refusesTest: Bool) async throws {
+        let old = try Self.nas()
+        for readsChanges in [false, true] {
+            let (server, store) = Self.start(old, readsChanges: readsChanges)
+            server.refusesTest = refusesTest
+            #expect(try await store.api.offsiteTestReadsChanges() == readsChanges)
+            #expect(server.now == old && store.backups == nil)
+        }
+    }
+
+    @Test func aServerThatIsAwayIsNotTakenForAnOlderOne() async {
+        let server = ScriptedServer(), api = AcornStore(account: Fixtures.account, transport: server).api
+        server.offline = true
+        let error = await #expect(throws: AcornError.self) { try await api.offsiteTestReadsChanges() }
+        #expect(error?.isConnectivity == true)
+    }
+
+    @Test func thePlaceIsSentWithItsTest() async throws {
+        let old = try Self.nas()
+        let (server, store) = Self.start(old, readsChanges: true)
+        server.refusesTest = false
+        try await store.moveOffsite(from: old, to: Self.patch { $0.host = "box.local"; $0.login = "x" }, password: "a new password")
+        #expect(server.now.host == "box.local" && server.now.on && server.now.hasLogin && server.copiesPassword == "a new password")
+        #expect(store.backups?.offsite == server.now)
+    }
+
+    @Test func aFailedTestCostsNoSignIn() async throws {
+        let old = try Self.nas()
+        let (server, store) = Self.start(old, readsChanges: true)
+        await #expect(throws: AcornError(code: "unreachable", message: "No answer.", hint: "Is it on?", status: 400)) {
+            try await store.moveOffsite(from: old, to: Self.patch { $0.host = "box.local"; $0.login = "x" }, password: "a new password")
+        }
+        #expect(server.now == old && server.copiesPassword == nil)
+    }
+
+    @Test func aChangeSomewhereElseDuringTheTestIsSaidAndStays() async throws {
+        let server = ScriptedServer(), store = AcornStore(account: Fixtures.account, transport: server)
+        server.on("POST /api/backups/offsite/test", 409, #"{"error":{"code":"conflict","message":"It was changed during the test.","hint":"Test again."}}"#)
+        await #expect(throws: AcornError(code: "conflict", message: "It was changed during the test.", hint: "Test again.", status: 409)) {
+            try await store.moveOffsite(from: Self.nas(), to: Self.patch { $0.host = "box.local" }, password: nil)
+        }
+        #expect(server.calls == ["POST /api/backups/offsite/test"])
+    }
+
+    @Test(arguments: [false, true]) func cancelOfATestWithItsPlaceKeepsTheOldOne(answersAfterCancel: Bool) async throws {
+        let old = try Self.nas()
+        let (server, store) = Self.start(old, readsChanges: true)
+        server.refusesTest = false
+        server.test = answersAfterCancel ? .answersAfterCancel : .stopsWhenCancelled
+        let steps = Task { try await store.moveOffsite(from: old, to: Self.patch { $0.folder = "other" }, password: nil) }
+        try await until("the test runs") { server.isTesting }
+        steps.cancel()
+        await #expect(throws: AcornError.from(CancellationError())) { try await steps.value }
+        #expect(server.now == old && store.backups?.offsite == old && store.lastError == nil)
+    }
+
     @Test func aPlaceThatWorksTakesOver() async throws {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
         server.refusesTest = false
-        try await store.moveOffsite(from: old, to: Self.patch { $0.host = "box.local"; $0.login = "x" }, password: "a new password")
+        try await store.moveOffsiteOnOlderServer(from: old, to: Self.patch { $0.host = "box.local"; $0.login = "x" }, password: "a new password")
         #expect(server.now.host == "box.local" && server.now.on && server.copiesPassword == "a new password")
         #expect(store.backups?.offsite?.host == "box.local")
     }
@@ -99,7 +177,7 @@ struct OffsiteChangeTests {
             let (server, store) = Self.start(old)
             #expect(!old.losesLogin(with: new))
             await #expect(throws: AcornError(code: "unreachable", message: "No answer.", hint: "Is it on?", status: 400)) {
-                try await store.moveOffsite(from: old, to: new, password: "a new password")
+                try await store.moveOffsiteOnOlderServer(from: old, to: new, password: "a new password")
             }
             #expect(server.now.placePatch == old.placePatch && server.now.on)
             #expect(server.copiesPassword == nil)
@@ -110,7 +188,7 @@ struct OffsiteChangeTests {
         let old = try Self.nas(), new = Self.patch { $0.host = "box.local"; $0.login = "x" }
         let (server, store) = Self.start(old)
         #expect(old.losesLogin(with: new))
-        let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: new, password: nil) }
+        let error = await #expect(throws: AcornError.self) { try await store.moveOffsiteOnOlderServer(from: old, to: new, password: nil) }
         #expect(error?.message == "No answer." && error?.hint?.contains("Offsite backups to backup@nas.local are paused") == true)
         #expect(server.now.placePatch == old.placePatch && !server.now.on)
     }
@@ -118,10 +196,10 @@ struct OffsiteChangeTests {
     @Test func aLostSignInIsSaidAfterEachTry() async throws {
         let old = try Self.nas(), new = Self.patch { $0.host = "box.local"; $0.login = "x" }
         let (server, store) = Self.start(old)
-        await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: new, password: nil) }
+        await #expect(throws: AcornError.self) { try await store.moveOffsiteOnOlderServer(from: old, to: new, password: nil) }
         let left = try #require(store.backups?.offsite)
         #expect(!left.losesLogin(with: new))
-        let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: left, to: new, password: nil) }
+        let error = await #expect(throws: AcornError.self) { try await store.moveOffsiteOnOlderServer(from: left, to: new, password: nil) }
         #expect(error?.hint?.contains("Offsite backups to backup@nas.local are paused") == true)
         #expect(server.now.placePatch == old.placePatch && !server.now.on && !server.now.hasLogin)
     }
@@ -129,7 +207,7 @@ struct OffsiteChangeTests {
     @Test func aNewSignInForTheSamePlaceIsSaid() async throws {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
-        let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: Self.patch { $0.login = "x" }, password: nil) }
+        let error = await #expect(throws: AcornError.self) { try await store.moveOffsiteOnOlderServer(from: old, to: Self.patch { $0.login = "x" }, password: nil) }
         #expect(error?.hint?.contains("Only the new credentials for backup@nas.local") == true && server.now.on)
     }
 
@@ -137,14 +215,52 @@ struct OffsiteChangeTests {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
         server.goesAwayAtTest = true
-        let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: Self.patch { $0.folder = "other" }, password: nil) }
+        let error = await #expect(throws: AcornError.self) { try await store.moveOffsiteOnOlderServer(from: old, to: Self.patch { $0.folder = "other" }, password: nil) }
         #expect(error?.hint?.contains("Couldn’t revert to backup@nas.local") == true)
+    }
+
+    @Test(arguments: [false, true]) func cancelStopsTheStepsAndLeavesTheOldPlace(answersAfterCancel: Bool) async throws {
+        let old = try Self.nas()
+        let (server, store) = Self.start(old)
+        server.refusesTest = false
+        server.test = answersAfterCancel ? .answersAfterCancel : .stopsWhenCancelled
+        let steps = Task { try await store.moveOffsiteOnOlderServer(from: old, to: Self.patch { $0.folder = "other" }, password: "a new password") }
+        try await until("the test runs") { server.isTesting }
+        steps.cancel()
+        await #expect(throws: AcornError.from(CancellationError())) { try await steps.value }
+        #expect(server.now == old && server.copiesPassword == nil)
+        #expect(store.backups?.offsite?.placePatch == old.placePatch && store.backups?.offsite?.on == true)
+        #expect(store.lastError == nil)
+    }
+
+    @Test func cancelOfTheFirstPlaceLeavesNone() async throws {
+        let none = try Self.nas { $0.on = false; $0.host = ""; $0.hasPassword = false; $0.hasLogin = false }
+        let (server, store) = Self.start(none)
+        server.test = .stopsWhenCancelled
+        let steps = Task { try await store.moveOffsiteOnOlderServer(from: none, to: Self.patch { $0.host = "nas.local"; $0.login = "x" }, password: "a new password") }
+        try await until("the test runs") { server.isTesting }
+        steps.cancel()
+        await #expect(throws: AcornError.from(CancellationError())) { try await steps.value }
+        #expect(server.now.host.isEmpty && !server.now.on && server.copiesPassword == nil)
+        #expect(store.backups?.offsite?.isSetUp == false && store.lastError == nil)
+    }
+
+    @Test func aSignInThatACancelCostsIsSaid() async throws {
+        let old = try Self.nas()
+        let (server, store) = Self.start(old)
+        server.test = .stopsWhenCancelled
+        let steps = Task { try await store.moveOffsiteOnOlderServer(from: old, to: Self.patch { $0.host = "box.local"; $0.login = "x" }, password: nil) }
+        try await until("the test runs") { server.isTesting }
+        steps.cancel()
+        await #expect(throws: AcornError.from(CancellationError())) { try await steps.value }
+        #expect(server.now.placePatch == old.placePatch && !server.now.on)
+        #expect(store.lastError?.message.contains("Offsite backups to backup@nas.local are paused") == true)
     }
 
     @Test func aRefusedChangeCostsNothing() async throws {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
-        let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: Self.patch { $0.host = "" }, password: nil) }
+        let error = await #expect(throws: AcornError.self) { try await store.moveOffsiteOnOlderServer(from: old, to: Self.patch { $0.host = "" }, password: nil) }
         #expect(error?.hint == "Is it on?" && server.now == old)
     }
 

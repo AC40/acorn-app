@@ -4858,6 +4858,17 @@
         }
       }
     },
+    "A SKILL.md can have up to 256 KB." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine SKILL.md darf höchstens 256 KB haben."
+          }
+        }
+      }
+    },
     "A to Z" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13001,6 +13012,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Meldung schließen"
+          }
+        }
+      }
+    },
+    "Close sidebar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seitenleiste schließen"
           }
         }
       }

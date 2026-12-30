@@ -123,6 +123,7 @@ public struct TangramFigure: Sendable {
     private(set) var amber = 0.0
     private(set) var shades: [TangramColor]
     private var state: TangramState?
+    private var aim = [P]()
     private var since = 0.0
     private var restless = 0.0
 
@@ -135,7 +136,17 @@ public struct TangramFigure: Sendable {
 
     var isSettled: Bool {
         guard since > 0.8, held == nil, abs(tilt.x) + abs(tilt.y) < 0.004 else { return false }
-        return pieces.allSatisfy { abs($0.vx) + abs($0.vy) + abs($0.va) + abs($0.vf) < 0.02 }
+        return zip(pieces, aim).enumerated().allSatisfy { i, pair in
+            let (p, g) = pair
+            let still = abs(p.vx) + abs(p.vy) + abs(p.va) + abs(p.vf) < 0.02
+            let there = abs(g.x - p.at.x) + abs(g.y - p.at.y) + abs(g.flip - p.at.flip) < 0.01
+            return still && there && abs(Self.turning(from: p.at.angle, to: g.angle, tile: i)) < 0.01
+        }
+    }
+
+    private static func turning(from a: Double, to b: Double, tile i: Int) -> Double {
+        let same = i == Tile.square.rawValue ? turn / 4 : turn, d = b - a
+        return d - (d / same).rounded() * same
     }
 
     private var seed: Double { Double(look.seed.magnitude % 97) }
@@ -145,7 +156,8 @@ public struct TangramFigure: Sendable {
         since = 10
         restless = liveliness
         let f = state.pose ?? look.rest
-        for (i, p) in target(state, f, time).enumerated() { pieces[i] = Piece(at: p) }
+        aim = target(state, f, time)
+        for (i, p) in aim.enumerated() { pieces[i] = Piece(at: p) }
         order = f.order
         center = f.center
         radius = f.radius
@@ -235,6 +247,7 @@ public struct TangramFigure: Sendable {
         restless += (liveliness - restless) * ease(3, dt)
         if abs(liveliness - restless) < 0.002 { restless = liveliness }
         let f = state.pose ?? look.rest, goal = target(state, f, t)
+        aim = goal
         if since > 0.13 { order = f.order }
         easeFrame(to: f, dt)
         moveTiles(to: goal, dt)
@@ -268,12 +281,11 @@ public struct TangramFigure: Sendable {
                 pieces[i].vy = 0
                 continue
             }
-            let stiff = 128 - Double(i) * 9, damp = 15.5, same = i == Tile.square.rawValue ? Self.turn / 4 : Self.turn
+            let stiff = 128 - Double(i) * 9, damp = 15.5
             var p = pieces[i]
             let g = goal[i]
             for _ in 0..<n {
-                var da = g.angle - p.at.angle
-                da -= (da / same).rounded() * same
+                let da = Self.turning(from: p.at.angle, to: g.angle, tile: i)
                 p.va += (da * stiff - p.va * damp) * h
                 p.at.angle += p.va * h
                 p.vx += ((g.x - p.at.x) * stiff - p.vx * damp) * h

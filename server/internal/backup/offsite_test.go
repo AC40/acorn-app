@@ -186,7 +186,7 @@ func TestOffsiteCopies(t *testing.T) {
 		if st := e.status(t); st.State != OffsiteWaiting {
 			t.Fatalf("before the first: %+v", st)
 		}
-		if err := e.TestOffsite(ctx); err != nil {
+		if err := e.TestOffsite(ctx, OffsitePatch{}); err != nil {
 			t.Fatal(err)
 		}
 		if n := b.names(); len(n) != 0 {
@@ -371,7 +371,7 @@ func TestOffsiteHostKeyAndSignIn(t *testing.T) {
 	code := func(want string) {
 		t.Helper()
 		var p *Problem
-		if err := e.TestOffsite(ctx); want == "" && err != nil || want != "" && (!errors.As(err, &p) || p.Code != want) {
+		if err := e.TestOffsite(ctx, OffsitePatch{}); want == "" && err != nil || want != "" && (!errors.As(err, &p) || p.Code != want) {
 			t.Fatalf("want %q, got %v", want, err)
 		}
 	}

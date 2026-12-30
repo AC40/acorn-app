@@ -44,6 +44,13 @@ struct AccessibilitySourceTests {
         compare(found, Self.taps, "a tap that VoiceOver does not know. Use a Button, `.opens` with `.readsAsButton`, or `.accessibilityAddTraits(.isButton)`")
     }
 
+    @Test func theShortcutOfSendDoesNotTakeTheNameOfTheButton() throws {
+        let text = try #require(try SourceFiles.swift().first { $0.name == "Thread/Composer.swift" }).text
+        let name = try #require(text.range(of: ".accessibilityIdentifier(identifier(action))"))
+        let shortcut = try #require(text.range(of: "{ shortcutOnly(action) }"))
+        #expect(name.upperBound < shortcut.lowerBound, "A name around the hidden button makes it a second Send")
+    }
+
     @Test func noButtonIsHidden() throws {
         let files = try files()
         var found: [String: [Int]] = [:]

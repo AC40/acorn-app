@@ -34,12 +34,15 @@ type hermesFrom struct {
 const (
 	hermesSoul     = "SOUL.md"
 	hermesManifest = "distribution.yaml"
+	hermesConfig   = "config.yaml"
 	hermesJobs     = "cron/jobs.json"
 	hermesServices = "mcp.json"
 	hermesBundled  = "skills/.bundled_manifest"
 )
 
 var hermesMemories = []string{"memories/MEMORY.md", "memories/USER.md", "MEMORY.md", "USER.md"}
+
+var errNoAgent = invalid("this is not a Hermes agent: there is no SOUL.md in it")
 
 func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, error) {
 	var names []string
@@ -52,7 +55,7 @@ func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, er
 	}
 	root, ok := hermesRoot(names, from)
 	if !ok {
-		return contents{}, invalid("this is not a Hermes agent: there is no SOUL.md in it")
+		return contents{}, errNoAgent
 	}
 	texts := map[string]string{}
 	var files []skillFile
@@ -60,6 +63,16 @@ func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, er
 	err = eachInTar(ctx, data, func(name string, h *tar.Header, r io.Reader) error {
 		rel, in := strings.CutPrefix(name, root)
 		if !in || h.Typeflag != tar.TypeReg {
+			return nil
+		}
+		if rel == hermesConfig {
+			b, err := io.ReadAll(io.LimitReader(r, hermesText+1))
+			if err != nil {
+				return invalid("the archive is damaged")
+			}
+			if len(b) <= hermesText && utf8.Valid(b) {
+				texts[rel] = string(b)
+			}
 			return nil
 		}
 		if rel == hermesSoul || rel == hermesManifest || rel == hermesJobs || rel == hermesServices || rel == hermesBundled || slices.Contains(hermesMemories, rel) {
@@ -99,6 +112,7 @@ func fromHermes(ctx context.Context, data []byte, from hermesFrom) (contents, er
 	c.from.Author = about["author"]
 	c.Bot.Instructions = strings.TrimSpace(texts[hermesSoul])
 	c.Bot.Permissions = permissions{Shell: true, Network: true}
+	c.Bot.Brain = hermesBrain(texts[hermesConfig])
 	for _, name := range hermesMemories {
 		c.memories = append(c.memories, memoryEntries(texts[name])...)
 	}

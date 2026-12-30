@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import AcornUI
 
 @Suite("Design system", .readsTheSource)
 struct DesignSystemTests {
@@ -41,6 +42,13 @@ struct DesignSystemTests {
             #expect(found.count <= allowed, "Hand-built surface. \(found.joined(separator: "; "))")
             #expect(found.count >= allowed, "\(name) has only \(found.count) left. Shorten the list `artwork`.")
         }
+    }
+
+    static let marksWithAnotherLook: Set = ["Bots/MemoryImportView.swift", "Meetings/MeetingNotesView.swift", "Meetings/MeetingStart.swift", "System/ShareSheet.swift"]
+
+    @Test func aSelectionIsMarkedWithTheSharedPart() throws {
+        let drawn = try SourceFiles.swift().filter { !$0.name.hasPrefix("Design/") && $0.text.contains(#""checkmark.circle.fill" : "circle""#) }
+        #expect(Set(drawn.map(\.name)) == Self.marksWithAnotherLook, "Use SelectionMark(on:)")
     }
 
     static let nameAlone = #"\bText\((verbatim: )?[\w.$?!]*\b[nN]ame\)"#
@@ -111,6 +119,16 @@ struct DesignSystemTests {
                 let next = lines.indices.contains(n + 1) ? lines[n + 1] : ""
                 #expect((line + next).contains("titleVisibility: .visible"), "\(name):\(n + 1) needs titleVisibility: .visible")
             }
+        }
+    }
+
+    @Test func aTableFadesOnlyWhereMoreFollows() throws {
+        #expect(SideFade.hasMore(offset: 0, shown: 300, whole: 800))
+        #expect(!SideFade.hasMore(offset: 500, shown: 300, whole: 800))
+        #expect(!SideFade.hasMore(offset: 0, shown: 300, whole: 300))
+        #expect(!SideFade.hasMore(offset: 0, shown: 300, whole: 120))
+        for (name, text) in try SourceFiles.swift() where ["Markdown/TableActions.swift", "Settings/AccessTable.swift"].contains(name) {
+            #expect(text.contains(".fadesWhereMoreFollows()"), "\(name): a wide table shows that more follows")
         }
     }
 

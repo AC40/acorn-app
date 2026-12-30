@@ -134,7 +134,7 @@ func (m *CalendarMemory) Take(device string, list []Appointment, now, until time
 		if a.Twin {
 			continue
 		}
-		a.Series = cmp.Or(a.Series, seriesOf(a.ID))
+		a.Series = a.SeriesID()
 		if lead > 0 && !a.AllDay && a.Start.After(now) && !a.Start.After(now.Add(lead)) {
 			tell("event.starts_soon", "soon|"+a.Title+"|"+a.Start.UTC().Format(time.RFC3339), a, a.Start.Add(time.Hour))
 		}
@@ -161,6 +161,10 @@ func Preview(list []Appointment, name string) (out []Event) {
 		out = append(out, a.event(name, a.Start))
 	}
 	return out
+}
+
+func (a Appointment) SeriesID() string {
+	return cmp.Or(a.Series, seriesOf(a.ID))
 }
 
 func seriesOf(id string) string {

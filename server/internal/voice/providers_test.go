@@ -64,6 +64,13 @@ func TestTheUsersServerSaysWhatIsWrong(t *testing.T) {
 		if what == "metadata address" && hint(err) != "Acorn does not open this address." {
 			t.Errorf("%s: %q", what, hint(err))
 		}
+		voices := c.listening
+		if what == "has no lists" {
+			voices = "speech_no_voices"
+		}
+		if _, err := s.VoicesOf(t.Context(), string(ByServer)); code(err) != voices {
+			t.Errorf("%s: the list of voices says %s: %v", what, code(err), err)
+		}
 		if _, err := s.Transcribe(t.Context(), "memo.m4a", strings.NewReader("sound")); code(err) != c.listening {
 			t.Errorf("%s: listening says %s: %v", what, code(err), err)
 		}
@@ -109,6 +116,9 @@ func TestAServerWithoutLists(t *testing.T) {
 	}
 	if _, err := s.ServerModels(context.Background()); code(err) != "speech_error" || hint(err) != "Type the name of the model." {
 		t.Errorf("the list for the settings: %v", err)
+	}
+	if _, err := s.VoicesOf(context.Background(), string(ByServer)); code(err) != "speech_no_voices" || hint(err) != "Type the name of the voice." {
+		t.Errorf("the voices for the settings: %v", err)
 	}
 }
 

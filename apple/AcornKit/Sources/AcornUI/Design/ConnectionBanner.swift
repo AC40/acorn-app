@@ -46,11 +46,8 @@ struct ConnectionBanner: View {
         }
     }
 
-    #if os(macOS)
-    private static let tintedEdges: Edge.Set = .horizontal
-    #else
-    private static let tintedEdges: Edge.Set = .all
-    #endif
+    private static let shape = RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
+    private static let widest: CGFloat = 560
 
     private func banner(_ message: Message) -> some View {
         HStack(spacing: Space.s) {
@@ -64,9 +61,12 @@ struct ConnectionBanner: View {
                 Button("Reconnect", action: reconnect).buttonStyle(.acornSecondary(small: true)).fixedSize()
             }
         }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-        .background(AcornColor.amber.opacity(0.10), ignoresSafeAreaEdges: Self.tintedEdges)
-        .overlay(alignment: .bottom) { Rectangle().fill(AcornColor.amber.opacity(0.25)).frame(height: 1) }
+        .padding(.leading, Space.m).padding(.trailing, state == .unauthorized ? Space.m : Space.s).padding(.vertical, Space.s)
+        .background(AcornColor.amber.opacity(0.12), in: Self.shape)
+        .acornFloating(in: Self.shape)
+        .frame(maxWidth: Self.widest)
+        .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 }

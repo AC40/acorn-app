@@ -19,7 +19,11 @@ func (s *Server) patchOffsite(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) testOffsite(w http.ResponseWriter, r *http.Request) error {
-	if err := s.Backups.TestOffsite(r.Context()); err != nil {
+	var in backup.OffsitePatch
+	if err := decodeOptional(r, &in); err != nil {
+		return err
+	}
+	if err := s.Backups.TestOffsite(r.Context(), in); err != nil {
 		return err
 	}
 	return s.backupsNow(w, r, 200)

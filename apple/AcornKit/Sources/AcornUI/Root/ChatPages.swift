@@ -62,7 +62,6 @@ struct MacChatPage: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) { detailsSwitch }
-                    .sharedBackgroundVisibility(.hidden)
             }
     }
 
@@ -83,11 +82,7 @@ struct MacChatPage: View {
     }
 
     private var detailsSwitch: some View {
-        Button { app.perform(.details) } label: {
-            Image(systemName: "sidebar.trailing").font(.system(size: 15)).foregroundStyle(AcornColor.inkSecondary)
-                .frame(width: 32, height: 28).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        Button { app.perform(.details) } label: { Label(detailsWords, systemImage: AppAction.details.symbol) }
         .help(AppAction.details.hint(detailsWords))
         .accessibilityLabel(detailsWords)
         .accessibilityAddTraits(app.detailsShow ? .isSelected : [])

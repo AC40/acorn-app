@@ -181,11 +181,11 @@ public struct ThreadView: View {
                 .animation(.easeOut(duration: 0.15), value: app.botListOnScreen)
                 .background(alignment: .top) {
                     VStack(spacing: 0) {
-                        CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.94), location: 1)])
-                            .frame(height: 46)
-                        CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0.94), location: 0), .init(color: AcornColor.canvas, location: 1)])
+                        CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.88), location: 1)])
+                            .frame(height: 34)
+                        CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0.88), location: 0), .init(color: AcornColor.canvas, location: 1)])
                     }
-                        .padding(.top, -18)
+                        .padding(.top, -8)
                         .ignoresSafeArea(edges: .bottom)
                         .allowsHitTesting(false)
                 }
@@ -194,8 +194,8 @@ public struct ThreadView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar(thread)
                 .background(alignment: .top) {
-                    CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas, location: 0.25)])
-                        .padding(.top, -18)
+                    CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.9), location: 0.3), .init(color: AcornColor.canvas, location: 0.5)])
+                        .padding(.top, -8)
                         .ignoresSafeArea(edges: .bottom)
                         .allowsHitTesting(false)
                 }

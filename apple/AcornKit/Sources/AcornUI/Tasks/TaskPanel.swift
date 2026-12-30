@@ -38,8 +38,8 @@ struct TaskPanel: View {
         ToolbarItem(placement: .principal) {
             ToolbarTitle(title: task.title) { TaskStateIcon(state: task.state, size: 22) } detail: { TaskFacts(task: task) }
         }
-        ToolbarItem(placement: .primaryAction) { TaskMainButton(task: task) }.sharedBackgroundVisibility(.hidden)
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) {
+            TaskMainButton(task: task, look: .barButton)
             Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
                 .menuIndicator(.hidden).accessibilityLabel("More")
         }
@@ -91,7 +91,7 @@ struct TaskPaneHead: View {
                 }
             }
         } controls: {
-            TaskMainButton(task: task, isIcon: true)
+            TaskMainButton(task: task, look: .icon)
             Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.button).menuIndicator(.hidden)
                 .buttonStyle(.acornIcon(size: PanelMetrics.control))
@@ -130,9 +130,17 @@ struct TaskFacts: View {
 
 struct TaskMainButton: View {
     var task: BotTask
-    var isIcon = false
+    var look = Look.words
     @Environment(AcornStore.self) private var store
     @State private var busy = false
+
+    enum Look {
+        case words
+        case icon
+        #if os(macOS)
+        case barButton
+        #endif
+    }
 
     var body: some View {
         Group {
@@ -149,13 +157,20 @@ struct TaskMainButton: View {
     }
 
     @ViewBuilder private func step(_ title: String, _ symbol: String, tint: Color?, help: String, _ call: @escaping @MainActor () async throws -> Void) -> some View {
-        if isIcon {
+        switch look {
+        case .words:
+            Button(title) { run(call) }.buttonStyle(.acornSecondary(small: true, tint: tint))
+        case .icon:
             Button { run(call) } label: { Image(systemName: symbol).foregroundStyle(tint ?? AcornColor.inkSecondary) }
                 .buttonStyle(.acornIcon(size: PanelMetrics.control))
                 .help(help)
                 .accessibilityLabel(title)
-        } else {
-            Button(title) { run(call) }.buttonStyle(.acornSecondary(small: true, tint: tint))
+        #if os(macOS)
+        case .barButton:
+            Button { run(call) } label: { Label(title, systemImage: symbol).foregroundStyle(tint ?? Color.primary).clickableWhereItsBarButtonLightsUp() }
+                .help(help)
+                .accessibilityLabel(title)
+        #endif
         }
     }
 

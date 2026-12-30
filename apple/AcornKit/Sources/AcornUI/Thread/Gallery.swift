@@ -209,7 +209,7 @@ private struct GalleryPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task { await load() }
+        .loads { await load() }
     }
 
     private var shown: CGImage? {

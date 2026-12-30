@@ -59,6 +59,12 @@ Acorn does less by itself, so that what stays is simpler. Your data is kept wher
 - Words are the same everywhere now: "chat" in place of "thread", "side question" in place of "side chat". Start Fresh says what it does: the bot forgets the earlier messages; memory, files and the chat stay.
 - A background task and a side question open inside that panel on the Mac, with an arrow back to the bot. Before, they had a wider panel of their own that looked different, and the bot's panel loaded again afterwards.
 - In a window too narrow for the panel, the panel now floats over the chat. Before, the shortcut opened the settings of the bot.
+- In a Mac window narrower than 900 points, the sidebar floats over the page. A click beside it, Esc or picking a chat closes it.
+- Import a Bot also brings the model of a Hermes agent along, when the model is from OpenRouter, Anthropic, OpenAI or Google.
+- Coming Up shows only the next date of a repeating call.
+- The bar that says the connection is lost is a rounded bar that floats below the title bar. The chat no longer shows through it.
+- On the Mac, Stop, Try Again and Move to Chat on the page of a task or a side question are round glass buttons beside the menu. The button for the details of a chat looks like the one for the sidebar.
+- When you test a new backup place, Acorn keeps the old one, with its sign-in, until the test passes. Cancel stops the test.
 
 ## Fixed
 
@@ -81,3 +87,17 @@ Acorn does less by itself, so that what stays is simpler. Your data is kept wher
 - On the Mac, a button at the top of the window takes your click everywhere it lights up. Before, the corners of the chat title lit up but did nothing.
 - A name is no longer cut in the middle of a word. Where the name of a bot, a group, a routine or a connection has too little room, such as above a column of the table in Settings > Access, it gets a little smaller or breaks at a syllable with a hyphen.
 - On the iPhone, buttons that float over a chat stay solid under your finger. Before, the glass of the title, the message field's buttons and others lost its blur, and the chat showed through.
+- Typing in the message field on the Mac no longer makes Acorn quit.
+- Opening the sidebar in a narrow Mac window no longer pushes the window off the screen.
+- The fade above the message field is softer. It no longer hides the last lines of a chat.
+- Pasting a long role in New Bot on the Mac keeps the cursor in the field.
+- The link of a Hermes agent on GitHub also works when the name of its branch has a slash.
+- On the iPhone, "Show input" in an approval and Copy and Expand of a table are easier to tap.
+- On the iPhone, VoiceOver finds one Send button while a bot works. There were two before.
+- On the iPhone, a running meeting uses the whole width when the text is very large.
+- A wide table fades at its right edge while more of it follows.
+- A skill file over 256 KB is refused with a message that says why.
+- File links and pictures in a chat load again by themselves after a lost connection.
+- The settings of meetings open without a wait of two seconds.
+- On the Mac, the sidebar opens and closes more smoothly beside a long chat.
+- The tiles of an avatar no longer stop halfway when the window is in the background.

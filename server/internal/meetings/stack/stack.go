@@ -330,6 +330,7 @@ func write(o Options) (Connection, error) {
 		{"DJANGO_SECRET_KEY", keep("DJANGO_SECRET_KEY", token)},
 		{"CREDENTIALS_ENCRYPTION_KEY", keep("CREDENTIALS_ENCRYPTION_KEY", fernetKey)},
 		{"ACORN_JOINER_KEY", c.Key},
+		{"ACORN_JOINER_SEATS", strconv.Itoa(c.Seats)},
 		{"POSTGRES_DB", "attendee"},
 		{"POSTGRES_USER", "attendee"},
 		{"POSTGRES_PASSWORD", pg},

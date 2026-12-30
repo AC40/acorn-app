@@ -62,7 +62,7 @@ struct ComposerTextView: NSViewRepresentable {
         scroll.verticalScrollElasticity = .none
         scroll.contentView.drawsBackground = false
 
-        let view = ComposerNSTextView(frame: .zero)
+        let view = ComposerNSTextView(usingTextLayoutManager: false)
         view.delegate = context.coordinator
         view.owner = context.coordinator
         view.isRichText = false
@@ -112,15 +112,15 @@ struct ComposerTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
-        guard let view = scroll.documentView as? NSTextView, let manager = view.layoutManager, let container = view.textContainer else { return nil }
-        let line = view.layoutManager?.defaultLineHeight(for: font) ?? 17
+        fit(proposal, in: scroll, measure: context.coordinator.measure)
+    }
+
+    func fit(_ proposal: ProposedViewSize, in scroll: NSScrollView, measure: ComposerMeasure) -> CGSize? {
+        guard let view = scroll.documentView as? NSTextView else { return nil }
+        let line = measure.lineHeight(font)
         let width = proposal.width ?? scroll.frame.width
         guard width.isFinite, width > 0 else { return CGSize(width: max(width.isFinite ? width : 0, 0), height: ceil(line)) }
-        if abs(container.size.width - width) > 0.5 {
-            container.size = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
-        }
-        manager.ensureLayout(for: container)
-        let used = max(manager.usedRect(for: container).height, line)
+        let used = max(measure.height(of: view.string, font: font, width: width), line)
         return CGSize(width: width, height: min(ceil(used), ceil(line * CGFloat(maxLines))))
     }
 
@@ -128,6 +128,7 @@ struct ComposerTextView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ComposerTextView
         var updating = false
+        let measure = ComposerMeasure()
         init(_ parent: ComposerTextView) { self.parent = parent }
 
         @discardableResult
@@ -182,19 +183,20 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         func apply(to view: NSTextView) {
-            if view.font != parent.font { view.font = parent.font }
             let ink = NSColor(AcornColor.ink)
-            view.textColor = ink
-            view.insertionPointColor = NSColor(AcornColor.accent)
             var attrs = view.typingAttributes
             attrs[.font] = parent.font
             attrs[.foregroundColor] = ink
             view.typingAttributes = attrs
             let style = "\(parent.font)|\(AcornTheme.current)"
-            if style != lastStyle, let storage = view.textStorage, storage.length > 0 {
+            guard style != lastStyle, !view.hasMarkedText() else { return }
+            lastStyle = style
+            view.font = parent.font
+            view.textColor = ink
+            view.insertionPointColor = NSColor(AcornColor.accent)
+            if let storage = view.textStorage, storage.length > 0 {
                 storage.addAttributes([.font: parent.font, .foregroundColor: ink], range: NSRange(location: 0, length: storage.length))
             }
-            lastStyle = style
         }
         private var lastStyle = ""
 
@@ -239,6 +241,41 @@ struct ComposerTextView: NSViewRepresentable {
             view.insertText(clean, replacementRange: view.selectedRange())
             return true
         }
+    }
+}
+
+@MainActor
+final class ComposerMeasure {
+    private struct Key: Equatable {
+        var text: String
+        var font: NSFont
+        var width: CGFloat
+    }
+
+    private let storage = NSTextStorage()
+    private let manager = NSLayoutManager()
+    private let container = NSTextContainer(size: .zero)
+    private var key: Key?
+    private var used: CGFloat = 0
+
+    init() {
+        container.lineFragmentPadding = 0
+        manager.backgroundLayoutEnabled = false
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+    }
+
+    func lineHeight(_ font: NSFont) -> CGFloat { manager.defaultLineHeight(for: font) }
+
+    func height(of text: String, font: NSFont, width: CGFloat) -> CGFloat {
+        let wanted = Key(text: text, font: font, width: width)
+        guard wanted != key else { return used }
+        key = wanted
+        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        storage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        manager.ensureLayout(for: container)
+        used = manager.usedRect(for: container).height
+        return used
     }
 }
 

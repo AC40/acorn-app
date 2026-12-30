@@ -153,6 +153,7 @@ struct OffsiteSetupSheet: View {
     @State private var changesPassword = false
     @State private var working = false
     @State private var works = false
+    @State private var running: Task<Void, Never>?
     @State private var leaving: Leaving?
     @State private var error: AcornError?
 
@@ -173,12 +174,13 @@ struct OffsiteSetupSheet: View {
     private var hasServer: Bool { !host.trimmed.isEmpty && !user.trimmed.isEmpty && Int(port.trimmed) != nil }
 
     var body: some View {
-        SheetScaffold(String(localized: "Offsite Backups"), size: CGSize(width: 540, height: 620), cancelTitle: works ? nil : String(localized: "Cancel"),
+        SheetScaffold(String(localized: "Offsite Backups"), size: CGSize(width: 540, height: 620), cancelTitle: works ? nil : String(localized: "Cancel"), onCancel: cancel,
                       confirm: works ? SheetConfirm(String(localized: "Done")) { dismiss() } : SheetConfirm(working ? String(localized: "Testing…") : String(localized: "Test & Turn On"), disabled: !ready, action: save)) {
             if works { done } else { form }
         }
         .interactiveDismissDisabled(working)
         .onAppear(perform: fill)
+        .onDisappear { running?.cancel() }
         .alert("Leave \(now.place)?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), presenting: leaving) { l in
             Button("Continue", role: .destructive) { work(l.steps) }
             Button("Cancel", role: .cancel) {}
@@ -291,12 +293,27 @@ struct OffsiteSetupSheet: View {
 
     private func save() {
         guard ready else { return }
-        let old = now
-        ask(old.losesLogin(with: place) ? String(localized: "Clears the saved credentials for \(old.place). If the new destination fails, you’ll need to re-enter them.") : nil) {
-            try await store.moveOffsite(from: old, to: place, password: asksPassword ? password.text : nil)
-            Haptics.success()
-            withAnimation(Motion.page) { works = true }
+        let old = now, new = place, newPassword = asksPassword ? password.text : nil
+        let moveOnOlderServer: () async throws -> Void = {
+            try await store.moveOffsiteOnOlderServer(from: old, to: new, password: newPassword)
+            showSuccess()
         }
+        work {
+            if try await store.api.offsiteTestReadsChanges() {
+                try await store.moveOffsite(from: old, to: new, password: newPassword)
+                showSuccess()
+            } else if old.losesLogin(with: new) {
+                try Task.checkCancellation()
+                leaving = Leaving(warning: String(localized: "Clears the saved credentials for \(old.place). If the new destination fails, you’ll need to re-enter them."), steps: moveOnOlderServer)
+            } else {
+                try await moveOnOlderServer()
+            }
+        }
+    }
+
+    private func showSuccess() {
+        Haptics.success()
+        withAnimation(Motion.page) { works = true }
     }
 
     private func ask(_ warning: String?, _ steps: @escaping () async throws -> Void) {
@@ -306,10 +323,15 @@ struct OffsiteSetupSheet: View {
     private func work(_ steps: @escaping () async throws -> Void) {
         working = true
         error = nil
-        Task {
-            do { try await steps() } catch { self.error = AcornError.from(error) }
+        running = Task {
+            do { try await steps() } catch { if !Task.isCancelled { self.error = AcornError.from(error) } }
             working = false
         }
+    }
+
+    private func cancel() {
+        running?.cancel()
+        dismiss()
     }
 }
 

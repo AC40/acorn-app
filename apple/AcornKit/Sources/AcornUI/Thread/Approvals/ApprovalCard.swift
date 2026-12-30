@@ -150,7 +150,7 @@ public struct ApprovalCard: View {
             ApprovalExpiryLabel(request: req)
             ApprovalBecauseLink(request: req)
             if req.isPermission, let input = req.input, !input.isNull {
-                Button(showsInput ? "Hide input" : "Show input") { Motion.toggle(opening: !showsInput) { showsInput.toggle() } }
+                Button { Motion.toggle(opening: !showsInput) { showsInput.toggle() } } label: { Text(showsInput ? "Hide input" : "Show input").fingerSized() }
                     .buttonStyle(.plain)
                     .foregroundStyle(AcornColor.inkSecondary)
                     .help("What the tool gets, as it is")

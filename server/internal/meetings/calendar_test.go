@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -338,5 +339,104 @@ func TestAFailedTryOfAnOlderVersion(t *testing.T) {
 	}
 	if c, err := r.s.callByID(ctx, "a"); err != nil || !c.Tried || c.MeetingID != "" || c.Plan != PlanSend {
 		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+func TestOnlyTheNextDateOfARepeatingCall(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.stop()
+	ctx := context.Background()
+	var mu sync.Mutex
+	now := time.Now().Truncate(time.Second)
+	r.s.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	date := func(id string, in time.Duration) appevents.Appointment {
+		at := now.Add(in)
+		return appevents.Appointment{ID: id, Title: "Standup", Start: at, End: at.Add(30 * time.Minute), Notes: "Join " + meet, Calendar: "Work"}
+	}
+	day := 24 * time.Hour
+	stamp := func(in time.Duration) string { return fmt.Sprint(now.Add(in).Unix()) }
+	r.mu.Lock()
+	r.dates = []appevents.Appointment{
+		date("standup@"+stamp(time.Hour), time.Hour), date("standup@"+stamp(day+time.Hour), day+time.Hour), date("standup@"+stamp(2*day+time.Hour), 2*day+time.Hour),
+		date("retro@"+stamp(2*time.Hour), 2*time.Hour), date("retro@"+stamp(day+2*time.Hour), day+2*time.Hour),
+		date("once", day+3*time.Hour), date("again", 2*day+3*time.Hour),
+	}
+	r.accounts = map[string][]appevents.Appointment{"acc": {
+		func() appevents.Appointment { a := date("p@20990101T100000Z", 3*time.Hour); a.Series = "p"; return a }(),
+		func() appevents.Appointment {
+			a := date("p@20990102T100000Z", day+4*time.Hour)
+			a.Series = "p"
+			return a
+		}(),
+	}}
+	r.mu.Unlock()
+	r.s.Refresh(ctx)
+	starts := func(up []map[string]any) (out []time.Duration) {
+		for _, u := range up {
+			at, _ := time.Parse(time.RFC3339, u["start"].(string))
+			out = append(out, at.Sub(now))
+		}
+		return out
+	}
+	up := r.upcoming()
+	if got, want := starts(up), []time.Duration{time.Hour, 2 * time.Hour, 3 * time.Hour, day + 3*time.Hour, 2*day + 3*time.Hour}; !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	first := up[0]["id"].(string)
+	if _, err := r.s.Plan(ctx, first, PlanSkip, r.bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	if up = r.upcoming(); up[0]["id"] != first || up[0]["plan"] != PlanSkip {
+		t.Fatal(up[0])
+	}
+
+	mu.Lock()
+	now = now.Add(time.Hour + 31*time.Minute)
+	mu.Unlock()
+	r.s.Refresh(ctx)
+	up = r.upcoming()
+	if got, want := starts(up), []time.Duration{29 * time.Minute, 89 * time.Minute, day - 31*time.Minute, day + 89*time.Minute, 2*day + 89*time.Minute}; !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	if up[2]["id"] == first || up[2]["plan"] != "" || up[2]["meetingId"] != nil {
+		t.Fatal(up[2])
+	}
+	c, err := r.s.callByID(ctx, first)
+	if err != nil || c.Plan != PlanSkip || c.BotID != r.bot.ID {
+		t.Fatal(c, err)
+	}
+}
+
+func TestARepeatingCallAloneInAFeed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	at := time.Now().Add(3 * time.Hour).UTC()
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:daily\r\nSUMMARY:Standup\r\nDTSTART:%s\r\nDURATION:PT15M\r\nRRULE:FREQ=DAILY;COUNT=6\r\nLOCATION:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", at.Format("20060102T150405Z"), meet)
+	}))
+	defer web.Close()
+	r.call("POST", "/api/meetings/feeds", map[string]any{"url": web.URL + "/team.ics"}, 200)
+	c, err := r.s.calendar(context.Background())
+	if err != nil || len(c.Calls) < 2 {
+		t.Fatal(c, err)
+	}
+	if up := r.upcoming(); len(up) != 1 || up[0]["start"] != at.Truncate(time.Second).Format(time.RFC3339) {
+		t.Fatal(up)
+	}
+}
+
+func TestTheSameSeriesInTwoCalendarsIsOne(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 5, 4, 9, 0, 0, 0, time.UTC)
+	at := func(h int, series ...string) call {
+		return call{Title: "Standup", URL: meet, Start: now.Add(time.Duration(h) * time.Hour), End: now.Add(time.Duration(h)*time.Hour + 15*time.Minute), Series: series}
+	}
+	got := nextOfEachSeries([]call{at(26, "f|daily"), at(2, "device|s", "f|daily"), at(50, "device|s"), at(3), at(4)}, now)
+	if len(got) != 3 || got[0].Start != now.Add(2*time.Hour) || len(got[1].Series) != 0 || len(got[2].Series) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if got := nextOfEachSeries([]call{at(-1, "f|daily"), at(23, "f|daily"), at(47, "f|daily")}, now); len(got) != 1 || got[0].Start != now.Add(23*time.Hour) {
+		t.Fatalf("%+v", got)
 	}
 }

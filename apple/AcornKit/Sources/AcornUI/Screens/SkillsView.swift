@@ -288,7 +288,7 @@ struct SkillEditor: View {
                 throw AcornError(code: "not_a_skill", message: String(localized: "“\(file.lastPathComponent)” is not a skill."), hint: String(localized: "Choose a zip, a folder, or a SKILL.md."))
             }
             if file.pathExtension.lowercased() == "md" {
-                content = try String(contentsOf: file, encoding: .utf8)
+                content = try SkillInstructions.read(file)
                 mode = .paste
                 return
             }

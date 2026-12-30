@@ -12,8 +12,8 @@ struct ProviderVoicesTests {
 
     private func refusal(_ code: String) -> ScriptedTransport.Answer { .json(502, #"{"error":{"code":"\#(code)","message":"No.","hint":"Type the name of the voice."}}"#) }
 
-    @Test func anOwnServerWithoutAListAsksForTheName() async throws {
-        let voices = try await load(VoiceProvider.ownServer, refusal("speech_error"))
+    @Test(arguments: ["speech_no_voices", "speech_error"]) func anOwnServerWithoutAListAsksForTheName(_ code: String) async throws {
+        let voices = try await load(VoiceProvider.ownServer, refusal(code))
         #expect(voices.needsName && voices.list.isEmpty)
     }
 

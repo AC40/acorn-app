@@ -326,19 +326,22 @@ struct ComposerMainButton: View {
             #else
             .buttonStyle(.plain)
             #endif
-            .disabled(action == .send && !model.canSend)
             #if os(macOS)
             .help(help(action))
             #endif
             .accessibilityLabel(words(action))
             .accessibilityIdentifier(identifier(action))
+            #if os(iOS)
+            .background { if opensDeliveryMenu(action) { shortcutOnly(action) } }
+            #endif
+            .disabled(action == .send && !model.canSend)
             .id(action)
             .transition(.pop)
     }
 
     @ViewBuilder private func control(_ action: ComposerModel.MainAction) -> some View {
         #if os(iOS)
-        if action == .send, model.busy, model.edit == nil, model.kind.isChat {
+        if opensDeliveryMenu(action) {
             Menu {
                 ForEach(BusyDelivery.allCases.filter { $0 != .steer || model.bot.status.canSteer }) { how in
                     Button { model.send(how) } label: { Label(how.title, systemImage: how.symbol) }
@@ -347,7 +350,6 @@ struct ComposerMainButton: View {
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
-            .background { shortcutOnly(action) }
         } else { button(action) }
         #else
         button(action)
@@ -355,6 +357,10 @@ struct ComposerMainButton: View {
     }
 
     #if os(iOS)
+    private func opensDeliveryMenu(_ action: ComposerModel.MainAction) -> Bool {
+        action == .send && model.busy && model.edit == nil && model.kind.isChat
+    }
+
     private func shortcutOnly(_ action: ComposerModel.MainAction) -> some View {
         Button("") { model.perform(action) }
             .keyboardShortcut(shortcut(action))

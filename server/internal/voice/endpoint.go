@@ -217,7 +217,7 @@ func (s *Service) serverVoices(ctx context.Context) ([]Voice, error) {
 	}
 	out, ok, err := e.voices(ctx)
 	if err == nil && !ok {
-		err = httpx.Err(502, "speech_error", "Your speech server has no list of voices.", "Type the name of the voice.")
+		err = noVoiceList
 	}
 	return out, err
 }

@@ -115,6 +115,7 @@ struct KeptPage<Page: View>: View {
     @Environment(\.voiceModeView) private var voiceModeView
     @Environment(\.undoHost) private var undoHost
     @Environment(\.macWindowSize) private var windowSize
+    @Environment(\.sidebarSlide) private var sidebarSlide
 
     var body: some View {
         if let keeper {
@@ -133,6 +134,7 @@ struct KeptPage<Page: View>: View {
             .environment(\.voiceModeView, voiceModeView)
             .environment(\.undoHost, undoHost)
             .environment(\.macWindowSize, windowSize)
+            .environment(\.sidebarSlide, sidebarSlide)
             .environment(store)
             .environment(app)
             .scrollEdgeEffectHidden(true, for: .top)

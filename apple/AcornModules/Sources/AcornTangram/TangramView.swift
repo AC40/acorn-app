@@ -141,6 +141,28 @@ private struct TangramLayer: TangramRepresentable {
     #endif
 }
 
+struct TangramPause {
+    enum Next { case run, film, rest }
+
+    var settled: Bool
+    var overdue: Bool
+    var quiet: Bool
+    var background: Bool
+    var state: TangramState
+    var filmFits: Bool
+    var lively: Bool
+
+    var next: Next {
+        guard quiet else { return .run }
+        let done = settled || overdue
+        let voice = state == .speaking || state == .listening
+        if done, background, !voice, !(state.isFilm && filmFits) { return .rest }
+        if done, state.isFilm, filmFits { return .film }
+        if settled, state.isCalm, !lively { return .rest }
+        return .run
+    }
+}
+
 public final class TangramHost: TangramPlatformView {
     private enum Mode {
         case still
@@ -159,6 +181,7 @@ public final class TangramHost: TangramPlatformView {
     private var state: TangramState
     private var wanted: TangramState
     private var changed = 0.0
+    private var stirred = 0.0
     private var upcoming: Task<Void, Never>?
 
     private var lively = false
@@ -322,17 +345,17 @@ public final class TangramHost: TangramPlatformView {
         draw()
         Self.framesDrawn += 1
 
-        let settled = figure.isSettled || now - changed > 1.4
         let quiet = figure.held == nil && !hovers
-        if quiet, settled, inBackground, state != .speaking, state != .listening, !(state.isFilm && filmFits) {
-            return go(to: .still)
-        }
-        if quiet, settled, state.isFilm, filmFits { film() }
-        if quiet, figure.isSettled, state.isCalm, !lively {
+        let pause = TangramPause(settled: figure.isSettled, overdue: now - max(changed, stirred) > 1.4, quiet: quiet, background: inBackground, state: state, filmFits: filmFits, lively: lively)
+        let settled = pause.settled || pause.overdue
+        switch pause.next {
+        case .rest:
             figure.pointer = .zero
             figure.snap(to: state, time: now)
             draw()
             return go(to: .still)
+        case .film: film()
+        case .run: break
         }
         let fast = !settled || !quiet || state == .speaking || state == .listening
         let want: Float = fast && side <= 200 ? 60 : 30
@@ -422,6 +445,7 @@ public final class TangramHost: TangramPlatformView {
 
     private func release(_ q: SIMD2<Double>?) {
         figure.held = nil
+        stirred = CACurrentMediaTime()
         if let q, abs(q.x - pressed.x) + abs(q.y - pressed.y) < 0.03 { figure.hop() }
         start()
     }

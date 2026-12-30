@@ -87,6 +87,7 @@ public final class AppModel {
     var root: AppModel { parent ?? self }
     public var showsInspector = true
     public var floatsDetails = false
+    public var floatsSidebar = false
     public var panel: PanelContent?
     public var openTask: String? { if case .task(let id)? = panel { id } else { nil } }
     public var showsSidePanel: Bool {
@@ -393,6 +394,7 @@ public final class AppModel {
         history = NavHistory()
         panel = nil
         floatsDetails = false
+        floatsSidebar = false
         pageReturn = nil
         jumpTarget = nil
         filesTarget = nil

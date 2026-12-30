@@ -17,6 +17,7 @@ import (
 	"acorn/internal/app"
 	"acorn/internal/domain"
 	"acorn/internal/engine/fakeruntime"
+	"acorn/internal/httpx"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
 	"acorn/internal/store/storetest"
@@ -201,6 +202,20 @@ func TestErrorsNameTheFault(t *testing.T) {
 		var e apiErr
 		if h.do(c.method, c.path, c.body, c.status, &e); e.Error.Code != c.code {
 			t.Errorf("%s %s: %+v", c.method, c.path, e)
+		}
+	}
+}
+
+func TestARouteThatTheServerDoesNotHaveIsNamedAsTheAppsExpect(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	for _, c := range [][2]string{{"GET", "/api/nothing-here"}, {"POST", "/api/nothing-here"}, {"PUT", "/api/bots"}} {
+		var got struct {
+			Error httpx.Error `json:"error"`
+		}
+		h.do(c[0], c[1], nil, 404, &got)
+		if got.Error.Code != "not_found" || got.Error.Message != "There is no such API endpoint." {
+			t.Errorf("%v: %+v", c, got.Error)
 		}
 	}
 }

@@ -74,7 +74,7 @@ struct RemoteImage: View {
                     }
             }
         }
-        .task(id: url) {
+        .loads(id: url) {
             failed = false
             picture = await Pictures.load(url, maxPixel: maxPixel, api: api)
             failed = picture == nil && !Task.isCancelled

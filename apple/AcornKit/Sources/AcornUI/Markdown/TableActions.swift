@@ -19,10 +19,11 @@ struct TableBox: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 MarkdownTableView(header: header, alignments: alignments, rows: rows, size: size)
             }
+            .fadesWhereMoreFollows()
             #if os(iOS)
             HStack(spacing: 14) {
-                copyMenu
-                Button { expanded = true } label: { Label("Expand", systemImage: "arrow.up.left.and.arrow.down.right") }
+                copyMenu.fingerRoom(vertical: -15)
+                Button { expanded = true } label: { Label("Expand", systemImage: "arrow.up.left.and.arrow.down.right").fingerSized() }
                     .accessibilityLabel("Expand the table")
             }
             .font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
@@ -53,7 +54,7 @@ struct TableBox: View {
             #if os(macOS)
             Image(systemName: "doc.on.doc").font(.system(size: 11.5, weight: .medium)).frame(width: textScaled(24), height: textScaled(24)).contentShape(Rectangle())
             #else
-            Label("Copy", systemImage: "doc.on.doc")
+            Label("Copy", systemImage: "doc.on.doc").fingerRoom(vertical: 15).contentShape(Rectangle())
             #endif
         }
     }

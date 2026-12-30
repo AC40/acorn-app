@@ -93,6 +93,9 @@ struct MeetingSnapshots {
             await looks("page-" + id.dropFirst(4), sizes[p == "macos" ? 1 : 0].1) { screen(app, .meeting(id)) }
         }
         await looks("page-live-small", sizes.last!.1) { screen(app, .meeting("mtg_live")) }
+        #if os(iOS)
+        for (n, s) in sizes { await looks("page-live-largest-text\(n)", s) { screen(app, .meeting("mtg_live")).dynamicTypeSize(.accessibility5) } }
+        #endif
     }
 
     @Test func strips() async {

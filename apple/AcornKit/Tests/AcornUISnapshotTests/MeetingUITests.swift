@@ -1,3 +1,6 @@
+#if os(macOS)
+import AppKit
+#endif
 import AcornFixtures
 import Foundation
 import SwiftUI
@@ -163,6 +166,23 @@ struct MeetingUITests {
         let few = find(in: short), many = find(in: long)
         #expect(many < few * 6, "\(few) in 500 lines, \(many) in 8000")
     }
+
+    #if os(macOS)
+    @Test func withVeryLargeTextARunningMeetingFillsTheWidth() async throws {
+        let (app, store, _) = await stage()
+        let meeting = try #require(store.meetings.meeting("mtg_live")), lines = store.meetings.transcript(meeting.id)
+        await lines.load()
+        let page = LivePage(meeting: meeting, lines: lines, target: .constant(nil)).environment(app).environment(store).environment(\.dynamicTypeSize, .accessibility5)
+        let window = Steady.window(page, size: CGSize(width: 402, height: 874), dark: false)
+        defer { window.contentView = nil }
+        func scrollers(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers) }
+        try await until("the page and its transcript are there") { window.contentView.map { scrollers($0).count >= 2 } ?? false }
+        for scroller in scrollers(try #require(window.contentView)) {
+            let content = scroller.documentView?.frame.width ?? 0
+            #expect(scroller.frame.width > 380 && content > 380 && content < 403)
+        }
+    }
+    #endif
 
     @Test func deletingAMeetingCanBeTakenBack() async throws {
         let (app, store, _) = await stage()

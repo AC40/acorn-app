@@ -11,7 +11,7 @@ public final class ConnectionFaults: @unchecked Sendable {
     public var seen: Bool { lock.withLock { found } }
     public func forget() { lock.withLock { found = false } }
 
-    static func note(_ error: AcornError) {
+    public static func note(_ error: AcornError) {
         guard error.canWait, let current else { return }
         current.lock.withLock { current.found = true }
     }

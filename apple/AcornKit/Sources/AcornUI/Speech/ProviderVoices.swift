@@ -6,10 +6,12 @@ struct ProviderVoices: Equatable {
 
     var needsName: Bool { provider == VoiceProvider.ownServer && list.isEmpty }
 
+    private static let noVoiceList: Set = ["speech_no_voices", "speech_error"]
+
     static func load(of provider: String, from api: APIClient) async throws -> ProviderVoices {
         do {
             return ProviderVoices(provider: provider, list: try await api.voices(of: provider))
-        } catch let e as AcornError where provider == VoiceProvider.ownServer && e.code == "speech_error" {
+        } catch let e as AcornError where provider == VoiceProvider.ownServer && noVoiceList.contains(e.code) {
             return ProviderVoices(provider: provider, list: [])
         }
     }

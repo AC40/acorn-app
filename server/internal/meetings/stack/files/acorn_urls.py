@@ -54,8 +54,8 @@ def status(request):
     from attendee.celery import app
     from bots.models import Credentials
 
-    active = app.control.inspect(timeout=1.5).active() or {}
-    seats = {name: tasks for name, tasks in active.items() if name.startswith("seat@")}
+    every_seat = int(os.environ["ACORN_JOINER_SEATS"])
+    seats = app.control.inspect(timeout=1.5, pattern="seat@*", matcher="glob", limit=every_seat).active() or {}
     waiting = redis.from_url(settings.REDIS_URL_WITH_PARAMS).llen("seats")
     zoom = _project().credentials.filter(credential_type=Credentials.CredentialTypes.ZOOM_OAUTH).exists()
     return JsonResponse(
