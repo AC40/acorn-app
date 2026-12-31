@@ -40,7 +40,7 @@ func TestBotsDoNotSeeTheUsersMCPServers(t *testing.T) {
 	if exists(filepath.Join(SignInDir(b.data), ".codex", ".credentials.json")) {
 		t.Error("the other bots get the bot's own sign-ins to MCP servers")
 	}
-	b.works("renew", `sed -i s/mine/renewed/ "$(readlink ~/.claude/.credentials.json)"`, "")
+	b.works("renew", `f=$(readlink ~/.claude/.credentials.json); text=$(sed s/mine/renewed/ "$f") && echo "$text" > "$f"`, "")
 	b.sync()
 	if got := b.file(".claude/.credentials.json"); !strings.Contains(got, "renewed") || strings.Count(got, "SECRET") != 3 {
 		t.Errorf("the user's file: %s", got)

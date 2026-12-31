@@ -15,6 +15,8 @@ public final class AcornStore {
     public internal(set) var unconfirmedAnswers: Set<String> = []
     public internal(set) var notifications: [AcornNotification] = []
     public internal(set) var chatList = ChatList()
+    @ObservationIgnored var savedChatList = ChatList()
+    @ObservationIgnored var openChatListChanges = 0
     public internal(set) var deletedThings: [DeletedThing]?
     var memoryTicks: [String: Int] = [:]
     var sharedMemoryTick = 0
@@ -67,6 +69,7 @@ public final class AcornStore {
     public private(set) var isRefreshing = false
     public private(set) var lastError: AcornError?
     public private(set) var lastErrorIsLostLoad = false
+    public private(set) var errorReports = 0
 
     public internal(set) var addresses = ServerAddresses()
     public internal(set) var addressInUse: URL?
@@ -208,7 +211,7 @@ public final class AcornStore {
         async let groups = load({ try await self.api.groups() }) { self.groups = $0.sorted { $0.sortDate > $1.sortDate } }
         async let pages = load({ try await self.api.pages() }) { self.take(pages: $0) }
         async let apple = load({ try await self.api.apple() }) { self.apple = $0 }
-        async let chatList = load({ try await self.api.chatList() }) { self.chatList = $0 }
+        async let chatList = load({ try await self.api.chatList() }) { self.take(chatList: $0) }
         async let tasks = load({ try await self.api.tasks() }) { self.take(tasks: $0) }
         async let turns = load({ try await self.api.turnSettings() }) { self.turnSettings = $0 }
         let botsProblem = await bots
@@ -239,6 +242,10 @@ public final class AcornStore {
     func take(approvals list: [ApprovalRequest]) { approvals = list.sorted { $0.createdAt > $1.createdAt } }
     func take(notifications list: [AcornNotification]) { notifications = list.sorted { $0.sortDate > $1.sortDate } }
     func take(skills list: [Skill]) { skills = list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    func take(chatList list: ChatList) {
+        chatList = list
+        savedChatList = list
+    }
     func take(pages list: [Page]) { pages = list.sorted { $0.updatedAt > $1.updatedAt } }
 
     public func resync() async {
@@ -272,6 +279,7 @@ public final class AcornStore {
         if isLostLoad, lastError != nil, !lastErrorIsLostLoad { return }
         lastErrorIsLostLoad = isLostLoad
         lastError = e
+        errorReports += 1
     }
 
     public func acrossRestart<T>(waits: () -> Void = {}, _ ask: () async throws -> T) async throws -> T {

@@ -14,6 +14,7 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/store"
+	"acorn/internal/usertz"
 )
 
 const secret = "tok_en*with_marks"
@@ -33,6 +34,9 @@ func newChat(t *testing.T) *chat {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	if err := usertz.Set(ctx, st, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 12, 23, 15, 4, 0, 0, time.UTC)
 	b := domain.Bot{ID: domain.NewID(), Handle: "ada", Name: "Ada", ThreadID: domain.NewID(), CreatedAt: at, UpdatedAt: at}
 	if err := st.CreateBot(ctx, b); err != nil {
@@ -111,6 +115,23 @@ func TestMarkdown(t *testing.T) {
 	}
 	if got := c.markdown(Options{Thinking: true}); !strings.Contains(got, "**Ada** · 15:05 · thinking\n\n> Hmm, a plan") {
 		t.Errorf("thinking:\n%s", got)
+	}
+}
+
+func TestMarkdownShowsTheTimeOfTheUser(t *testing.T) {
+	for zone, want := range map[string]string{
+		"Europe/Berlin":    "\n## Wednesday, 23 December 2026\n\n**You** · 16:04\n",
+		"America/New_York": "\n## Wednesday, 23 December 2026\n\n**You** · 10:04\n",
+		"Asia/Tokyo":       "\n## Thursday, 24 December 2026\n\n**You** · 00:04\n",
+	} {
+		c := newChat(t)
+		if err := usertz.Set(t.Context(), c.st, zone); err != nil {
+			t.Fatal(err)
+		}
+		c.add(domain.KindUserMessage, "Write the plan", nil, 0)
+		if got := c.markdown(Options{}); !strings.Contains(got, want) {
+			t.Errorf("%s:\n%s", zone, got)
+		}
 	}
 }
 

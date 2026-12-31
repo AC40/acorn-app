@@ -15,9 +15,11 @@ final class DraftFiles {
     private(set) var uploading: Set<String> = []
     private(set) var problems: [String: AcornError] = [:]
     private(set) var reading = 0
+    @ObservationIgnored private var isClosed = false
     @ObservationIgnored var onError: (AcornError) -> Void = { _ in }
 
     var isEmpty: Bool { list.isEmpty }
+    var isInUse: Bool { !isEmpty || reading > 0 }
 
     func set(_ files: [DraftFile], store: AcornStore) {
         list = files
@@ -30,6 +32,21 @@ final class DraftFiles {
         problems = [:]
     }
 
+    func close(discardingIn store: AcornStore?) {
+        isClosed = true
+        onError = { _ in }
+        store?.outbox.discard(list)
+        releaseWithoutDeleting()
+    }
+
+    func whileReading(_ work: @escaping () async -> Void) {
+        reading += 1
+        Task {
+            defer { reading -= 1 }
+            await work()
+        }
+    }
+
     func remove(_ file: DraftFile, store: AcornStore) {
         list.removeAll { $0.id == file.id }
         problems[file.id] = nil
@@ -39,33 +56,30 @@ final class DraftFiles {
 
     func add(_ urls: [URL], store: AcornStore) {
         guard !urls.isEmpty else { return }
-        reading += 1
-        Task {
-            defer { reading -= 1 }
+        whileReading {
             for url in urls {
                 do {
                     let file = try await Self.read(url)
-                    add(name: url.lastPathComponent, mime: file.mime, data: file.data, store: store)
+                    self.add(name: url.lastPathComponent, mime: file.mime, data: file.data, store: store)
                 } catch {
-                    onError(AcornError.from(error))
+                    self.onError(AcornError.from(error))
                 }
             }
         }
     }
 
     func add(store: AcornStore, _ read: @escaping () async throws -> (name: String, mime: String, data: Data)) {
-        reading += 1
-        Task {
-            defer { reading -= 1 }
+        whileReading {
             do {
                 let f = try await read()
-                add(name: f.name, mime: f.mime, data: f.data, store: store)
-            } catch { onError(AcornError.from(error)) }
+                self.add(name: f.name, mime: f.mime, data: f.data, store: store)
+            } catch { self.onError(AcornError.from(error)) }
         }
     }
 
     @discardableResult
     func add(name: String, mime: String, data: Data, pasted: Bool = false, store: AcornStore) -> DraftFile? {
+        guard !isClosed else { return nil }
         do {
             let file = try store.outbox.add(name: name, mimeType: mime, data: data, pasted: pasted)
             list.append(file)
@@ -75,6 +89,14 @@ final class DraftFiles {
             onError(AcornError(code: "file", message: String(localized: "Couldn't keep “\(name)” on this device."), hint: String(localized: "Check that there is free space, then attach it again.")))
             return nil
         }
+    }
+
+    func add(picture png: Data, store: AcornStore) {
+        add(name: "Pasted Image.png", mime: "image/png", data: png, store: store)
+    }
+
+    func add(longText text: String, store: AcornStore) {
+        add(name: LongPaste.name(taken: list.map(\.name)), mime: "text/plain", data: Data(text.utf8), pasted: true, store: store)
     }
 
     func replace(_ file: DraftFile, name: String, mime: String, data: Data, store: AcornStore) {
@@ -133,11 +155,13 @@ extension PhotosPickerItem {
 
 struct DraftFileRow: View {
     var files: DraftFiles
-    var onDraw: (DraftFile) -> Void
+    var onDraw: ((DraftFile) -> Void)?
     var onText: (DraftFile) -> Void
     @Environment(AcornStore.self) private var store
     @State private var preview: URL?
     static let pictureSide: CGFloat = PlatformTouch.isTouch ? 48 : 56
+
+    private var opens: Bool { onDraw != nil }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -158,23 +182,21 @@ struct DraftFileRow: View {
     }
 
     private func picture(_ f: DraftFile) -> some View {
-        Button { onDraw(f) } label: {
-            DraftThumbnail(file: f)
-                .frame(width: Self.pictureSide, height: Self.pictureSide)
-                .overlay {
-                    if files.problems[f.id] != nil {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 15)).foregroundStyle(AcornColor.rust)
-                    } else if files.uploading.contains(f.id) {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-                .acornClipped(radius: Radius.m, stroke: files.problems[f.id] == nil ? AcornColor.hairline : AcornColor.rust)
-                .contentShape(Rectangle())
+        Group {
+            if let onDraw {
+                Button { onDraw(f) } label: { thumbnail(f) }
+                    .buttonStyle(.plain)
+                    .help(help(f, else: String(localized: "Draw on \(f.name), crop it or add text")))
+                    .accessibilityLabel("Picture \(f.name)\(state(f))")
+                    .accessibilityHint("Opens it to draw on it")
+            } else {
+                thumbnail(f)
+                    .help(help(f, else: f.name))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Picture \(f.name)\(state(f))")
+                    .accessibilityAddTraits(.isImage)
+            }
         }
-        .buttonStyle(.plain)
-        .help(help(f, else: String(localized: "Draw on \(f.name), crop it or add text")))
-        .accessibilityLabel("Picture \(f.name)\(state(f))")
-        .accessibilityHint("Opens it to draw on it")
         .overlay(alignment: .topTrailing) {
             Button { files.remove(f, store: store) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .heavy))
@@ -189,35 +211,60 @@ struct DraftFileRow: View {
             .accessibilityLabel("Remove \(f.name)")
         }
         .contextMenu {
-            Button("Draw on It…", systemImage: "pencil.tip.crop.circle") { onDraw(f) }
-            Button("Quick Look", systemImage: "eye") { show(f) }
-            Divider()
+            if let onDraw {
+                Button("Draw on It…", systemImage: "pencil.tip.crop.circle") { onDraw(f) }
+                Button("Quick Look", systemImage: "eye") { show(f) }
+                Divider()
+            }
             Button("Remove", systemImage: "trash", role: .destructive) { files.remove(f, store: store) }
         }
     }
 
+    private func thumbnail(_ f: DraftFile) -> some View {
+        DraftThumbnail(file: f)
+            .frame(width: Self.pictureSide, height: Self.pictureSide)
+            .overlay {
+                if files.problems[f.id] != nil {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 15)).foregroundStyle(AcornColor.rust)
+                } else if files.uploading.contains(f.id) {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .acornClipped(radius: Radius.m, stroke: files.problems[f.id] == nil ? AcornColor.hairline : AcornColor.rust)
+            .contentShape(Rectangle())
+    }
+
+    private func nameAndSize(_ f: DraftFile) -> some View {
+        HStack(spacing: 6) {
+            if files.problems[f.id] != nil {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AcornColor.rust)
+            } else if files.uploading.contains(f.id) {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: FileIcon.symbol(name: f.name, mime: f.mimeType, isDir: false)).foregroundStyle(AcornColor.accent)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(f.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
+                Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+            }
+            .frame(maxWidth: 160, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+
     private func chip(_ f: DraftFile) -> some View {
         HStack(spacing: 6) {
-            Button { show(f) } label: {
-                HStack(spacing: 6) {
-                    if files.problems[f.id] != nil {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AcornColor.rust)
-                    } else if files.uploading.contains(f.id) {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: FileIcon.symbol(name: f.name, mime: f.mimeType, isDir: false)).foregroundStyle(AcornColor.accent)
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(f.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
-                        Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
-                    }
-                    .frame(maxWidth: 160, alignment: .leading)
-                }
-                .contentShape(Rectangle())
+            if opens {
+                Button { show(f) } label: { nameAndSize(f) }
+                    .buttonStyle(.plain)
+                    .help(help(f, else: String(localized: "Show \(f.name)")))
+                    .accessibilityLabel("File \(f.name)\(state(f))")
+            } else {
+                nameAndSize(f)
+                    .help(help(f, else: f.name))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("File \(f.name)\(state(f))")
             }
-            .buttonStyle(.plain)
-            .help(help(f, else: String(localized: "Show \(f.name)")))
-            .accessibilityLabel("File \(f.name)\(state(f))")
             if f.pasted == true {
                 Button { onText(f) } label: { Image(systemName: "text.insert") }
                     .buttonStyle(.acornIcon(size: 24))
@@ -235,8 +282,8 @@ struct DraftFileRow: View {
         .acornSurface(AcornColor.control, radius: Radius.m, stroke: files.problems[f.id] == nil ? AcornColor.hairline : AcornColor.rust)
         .contextMenu {
             if f.pasted == true { Button("Put It Back as Text", systemImage: "text.insert") { onText(f) } }
-            Button("Quick Look", systemImage: "eye") { show(f) }
-            Divider()
+            if opens { Button("Quick Look", systemImage: "eye") { show(f) } }
+            if opens || f.pasted == true { Divider() }
             Button("Remove", systemImage: "trash", role: .destructive) { files.remove(f, store: store) }
         }
     }

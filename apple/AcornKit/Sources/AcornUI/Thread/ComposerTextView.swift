@@ -40,6 +40,8 @@ struct ComposerTextView: NSViewRepresentable {
     var editor: ComposerEditor
     var font: NSFont = .systemFont(ofSize: 14)
     var maxLines: Int = 12
+    var identifier = "composer.text"
+    var takesDroppedPictures = false
     var onKey: (ComposerKey) -> Bool
     var onFiles: ([URL]) -> Void
     var onImage: (Data) -> Void
@@ -88,9 +90,9 @@ struct ComposerTextView: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        view.setAccessibilityIdentifier("composer.text")
+        view.setAccessibilityIdentifier(identifier)
         view.setAccessibilityLabel(String(localized: "Message"))
-        view.registerForDraggedTypes([.fileURL])
+        view.registerForDraggedTypes([.fileURL] + (takesDroppedPictures ? ComposerPasteboard.imageTypes : []))
         scroll.documentView = view
         editor.view = view
         context.coordinator.apply(to: view)
@@ -220,15 +222,14 @@ struct ComposerTextView: NSViewRepresentable {
                 parent.onFiles(urls)
                 return true
             }
-            let string = board.string(forType: .string)
             // A picture copied from a browser brings its address as text too:
             // the picture is what was meant. Text with a picture of itself
             // (Word, Keynote) stays text.
-            if string?.isEmpty != false || ComposerPasteboard.isAddressOnly(string ?? ""), let png = ComposerPasteboard.png(from: board) {
+            if ComposerPasteboard.meansPicture(board), let png = ComposerPasteboard.png(from: board) {
                 parent.onImage(png)
                 return true
             }
-            guard let string else { return false }
+            guard let string = board.string(forType: .string) else { return false }
             if let edit = ComposerEditing.pasteLink(in: view.string, selection: view.selectedRange(), pasted: string) {
                 view.apply(edit)
                 return true
@@ -288,6 +289,12 @@ public enum ComposerPasteboard {
 
     static func hasAttachment(_ board: NSPasteboard) -> Bool {
         board.availableType(from: imageTypes + [.fileURL]) != nil
+    }
+
+    static func meansPicture(_ board: NSPasteboard) -> Bool {
+        guard board.availableType(from: imageTypes) != nil else { return false }
+        let string = board.string(forType: .string) ?? ""
+        return string.isEmpty || isAddressOnly(string)
     }
 
     static func png(from board: NSPasteboard) -> Data? {
@@ -440,8 +447,12 @@ final class ComposerNSTextView: NSTextView {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
+    private func hasPicture(_ info: NSDraggingInfo) -> Bool {
+        owner?.parent.takesDroppedPictures == true && ComposerPasteboard.meansPicture(info.draggingPasteboard)
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if !fileURLs(sender).isEmpty {
+        if !fileURLs(sender).isEmpty || hasPicture(sender) {
             owner?.parent.onDropTargeted(true)
             return .copy
         }
@@ -449,7 +460,7 @@ final class ComposerNSTextView: NSTextView {
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        fileURLs(sender).isEmpty ? super.draggingUpdated(sender) : .copy
+        fileURLs(sender).isEmpty && !hasPicture(sender) ? super.draggingUpdated(sender) : .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -462,6 +473,10 @@ final class ComposerNSTextView: NSTextView {
         owner?.parent.onDropTargeted(false)
         if !urls.isEmpty {
             owner?.parent.onFiles(urls)
+            return true
+        }
+        if hasPicture(sender), let png = ComposerPasteboard.png(from: sender.draggingPasteboard) {
+            owner?.parent.onImage(png)
             return true
         }
         return super.performDragOperation(sender)

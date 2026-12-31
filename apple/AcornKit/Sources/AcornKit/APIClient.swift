@@ -29,6 +29,7 @@ public struct APIClient: Sendable {
     public var token: String?
     public let transport: any HTTPTransport
     public var route: ServerRoute?
+    var appVersion = DeviceFacts.appVersion
 
     public init(baseURL: URL, token: String? = nil, transport: any HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL
@@ -71,7 +72,7 @@ public struct APIClient: Sendable {
         }
         if response.statusCode < 500 { route?.answered() }
         guard (200..<300).contains(response.statusCode) else {
-            let failure = AcornError.answer(status: response.statusCode, body: data)
+            let failure = await refusal(status: response.statusCode, body: data)
             ConnectionFaults.note(failure)
             throw failure
         }
@@ -116,7 +117,7 @@ public struct APIClient: Sendable {
 extension AcornError {
     static func answer(status: Int, body: Data) -> AcornError {
         guard let env = try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: body) else { return httpStatus(status) }
-        if status == 404, env.error.message == "There is no such API endpoint." { return .olderServer }
+        if status == 404, env.error.message == "There is no such API endpoint." { return .otherVersion }
         return AcornError(code: env.error.code, message: env.error.message, hint: env.error.hint, status: status)
     }
 
@@ -132,6 +133,20 @@ extension AcornError {
 }
 
 extension APIClient {
+    func refusal(status: Int, body: Data) async -> AcornError {
+        let error = AcornError.answer(status: status, body: body)
+        return error.isVersionMismatch ? await versionMismatch() : error
+    }
+
+    func versionMismatch() async -> AcornError { .versionMismatch(app: appVersion, server: await serverVersion()) }
+
+    private func serverVersion() async -> String? {
+        struct Answer: Decodable { var version: String }
+        guard let request = try? makeRequest(.get, "/api/info", timeout: 8), let (data, response) = try? await transport.send(addressed(request)),
+              response.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(Answer.self, from: data).version
+    }
+
     public func info() async throws -> ServerInfo { try await request(.get, "/api/info") }
     public func pair(_ body: PairRequest) async throws -> PairResponse { try await request(.post, "/api/pair", body: body) }
     public func devices() async throws -> [Device] { try await request(.get, "/api/devices") }

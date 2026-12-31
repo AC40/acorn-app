@@ -21,7 +21,7 @@ struct PriceRefreshGroup: View {
         }
         .multilineTextAlignment(.leading)
         .loads { do { settings = try await store.priceSettings() } catch {
-            if !Task.isCancelled, error as? AcornError != .olderServer { self.error = AcornError.from(error) }
+            if !Task.isCancelled, (error as? AcornError)?.isVersionMismatch != true { self.error = AcornError.from(error) }
         } }
     }
 

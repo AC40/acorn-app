@@ -48,7 +48,7 @@ extension APIClient {
         req.timeoutInterval = 60
         let data: Data, response: HTTPURLResponse
         do { (data, response) = try await files.upload(addressed(req), file: body, progress: progress) } catch { throw AcornError.from(error) }
-        guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
+        guard (200..<300).contains(response.statusCode) else { throw await refusal(status: response.statusCode, body: data) }
         return try Self.read(data)
     }
 }

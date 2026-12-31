@@ -192,7 +192,7 @@ extension APIClient {
             var r = try meetingAudioRequest(id)
             r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
             let (data, response) = try await URLSession.shared.data(for: addressed(r))
-            try Self.check(response, data: { data })
+            try await check(response, data: { data })
             return nil
         } catch { return AcornError.from(error) }
     }
@@ -264,7 +264,7 @@ extension APIClient {
             if let at = e.error.details?.received { return at }
             return try await receivedAudio(id, part: part)
         }
-        throw AcornError.answer(status: response.statusCode, body: data)
+        throw await refusal(status: response.statusCode, body: data)
     }
 
     @discardableResult

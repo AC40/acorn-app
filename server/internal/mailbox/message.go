@@ -434,8 +434,9 @@ func section(m *imap.Message, sec *imap.BodySectionName) []byte {
 	if body == nil {
 		return nil
 	}
-	b, _ := io.ReadAll(body)
-	return b
+	b := make([]byte, body.Len())
+	n, _ := io.ReadFull(body, b)
+	return b[:n]
 }
 
 func (c *Conn) parts(uids []uint32, path string, limit int) (map[uint32][]byte, error) {
@@ -459,12 +460,17 @@ func (c *Conn) parts(uids []uint32, path string, limit int) (map[uint32][]byte, 
 
 var ErrGone = errors.New("the mail is not there any more")
 
+var maxFetch, maxWhole = 40 << 20, maxLiteral
+
 func (c *Conn) raw(uid uint32) ([]byte, error) {
-	sec := &imap.BodySectionName{Peek: true}
+	sec := &imap.BodySectionName{Peek: true, Partial: []int{0, maxWhole}}
 	var out []byte
 	err := c.fetch(uidSet([]uint32{uid}), []imap.FetchItem{imap.FetchUid, sec.FetchItem()}, func(m *imap.Message) { out = section(m, sec) })
 	if err == nil && out == nil {
 		err = ErrGone
+	}
+	if len(out) >= maxWhole {
+		return nil, ErrTooBig
 	}
 	return out, err
 }
@@ -480,6 +486,9 @@ func (c *Conn) File(uid uint32, f File, limit int) ([]byte, error) {
 		return nil, err
 	}
 	raw, ok := b[uid]
+	if len(raw) >= maxFetch {
+		return nil, ErrTooBig
+	}
 	if !ok {
 		whole, err := c.raw(uid)
 		if err != nil {
@@ -574,7 +583,15 @@ func partOf(h textproto.MIMEHeader, body []byte, path string, depth int) *part {
 
 func HeaderMap(raw []byte) textproto.MIMEHeader {
 	h := textproto.MIMEHeader{}
-	key := ""
+	key, folded := "", []string(nil)
+	unfold := func() {
+		if len(folded) > 0 {
+			v := h[key]
+			v[len(v)-1] += " " + strings.Join(folded, " ")
+			folded = nil
+		}
+	}
+	defer unfold()
 	sc := bufio.NewScanner(bytes.NewReader(raw))
 	sc.Buffer(nil, 4<<20)
 	for sc.Scan() {
@@ -583,10 +600,10 @@ func HeaderMap(raw []byte) textproto.MIMEHeader {
 			break
 		}
 		if (l[0] == ' ' || l[0] == '\t') && key != "" {
-			v := h[key]
-			v[len(v)-1] += " " + strings.TrimSpace(l)
+			folded = append(folded, strings.TrimSpace(l))
 			continue
 		}
+		unfold()
 		k, v, ok := strings.Cut(l, ":")
 		if k = strings.TrimSpace(k); !ok || k == "" || strings.ContainsAny(k, " \t") {
 			key = ""

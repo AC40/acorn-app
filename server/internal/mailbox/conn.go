@@ -32,30 +32,46 @@ var (
 	ErrNoFolder    = errors.New("this folder is not in the mailbox")
 )
 
+var silence = 60 * time.Second
+
 const (
-	silence = 60 * time.Second
 	// idleRound is how long one IDLE lasts; many servers and routers drop a
 	// connection that is quiet for longer.
 	idleRound = 9 * time.Minute
-	maxFetch  = 40 << 20
+	farewell  = 5 * time.Second
+	longest   = 30 * time.Minute
 )
 
 type guard struct {
 	net.Conn
 	mu    sync.Mutex
 	limit time.Duration
+	end   time.Time
+	room  int64
 }
 
-func (g *guard) expect(d time.Duration) {
+func (g *guard) expect(d time.Duration) { g.within(d, longest) }
+
+func (g *guard) within(quiet, whole time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.limit = d
+	g.limit, g.end = quiet, time.Now().Add(whole)
 	g.arm()
+}
+
+func (g *guard) atMost(room int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.room = room
 }
 
 func (g *guard) arm() {
 	if g.limit > 0 {
-		_ = g.Conn.SetDeadline(time.Now().Add(g.limit))
+		t := time.Now().Add(g.limit)
+		if g.end.Before(t) {
+			t = g.end
+		}
+		_ = g.Conn.SetDeadline(t)
 	} else {
 		_ = g.Conn.SetDeadline(time.Time{})
 	}
@@ -65,8 +81,14 @@ func (g *guard) Read(b []byte) (int, error) {
 	n, err := g.Conn.Read(b)
 	if n > 0 {
 		g.mu.Lock()
+		defer g.mu.Unlock()
 		g.arm()
-		g.mu.Unlock()
+		if g.room > 0 {
+			if g.room -= int64(n); g.room <= 0 {
+				g.room = 1
+				return 0, errTooMuch
+			}
+		}
 	}
 	return n, err
 }
@@ -131,10 +153,10 @@ func plainNet(err error) error {
 type Conn struct {
 	c     *client.Client
 	g     *guard
+	in    *gate
 	caps  map[string]bool
 	stop  func() bool
 	news  chan struct{}
-	bye   chan string
 	marks chan client.Update
 	done  chan struct{}
 	open  string
@@ -159,25 +181,32 @@ func Dial(ctx context.Context, a Account) (*Conn, error) {
 		}
 		return nil, err
 	}
-	cl, err := client.New(nc)
+	in := newGate(nc, g)
+	if err := in.greeting(); errors.Is(err, errTooMuch) {
+		return fail(err)
+	} else if err != nil {
+		return fail(fmt.Errorf("%w: %s does not answer like a mail server", ErrUnreachable, host))
+	}
+	if sec == "starttls" {
+		if err := in.startTLS(ctx, tlsFor(host, a.roots)); err != nil {
+			return fail(fmt.Errorf("%w: %s: no encryption with STARTTLS: %w", ErrUnreachable, host, plainNet(err)))
+		}
+	}
+	cl, err := client.New(in)
 	if err != nil {
 		return fail(fmt.Errorf("%w: %s does not answer like a mail server", ErrUnreachable, host))
 	}
 	cl.ErrorLog = discardMailText
-	c := &Conn{c: cl, g: g, stop: stop, news: make(chan struct{}, 1), bye: make(chan string, 1)}
+	c := &Conn{c: cl, g: g, in: in, stop: stop, news: make(chan struct{}, 1)}
 	updates := make(chan client.Update, 64)
 	cl.Updates = updates
 	c.marks, c.done = updates, make(chan struct{})
+	in.open()
 	go c.listen(updates)
-	if sec == "starttls" {
-		if err := cl.StartTLS(tlsFor(host, a.roots)); err != nil {
-			return fail(fmt.Errorf("%w: %s: no encryption with STARTTLS: %w", ErrUnreachable, host, plainNet(err)))
-		}
-	}
 	if err := c.signIn(a); err != nil {
 		return fail(err)
 	}
-	if c.caps, err = cl.Capability(); err != nil {
+	if c.caps, err = c.capability(); err != nil {
 		return fail(c.lost(err))
 	}
 	c.identify()
@@ -216,14 +245,7 @@ func (c *Conn) listen(updates <-chan client.Update) {
 				}
 				continue
 			}
-			switch u := u.(type) {
-			case *client.StatusUpdate:
-				if u.Status != nil && u.Status.Type == imap.StatusRespBye {
-					select {
-					case c.bye <- u.Status.Info:
-					default:
-					}
-				}
+			switch u.(type) {
 			case *client.MailboxUpdate, *client.ExpungeUpdate, *client.MessageUpdate:
 				select {
 				case c.news <- struct{}{}:
@@ -240,10 +262,11 @@ func (c *Conn) lost(err error) error {
 	if err == nil {
 		return nil
 	}
-	select {
-	case s := <-c.bye:
+	if s, ok := c.in.goodbye(); ok {
 		return fmt.Errorf("%w: it closed the connection: %s", ErrBusy, clipLine(s))
-	default:
+	}
+	if c.in.flooded() {
+		return errTooMuch
 	}
 	if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrBusy) || errors.Is(err, context.Canceled) {
 		return err
@@ -269,9 +292,9 @@ func (e *StatusError) Error() string { return "the mail server says: " + e.Info 
 func (c *Conn) run(cmd imap.Commander, h responses.Handler) (*imap.StatusResp, error) {
 	c.g.expect(silence)
 	defer c.g.expect(0)
-	st, err := c.c.Execute(cmd, h)
+	st, err := c.execute(cmd, h)
 	if err != nil {
-		if c.dead() {
+		if c.in.ended() {
 			return nil, c.lost(err)
 		}
 		return nil, err
@@ -285,13 +308,67 @@ func (c *Conn) run(cmd imap.Commander, h responses.Handler) (*imap.StatusResp, e
 	return st, nil
 }
 
-func (c *Conn) dead() bool {
-	select {
-	case <-c.c.LoggedOut():
-		return true
-	default:
-		return c.c.State() == imap.LogoutState
+func (c *Conn) execute(cmd imap.Commander, h responses.Handler) (*imap.StatusResp, error) {
+	asks, values := 0, maxValues
+	if _, ok := h.(*flagsRes); ok {
+		values = maxFlagValues
 	}
+	switch h.(type) {
+	case nil:
+	case *responses.Idle:
+		asks = 1
+	case *responses.Authenticate:
+		asks = signInQuestions
+	default:
+		t := &turn{h: h}
+		defer t.finish()
+		h = t
+	}
+	c.in.begin(asks, values)
+	defer c.in.begin(0, maxValues)
+	return c.c.Execute(cmd, h)
+}
+
+type turn struct {
+	mu   sync.Mutex
+	h    responses.Handler
+	over bool
+}
+
+func (t *turn) Handle(resp imap.Resp) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.over {
+		return responses.ErrUnhandled
+	}
+	return t.h.Handle(resp)
+}
+
+func (t *turn) finish() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.over = true
+}
+
+type capabilityRes map[string]bool
+
+func (r capabilityRes) Handle(resp imap.Resp) error {
+	name, fields, ok := imap.ParseNamedResp(resp)
+	if !ok || name != "CAPABILITY" {
+		return responses.ErrUnhandled
+	}
+	for _, f := range fields {
+		if s, ok := f.(string); ok {
+			r[s] = true
+		}
+	}
+	return nil
+}
+
+func (c *Conn) capability() (map[string]bool, error) {
+	caps := capabilityRes{}
+	_, err := c.run(&commands.Capability{}, caps)
+	return caps, err
 }
 
 func (c *Conn) signIn(a Account) error {
@@ -299,7 +376,7 @@ func (c *Conn) signIn(a Account) error {
 	if user == "" {
 		user = a.Address
 	}
-	caps, err := c.c.Capability()
+	caps, err := c.capability()
 	if err != nil {
 		return c.lost(err)
 	}
@@ -333,7 +410,7 @@ func (c *Conn) signIn(a Account) error {
 			}
 			return fmt.Errorf("%w: %s", ErrSignIn, no.Info)
 		}
-		return err
+		return c.lost(err)
 	}
 	recordForAllFolders := &imap.MailboxStatus{Items: map[imap.StatusItem]any{}}
 	c.c.SetState(imap.AuthenticatedState, recordForAllFolders)
@@ -363,8 +440,9 @@ func (c *Conn) identify() {
 }
 
 func (c *Conn) Close() {
-	if !c.dead() {
-		c.g.expect(5 * time.Second)
+	if !c.in.ended() {
+		c.g.within(farewell, farewell)
+		c.in.begin(0, maxValues)
 		_ = c.c.Logout()
 	}
 	c.stop()
@@ -396,7 +474,7 @@ func (c *Conn) Idle(stop <-chan struct{}) error {
 	c.g.expect(idleRound + time.Minute)
 	defer c.g.expect(0)
 	go func() {
-		st, err := c.c.Execute(&commands.Idle{}, &responses.Idle{Stop: end, RepliesCh: make(chan []byte, 10)})
+		st, err := c.execute(&commands.Idle{}, &responses.Idle{Stop: end, RepliesCh: make(chan []byte, 10)})
 		if err == nil && st != nil {
 			err = st.Err()
 		}
@@ -667,16 +745,35 @@ func (c *Conn) fetch(set *imap.SeqSet, items []imap.FetchItem, f func(*imap.Mess
 	return err
 }
 
-func (c *Conn) Flags(from uint32) (map[uint32][]string, error) {
+type flagsRes struct {
+	from uint32
+	each func(uid uint32, flags []string)
+}
+
+func (r *flagsRes) Handle(resp imap.Resp) error {
+	name, fields, ok := imap.ParseNamedResp(resp)
+	if !ok || name != "FETCH" || len(fields) < 2 {
+		return responses.ErrUnhandled
+	}
+	items, _ := fields[1].([]any)
+	m := &imap.Message{}
+	if err := m.Parse(items); err != nil {
+		return err
+	}
+	if _, ok := m.Items[imap.FetchFlags]; !ok || m.Uid == 0 {
+		return responses.ErrUnhandled
+	}
+	if m.Uid >= r.from {
+		r.each(m.Uid, m.Flags)
+	}
+	return nil
+}
+
+func (c *Conn) Flags(from uint32, each func(uid uint32, flags []string)) error {
 	set := new(imap.SeqSet)
 	set.AddRange(max(from, 1), 0)
-	out := map[uint32][]string{}
-	err := c.fetch(set, []imap.FetchItem{imap.FetchUid, imap.FetchFlags}, func(m *imap.Message) {
-		if m.Uid >= from {
-			out[m.Uid] = m.Flags
-		}
-	})
-	return out, err
+	_, err := c.run(&commands.Uid{Cmd: &commands.Fetch{SeqSet: set, Items: []imap.FetchItem{imap.FetchUid, imap.FetchFlags}}}, &flagsRes{from: from, each: each})
+	return err
 }
 
 func (c *Conn) Append(folder string, flags []string, at time.Time, raw []byte) (uint32, error) {

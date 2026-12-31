@@ -52,6 +52,7 @@ import (
 	"acorn/internal/store"
 	"acorn/internal/threads"
 	"acorn/internal/usage"
+	"acorn/internal/usertz"
 	"acorn/internal/voice"
 )
 
@@ -393,6 +394,7 @@ func newContract(t *testing.T, script fakeruntime.Script) *contract {
 	c.sub, _, _, _ = a.Bus.Subscribe(0, 8192)
 	code, _, err := api.NewPairingCode(ctx, a.Store, domain.RightsAll)
 	c.must(err)
+	c.must(usertz.Set(ctx, a.Store, "UTC"))
 	var res struct {
 		Token string `json:"token"`
 	}
@@ -681,7 +683,8 @@ func TestContractAnswers(t *testing.T) {
 
 	c.do("DELETE", "/api/bots/"+other.ID, nil, 204, nil)
 	c.get("/api/deleted", "/api/deleted")
-	c.get("/api/storage", "/api/storage")
+	c.getLike("/api/storage", "/api/storage", map[string]any{"disk": backup.Disk{Total: 1000, Free: 1000, WarnBelow: 1000, Level: backup.DiskOK},
+		"parts": []backup.Part{{Kind: "database", Bytes: 1000}, {Kind: "other", Bytes: 1000}, {Kind: "shared", Bytes: 1000}}})
 	c.sample("/api/backups/offsite/files", []backup.Copy{filled(backup.Copy{Name: "acorn-20260102-030405-auto.acorn"})})
 
 	c.likeTheServer(bot)

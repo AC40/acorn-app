@@ -207,8 +207,11 @@ extension AppModel {
     }
 
     public func setMuted(_ id: String, _ muted: Bool) {
-        notice = store?.chat(id).map { Notice(text: muted ? String(localized: "\($0.name) is muted") : String(localized: "\($0.name) can notify you again"), symbol: muted ? "bell.slash" : "bell") }
-        store?.attempt { try await $0.setMuted(id, muted) }
+        store?.attempt { [weak self] store in
+            try await store.setMuted(id, muted)
+            guard let self, let name = store.chat(id)?.name else { return }
+            self.notice = Notice(text: muted ? String(localized: "\(name) is muted") : String(localized: "\(name) can notify you again"), symbol: muted ? "bell.slash" : "bell")
+        }
     }
 
     public func setHidden(_ id: String, _ hidden: Bool) {

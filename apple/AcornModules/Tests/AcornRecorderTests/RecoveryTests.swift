@@ -1,3 +1,4 @@
+import AcornWire
 import Foundation
 import Testing
 @testable import AcornRecorder
@@ -12,6 +13,11 @@ struct RecoveryTests {
         s.begin(at: 0)
         for i in 0..<20 { s.push(Sound(samples: sine(440, seconds: 0.1), rate: 48000, host: Double(i) / 10), from: .me, now: Double(i + 1) / 10) }
         try await s.end(at: 2, clock: .real)
+    }
+
+    @Test func aTestNeverUsesTheRecordingsOfTheUser() throws {
+        let own = try #require(UserFolders.ofTest)
+        #expect(RecordingStore.standard.directory.path.hasPrefix(own.path + "/"))
     }
 
     @Test func theSoundIsKeptUntilItsFinishedFileIsWritten() async throws {

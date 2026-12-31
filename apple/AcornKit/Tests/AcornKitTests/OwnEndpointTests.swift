@@ -54,10 +54,10 @@ struct OwnEndpointTests {
         server.on("PUT /api/providers/gw", 200, endpoint("openai_compatible"))
         server.on("DELETE /api/providers/gw", 204, "")
         let s = store(server)
-        await #expect(throws: AcornError.olderServer) {
+        let refused = await #expect(throws: AcornError.self) {
             try await s.saveProvider("gw", ProviderInput(baseUrl: "https://gw.example", enabled: true, kind: .anthropicCompatible))
         }
-        #expect(s.providers.isEmpty && server.calls.contains("DELETE /api/providers/gw"))
+        #expect(refused?.isVersionMismatch == true && s.providers.isEmpty && server.calls.contains("DELETE /api/providers/gw"))
     }
 
     @Test func anOlderServerKeepsTheEndpointThatWasThere() async throws {
@@ -65,9 +65,9 @@ struct OwnEndpointTests {
         server.on("PUT /api/providers/gw", 200, endpoint("openai_compatible"))
         let s = store(server)
         try await s.saveProvider("gw", ProviderInput(baseUrl: "https://gw.example", enabled: true, kind: .openaiCompatible))
-        await #expect(throws: AcornError.olderServer) {
+        let refused = await #expect(throws: AcornError.self) {
             try await s.saveProvider("gw", ProviderInput(enabled: true, kind: .anthropicCompatible))
         }
-        #expect(s.providers.map(\.kind) == [.openaiCompatible] && !server.calls.contains("DELETE /api/providers/gw"))
+        #expect(refused?.isVersionMismatch == true && s.providers.map(\.kind) == [.openaiCompatible] && !server.calls.contains("DELETE /api/providers/gw"))
     }
 }

@@ -94,7 +94,7 @@ extension View {
 struct ErrorsOnTop: ViewModifier {
     @Environment(AcornStore.self) private var store
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) { ErrorToast(store.lastError, clear: store.clearError).animation(Motion.enter, value: store.lastError) }
+        content.overlay(alignment: .top) { ErrorToast(store.lastError, reports: store.errorReports, clear: store.clearError).animation(Motion.enter, value: store.lastError) }
     }
 }
 
@@ -112,7 +112,7 @@ struct MainChrome<Content: View>: View {
     private var page: some View {
         let shown = ErrorBesideBanner(store.lastError, isLostLoad: store.lastErrorIsLostLoad, store.streamState)
         return content.overlay(alignment: .top) {
-            ErrorToast(shown.error, isSaidElsewhere: shown.isSaidByBanner, clear: store.clearError).animation(Motion.enter, value: shown)
+            ErrorToast(shown.error, reports: store.errorReports, isSaidElsewhere: shown.isSaidByBanner, clear: store.clearError).animation(Motion.enter, value: shown)
         }
     }
 

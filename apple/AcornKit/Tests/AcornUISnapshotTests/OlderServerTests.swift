@@ -117,16 +117,21 @@ struct OlderServerTests {
             ("another address", { try await store.addAddress("http://100.101.2.3:7777") }),
         ]
         for (name, ask) in asks {
-            await #expect(throws: AcornError.olderServer, "\(name)") { try await ask() }
+            let refused = await #expect(throws: AcornError.self, "\(name)") { try await ask() }
+            #expect(refused?.isVersionMismatch == true, "\(name)")
         }
         #expect(!server.unknown.isEmpty)
         #expect(try await api.createPairingCode(rights: .all).code == "312691")
+
+        var newer = api
+        newer.appVersion = "0.4.6"
+        #expect(await newer.versionMismatch() == .olderServer)
     }
 }
 
 #if os(macOS)
 @MainActor
-@Suite("Pictures with server 0.3.0", .serialized, .pictures)
+@Suite("Pictures with server 0.3.0", .serialized, .pictures, .alone)
 struct OlderServerPictures {
     struct Page {
         var name: String
@@ -184,9 +189,9 @@ struct OlderServerPictures {
         host.cacheDisplay(in: host.bounds, to: rep)
         try Snapshot.save(#require(rep.cgImage), as: "server-0.3.0/" + page.name)
         #expect(shown.count >= 3, "\(page.name): \(shown)")
-        let says = store.lastError == .olderServer || shown.contains { $0.contains(AcornError.olderServer.message) }
+        let says = store.lastError?.isVersionMismatch == true || AcornError.versionMismatches.contains { e in shown.contains { $0.contains(e.message) } }
         #expect(says == page.isOlder, "\(page.name): \(shown)")
-        #expect(store.lastError == nil || store.lastError == .olderServer, "\(page.name): \(store.lastError?.message ?? "")")
+        #expect(store.lastError?.isVersionMismatch != false, "\(page.name): \(store.lastError?.message ?? "")")
         #expect(!shown.contains { $0.contains("Not recorded") }, "\(page.name): \(shown)")
     }
 }

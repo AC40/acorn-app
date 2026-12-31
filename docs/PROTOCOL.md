@@ -16,11 +16,14 @@ This is the contract between the server (`server/`) and the clients
   object for the app. A field with a bad value is 400 `invalid_input`. A
   fault of the server is 500 `internal` with one general sentence; what
   happened stands only in the server log.
-- A server may be older than the app. An address it does not know is 404
+- A server may be older than the app, or newer. An address it does not know is 404
   `not_found` with the message "There is no such API endpoint.". An object that
   is gone is 404 `not_found` too, so this sentence is part of the contract:
   never change it, and use it for nothing else. The apps turn it into one
-  error, "Your server is older than this app.", and show it like any other.
+  error and show it like any other. They compare their own version with
+  `version` of `GET /api/info` and name the older side: "Your server is older
+  than this app." or "This app is older than your server.". Without both
+  versions, or with equal ones, they blame no side.
   They keep no flag for a feature and hide nothing. Only what they ask for by
   themselves at each start stays without a word: without `/api/features`
   everything is on, and without `/api/addresses` there is the one address. A

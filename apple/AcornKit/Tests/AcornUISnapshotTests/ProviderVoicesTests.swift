@@ -40,7 +40,8 @@ struct ProviderVoicesTests {
         let api = APIClient(baseURL: Fixtures.serverURL, transport: ScriptedTransport(answers: [
             "POST /api/voice/custom-voices": .json(404, #"{"error":{"code":"not_found","message":"There is no such API endpoint.","hint":"Update the app or the server so both speak the same protocol."}}"#),
         ]))
-        await #expect(throws: AcornError.olderServer) { try await api.addCustomVoice("eokb0hhuVX3JuAiUKucB") }
+        let refused = await #expect(throws: AcornError.self) { try await api.addCustomVoice("eokb0hhuVX3JuAiUKucB") }
+        #expect(refused?.isVersionMismatch == true)
     }
 
     @Test func aRealFaultIsSaid() async {

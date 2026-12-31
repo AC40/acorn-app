@@ -26,7 +26,7 @@ struct ComposerMacBox: View {
                                 font: .systemFont(ofSize: TextScale.points(14)), maxLines: 12,
                                 onKey: model.handleKey,
                                 onFiles: { attached.add($0, store: store) },
-                                onImage: { attached.add(name: "Pasted Image.png", mime: "image/png", data: $0, store: store) },
+                                onImage: { attached.add(picture: $0, store: store) },
                                 onLongText: model.addPaste,
                                 onDropTargeted: { model.focus.draft.dropOnField = $0 },
                                 onPage: { model.focus.scroller?.page($0) },

@@ -15,10 +15,23 @@ extension Trait where Self == ConditionTrait {
 enum Steady {
     nonisolated static var isAlone: Bool { ProcessInfo.processInfo.environment["ACORN_ALONE"] == "1" }
 
+    nonisolated final class Traffic: @unchecked Sendable {
+        private let lock = NSLock()
+        private var open = 0, ended = 0
+
+        func begin() { lock.withLock { open += 1 } }
+        func end() { lock.withLock { open -= 1; ended += 1 } }
+        var state: (open: Int, ended: Int) { lock.withLock { (open, ended) } }
+    }
+
+    nonisolated static let traffic = Traffic()
+
     nonisolated struct Transport: HTTPTransport {
         var fresh = false
 
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            Steady.traffic.begin()
+            defer { Steady.traffic.end() }
             if let url = request.url, url.path == "/api/approval-settings" {
                 return (Data(#"{"waitSeconds":86400}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }
@@ -79,6 +92,45 @@ enum Steady {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         return window
+    }
+
+    private final class Watch {
+        var idle = 0
+        var asleepSince = ContinuousClock.now
+        var seen = (idle: 0, ended: -1)
+    }
+
+    static func rest(_ traffic: Traffic = Steady.traffic) async throws {
+        let watch = Watch()
+        let moments: CFRunLoopActivity = [.beforeWaiting, .afterWaiting]
+        let observer = CFRunLoopObserverCreateWithHandler(nil, moments.rawValue, true, .max) { _, moment in
+            if moment == .beforeWaiting { watch.asleepSince = .now } else if ContinuousClock.now - watch.asleepSince > .milliseconds(1) { watch.idle += 1 }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        try await until("the app has nothing left to do") {
+            let now = traffic.state
+            guard now.open == 0, now.ended == watch.seen.ended else {
+                watch.seen = (watch.idle, now.ended)
+                return false
+            }
+            return watch.idle > watch.seen.idle + 1
+        }
+    }
+
+    static func fields(in view: NSView) -> [NSView] {
+        if view is NSTextField || (view as? NSScrollView)?.documentView is NSTextView { return [view] }
+        return view.subviews.flatMap(fields)
+    }
+
+    static func measureFieldsAgain(in window: Window) {
+        guard let host = window.contentView else { return }
+        for field in fields(in: host) {
+            field.invalidateIntrinsicContentSize()
+            field.superview?.needsLayout = true
+        }
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
     }
 
     static func picture(of window: Window) -> Picture? {

@@ -155,8 +155,8 @@ struct ServerRouteTests {
 
     @Test func aServerThatCannotProveItselfSaysWhatToDo() async {
         let net = Net([home: .older])
-        await #expect(throws: AcornError.olderServer) { try await ask(client(net)) }
-        #expect(net.told.isEmpty)
+        let refused = await #expect(throws: AcornError.self) { try await ask(client(net)) }
+        #expect(refused == .otherVersion && net.told.isEmpty)
     }
 
     @Test func signedOutIsTold() async {

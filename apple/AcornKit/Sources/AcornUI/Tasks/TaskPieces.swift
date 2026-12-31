@@ -110,6 +110,7 @@ struct TaskRow: View {
     @Environment(\.groupInset) private var groupInset
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
+    @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
 
     var body: some View {
         Button { app.open(task: task) } label: {
@@ -148,7 +149,7 @@ struct TaskRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow)
-        .animation(Motion.quick, value: task.line)
+        .animation(Motion.quick, value: line)
         .steadyMenu { TaskMenuItems(task: task) }
         .accessibilityLabel("\(task.title), \(task.state.label), \(line)")
         .accessibilityHint("Opens the task")
@@ -156,8 +157,9 @@ struct TaskRow: View {
     }
 
     private var line: String {
-        guard showsBot, let bot = store.bot(task.botId) else { return task.line }
-        return "\(bot.name.isolated) · \(task.line)"
+        let step = task.line(display.toolCalls)
+        guard showsBot, let bot = store.bot(task.botId) else { return step }
+        return "\(bot.name.isolated) · \(step)"
     }
 }
 
@@ -218,6 +220,15 @@ extension EnvironmentValues {
 }
 
 extension BotTask {
+    func line(_ toolCalls: ThreadDisplay.ToolCalls) -> String {
+        guard kind == .agent, state == .running, activity != nil, steps > 0 else { return line }
+        switch toolCalls {
+        case .steps: return line
+        case .line: return steps == 1 ? String(localized: "Working · 1 step") : String(localized: "Working · \(steps) steps")
+        case .hidden: return state.label
+        }
+    }
+
     var forRows: BotTask {
         var t = self
         t.state = .running

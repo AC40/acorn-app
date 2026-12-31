@@ -83,5 +83,12 @@ struct LanguageTests {
             }
             await page("bot") { BotSettingsView(botId: "bot_pip", section: .profile) }
         }
+
+        #if os(macOS)
+        @Test func germanQuickMessage() async throws {
+            try await QuickMessagePictures.record(.several, as: "macos-de-quick-files")
+            try await QuickMessagePictures.record(.sent, as: "macos-de-quick-files-sent")
+        }
+        #endif
     }
 }

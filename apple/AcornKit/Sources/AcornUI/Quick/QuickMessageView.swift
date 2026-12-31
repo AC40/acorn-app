@@ -1,4 +1,5 @@
 #if os(macOS)
+import AcornBlob
 import SwiftUI
 
 struct QuickMessageView: View {
@@ -45,7 +46,6 @@ struct QuickMessageBody: View {
     var close: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
-    @FocusState private var focused: Bool
     @State private var answerHeight: CGFloat = 0
 
     private var phase: QuickMessage.Phase { message.phase(in: store) }
@@ -55,7 +55,7 @@ struct QuickMessageBody: View {
             field
             if let error = message.error {
                 RowDivider(inset: 0)
-                ErrorMessageView(error).padding(14)
+                ErrorMessageView(error).closable { message.error = nil }.padding(14)
             }
             if phase != .writing {
                 RowDivider(inset: 0)
@@ -64,12 +64,15 @@ struct QuickMessageBody: View {
             RowDivider(inset: 0)
             footer
         }
+        .modifier(DropOverlay(onField: message.dropOnField, onOver: { message.dragged(over: $0) }, take: { message.attach(dropped: $0, in: store) },
+                              hint: { ImportDropHint(symbol: "arrow.down.doc", text: String(localized: "Drop to attach")) }))
+        .onChange(of: ObjectIdentifier(store), initial: true) { message.use(store) }
         .onAppear {
-            focused = true
+            message.editor.focus()
             if isVisible() { message.markSeen(in: store) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if note.object is QuickPanel { focused = true; message.markSeen(in: store) }
+            if note.object is QuickPanel { message.editor.focus(); message.markSeen(in: store) }
         }
         .onChange(of: phase) { _, now in
             if now == .answered, isVisible() { message.markSeen(in: store) }
@@ -77,21 +80,41 @@ struct QuickMessageBody: View {
     }
 
     private var field: some View {
-        HStack(alignment: .top, spacing: 12) {
-            botMenu
-            TextField(message.bot(in: store).map { String(localized: "Message \($0.name)…") } ?? String(localized: "Message a bot…"), text: $message.text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 16))
-                .foregroundStyle(AcornColor.ink)
-                .lineLimit(1...6)
-                .focused($focused)
-                .padding(.top, textScaled(5))
-                .onSubmit { message.send(store) }
-                .onKeyPress(.tab, phases: .down) { press in
-                    message.step(press.modifiers.contains(.shift) ? -1 : 1, in: store)
-                    return .handled
+        VStack(alignment: .leading, spacing: 8) {
+            line
+            if message.attached.isInUse {
+                DraftFileRow(files: message.attached, onText: { message.putBack($0, in: store) })
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+    }
+
+    private var placeholder: String { message.bot(in: store).map { String(localized: "Message \($0.name)…") } ?? String(localized: "Message a bot…") }
+
+    private var textView: some View {
+        ComposerTextView(text: $message.text, selection: $message.selection, editor: message.editor,
+                         font: .systemFont(ofSize: TextScale.points(16)), maxLines: 6, identifier: "quick.text", takesDroppedPictures: true,
+                         onKey: { message.handleKey($0, in: store, close: close) },
+                         onFiles: { message.attach($0, in: store) },
+                         onImage: { message.attach(picture: $0, in: store) },
+                         onLongText: { message.attach(longText: $0, in: store) },
+                         onDropTargeted: { message.dragged(overField: $0) })
+            .overlay(alignment: .topLeading) {
+                if message.text.isEmpty {
+                    Text(placeholder).font(.system(size: 16)).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .accessibilityIdentifier("quick.text")
+            }
+            .accessibilityLabel(placeholder)
+    }
+
+    private var line: some View {
+        let canSend = message.canSend(in: store)
+        return HStack(alignment: .top, spacing: 12) {
+            botMenu
+            textView.frame(maxWidth: .infinity).padding(.top, textScaled(5))
             Button { message.send(store) } label: {
                 Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
                     .foregroundStyle(AcornColor.onAccent)
@@ -104,10 +127,7 @@ struct QuickMessageBody: View {
             .help("Send (↩)")
             .accessibilityLabel("Send")
         }
-        .padding(14)
     }
-
-    private var canSend: Bool { !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.bots.isEmpty }
 
     private var botMenu: some View {
         Menu {
@@ -136,12 +156,14 @@ struct QuickMessageBody: View {
     private var outcome: some View {
         let answers = message.answers(in: store)
         let approvals = message.approvals(in: store)
+        let files = message.sentFiles(in: store)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let text = message.sent?.draft.text {
+                if let text = message.sent?.draft.text, !text.isEmpty {
                     Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
                         .accessibilityLabel("You wrote: \(text)")
                 }
+                if !files.isEmpty { QuickSentFiles(files: files) }
                 ForEach(answers) { item in
                     if case .error(let data) = item.payload {
                         ErrorMessageView(AcornError(code: data.code ?? "error", message: item.text ?? String(localized: "Something went wrong."), hint: data.hint))
@@ -157,7 +179,7 @@ struct QuickMessageBody: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answerHeight = $0 }
         }
         .defaultScrollAnchor(.top)
-        .frame(height: min(max(answerHeight, 44), 400))
+        .frame(minHeight: 44, maxHeight: min(max(answerHeight, 44), 400))
         .approvalKeys(for: approvals)
     }
 
@@ -235,6 +257,34 @@ struct QuickMessageBody: View {
     static func showAcorn(_ app: AppModel) {
         NSApp.activate()
         app.showMainWindow?()
+    }
+}
+
+struct QuickSentFiles: View {
+    var files: [AttachmentRef]
+    @Environment(AcornStore.self) private var store
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(files) { file in
+                if file.isImage {
+                    Color.clear.frame(width: DraftFileRow.pictureSide, height: DraftFileRow.pictureSide)
+                        .overlay { RemoteImage(url: file.url, api: store.api, maxPixel: 220).scaledToFill() }
+                        .acornClipped(radius: Radius.m)
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: FileIcon.symbol(name: file.name, mime: file.mimeType, isDir: false)).foregroundStyle(AcornColor.accent)
+                        Text(file.name).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.acornCallout)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .acornSurface(AcornColor.control, radius: Radius.m)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("You sent: \(files.map(\.name).allOf)")
+        .accessibilityIdentifier("quick.sentFiles")
     }
 }
 

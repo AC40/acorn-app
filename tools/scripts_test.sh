@@ -98,7 +98,7 @@ S
 [ "$1" = test ] || exit 0
 modules=; [[ "$*" != *AcornModules* ]] || modules=1
 if [ "$2" = list ]; then
-  if [ -n "$modules" ]; then echo 'M.Sound/five()'; else printf '%s\n' 'K.Words/one()' 'U.SomePictures/two()' 'U.AcceptedPictures/three()' 'U.AccessibilityChecks/four()'; fi
+  if [ -n "$modules" ]; then echo 'M.Sound/five()'; else printf '%s\n' 'K.Words/one()' 'U.SomePictures/two()' 'U.AcceptedPictures/three()' 'U.AccessibilityChecks/four()' 'U.ActionEditorTests/six()' 'U.OlderServerPictures/seven()'; fi
   exit
 fi
 skips=(); for a in "$@"; do [ "${last:-}" != --skip ] || skips+=("$a"); last="$a"; done

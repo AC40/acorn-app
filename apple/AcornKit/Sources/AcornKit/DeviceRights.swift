@@ -41,7 +41,7 @@ extension Device {
 extension APIClient {
     public func createPairingCode(rights: DeviceRights) async throws -> PairingCode {
         let code: PairingCode = try await request(.post, "/api/devices/pairing-code", body: ["rights": rights.rawValue])
-        guard (code.rights ?? .all) == rights else { throw AcornError.olderServer }
+        guard (code.rights ?? .all) == rights else { throw await versionMismatch() }
         return code
     }
     public func setRights(_ rights: DeviceRights, device id: String) async throws -> Device {

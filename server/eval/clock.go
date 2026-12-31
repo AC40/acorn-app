@@ -95,22 +95,55 @@ func (r *monthRun) shimOffset() error {
 }
 
 const dateScript = `#!/bin/bash
+date=/usr/bin/date; [ -x $date ] || date=/bin/date
 off=$(cat "$(dirname "$0")/.offset" 2>/dev/null || echo 0)
-now=$(( $(/usr/bin/date +%s) + off ))
-base=$(/usr/bin/date -d "@$now" '+%Y-%m-%d %H:%M:%S')
-args=(); given=0
+now=$(( $($date +%s) + off ))
+gnu=1; $date --version >/dev/null 2>&1 || gnu=0
+seconds() {
+  local t=$1 sign n unit moves=()
+  case "$t" in
+    @*) echo "${t#@}"; return;;
+    [0-9][0-9][0-9][0-9]-*)
+      t=${t/T/ }
+      case ${#t} in 10) t="$t 00:00:00";; 16) t="$t:00";; esac
+      $date -j -f '%Y-%m-%d %H:%M:%S' "$t" +%s; return;;
+  esac
+  set -f; set -- $t
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      now|today) shift; continue;;
+      tomorrow) moves+=(-v+1d); shift; continue;;
+      yesterday) moves+=(-v-1d); shift; continue;;
+      next) sign=+ n=1;;
+      last) sign=- n=1;;
+      *) n=${1#[+-]}; sign=+; [ "${1#-}" = "$1" ] || sign=-;;
+    esac
+    case "$n" in ""|*[!0-9]*) echo "date: invalid date '$t'" >&2; return 1;; esac
+    case "$2" in
+      sec*) unit=S;; min*) unit=M;; hour*) unit=H;; day*) unit=d;; week*) unit=w;; month*) unit=m;; year*) unit=y;;
+      *) echo "date: invalid date '$t'" >&2; return 1;;
+    esac
+    shift 2
+    [ "$1" != ago ] || { shift; [ $sign = + ] && sign=- || sign=+; }
+    moves+=("-v$sign$n$unit")
+  done
+  $date -r "$now" ${moves[@]+"${moves[@]}"} +%s
+}
+[ $gnu = 0 ] || base=$($date -d "@$now" '+%Y-%m-%d %H:%M:%S')
+args=(); when=(); given=0
+at() { if [ $gnu = 1 ]; then when=(-d "$(fix "$1")"); else local s; s=$(seconds "$1") || exit 1; when=(-r "$s"); fi; }
 fix() { case "$1" in @*|[0-9][0-9][0-9][0-9]-*|[0-9][0-9][0-9][0-9][0-9]*) echo "$1";; now|"") echo "$base";; *) echo "$1 $base";; esac; } # the other way round, "-1 day" would be read as a time zone
 while [ $# -gt 0 ]; do
   case "$1" in
-    -d|--date) args+=(-d "$(fix "$2")"); given=1; shift 2;;
-    -d*) args+=(-d "$(fix "${1#-d}")"); given=1; shift;;
-    --date=*) args+=(-d "$(fix "${1#--date=}")"); given=1; shift;;
+    -d|--date) at "$2"; given=1; shift 2;;
+    -d*) at "${1#-d}"; given=1; shift;;
+    --date=*) at "${1#--date=}"; given=1; shift;;
     -r|-f|--reference*|--file*) given=1; args+=("$1"); shift;;
     *) args+=("$1"); shift;;
   esac
 done
-[ $given = 0 ] && args+=(-d "@$now")
-exec /usr/bin/date "${args[@]}"
+[ $given = 1 ] || at "@$now"
+exec $date ${when[@]+"${when[@]}"} ${args[@]+"${args[@]}"}
 `
 
 func (r *monthRun) move(t time.Time) error {

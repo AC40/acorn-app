@@ -418,6 +418,62 @@ func TestEveryFormOfAToolNameIsTheSameCall(t *testing.T) {
 	}
 }
 
+func TestAntigravityFailureSentAsAReply(t *testing.T) {
+	cases := []struct {
+		chunk, cause string
+		resets       time.Duration
+	}{
+		{"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h8m22s.", runtime.CauseLimit, time.Hour + 8*time.Minute + 22*time.Second},
+		{"You have exhausted your quota on this model.", runtime.CauseLimit, 0},
+		{"agent executor error: Error 401, Message: no, Status: UNAUTHENTICATED, Details: []", runtime.CauseSignedOut, 0},
+		{"agent executor error: Error 503, Message: busy, Status: UNAVAILABLE, Details: []", runtime.CauseDown, 0},
+		{"agent executor error: Error 400, Message: bad, Status: INVALID_ARGUMENT, Details: []", "", 0},
+	}
+	h := &recHost{}
+	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
+	r.opts.AgentID = "antigravity-acp"
+	ask := func(text string) (runtime.TurnResult, string, error) {
+		h.mu.Lock()
+		h.events = nil
+		h.mu.Unlock()
+		res, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: text}}})
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		var shown strings.Builder
+		for _, e := range h.events {
+			if d, ok := e.(runtime.TextDelta); ok {
+				shown.WriteString(d.Text)
+			}
+		}
+		return res, shown.String(), err
+	}
+	for _, c := range cases {
+		before := time.Now()
+		res, shown, err := ask("AGYSAYS " + c.chunk)
+		var ce runtime.CauseError
+		if !errors.As(err, &ce) || err.Error() != c.chunk {
+			t.Fatalf("%s: %v", c.chunk, err)
+		}
+		cause, at := ce.Cause()
+		if cause != c.cause || at.IsZero() != (c.resets == 0) || c.resets != 0 && (at.Before(before.Add(c.resets)) || at.After(time.Now().Add(c.resets))) {
+			t.Errorf("%s: %q %v", c.chunk, cause, at)
+		}
+		if shown != "Let me look." || res.FinalText != "Let me look." {
+			t.Errorf("%s: shown %q, final %q", c.chunk, shown, res.FinalText)
+		}
+	}
+
+	res, shown, err := ask("AGYSAYS REPLY Mind the step.")
+	if want := "Let me look.\n⚠ Mind the step.\n"; err != nil || shown != want || !strings.HasSuffix(res.FinalText, "⚠ Mind the step.") {
+		t.Errorf("a reply that starts like a failure: %v, shown %q, final %q", err, shown, res.FinalText)
+	}
+
+	r.opts.AgentID = "fake"
+	if _, shown, err := ask("AGYSAYS Individual quota reached."); err != nil || !strings.Contains(shown, "quota") {
+		t.Errorf("another agent: %v %q", err, shown)
+	}
+}
+
 func TestAvailableCommands(t *testing.T) {
 	h := &recHost{}
 	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp", AgentID: "fake"}, h)

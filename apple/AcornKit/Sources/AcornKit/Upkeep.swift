@@ -34,7 +34,7 @@ extension APIClient {
         req.timeoutInterval = 3600
         do {
             let (data, response) = try await files.upload(addressed(req), file: file) { part in Task { @MainActor in progress(part) } }
-            guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
+            guard (200..<300).contains(response.statusCode) else { throw await refusal(status: response.statusCode, body: data) }
             return try Self.read(data)
         } catch { throw AcornError.from(error) }
     }

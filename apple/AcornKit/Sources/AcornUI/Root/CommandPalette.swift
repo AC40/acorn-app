@@ -31,6 +31,7 @@ struct PaletteCommand: Identifiable {
 struct CommandPalette: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
+    @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
     @State private var query = ""
     @State private var selected: String?
     @State private var search = AppSearch()
@@ -58,7 +59,7 @@ struct CommandPalette: View {
                                        icon: .symbol("hand.raised.fill", AcornColor.amber)) { app.open(approval: a) })
         }
         for t in store.openTasks.prefix(8) {
-            list.append(PaletteCommand(id: "task-\(t.id)", title: t.title, subtitle: "\(store.bot(t.botId)?.name ?? String(localized: "Bot")) · \(t.line)",
+            list.append(PaletteCommand(id: "task-\(t.id)", title: t.title, subtitle: "\(store.bot(t.botId)?.name ?? String(localized: "Bot")) · \(t.line(display.toolCalls))",
                                        icon: .symbol("square.stack.3d.up.fill", t.state.tint), keywords: ("background task" as LocalizedStringResource).searchWords) { app.open(task: t) })
         }
         for m in store.meetings.now.prefix(5) {

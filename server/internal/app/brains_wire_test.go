@@ -160,7 +160,9 @@ func TestAgentsAndProvidersOnTheWire(t *testing.T) {
 	want("POST", "/api/login-flows/FLOW/input", `{"text":"late"}`, 400, `{"error":{"code":"login_ended","message":"This sign-in has already ended.","hint":""}}`)
 
 	signIn("device")
-	want("GET", "/api/login-flows/FLOW", "", 200, `{"id":"FLOW","agentId":"x","state":"waiting_user","url":"https://x.example/device","userCode":"ABCD-1234","needsInput":false,"inputPrompt":null,"output":"Open https://x.example/device\nEnter the code ABCD-1234\n","message":"Open the link and enter the code ABCD-1234.","startedAt":"NOW"}`)
+	withCode := `{"id":"FLOW","agentId":"x","state":"waiting_user","url":"https://x.example/device","userCode":"ABCD-1234","needsInput":false,"inputPrompt":null,"output":"Open https://x.example/device\nEnter the code ABCD-1234\n","message":"Open the link and enter the code ABCD-1234.","startedAt":"NOW"}`
+	want("GET", "/api/login-flows/FLOW", "", 200, withCode)
+	event("login.updated", withCode)
 	want("DELETE", "/api/login-flows/FLOW", "", 204, "")
 
 	want("POST", "/api/agents/x/update", "", 202, `{"started":true}`)

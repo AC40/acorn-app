@@ -40,7 +40,7 @@ extension AcornStore {
     public func setInternet(_ choice: InternetAccess? = nil, adding: [String] = [], removing: String? = nil, bot id: String) async throws {
         try await serializingAccessChanges { [self] in
             guard let now = bot(id)?.permissions, let mode = choice ?? now.internet else { return }
-            if now.internet == nil, mode == .sites || mode == .off && !now.network { throw AcornError.olderServer }
+            if now.internet == nil, mode == .sites || mode == .off && !now.network { throw await api.versionMismatch() }
             let list = ((now.sites ?? []) + adding).filter { $0 != removing }
             _ = try await updateBot(id, BotPatch(permissions: now.with(internet: mode, sites: list)))
         }

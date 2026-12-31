@@ -106,7 +106,7 @@ final class ComposerModel {
     var hasDraft: Bool { !current.isEmpty || attached.reading > 0 }
 
     var holdsTheFieldOpen: Bool {
-        !text.isEmpty || !attached.isEmpty || attached.reading > 0 || dictation.showsBar || suggestion != nil
+        !text.isEmpty || attached.isInUse || dictation.showsBar || suggestion != nil
     }
 
     var primary: BusyDelivery {
@@ -251,7 +251,7 @@ final class ComposerModel {
     }
 
     func addPaste(_ pasted: String) {
-        attached.add(name: LongPaste.name(taken: attached.list.map(\.name)), mime: "text/plain", data: Data(pasted.utf8), pasted: true, store: store)
+        attached.add(longText: pasted, store: store)
     }
 
     func putBack(_ f: DraftFile) {

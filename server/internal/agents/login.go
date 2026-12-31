@@ -325,31 +325,26 @@ func (p *loginProc) parseLocked() {
 	}
 	if p.flow.State == domain.LoginStarting && p.flow.URL != nil {
 		p.flow.State = domain.LoginWaitingUser
-		if p.flow.UserCode != nil {
-			p.flow.Message = strp("Open the link and enter the code " + *p.flow.UserCode + ".")
-		} else {
-			p.flow.Message = strp("Open the link and sign in.")
-		}
+		p.flow.Message = strp("Open the link and sign in.")
 	}
-	if p.flow.State == domain.LoginWaitingUser && p.flow.UserCode != nil && p.flow.NeedsInput {
+	if p.flow.State != domain.LoginWaitingUser {
+		return
+	}
+	if p.flow.UserCode != nil {
 		// "Enter this one-time code" came in before the code itself and read
 		// like a prompt: the code goes into the browser, not in here.
 		p.flow.NeedsInput, p.flow.InputPrompt = false, nil
 		p.flow.Message = strp("Open the link and enter the code " + *p.flow.UserCode + ".")
+		return
 	}
-	if p.flow.State == domain.LoginWaitingUser && p.flow.UserCode == nil {
-		after := text
-		if p.flow.URL != nil {
-			if i := strings.LastIndex(text, *p.flow.URL); i >= 0 {
-				after = text[i:]
-			}
-		}
-		if loc := inputRe.FindStringIndex(after); loc != nil {
-			line := lineAround(after, loc[0])
-			p.flow.NeedsInput = true
-			p.flow.InputPrompt = strp(line)
-			p.flow.Message = strp("Open the link, sign in, then paste the code shown on the page.")
-		}
+	after := text
+	if i := strings.LastIndex(text, *p.flow.URL); i >= 0 {
+		after = text[i:]
+	}
+	if loc := inputRe.FindStringIndex(after); loc != nil {
+		p.flow.NeedsInput = true
+		p.flow.InputPrompt = strp(lineAround(after, loc[0]))
+		p.flow.Message = strp("Open the link, sign in, then paste the code shown on the page.")
 	}
 }
 

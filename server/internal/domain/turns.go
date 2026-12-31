@@ -50,7 +50,7 @@ type RuntimeSession struct {
 }
 
 const (
-	CauseSignedOut    = "signed_out"
+	CauseSignedOut    = runtime.CauseSignedOut
 	CauseKey          = runtime.CauseKey
 	CauseLimit        = runtime.CauseLimit
 	CauseSpending     = "spending"

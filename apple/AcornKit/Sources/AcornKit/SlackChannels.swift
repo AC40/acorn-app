@@ -51,7 +51,7 @@ extension APIClient {
         do {
             return try await request(.get, "/api/channels/slack-manifest", query: [URLQueryItem(name: "botId", value: botId)])
         } catch let e as AcornError where e.status == 404 {
-            throw AcornError.olderServer
+            throw await versionMismatch()
         }
     }
 }

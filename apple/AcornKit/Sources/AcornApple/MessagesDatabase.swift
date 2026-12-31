@@ -1,4 +1,5 @@
 #if os(macOS)
+import AcornKit
 import Foundation
 
 public struct MessagesDatabase: MessageSource {
@@ -7,7 +8,7 @@ public struct MessagesDatabase: MessageSource {
     let name: @Sendable (String) async -> String?
     let watch: Duration
 
-    public static var standardFile: URL { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Messages/chat.db") }
+    public static var standardFile: URL { UserFolders.home.appending(path: "Library/Messages/chat.db") }
 
     public init(file: URL = MessagesDatabase.standardFile, scripts: any ScriptRunner = OSAScript(), watch: Duration = .seconds(6), name: @escaping @Sendable (String) async -> String? = { _ in nil }) {
         self.file = file

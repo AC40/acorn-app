@@ -184,22 +184,23 @@ func TestSeatbeltWritesOnlyWhereItMay(t *testing.T) {
 	b.refuses("its home moved away with a link in its place", "cd / && mv "+b.home+" "+b.shared+"/away && ln -s "+b.host+" "+b.home)
 }
 
+func foldersOf(args []string, rule, filter string) (out []string) {
+	_, rest, _ := strings.Cut(args[1], "("+rule+" ("+filter+" ")
+	line, _, _ := strings.Cut(rest, "\n")
+	for _, m := range regexp.MustCompile(`\(param "(P\d+)"\)`).FindAllStringSubmatch(line, -1) {
+		for _, a := range args {
+			if path, ok := strings.CutPrefix(a, "-D"+m[1]+"="); ok {
+				out = append(out, path)
+			}
+		}
+	}
+	return out
+}
+
 func TestSeatbeltKeepsTheWritableFoldersInTheirPlace(t *testing.T) {
 	b := newBelt(t, nil)
 	args := b.sb.seatbeltArgs(b.dir, nil)
-	folders := func(rule, filter string) (out []string) {
-		_, rest, _ := strings.Cut(args[1], "("+rule+" ("+filter+" ")
-		line, _, _ := strings.Cut(rest, "\n")
-		for _, m := range regexp.MustCompile(`\(param "(P\d+)"\)`).FindAllStringSubmatch(line, -1) {
-			for _, a := range args {
-				if path, ok := strings.CutPrefix(a, "-D"+m[1]+"="); ok {
-					out = append(out, path)
-				}
-			}
-		}
-		return out
-	}
-	open, kept := folders("allow file-write*", "subpath"), folders("deny file-write-unlink", "literal")
+	open, kept := foldersOf(args, "allow file-write*", "subpath"), foldersOf(args, "deny file-write-unlink", "literal")
 	if !slices.Contains(open, realPath(b.home)) || !slices.Equal(open, kept) {
 		t.Errorf("a bot writes in %q and cannot move %q", open, kept)
 	}
@@ -264,11 +265,10 @@ func newBotAfterADeletedOne(t *testing.T, agents []AgentDir) {
 
 func TestSeatbeltClosesTheHomesUnlessTheyAreShown(t *testing.T) {
 	for _, show := range []bool{false, true} {
-		b := newBelt(t, func(c *Config) { c.ShowHome = show })
-		args := b.sb.seatbeltArgs(b.dir, nil)
-		param := slices.IndexFunc(args, func(a string) bool { return strings.HasSuffix(a, "=/Users") })
-		if show != (param < 0) || !slices.ContainsFunc(args, func(a string) bool { return strings.HasSuffix(a, "=/Volumes") }) {
-			t.Errorf("shown %v: %q", show, args[2:])
+		b := newBelt(t, func(c *Config) { c.ShowHome, c.ReadWrite = show, append(c.ReadWrite, "/Users/op/work") })
+		closed := foldersOf(b.sb.seatbeltArgs(b.dir, nil), "deny file-read* file-test-existence file-map-executable", "subpath")
+		if show == slices.Contains(closed, "/Users") || !slices.Contains(closed, "/Volumes") {
+			t.Errorf("shown %v: closed are %q", show, closed)
 		}
 	}
 }

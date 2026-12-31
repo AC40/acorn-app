@@ -76,7 +76,22 @@ func ValidHandle(h string) bool {
 	return true
 }
 
+var textTypes = map[string]string{
+	".md": "text/markdown", ".markdown": "text/markdown", ".txt": "text/plain", ".text": "text/plain", ".log": "text/x-log",
+	".csv": "text/csv", ".tsv": "text/tab-separated-values", ".rst": "text/x-rst", ".org": "text/org", ".tex": "text/x-tex",
+	".ics": "text/calendar", ".vcf": "text/vcard", ".vtt": "text/vtt", ".diff": "text/x-patch", ".patch": "text/x-patch",
+	".c": "text/x-csrc", ".h": "text/x-chdr", ".cpp": "text/x-c++src", ".go": "text/x-go", ".java": "text/x-java",
+	".kt": "text/x-kotlin", ".lua": "text/x-lua", ".py": "text/x-python", ".rs": "text/rust",
+	".yaml": "application/yaml", ".yml": "application/yaml", ".toml": "application/toml", ".sql": "application/sql",
+	".sh": "application/x-shellscript", ".srt": "application/x-subrip",
+}
+
 func MimeType(name string, head []byte) string {
+	if t := textTypes[strings.ToLower(filepath.Ext(name))]; strings.HasPrefix(t, "text/") {
+		return t + "; charset=utf-8"
+	} else if t != "" {
+		return t
+	}
 	if t := mime.TypeByExtension(filepath.Ext(name)); t != "" {
 		return t
 	}

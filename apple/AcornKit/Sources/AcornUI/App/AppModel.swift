@@ -686,7 +686,7 @@ public final class AppModel {
 
 enum SnapshotCache {
     static func url(for account: ServerAccount) -> URL? {
-        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Acorn/Cache") else { return nil }
+        let dir = UserFolders.support.appendingPathComponent("Acorn/Cache")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let name = account.id.data(using: .utf8)!.base64EncodedString().replacingOccurrences(of: "/", with: "_")
         return dir.appendingPathComponent(name + ".json")

@@ -1,3 +1,4 @@
+import AcornWire
 import Foundation
 
 struct Manifest: Codable, Equatable {
@@ -34,7 +35,7 @@ public struct RecordingStore: Sendable {
     public init(directory: URL) { self.directory = directory }
 
     public static var standard: RecordingStore {
-        let base = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "Acorn")
+        let base = UserFolders.support.appending(path: Bundle.main.bundleIdentifier ?? "Acorn")
         return RecordingStore(directory: base.appending(path: "Recordings"))
     }
 

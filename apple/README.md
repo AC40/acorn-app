@@ -48,7 +48,7 @@ Tools/test.sh --complete           # also AcornModules, and a skipped test is a 
 cd AcornModules && swift test
 ```
 
-`--complete` names five tests that it does not count: three need a live server with bots (`SystemLiveTests`), two need a program that runs in German.
+`--complete` names six tests that it does not count: three need a live server with bots (`SystemLiveTests`), three need a program that runs in German.
 
 `swift test` in `AcornKit` works too, but leaves out the pictures for the eye: they are drawn only when `ACORN_SNAPSHOT_DIR` names their folder. It also leaves out the two checks below: they change the theme and the text size, so `test.sh` gives each of them a program of its own.
 

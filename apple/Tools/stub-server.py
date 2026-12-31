@@ -38,6 +38,7 @@ class State:
         self.lock = threading.Lock()
         self.seq = 100
         self.sockets = []
+        self.uploads = {}
         names = ["bots", "approvals", "notifications", "routines", "agents", "providers", "brains", "templates",
                  "connections", "catalog", "secrets", "rules", "devices", "memory-files", "files", "info", "channels", "skills"]
         self.data = {n: load(n) for n in names}
@@ -113,6 +114,13 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_bytes(self, body, mime):
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -218,6 +226,14 @@ class Handler(BaseHTTPRequestHandler):
         m = re.match(r"^/api/threads/([^/]+)/messages$", path)
         if m and method == "POST":
             return self.post_message(m.group(1), self.body())
+        if path == "/api/uploads" and method == "POST":
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            name, mime, content = re.search(rb'filename="([^"]*)"\r\nContent-Type: ([^\r\n]+)\r\n\r\n(.*)\r\n--', raw, re.S).groups()
+            ref = "upl_" + uuid.uuid4().hex[:6]
+            STATE.uploads["/api/uploads/" + ref] = (content, mime.decode())
+            return self.send_json({"id": ref, "name": name.decode(), "mimeType": mime.decode(), "size": len(content), "url": "/api/uploads/" + ref})
+        if path in STATE.uploads and method == "GET":
+            return self.send_bytes(*STATE.uploads[path])
         m = re.match(r"^/api/approvals/([^/]+)$", path)
         if m and method == "POST":
             body = self.body()
@@ -257,13 +273,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/devices/pairing-code" and method == "POST":
             return self.send_json({"code": "482913", "expiresAt": "2030-01-01T00:00:00Z", "rights": self.body().get("rights", "all")})
         if path == "/api/files/content":
-            body = b"# Thursday\n\nDinner at Trattoria Lume, 19:30.\n"
-            self.send_response(200)
-            self.send_header("Content-Type", "text/markdown")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_bytes(b"# Thursday\n\nDinner at Trattoria Lume, 19:30.\n", "text/markdown")
         if method == "DELETE":
             self.send_response(204)
             self.send_header("Content-Length", "0")
@@ -282,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
         seq = (items[-1]["seq"] if items else 0) + 1
         user = {"id": "itm_" + uuid.uuid4().hex[:8], "threadId": thread, "seq": seq, "turnId": None, "kind": "user_message",
                 "author": {"type": "user", "id": None, "name": "You"}, "createdAt": now(), "updatedAt": now(), "status": "done",
-                "text": body.get("text", ""), "data": {"attachments": [], "voice": False, "clientId": body.get("clientId")}}
+                "text": body.get("text", ""), "data": {"attachments": body.get("attachments") or [], "voice": False, "clientId": body.get("clientId")}}
         items.append(user)
         self.send_json(user, 201)
         STATE.emit("item.created", user)

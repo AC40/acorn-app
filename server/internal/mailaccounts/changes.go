@@ -121,15 +121,14 @@ func (s *Service) flag(ctx context.Context, account string, ms []storedMail, fla
 				}
 			}
 			n += len(there)
-			now, err := c.Flags(slices.Min(there))
+			change := map[uint32]string{}
+			err = c.Flags(there[0], func(u uint32, flags []string) {
+				if _, ok := slices.BinarySearch(there, u); ok {
+					change[u] = flagText(flags)
+				}
+			})
 			if err != nil {
 				return err
-			}
-			change := map[uint32]string{}
-			for _, u := range there {
-				if fl, ok := now[u]; ok {
-					change[u] = flagText(fl)
-				}
 			}
 			if err := s.copy.setFlags(ctx, account, folder, change); err != nil {
 				return err

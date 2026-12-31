@@ -47,13 +47,15 @@ struct BotInternetTests {
         bot.permissions.internet = nil
         bot.permissions.sites = nil
         store.apply(.botUpdated(bot))
-        await #expect(throws: AcornError.olderServer) { try await store.setInternet(.sites, bot: bot.id) }
+        let sites = await #expect(throws: AcornError.self) { try await store.setInternet(.sites, bot: bot.id) }
+        #expect(sites?.isVersionMismatch == true)
         #expect(await log.count == 0)
         try await store.setInternet(.off, bot: bot.id)
         #expect(await log.last.network == false)
         bot.permissions.network = false
         store.apply(.botUpdated(bot))
-        await #expect(throws: AcornError.olderServer) { try await store.setInternet(.off, bot: bot.id) }
+        let off = await #expect(throws: AcornError.self) { try await store.setInternet(.off, bot: bot.id) }
+        #expect(off?.isVersionMismatch == true)
         #expect(await log.count == 1)
     }
 

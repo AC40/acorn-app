@@ -328,6 +328,17 @@ func (f *fakeAgent) prompt(id json.RawMessage, text string) {
 		return
 	case strings.Contains(text, "SUBAGENT"):
 		f.subagents(id, text)
+	case strings.Contains(text, "AGYSAYS "):
+		_, chunk, _ := strings.Cut(text, "AGYSAYS ")
+		step := map[string]any{"sessionUpdate": "usage_update", "used": 15, "size": 1000,
+			"_meta": map[string]any{"antigravity": map[string]any{"turnUsage": map[string]any{"totalTokens": 15}}}}
+		f.say("Let me look.")
+		f.notify(step)
+		f.say("\n⚠ " + strings.TrimPrefix(chunk, "REPLY ") + "\n")
+		if strings.HasPrefix(chunk, "REPLY ") {
+			f.notify(step)
+		}
+		f.reply(id, map[string]any{"stopReason": "end_turn"})
 	case strings.Contains(text, "SHELL"):
 		f.shell(id)
 	case strings.Contains(text, "TOOL"):

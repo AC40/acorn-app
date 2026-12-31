@@ -30,6 +30,21 @@ struct TaskViewTests {
         #expect(TaskClock.format(8) == "8s" && TaskClock.format(185) == "3m 05s" && TaskClock.format(4800) == "1h 20m")
     }
 
+    @Test func stepFollowsToolCallSetting() throws {
+        var t = try Self.task("t1", "running")
+        #expect(t.line(.hidden) == "Starting…" && t.line(.line) == "Starting…")
+        t.activity = "t3_code: t3_thread_wait"
+        t.steps = 3
+        #expect(t.line(.steps) == "t3_code: t3_thread_wait")
+        #expect(t.line(.line) == "Working · 3 steps")
+        #expect(t.line(.hidden) == "Working")
+        t.kind = .command
+        #expect(t.line(.hidden) == "t3_code: t3_thread_wait")
+        t.kind = .agent
+        t.state = .waiting
+        #expect(t.line(.hidden) == "Needs your answer")
+    }
+
     @Test func opensBesideItsChat() async throws {
         let t = try Self.task("t1", "running")
         let app = await app([t])

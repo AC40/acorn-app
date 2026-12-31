@@ -30,9 +30,7 @@ extension SidebarItem {
 }
 
 extension AppModel {
-    static var recordingsDirectory: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Acorn/Recordings")
-    }
+    static var recordingsDirectory: URL { UserFolders.support.appendingPathComponent("Acorn/Recordings") }
 
     func rememberReturn() {
         switch selection {

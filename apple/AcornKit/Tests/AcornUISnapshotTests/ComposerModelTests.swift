@@ -331,6 +331,19 @@ struct ComposerModelTests {
         #expect(m.text == "second thoughts")
     }
 
+    @Test func aMessageWaitsForWhatWasJustDropped() async throws {
+        let m = try await model(), offer = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
+        try Data("Two offers".utf8).write(to: offer)
+        defer { try? FileManager.default.removeItem(at: offer) }
+        type(m, "Which one?")
+        m.attached.add(dropped: [], store: m.store)
+        #expect(m.canSend)
+        m.attached.add(dropped: [NSItemProvider(object: offer as NSURL)], store: m.store)
+        #expect(!m.canSend)
+        try await until("the file is read") { m.attached.reading == 0 }
+        #expect(m.canSend && m.attached.list.map(\.name) == [offer.lastPathComponent])
+    }
+
     @Test func theFieldTakesTheKeyboardWhenItEntersTheWindow() async throws {
         let editor = ComposerEditor()
         editor.focus()

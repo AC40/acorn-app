@@ -12,6 +12,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/memory"
 	"acorn/internal/outside"
+	"acorn/internal/usertz"
 )
 
 const annas = "/memories/people.md"
@@ -29,6 +30,9 @@ type remembering struct {
 
 func newRemembering(t *testing.T) *remembering {
 	a, ctx := setup(t)
+	if err := usertz.Set(ctx, a.Store, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	m := &remembering{T: t, ctx: ctx, app: a, bot: mkBot(t, a, ctx, "Mem", domain.BotPermissions{}), verdict: `{"decision":"deny","reason":"The user did not say this."}`}
 	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo { return m.info })
 	approvalstest.Ask(a.Approvals, func(_ context.Context, _, prompt string) (string, string, error) {
@@ -221,6 +225,26 @@ func TestTheUserChangesTheirMemoryInAnyTurn(t *testing.T) {
 	m.does("rename", map[string]any{"old_path": annas, "new_path": "/memories/old.md"})
 	m.does("delete", map[string]any{"path": "/memories/old.md"})
 	m.holds("")
+}
+
+func TestAReportHasTheDayOfTheUser(t *testing.T) {
+	t.Parallel()
+	for _, zone := range []string{"Pacific/Pago_Pago", "Pacific/Kiritimati"} {
+		m := newRemembering(t)
+		if err := usertz.Set(m.ctx, m.app.Store, zone); err != nil {
+			t.Fatal(err)
+		}
+		m.startWithAnna()
+		m.reads(outside.Source{Kind: "mail", Label: "Email"})
+		m.does("insert", map[string]any{"path": annas, "insert_line": 3, "insert_text": "- Anna Berg has the phone number 222", "from": anna})
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := ", " + time.Now().In(loc).Format(time.DateOnly) + ")\n"; !strings.HasSuffix(m.files(), want) {
+			t.Errorf("%s: %q does not end with %q", zone, m.files(), want)
+		}
+	}
 }
 
 func TestWithoutTextOfOthersNothingIsChecked(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -42,7 +43,11 @@ func TestASpendingLimitStopsAPaidBrain(t *testing.T) {
 	if err := os.MkdirAll(plan, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(plan, "install.json"), []byte(`{"id":"plan","version":"1.0.0","type":"binary","command":"/bin/true"}`), 0o600); err != nil {
+	program, err := exec.LookPath("true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plan, "install.json"), []byte(`{"id":"plan","version":"1.0.0","type":"binary","command":"`+program+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	a, err := New(t.Context(), Options{DataDir: data, Sealer: store.NewDevSealer(), Full: true, AgentHome: t.TempDir(), RegistryURL: model.URL + "/registry.json", SandboxMode: sandbox.ModeOff,

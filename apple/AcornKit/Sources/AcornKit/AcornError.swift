@@ -25,6 +25,19 @@ public struct AcornError: Error, LocalizedError, Hashable, Sendable {
 
     public static let olderServer = AcornError(code: "older_server", message: String(localized: "Your server is older than this app."),
                                                hint: String(localized: "Update it first: run acorn update on the server."))
+    public static let olderApp = AcornError(code: "older_app", message: String(localized: "This app is older than your server."),
+                                            hint: String(localized: "Update the app."))
+    public static let otherVersion = AcornError(code: "other_version", message: String(localized: "This app and your server don't fit together."),
+                                                hint: String(localized: "Update the app and the server to the same version."))
+    static let versionMismatches = [olderServer, olderApp, otherVersion]
+    public var isVersionMismatch: Bool { Self.versionMismatches.contains(self) }
+
+    static func versionMismatch(app: String, server: String?) -> AcornError {
+        guard let server else { return .otherVersion }
+        if AcornRelease.isNewer(app, than: server) { return .olderServer }
+        if AcornRelease.isNewer(server, than: app) { return .olderApp }
+        return .otherVersion
+    }
 
     public static let unfinished = AcornError(code: "unfinished", message: String(localized: "Acorn couldn't finish that."),
                                               hint: String(localized: "Try again when the connection is back."))

@@ -40,10 +40,12 @@ extension AcornStore {
     }
 
     private func change(to shown: ChatList, _ work: () async throws -> ChatList) async throws {
-        let before = chatList
+        if openChatListChanges == 0 { savedChatList = chatList }
+        openChatListChanges += 1
+        defer { openChatListChanges -= 1 }
         chatList = shown
-        do { chatList = try await work() } catch {
-            if chatList == shown { chatList = before }
+        do { take(chatList: try await work()) } catch {
+            if openChatListChanges == 1 { chatList = savedChatList }
             throw error
         }
     }
@@ -59,7 +61,7 @@ extension AcornStore {
     }
 
     public func addSection(name: String, chatIds: [String] = []) async throws {
-        chatList = try await api.addSection(name: name, chatIds: chatIds)
+        take(chatList: try await api.addSection(name: name, chatIds: chatIds))
     }
 
     public func updateSection(_ id: String, name: String? = nil, folded: Bool? = nil, index: Int? = nil) async throws {
@@ -76,7 +78,7 @@ extension AcornStore {
     }
 
     public func deleteSection(_ id: String) async throws {
-        chatList = try await api.deleteSection(id)
+        take(chatList: try await api.deleteSection(id))
     }
 
     public func setMuted(_ id: String, _ muted: Bool) async throws {

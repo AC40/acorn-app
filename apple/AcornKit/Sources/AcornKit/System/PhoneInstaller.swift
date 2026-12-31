@@ -81,7 +81,7 @@ public struct PhoneInstaller: Sendable {
     public var workFolder: URL
 
     public init(log: URL? = nil, workFolder: URL? = nil) {
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let library = UserFolders.library
         self.log = log ?? library.appendingPathComponent("Logs/Acorn/iphone-install.log")
         self.workFolder = workFolder ?? library.appendingPathComponent("Caches/app.acorn.mac/iphone", isDirectory: true)
     }
@@ -294,7 +294,7 @@ public struct PhoneInstaller: Sendable {
     /// Xcode uses a profile until it ends. To get a new one, the old file of
     /// our own ids must go. Others stay as they are.
     private func forgetProfiles(of ids: [String], team: String) {
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Developer/Xcode/UserData/Provisioning Profiles", isDirectory: true)
+        let folder = UserFolders.home.appendingPathComponent("Library/Developer/Xcode/UserData/Provisioning Profiles", isDirectory: true)
         let mine = Set(ids.map { team + "." + $0 })
         for f in Self.contents(folder) where f.pathExtension == "mobileprovision" {
             guard let data = try? Data(contentsOf: f), let start = data.range(of: Data("<?xml".utf8)), let end = data.range(of: Data("</plist>".utf8)),

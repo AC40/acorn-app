@@ -42,9 +42,7 @@ public final class PhoneSetup {
     }
     #endif
 
-    static var standardFile: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Acorn/iphone.json")
-    }
+    static var standardFile: URL { UserFolders.support.appendingPathComponent("Acorn/iphone.json") }
 
     private func save() {
         guard let file, let installed else { return }
@@ -83,7 +81,7 @@ public final class PhoneSetup {
 
     public func appFile() async throws -> URL {
         if let own = Bundle.main.url(forResource: "Acorn-iOS", withExtension: "ipa") { return own }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-iphone", isDirectory: true)
+        let folder = UserFolders.temporary.appendingPathComponent("acorn-iphone", isDirectory: true)
         var release = release
         release.nightlies = AppUpdate.shared.nightlies
         return try await release.download("Acorn-iOS.ipa", into: folder, oldest: DeviceFacts.appVersion)

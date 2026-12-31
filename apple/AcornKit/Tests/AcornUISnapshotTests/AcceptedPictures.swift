@@ -218,6 +218,7 @@ struct AcceptedPictures {
         let name: String
         let window: Steady.Window
         var last: Picture?
+        var heights: [CGFloat] = []
         var isDone = false
 
         init(name: String, window: Steady.Window) {
@@ -238,14 +239,20 @@ struct AcceptedPictures {
         await Snapshot.spin(0.6)
         for _ in 0..<12 where !waiting.isEmpty {
             await Snapshot.spin(0.3)
+            try await Steady.rest()
             for w in waiting {
                 let now = try #require(Steady.picture(of: w.window), "\(w.name) cannot be drawn")
+                let heights = w.window.contentView.map(Steady.fields)?.map(\.frame.height) ?? []
+                if w.last != nil, heights != w.heights { print("Pictures: \(w.name): its fields were \(w.heights) high, and are \(heights) after they were measured again") }
+                w.heights = heights
                 if now == w.last {
                     done.append((w.name, now.coarser))
                     w.isDone = true
                     w.window.contentView = nil
+                    continue
                 }
                 w.last = now
+                Steady.measureFieldsAgain(in: w.window)
             }
             waiting.removeAll(where: \.isDone)
         }

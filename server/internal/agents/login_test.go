@@ -99,6 +99,43 @@ sleep 60
 	}
 }
 
+func TestLoginMessageNamesTheCodeInAnyOrder(t *testing.T) {
+	const link, code = "echo https://x.example/device\n", "echo 'Your code: ABCD-1234'\n"
+	const next = "read next\n"
+	named := "Open the link and enter the code ABCD-1234."
+	for name, c := range map[string]struct {
+		script string
+		steps  []string
+	}{
+		"the link first":        {link + next + code, []string{"Open the link and sign in.", named}},
+		"the code first":        {code + next + link, []string{"", named}},
+		"both at once":          {"printf 'https://x.example/device\\nYour code: ABCD-1234\\n'\n", []string{named}},
+		"the code in two parts": {link + "printf 'Your code: ABCD-12'\nstty -echo\n" + next + "echo 34\n", []string{"Open the link and sign in.", named}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var sent atomic.Pointer[domain.LoginFlow]
+			p := newLogin("x", loginSpec{Command: program(t, c.script+"sleep 60\n"), Env: os.Environ()}, func(f domain.LoginFlow) { sent.Store(&f) }, nil)
+			p.checkEvery = 10 * time.Millisecond
+			if err := p.start(); err != nil {
+				t.Fatal(err)
+			}
+			defer p.finish(domain.LoginCancelled, "")
+			for i, want := range c.steps {
+				if i > 0 {
+					if _, err := p.ptmx.Write([]byte("\n")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				waitFor(t, func() bool { f := sent.Load(); return f != nil && f.Output != "" && domain.Deref(f.Message) == want })
+			}
+			if f := sent.Load(); f.State != domain.LoginWaitingUser || domain.Deref(f.UserCode) != "ABCD-1234" || f.NeedsInput {
+				t.Fatalf("the app got %+v", f)
+			}
+		})
+	}
+}
+
 func TestLoginFlowCheckFile(t *testing.T) {
 	home := t.TempDir()
 	cred := filepath.Join(home, "creds.json")

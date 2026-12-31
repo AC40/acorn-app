@@ -4,17 +4,9 @@ import UniformTypeIdentifiers
 struct ThreadDrop: ViewModifier {
     var draft: DraftContext
     var name: String
-    @State private var over = false
 
     func body(content: Content) -> some View {
-        content
-            .overlay {
-                if over || draft.dropOnField { DropHint(name: name).transition(.opacity.animation(Motion.fade)) }
-            }
-            .onDrop(of: Self.types, isTargeted: $over) { providers in
-                draft.dropped += providers
-                return !providers.isEmpty
-            }
+        content.modifier(DropOverlay(onField: draft.dropOnField, take: { draft.dropped += $0 }, hint: { DropHint(name: name) }))
     }
 
     #if os(macOS)
@@ -22,6 +14,26 @@ struct ThreadDrop: ViewModifier {
     #else
     static let types: [UTType] = [.item]
     #endif
+}
+
+struct DropOverlay<Hint: View>: ViewModifier {
+    var onField: Bool
+    var onOver: (Bool) -> Void = { _ in }
+    var take: ([NSItemProvider]) -> Void
+    @ViewBuilder var hint: () -> Hint
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if over || onField { hint().transition(.opacity.animation(Motion.fade)) }
+            }
+            .onDrop(of: ThreadDrop.types, isTargeted: $over) { providers in
+                take(providers)
+                return !providers.isEmpty
+            }
+            .onChange(of: over) { _, now in onOver(now) }
+    }
 }
 
 struct DropHint: View {
@@ -49,8 +61,9 @@ struct DropHint: View {
 
 extension DraftFiles {
     func add(dropped: [NSItemProvider], store: AcornStore) {
-        Task {
-            for p in dropped { await add(p, store: store) }
+        guard !dropped.isEmpty else { return }
+        whileReading {
+            for p in dropped { await self.add(p, store: store) }
         }
     }
 

@@ -29,12 +29,6 @@ extension CredentialStore {
     public func loadAccounts() -> [ServerAccount] { (try? readAccounts()) ?? [] }
 }
 
-enum TestProgram {
-    static let isRunning = ["swiftpm-testing-helper", "xctest"].contains(ProcessInfo.processInfo.processName)
-        || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        || NSClassFromString("XCTestCase") != nil
-}
-
 enum Keychain {
     static let isClosed = TestProgram.isRunning
     static let closed = errSecNotAvailable

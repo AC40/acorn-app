@@ -121,6 +121,7 @@ struct TaskStrip: View {
     var chatId: String
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
+    @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
     @State private var expanded = false
 
     var body: some View {
@@ -171,7 +172,7 @@ struct TaskStrip: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(only.map { "\($0.title), \($0.line)" } ?? TaskWords.open(open))
+                .accessibilityLabel(only.map { "\($0.title), \($0.line(display.toolCalls))" } ?? TaskWords.open(open))
                 .accessibilityHint(only == nil ? "Shows the tasks" : "Opens the task")
                 .accessibilityIdentifier("tasks.strip")
                 Button { store.attempt { try await $0.stopTasks(chat: chatId) } } label: { Image(systemName: "stop.fill") }
@@ -195,7 +196,7 @@ extension TaskStrip {
     }
 
     private func step(_ task: BotTask) -> some View {
-        Text(task.line).font(.acornCaption).foregroundStyle(task.state == .waiting ? AcornColor.amber : AcornColor.inkSecondary).lineLimit(1)
+        Text(task.line(display.toolCalls)).font(.acornCaption).foregroundStyle(task.state == .waiting ? AcornColor.amber : AcornColor.inkSecondary).lineLimit(1)
             .contentTransition(.opacity)
     }
 }

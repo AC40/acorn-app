@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -319,13 +318,13 @@ func TestTheFolderOfTheSignInsIsNoLink(t *testing.T) {
 func TestASignInFromTheFutureDoesNotWin(t *testing.T) {
 	b := agentBox(t, nil)
 	b.works("start", "true", "")
-	b.works("a file from 2099", `t=$(readlink ~/.claude/.credentials.json); echo '`+strings.ReplaceAll(oldSignIn, "old", "stale")+`' > "$t"; touch -d 2099-01-01 "$t"`, "")
+	b.works("a file from 2099", `t=$(readlink ~/.claude/.credentials.json); echo '`+strings.ReplaceAll(oldSignIn, "old", "stale")+`' > "$t"; touch -t 209901010000 "$t"`, "")
 	write(t, filepath.Join(b.host, ".claude", ".credentials.json"), newSignIn)
 	newSignIns(b.sb.cfg).pass()
 	if got := b.file(".claude/.credentials.json"); got != newSignIn {
 		t.Errorf("after a start: %q", got)
 	}
-	b.works("again", `t=$(readlink ~/.claude/.credentials.json); echo '`+strings.ReplaceAll(oldSignIn, "old", "stale")+`' > "$t"; touch -d 2099-01-01 "$t"`, "")
+	b.works("again", `t=$(readlink ~/.claude/.credentials.json); echo '`+strings.ReplaceAll(oldSignIn, "old", "stale")+`' > "$t"; touch -t 209901010000 "$t"`, "")
 	write(t, filepath.Join(b.host, ".claude", ".credentials.json"), newSignIn+" ")
 	b.sb.signIns.pass()
 	if got := b.file(".claude/.credentials.json"); got != newSignIn {
@@ -334,13 +333,10 @@ func TestASignInFromTheFutureDoesNotWin(t *testing.T) {
 }
 
 func TestALockFromTheFutureDoesNotBlockTheUser(t *testing.T) {
-	if goruntime.GOOS != "linux" {
-		t.Skip("touch -d")
-	}
 	b := agentBox(t, nil)
 	b.works("start", "true", "")
 	lock := filepath.Join(SignInDir(b.data), ".claude", ".refresh.lock")
-	b.works("the lock", "mkdir "+lock+" && touch -d 2099-01-01 "+lock, "")
+	b.works("the lock", "mkdir "+lock+" && touch -t 209901010000 "+lock, "")
 	b.sb.signIns.pass()
 	if exists(filepath.Join(b.host, ".claude", ".refresh.lock")) {
 		t.Error("the user's program waits for a lock until 2099")

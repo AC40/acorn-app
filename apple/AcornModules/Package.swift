@@ -25,9 +25,9 @@ let package = Package(
         .target(name: "AcornSpeech", dependencies: ["AcornWire"]),
         .executableTarget(name: "SpeechCheck", dependencies: ["AcornSpeech"], path: "Tools/SpeechCheck"),
         .testTarget(name: "AcornSpeechTests", dependencies: ["AcornSpeech"]),
-        .target(name: "AcornRecorder"),
+        .target(name: "AcornRecorder", dependencies: ["AcornWire"]),
         .executableTarget(name: "RecorderCheck", dependencies: ["AcornRecorder"], path: "Tools/RecorderCheck"),
-        .testTarget(name: "AcornRecorderTests", dependencies: ["AcornRecorder"]),
+        .testTarget(name: "AcornRecorderTests", dependencies: ["AcornRecorder", "AcornWire"]),
         .target(
             name: "AcornVoice",
             dependencies: ["AcornBlob", "AcornTangram", "AcornSpeech", .product(name: "LiveKit", package: "client-sdk-swift")],

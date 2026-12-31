@@ -112,7 +112,7 @@ public final class SystemPermissions: ApplePermissions {
     /// readable only with it, and trying never shows a question. (Trying the
     /// Notes folder first could.)
     static var fullDiskAccess: Bool {
-        let probe = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/com.apple.TCC/TCC.db")
+        let probe = UserFolders.home.appending(path: "Library/Application Support/com.apple.TCC/TCC.db")
         guard let h = try? FileHandle(forReadingFrom: probe) else { return false }
         try? h.close()
         return true

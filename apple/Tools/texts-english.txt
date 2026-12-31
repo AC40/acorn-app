@@ -172,7 +172,7 @@ AcornKit/AcornKit/AcornStore+Computer.swift: Canceled.
 AcornKit/AcornKit/AcornStore+Computer.swift: This app does not offer Apple data.
 AcornKit/AcornUI/Thread/ComposerPhone.swift: Pasted Image
 AcornKit/AcornUI/Thread/ComposerPhone.swift: Pasted Image %@
-AcornKit/AcornUI/Thread/ComposerMac.swift: Pasted Image.png
+AcornKit/AcornUI/Thread/DraftFiles.swift: Pasted Image.png
 # The word the server sends; `waitingText` shows it.
 AcornKit/AcornKit/Models/Bot.swift: Waiting for your answer
 

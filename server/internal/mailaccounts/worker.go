@@ -3,6 +3,7 @@ package mailaccounts
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -669,15 +670,15 @@ func (w *worker) refreshFlags(c *mailbox.Conn, folder string, uids []uint32, hav
 	if len(uids) == 0 {
 		return nil
 	}
-	flags, err := c.Flags(uids[0])
+	change := map[uint32]string{}
+	err := c.Flags(uids[0], func(u uint32, flags []string) {
+		if _, ok := have[u]; ok {
+			change[u] = flagText(flags)
+		}
+	})
 	if err != nil {
 		return err
 	}
-	change := map[uint32]string{}
-	for u, fl := range flags {
-		if old, ok := have[u]; ok && old != flagText(fl) {
-			change[u] = flagText(fl)
-		}
-	}
+	maps.DeleteFunc(change, func(u uint32, now string) bool { return have[u] == now })
 	return w.s.copy.setFlags(w.ctx, w.id, folder, change)
 }

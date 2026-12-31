@@ -10,7 +10,7 @@ extension APIClient {
         do {
             let (temp, response) = try await noting(addressed(request)) { try await URLSession.shared.download(for: $0, delegate: watcher) }
             defer { try? FileManager.default.removeItem(at: temp) }
-            try Self.check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
+            try await check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
             let file = place(response)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: file)
@@ -19,9 +19,9 @@ extension APIClient {
         } catch { throw AcornError.from(error) }
     }
 
-    static func check(_ response: URLResponse, data: () -> Data) throws {
+    func check(_ response: URLResponse, data: () -> Data) async throws {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(http.statusCode) else { throw AcornError.answer(status: http.statusCode, body: data()) }
+        guard (200..<300).contains(http.statusCode) else { throw await refusal(status: http.statusCode, body: data()) }
     }
 }
 

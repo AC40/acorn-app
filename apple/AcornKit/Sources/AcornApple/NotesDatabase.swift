@@ -1,4 +1,5 @@
 #if os(macOS)
+import AcornKit
 import Foundation
 
 public struct NotesDatabase: NoteSource {
@@ -6,7 +7,7 @@ public struct NotesDatabase: NoteSource {
     let scripts: any ScriptRunner
 
     public static var standardFile: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Group Containers/group.com.apple.notes/NoteStore.sqlite")
+        UserFolders.home.appending(path: "Library/Group Containers/group.com.apple.notes/NoteStore.sqlite")
     }
 
     public init(file: URL = NotesDatabase.standardFile, scripts: any ScriptRunner = OSAScript()) {

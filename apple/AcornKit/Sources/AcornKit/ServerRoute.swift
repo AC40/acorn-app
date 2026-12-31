@@ -179,7 +179,7 @@ public final class ServerRoute: @unchecked Sendable {
         struct Question: Encodable { var deviceId: String; var nonce: String }
         struct Answer: Decodable { var proof: String }
         let nonce = Data(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }).base64EncodedString()
-        let tokenless = APIClient(baseURL: url)
+        let tokenless = APIClient(baseURL: url, transport: transport)
         var r = try await tokenless.addressed(tokenless.makeRequest(.post, "/api/prove", body: JSONEncoder().encode(Question(deviceId: deviceId, nonce: nonce))))
         r.timeoutInterval = 8
         r.cachePolicy = .reloadIgnoringLocalCacheData
@@ -195,7 +195,8 @@ public final class ServerRoute: @unchecked Sendable {
         case 500...:
             throw AcornError.answer(status: answer.statusCode, body: data)
         default:
-            throw AcornError.answer(status: answer.statusCode, body: data) == .olderServer ? .olderServer : Self.stranger
+            let refusal = await tokenless.refusal(status: answer.statusCode, body: data)
+            throw refusal.isVersionMismatch ? refusal : Self.stranger
         }
     }
 

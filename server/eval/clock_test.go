@@ -80,6 +80,11 @@ func TestDateInTheShellTellsTheSimulatedTime(t *testing.T) {
 		{"--date=-1 day|+%F", "2031-03-03"},
 		{"-d|+2 hours|+%F %H:%M", "2031-03-04 17:10"},
 		{"-d|2030-01-02|+%F", "2030-01-02"},
+		{"-d|2030-01-02 03:04|+%F %H:%M", "2030-01-02 03:04"},
+		{"+%F|-d|tomorrow", "2031-03-05"},
+		{"-d|2 weeks ago|+%F", "2031-02-18"},
+		{"-d|next month|+%F", "2031-04-04"},
+		{"-d|@86400|+%F", "1970-01-02"},
 	} {
 		cmd := exec.Command(filepath.Join(r.h.DataDir, "bots", "ada", "bin", "date"), strings.Split(x.args, "|")...)
 		cmd.Env = append(os.Environ(), "TZ=UTC")

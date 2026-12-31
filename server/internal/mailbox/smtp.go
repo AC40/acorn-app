@@ -28,7 +28,10 @@ func (e *RefusedError) Error() string {
 	return "the mail server does not accept the mail: " + e.Info
 }
 
-const answerLimit = 5 * time.Minute
+const (
+	answerLimit = 5 * time.Minute
+	maxSMTPTalk = 1 << 20
+)
 
 type smtpConn struct {
 	c    *smtp.Client
@@ -42,7 +45,7 @@ func (s *smtpConn) close() {
 }
 
 func (s *smtpConn) quit() {
-	s.g.expect(5 * time.Second)
+	s.g.within(farewell, farewell)
 	_ = s.c.Quit()
 	s.close()
 }
@@ -81,6 +84,7 @@ func greetSMTP(ctx context.Context, a Account, security string) (*smtpConn, erro
 	if err != nil {
 		return nil, err
 	}
+	g.atMost(maxSMTPTalk)
 	s := &smtpConn{g: g, stop: context.AfterFunc(ctx, func() { g.Conn.Close() })}
 	if s.c, err = smtp.NewClient(nc, a.Host); err != nil {
 		return nil, s.fail(ctx, smtpErr(err))
@@ -141,6 +145,9 @@ func smtpErr(err error) error {
 			return fmt.Errorf("%w: %s", ErrBusy, clipLine(te.Msg))
 		}
 		return &RefusedError{Code: te.Code, Info: clipLine(te.Msg)}
+	}
+	if errors.Is(err, errTooMuch) {
+		return errTooMuch
 	}
 	return fmt.Errorf("%w: the connection broke off", ErrUnreachable)
 }

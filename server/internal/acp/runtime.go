@@ -97,6 +97,7 @@ func (c *call) finished() bool { return c.Status == "completed" || c.Status == "
 type turnState struct {
 	hidden     bool
 	text       strings.Builder
+	held       string
 	permCtx    context.Context
 	permCancel context.CancelFunc
 	usage      *runtime.Usage
@@ -455,11 +456,15 @@ func (r *Runtime) prompt(ctx context.Context, req runtime.PromptRequest, hidden 
 	if ctx.Err() != nil {
 		res.StopReason = runtime.StopCancelled
 	}
+	failure := r.takeHeld(t)
 	if u := r.turnUsage(t, resp.Usage); u != nil {
 		if hidden {
 			u.Source = runtime.UseSummary
 		}
 		r.emit(*u)
+	}
+	if failure != "" && res.StopReason == runtime.StopEndTurn {
+		return res, antigravityError(failure, time.Now())
 	}
 	return res, nil
 }
@@ -1067,6 +1072,9 @@ func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 	suppress := r.suppress
 	r.mu.Unlock()
 	emit := !suppress && (t == nil || !t.hidden)
+	if t != nil {
+		r.releaseHeld(t, kind, raw, emit)
+	}
 
 	switch kind {
 	case "agent_message_chunk", "agent_thought_chunk":
@@ -1076,6 +1084,9 @@ func (r *Runtime) OnUpdate(kind string, raw json.RawMessage) {
 		}
 		if r.opts.HookCommand != "" && strings.HasPrefix(c.Content.Text, "PreToolUse hook blocked") {
 			return // Codex says so in the bot's words; Acorn shows the stopped call itself
+		}
+		if kind == "agent_message_chunk" && r.holdsFailure(t, c.Content.Text) {
+			return
 		}
 		ch := "message"
 		if kind == "agent_thought_chunk" {

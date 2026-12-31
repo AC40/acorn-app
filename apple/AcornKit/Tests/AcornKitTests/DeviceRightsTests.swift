@@ -52,7 +52,8 @@ struct DeviceRightsTests {
         let old = ScriptedServer(), new = ScriptedServer()
         old.on("POST /api/devices/pairing-code", 200, code + "}")
         new.on("POST /api/devices/pairing-code", 200, code + #","rights":"chat"}"#)
-        await #expect(throws: AcornError.olderServer) { try await store(old).api.createPairingCode(rights: .chat) }
+        let refused = await #expect(throws: AcornError.self) { try await store(old).api.createPairingCode(rights: .chat) }
+        #expect(refused?.isVersionMismatch == true)
         #expect(try await store(old).api.createPairingCode(rights: .all).code == "123456")
         #expect(try await store(new).api.createPairingCode(rights: .chat).rights == .chat)
         let sent = try #require(try new.bodies.first.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: String] })

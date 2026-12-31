@@ -59,6 +59,16 @@ struct ErrorMessageView: View {
     }
 }
 
+extension ErrorMessageView {
+    func closable(_ close: @escaping () -> Void) -> some View {
+        overlay(alignment: .topTrailing) {
+            Button { withAnimation(Motion.fade) { close() } } label: { Image(systemName: "xmark") }
+                .buttonStyle(.acornIcon(size: 22)).padding(6)
+                .help("Close").accessibilityLabel("Close the message")
+        }
+    }
+}
+
 struct ErrorBesideBanner: Equatable {
     var error: AcornError?
     var isSaidByBanner = false
@@ -71,12 +81,19 @@ struct ErrorBesideBanner: Equatable {
 }
 
 struct ErrorToast: View {
+    private struct Showing: Equatable {
+        var error: AcornError?
+        var reports: Int
+    }
+
     var error: AcornError?
+    var reports: Int
     var isSaidElsewhere: Bool
     var clear: () -> Void
 
-    init(_ error: AcornError?, isSaidElsewhere: Bool = false, clear: @escaping () -> Void) {
+    init(_ error: AcornError?, reports: Int, isSaidElsewhere: Bool = false, clear: @escaping () -> Void) {
         self.error = error
+        self.reports = reports
         self.isSaidElsewhere = isSaidElsewhere
         self.clear = clear
     }
@@ -84,8 +101,10 @@ struct ErrorToast: View {
     var body: some View {
         ZStack { if let error, !isSaidElsewhere { card(error).transition(.toastFromTop) } }
             .task(id: error) {
-                guard let error else { return }
-                if !isSaidElsewhere { Speak.now(error) }
+                if let error, !isSaidElsewhere { Speak.now(error) }
+            }
+            .task(id: Showing(error: error, reports: reports)) {
+                guard error != nil else { return }
                 guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
                 clear()
             }

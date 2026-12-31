@@ -62,11 +62,7 @@ struct Composer: View {
             }
             if let error = model.error {
                 ErrorMessageView(error)
-                    .overlay(alignment: .topTrailing) {
-                        Button { withAnimation(Motion.fade) { model.error = nil } } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.acornIcon(size: 22)).padding(6)
-                            .help("Close").accessibilityLabel("Close the message")
-                    }
+                    .closable { model.error = nil }
                     .transition(.opacity)
             }
             DictationSlot(state: model.dictation)
@@ -309,7 +305,7 @@ struct ComposerFileRow: View {
     var model: ComposerModel
 
     var body: some View {
-        if !model.attached.isEmpty || model.attached.reading > 0 {
+        if model.attached.isInUse {
             DraftFileRow(files: model.attached, onDraw: { model.panel = .markup($0) }, onText: model.putBack)
         }
     }

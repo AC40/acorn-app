@@ -5,9 +5,9 @@ complete=0
 case "${1:-}" in --complete) complete=1 ;; "") ;; *) echo "usage: test.sh [--complete]" >&2; exit 2 ;; esac
 jobs="${ACORN_TEST_JOBS:-4}"
 pictures='(Snapshots|Pictures)/'
-alone=(AcceptedPictures AccessibilityChecks)
+alone=(AcceptedPictures AccessibilityChecks ActionEditorTests OlderServerPictures)
 needs_a_live_server='Suite "System features, live"|Test (aSharedFileReachesTheBotAndIsRead|askGivesTheAnswer|theWidgetsGetTheRealThing)\(\)'
-needs_a_german_program='Suite "Pictures in German"|Test (germanAndEnglishWordsFindASetting|germanScreens)\(\)'
+needs_a_german_program='Suite "Pictures in German"|Test (germanAndEnglishWordsFindASetting|germanScreens|germanQuickMessage)\(\)'
 export ACORN_SNAPSHOT_DIR="${ACORN_SNAPSHOT_DIR:-/tmp/acorn-snapshots}"
 logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT
 

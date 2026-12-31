@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -343,6 +344,20 @@ func TestBotPath(t *testing.T) {
 	}
 	if _, _, _, err := m.BotPath("ada", "B1", " "); err == nil {
 		t.Error("empty path accepted")
+	}
+}
+
+func TestTextTypesDoNotDependOnTheComputer(t *testing.T) {
+	for ext := range textTypes {
+		if err := mime.AddExtensionType(ext, "application/x-of-this-computer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{"plan.md": "text/markdown; charset=utf-8", "README.MD": "text/markdown; charset=utf-8",
+		"a.txt": "text/plain; charset=utf-8", "a.csv": "text/csv; charset=utf-8", "a.yml": "application/yaml", "a.png": "image/png", "a.unheard-of": "application/octet-stream"} {
+		if got := MimeType(name, nil); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
 	}
 }
 

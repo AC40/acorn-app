@@ -327,6 +327,8 @@ const (
 	CauseKey   = "key"
 	CauseModel = "model"
 	CauseDown  = "down"
+
+	CauseSignedOut = "signed_out"
 )
 
 type CauseError interface {

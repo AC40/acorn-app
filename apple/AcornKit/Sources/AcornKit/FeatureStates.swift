@@ -19,7 +19,7 @@ extension AcornStore {
     public func has(_ f: Feature) -> Bool { mayUse(f) && !(featureStates?.off.contains(f.rawValue) ?? false) }
 
     func loadFeatures() async -> (any Error)? {
-        do { take(try await api.features()) } catch { return error as? AcornError == .olderServer ? nil : error }
+        do { take(try await api.features()) } catch { return (error as? AcornError)?.isVersionMismatch == true ? nil : error }
         return nil
     }
 

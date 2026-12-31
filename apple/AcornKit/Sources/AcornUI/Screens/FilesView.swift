@@ -15,7 +15,7 @@ enum FileIcon {
 }
 
 enum FilePreviewLoader {
-    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AcornPreview")
+    static let folder = UserFolders.temporary.appendingPathComponent("AcornPreview")
 
     static func removeCopiesOfLastLaunch() { try? FileManager.default.removeItem(at: folder) }
 

@@ -36,7 +36,7 @@ extension APIClient {
         do {
             return try await request(.get, "/api/files/search", query: [.init(name: "root", value: "all"), .init(name: "q", value: text), .init(name: "limit", value: String(limit))])
         } catch let e as AcornError where e.status == 400 {
-            throw AcornError.olderServer
+            throw await versionMismatch()
         }
     }
 

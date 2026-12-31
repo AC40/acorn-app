@@ -25,6 +25,9 @@ import (
 func TestTurnProducesItemsAndConfig(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
+	if err := usertz.Set(e.ctx, e.store, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	b := e.bot("ada", domain.BotPermissions{})
 	sub, _, _, _ := e.bus.Subscribe(0, 4096)
 	defer sub.Close()

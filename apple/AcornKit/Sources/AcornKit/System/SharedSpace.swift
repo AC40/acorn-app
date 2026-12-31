@@ -20,9 +20,8 @@ public struct SharedSpace: Sendable, Hashable {
     public static let keychainGroupKey = "AcornKeychainGroup"
 
     public static let current: SharedSpace = {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        let own = support.appendingPathComponent("Acorn/Shared", isDirectory: true)
-        if let group = Bundle.main.object(forInfoDictionaryKey: groupKey) as? String, !group.isEmpty, mayUse(group),
+        let own = UserFolders.support.appendingPathComponent("Acorn/Shared", isDirectory: true)
+        if UserFolders.ofTest == nil, let group = Bundle.main.object(forInfoDictionaryKey: groupKey) as? String, !group.isEmpty, mayUse(group),
            let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
             let isApp = Bundle.main.bundleURL.pathExtension == "app"
             return SharedSpace(root: url.appendingPathComponent("Acorn", isDirectory: true), ownCopy: isApp ? own : nil)

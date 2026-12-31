@@ -142,6 +142,7 @@ type Service struct {
 	clock          func() time.Time
 
 	saveSecretMu sync.Mutex
+	publishMu    sync.Mutex
 	mu           sync.Mutex
 	waiters      map[string]*waiter
 	grants       map[string]grant
@@ -272,6 +273,8 @@ func (s *Service) ask(ctx context.Context, req Request, onCard func(id string)) 
 }
 
 func (s *Service) publishNew(ctx context.Context, ar *domain.ApprovalRequest) error {
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
 	if ar.ThreadID != "" {
 		ar.ItemID = domain.NewID()
 	}
@@ -279,6 +282,7 @@ func (s *Service) publishNew(ctx context.Context, ar *domain.ApprovalRequest) er
 		s.log.Error("approvals: create request", "err", err)
 		return err
 	}
+	s.Engine.ApprovalChanged(*ar)
 	event, status := events.TypeApprovalRequest, domain.ItemStreaming
 	if ar.State != domain.ApprovalPending {
 		event, status = events.TypeApprovalResolved, domain.ItemDone
@@ -291,7 +295,6 @@ func (s *Service) publishNew(ctx context.Context, ar *domain.ApprovalRequest) er
 			s.log.Error("approvals: create card", "err", err)
 		}
 	}
-	s.Engine.ApprovalChanged(*ar)
 	s.bus.Publish(event, *ar)
 	return nil
 }
@@ -476,6 +479,8 @@ func (s *Service) SaveSecret(ctx context.Context, id, decidedBy string, store fu
 }
 
 func (s *Service) resolve(ctx context.Context, id string, state domain.ApprovalState, decidedBy string, d Decision, rule *domain.ApprovalRule) (domain.ApprovalRequest, error) {
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
 	r, err := s.store.ApprovalRequest(ctx, id)
 	if err != nil {
 		return r, err

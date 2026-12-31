@@ -43,7 +43,7 @@ extension AcornStore {
         notifications = s.notifications
         routines = s.routines
         brains = s.brains
-        chatList = s.chatList
+        take(chatList: s.chatList)
         hasLoaded = true
     }
 }

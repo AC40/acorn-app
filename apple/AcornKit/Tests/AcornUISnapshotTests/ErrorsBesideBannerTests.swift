@@ -105,6 +105,18 @@ struct ErrorsBesideBannerTests {
         try await until("the unsaid error is forgotten") { screen.store.lastError == nil }
     }
 
+    @Test func theSameErrorAgainStaysItsFullTime() async throws {
+        let screen = page()
+        defer { screen.close() }
+        screen.store.report(refused)
+        try await until("the error shows") { screen.toast != nil }
+        try await Task.sleep(for: .seconds(4))
+        screen.store.report(refused)
+        let again = ContinuousClock.now
+        try await until("the error is gone") { screen.store.lastError == nil }
+        #expect(ContinuousClock.now - again > .seconds(5))
+    }
+
     @Test func anotherErrorStandsBelowTheBanner() async throws {
         let screen = page()
         defer { screen.close() }

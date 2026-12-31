@@ -32,7 +32,7 @@ public struct MacSettingsView: View {
 
 private struct SettingsErrorToast: View {
     var store: AcornStore
-    var body: some View { ErrorToast(store.lastError, clear: store.clearError).padding(.top, 44).animation(Motion.enter, value: store.lastError) }
+    var body: some View { ErrorToast(store.lastError, reports: store.errorReports, clear: store.clearError).padding(.top, 44).animation(Motion.enter, value: store.lastError) }
 }
 
 private struct ResizableWindow: NSViewRepresentable {

@@ -105,7 +105,7 @@ struct SearchAllTests {
         let (app, store, search) = await setUp(Server(pages: 20, isOlder: true))
         search.find("budget", app: app, store: store, commands: nil)
         await search.ask(app: app, store: store) { nil }
-        #expect(search.error == .olderServer && !search.isOffline)
+        #expect(search.error?.isVersionMismatch == true && !search.isOffline)
         #expect(Set(search.groups.map(\.kind)).isSuperset(of: [.pages, .messages]))
     }
 

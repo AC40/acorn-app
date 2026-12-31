@@ -118,7 +118,7 @@ extension AcornStore {
         let saved = try await api.saveProvider(id, input)
         if let format = input.kind, saved.kind != format {
             if wasThere { providers.upsert(saved) } else { try? await api.deleteProvider(id) }
-            throw AcornError.olderServer
+            throw await api.versionMismatch()
         }
         providers.upsert(saved)
         await refreshBrains()

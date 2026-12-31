@@ -44,6 +44,7 @@ type Server struct {
 	got     []Sent
 	refuse  string
 	busy    string
+	trouble *trouble
 	il, sl  net.Listener
 	tls     *tls.Config
 }
@@ -176,16 +177,47 @@ func (s *Server) proxy(c net.Conn, addr string) {
 		return
 	}
 	defer b.Close()
-	go func() { _, _ = io.Copy(b, c); b.Close() }()
+	var talk sync.Mutex
+	var idles atomic.Bool
+	go func() {
+		defer b.Close()
+		in := bufio.NewReader(c)
+		for {
+			line, err := in.ReadBytes('\n')
+			verb := verbOf(line)
+			idles.Store(verb == WhileIdle)
+			if verb != WhileIdle {
+				talk.Lock()
+				s.interrupt(verb, c)
+				talk.Unlock()
+			}
+			if _, werr := b.Write(line); werr != nil || err != nil {
+				return
+			}
+		}
+	}()
 	r := bufio.NewReader(b)
-	for {
+	for first := true; ; first = false {
 		line, err := r.ReadBytes('\n')
+		talk.Lock()
+		if first && s.interrupt(InsteadOfGreeting, c) {
+			line = nil
+		}
 		s.mu.Lock()
 		if s.noMove && bytes.Contains(line, []byte("CAPABILITY")) {
 			line = bytes.ReplaceAll(line, []byte(" MOVE"), nil)
 		}
 		s.mu.Unlock()
-		if _, werr := c.Write(line); werr != nil || err != nil {
+		idle := bytes.HasPrefix(line, []byte("+")) && idles.Load()
+		_, werr := c.Write(line)
+		if first {
+			s.interrupt(AfterGreeting, c)
+		}
+		if idle {
+			s.interrupt(WhileIdle, c)
+		}
+		talk.Unlock()
+		if werr != nil || err != nil {
 			return
 		}
 	}

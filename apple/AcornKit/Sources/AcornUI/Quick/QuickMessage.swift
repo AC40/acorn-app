@@ -17,15 +17,73 @@ final class QuickMessage {
     }
 
     var text = ""
+    var selection = NSRange(location: 0, length: 0)
+    private(set) var attached = DraftFiles()
     private(set) var botId: String?
     private(set) var sent: OutgoingMessage?
-    private(set) var error: AcornError?
+    var error: AcornError?
     private(set) var wasSeen = false
+    private(set) var dropOnField = false
+    @ObservationIgnored private(set) var dragsOver = 0
+    @ObservationIgnored private(set) var arrivals = 0
+    @ObservationIgnored let editor = ComposerEditor()
+    @ObservationIgnored private weak var filesStore: AcornStore?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         botId = defaults.string(forKey: Self.botKey)
+        hearErrors()
+    }
+
+    private func hearErrors() {
+        attached.onError = { [weak self] e in
+            var e = e
+            if e.code == "drop" { e.hint = String(localized: "Copy it in Finder and paste it here instead.") }
+            self?.error = e
+            Haptics.error()
+        }
+    }
+
+    func use(_ store: AcornStore) {
+        guard filesStore !== store else { return }
+        attached.close(discardingIn: filesStore)
+        attached = DraftFiles()
+        filesStore = store
+        hearErrors()
+    }
+
+    private func filesForNew(in store: AcornStore) -> DraftFiles {
+        use(store)
+        error = nil
+        arrivals += 1
+        return attached
+    }
+
+    func attach(_ urls: [URL], in store: AcornStore) { filesForNew(in: store).add(urls, store: store) }
+    func attach(picture: Data, in store: AcornStore) { filesForNew(in: store).add(picture: picture, store: store) }
+    func attach(longText: String, in store: AcornStore) { filesForNew(in: store).add(longText: longText, store: store) }
+
+    func attach(dropped: [NSItemProvider], in store: AcornStore) {
+        filesForNew(in: store).add(dropped: dropped, store: store)
+        editor.focus()
+    }
+
+    func putBack(_ file: DraftFile, in store: AcornStore) {
+        guard let data = store.outbox.data(of: file) else { return }
+        let pasted = String(decoding: data, as: UTF8.self), at = min(NSMaxRange(selection), text.utf16.count)
+        let edit = ComposerEdit(range: NSRange(location: at, length: 0), text: pasted, selection: NSRange(location: at + pasted.utf16.count, length: 0))
+        text = edit.applied(to: text)
+        selection = edit.selection
+        attached.remove(file, store: store)
+        editor.focus()
+    }
+
+    func dragged(over: Bool) { if over { dragsOver += 1 } }
+
+    func dragged(overField: Bool) {
+        dropOnField = overField
+        dragged(over: overField)
     }
 
     func bot(in store: AcornStore) -> Bot? { store.bot(botId) ?? store.bots.first }
@@ -40,18 +98,35 @@ final class QuickMessage {
         choose(next)
     }
 
-    static func addressee(_ text: String, bots: [Bot]) -> (Bot, String)? {
+    static func addressee(_ text: String, bots: [Bot], nameIsEnough: Bool = false) -> (Bot, String)? {
         guard text.hasPrefix("@") else { return nil }
         let word = text.dropFirst().prefix { !$0.isWhitespace && $0 != "," && $0 != ":" }
         guard !word.isEmpty, let bot = bots.first(where: { $0.handle.caseInsensitiveCompare(String(word)) == .orderedSame || $0.name.caseInsensitiveCompare(String(word)) == .orderedSame }) else { return nil }
         let rest = text.dropFirst(1 + word.count).drop { $0 == "," || $0 == ":" || $0.isWhitespace }
-        return rest.isEmpty ? nil : (bot, String(rest))
+        return rest.isEmpty && !nameIsEnough ? nil : (bot, String(rest))
+    }
+
+    private var draft: MessageDraft { MessageDraft(text: text, files: attached.list) }
+
+    func canSend(in store: AcornStore) -> Bool { draft.canSend && attached.reading == 0 && !store.bots.isEmpty }
+
+    func handleKey(_ key: ComposerKey, in store: AcornStore, close: () -> Void) -> Bool {
+        switch key.name {
+        case .return:
+            guard !key.option, !key.control else { return false }
+            if !key.command { send(store) }
+        case .tab: step(key.shift ? -1 : 1, in: store)
+        case .escape: close()
+        case .up, .down: return false
+        }
+        return true
     }
 
     func send(_ store: AcornStore) {
+        use(store)
+        guard canSend(in: store), var target = bot(in: store) else { return }
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, var target = bot(in: store) else { return }
-        if let (other, rest) = Self.addressee(body, bots: store.bots) {
+        if let (other, rest) = Self.addressee(body, bots: store.bots, nameIsEnough: !attached.isEmpty) {
             target = other
             body = rest
             choose(other.id)
@@ -59,17 +134,24 @@ final class QuickMessage {
         error = nil
         wasSeen = false
         let thread = store.thread(for: target)
-        do { sent = try thread.post(MessageDraft(text: body)) } catch {
+        do { sent = try thread.post(MessageDraft(text: body, files: attached.list)) } catch {
             self.error = AcornError.from(error)
             return
         }
         text = ""
+        selection = NSRange(location: 0, length: 0)
+        attached.releaseWithoutDeleting()
         if !thread.loaded { Task { await thread.loadInitial() } }
     }
 
     func item(in store: AcornStore) -> Item? {
         guard let sent, let bot = store.bot(sent.ownerId) else { return nil }
         return store.thread(for: bot).items.first { $0.clientId == sent.id }
+    }
+
+    func sentFiles(in store: AcornStore) -> [AttachmentRef] {
+        guard case .userMessage(let data)? = item(in: store)?.payload else { return [] }
+        return data.attachments
     }
 
     func answers(in store: AcornStore) -> [Item] {
@@ -110,7 +192,10 @@ final class QuickMessage {
         store.thread(for: bot).markRead()
     }
 
-    func open() { if wasSeen { clear() } }
+    func open() {
+        dropOnField = false
+        if wasSeen { clear() }
+    }
 
     func clear() {
         sent = nil
@@ -120,11 +205,40 @@ final class QuickMessage {
 }
 
 @MainActor
+final class QuickLeave {
+    private let isPressed: () -> Bool
+    private var deciding: Task<Void, Never>?
+
+    init(isPressed: @escaping () -> Bool = { NSEvent.pressedMouseButtons & 1 == 1 }) { self.isPressed = isPressed }
+
+    func cancel() {
+        deciding?.cancel()
+        deciding = nil
+    }
+
+    func decide(about message: QuickMessage, close: @escaping () -> Void, stay: @escaping () -> Void) {
+        cancel()
+        guard isPressed() else { return close() }
+        let arrivals = message.arrivals, drags = message.dragsOver
+        deciding = Task {
+            while isPressed() {
+                guard (try? await Task.sleep(for: .milliseconds(30))) != nil else { return }
+            }
+            if message.arrivals == arrivals, message.dragsOver != drags {
+                guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            }
+            if message.arrivals == arrivals { close() } else { stay() }
+        }
+    }
+}
+
+@MainActor
 public final class QuickMessageCenter {
     public static let shared = QuickMessageCenter()
     let key = QuickKey()
     let message = QuickMessage()
     private var panel: QuickPanel?
+    private let leave = QuickLeave()
     private weak var app: AppModel?
 
     public func start(app: AppModel) {
@@ -141,6 +255,7 @@ public final class QuickMessageCenter {
     public func open(_ app: AppModel) {
         guard Self.isAllowed else { return }
         self.app = app
+        leave.cancel()
         message.open()
         let panel = panel ?? makePanel(app)
         self.panel = panel
@@ -150,7 +265,10 @@ public final class QuickMessageCenter {
 
     private func takeKeys() { if let panel, panel.isVisible { panel.makeKeyAndOrderFront(nil) } }
 
-    public func close() { panel?.orderOut(nil) }
+    public func close() {
+        leave.cancel()
+        panel?.orderOut(nil)
+    }
 
     private func makePanel(_ app: AppModel) -> QuickPanel {
         let panel = QuickPanel(contentRect: NSRect(x: 0, y: 0, width: QuickPanel.size.width, height: QuickPanel.size.height),
@@ -159,9 +277,10 @@ public final class QuickMessageCenter {
             message: message, isVisible: { [weak self] in self?.visibleBotId != nil }, takeKeys: { [weak self] in self?.takeKeys() },
             close: { [weak self] in self?.close() }, reshaped: { [weak panel] in panel?.invalidateShadow() }).environment(app))
         panel.onResign = { [weak self] in
-            guard self?.app?.system?.lock.isAsking != true else { return }
-            self?.close()
+            guard let self, self.app?.system?.lock.isAsking != true else { return }
+            leave.decide(about: message, close: { [weak self] in self?.close() }, stay: { [weak self] in self?.takeKeys() })
         }
+        panel.onBecomeKey = { [weak self] in self?.leave.cancel() }
         return panel
     }
 }
@@ -175,16 +294,22 @@ extension QuickMessageCenter {
             .environment(app).frame(width: QuickPanel.size.width, height: QuickPanel.size.height)
     }
 
-    public func fill(_ text: String, bot: String?, send store: AcornStore?) {
+    public func fill(_ text: String, bot: String?, files: [URL] = [], in store: AcornStore, sends: Bool) async {
         if let bot { message.choose(bot) }
+        message.use(store)
+        for file in message.attached.list { message.attached.remove(file, store: store) }
         message.text = text
-        if let store { message.send(store) }
+        message.selection = NSRange(location: text.utf16.count, length: 0)
+        message.attach(files, in: store)
+        while message.attached.reading > 0 { try? await Task.sleep(for: .milliseconds(20)) }
+        if sends { message.send(store) }
     }
 }
 
 final class QuickPanel: NSPanel {
     static let size = CGSize(width: 680, height: 620)
     var onResign: () -> Void = {}
+    var onBecomeKey: () -> Void = {}
 
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
@@ -202,6 +327,11 @@ final class QuickPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func becomeKey() {
+        super.becomeKey()
+        onBecomeKey()
+    }
 
     override func resignKey() {
         super.resignKey()

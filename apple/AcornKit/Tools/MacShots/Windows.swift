@@ -83,10 +83,11 @@ import SwiftUI
                 let access: Access = try f.one()
                 return { notificationAccess = NotificationAccess(previewStatus: access.status) }
             },
-            Command("quick", options: ["bot", "send"], "the quick message with this text (window \"quick\"), to that bot; \"send\":true sends it") { f in
-                let text = try f.text(), name = try f.text("bot"), sends = try f.flag("send") ?? false
+            Command("quick", options: ["bot", "files", "send"], "the quick message with this text (window \"quick\"), to that bot, with these files\n(next to the script); \"send\":true sends it") { f in
+                let text = try f.text(), name = try f.text("bot"), files = try f.texts("files") ?? [], sends = try f.flag("send") ?? false
                 return {
-                    QuickMessageCenter.shared.fill(text, bot: try name.map { try bot($0).id }, send: sends ? Shots.store : nil)
+                    let id = try name.map { try bot($0).id }, urls = files.map { Shots.folder.appendingPathComponent($0) }
+                    await QuickMessageCenter.shared.fill(text, bot: id, files: urls, in: Shots.store, sends: sends)
                     if Shots.quick == nil { Shots.quick = Shots.makeWindow(QuickMessageCenter.shared.content(Shots.app), size: CGSize(width: 680, height: 620)) }
                 }
             },

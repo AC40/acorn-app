@@ -93,7 +93,7 @@ struct FaultTests {
     func aListTheServerDoesNotKnowIsAnError(_ list: String) async {
         let store = AcornStore(account: Fixtures.account, transport: server(without: "/api/" + list))
         await store.refreshAll()
-        #expect(store.lastError == .olderServer)
+        #expect(store.lastError?.isVersionMismatch == true)
         #expect(store.hasLoaded && !store.bots.isEmpty && !store.approvals.isEmpty)
         #expect(Feature.allCases.allSatisfy(store.has))
     }
@@ -108,15 +108,45 @@ struct FaultTests {
 
     @Test func aThingThatIsGoneIsNoOlderServer() {
         let gone = AcornError.answer(status: 404, body: Data(#"{"error":{"code":"not_found","message":"That bot does not exist.","hint":"It may have been deleted. Refresh and try again."}}"#.utf8))
-        #expect(gone.status == 404 && gone.code == "not_found" && gone != .olderServer)
-        #expect(AcornError.answer(status: 404, body: Data("<html>".utf8)) != .olderServer)
+        #expect(gone.status == 404 && gone.code == "not_found" && !gone.isVersionMismatch)
+        #expect(!AcornError.answer(status: 404, body: Data("<html>".utf8)).isVersionMismatch)
+    }
+
+    private func refusal(from server: ScriptedServer, app: String) async -> AcornError? {
+        var api = APIClient(baseURL: Fixtures.serverURL, token: "t", transport: server)
+        api.appVersion = app
+        do { try await api.send(.get, "/api/tasks") } catch { return AcornError.from(error) }
+        return nil
+    }
+
+    nonisolated private static let sides: [(String, String, AcornError)] = [
+        ("0.4.7", "0.4.6", .olderServer), ("0.4.6", "0.4.7", .olderApp), ("0.9.9", "0.10.0", .olderApp),
+        ("0.4.7-nightly.12", "0.4.6", .olderServer), ("0.4.7-nightly.12", "0.4.7", .olderApp), ("0.4.7-nightly.12", "0.4.7-nightly.13", .olderApp),
+        ("0.4.7-nightly.13", "0.4.7-nightly.12", .olderServer), ("0.4.7-nightly.12", "0.4.7-nightly.12", .otherVersion),
+        ("0.4.7", "0.4.7", .otherVersion), ("0.4.7", "0.4.7-dev", .otherVersion), ("0", "0.4.7", .otherVersion), ("0.4.7", "", .otherVersion),
+    ]
+
+    @Test(arguments: sides)
+    func theOlderSideIsNamed(app: String, server version: String, says error: AcornError) async {
+        let server = self.server(without: "/api/tasks")
+        server.on("GET /api/info", 200, #"{"name":"Oak","version":"\#(version)"}"#)
+        let refused = await refusal(from: server, app: app)
+        #expect(refused == error)
+    }
+
+    @Test func withoutTheVersionOfTheServerNoSideIsBlamed() async {
+        let server = self.server(without: "/api/tasks")
+        server.on("GET /api/info", fails: .timedOut)
+        let refused = await refusal(from: server, app: "0.4.7")
+        #expect(refused == .otherVersion)
     }
 
     @Test func whatTheServerDoesNotKnowIsNotGone() async throws {
         let meeting = MeetingFixtures.meeting("mtg_kitchen")
         let meetings = AcornStore(account: Fixtures.account, transport: server(without: "/api/meetings/" + meeting.id)).meetings
         meetings.apply(.meetingUpdated(meeting))
-        await #expect(throws: AcornError.olderServer) { try await meetings.open(meeting.id) }
+        let refused = await #expect(throws: AcornError.self) { try await meetings.open(meeting.id) }
+        #expect(refused?.isVersionMismatch == true)
         #expect(meetings.meetings.map(\.id) == [meeting.id])
     }
 

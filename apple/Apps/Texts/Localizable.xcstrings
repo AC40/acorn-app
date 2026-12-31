@@ -14116,6 +14116,17 @@
         }
       }
     },
+    "Copy it in Finder and paste it here instead." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiere es stattdessen im Finder und setz es hier ein."
+          }
+        }
+      }
+    },
     "Copy its memory" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45973,6 +45984,28 @@
         }
       }
     },
+    "This app and your server don't fit together." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App und dein Server passen nicht zusammen."
+          }
+        }
+      }
+    },
+    "This app is older than your server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App ist älter als dein Server."
+          }
+        }
+      }
+    },
     "this bot" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48676,6 +48709,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bringe die App und den Server auf dieselbe Version."
+          }
+        }
+      }
+    },
+    "Update the app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiere die App."
           }
         }
       }
@@ -52692,6 +52736,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Antwort: %@"
+          }
+        }
+      }
+    },
+    "You sent: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast gesendet: %@"
           }
         }
       }

@@ -111,7 +111,7 @@ extension AcornStore {
         case .notificationDeleted(let id):
             notifications.removeAll { $0.id == id }
         case .chatListUpdated(let list):
-            chatList = list
+            take(chatList: list)
         case .agentUpdated(let a):
             agents.upsert(a)
             if a.ready { brains.agents.upsert(a) } else { brains.agents.removeAll { $0.id == a.id } }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -119,6 +121,7 @@ type fakeEngine struct {
 	ask   func(ctx context.Context, botID, prompt string) (string, string, error)
 	alive func(turnID string) bool
 	late  func(r domain.ApprovalRequest, d Decision)
+	moved func(r domain.ApprovalRequest)
 }
 
 func (e *fakeEngine) TurnInfo(ctx context.Context, botID, turnID, threadID string) TurnInfo {
@@ -131,7 +134,7 @@ func (e *fakeEngine) AskReviewer(ctx context.Context, botID, prompt string) (str
 func (*fakeEngine) WarmReviewer(string)                                 {}
 func (*fakeEngine) ReviewAllowed(Request, domain.ApprovalReview)        {}
 func (*fakeEngine) ReviewBlocked(domain.ApprovalRequest)                {}
-func (*fakeEngine) ApprovalChanged(domain.ApprovalRequest)              {}
+func (e *fakeEngine) ApprovalChanged(r domain.ApprovalRequest)          { e.moved(r) }
 func (e *fakeEngine) LateDecision(r domain.ApprovalRequest, d Decision) { e.late(r, d) }
 
 func testDeps(st *store.Store, bus *events.Bus) Deps {
@@ -145,6 +148,7 @@ func testDeps(st *store.Store, bus *events.Bus) Deps {
 			},
 			alive: func(string) bool { return false },
 			late:  func(domain.ApprovalRequest, Decision) {},
+			moved: func(domain.ApprovalRequest) {},
 		}}
 }
 
@@ -167,6 +171,68 @@ func newService(t *testing.T) (*Service, *store.Store, domain.Bot) {
 	}
 	bus := events.NewBus(100)
 	return New(testDeps(st, bus)), st, b
+}
+
+func TestARequestThatEndsWhileItIsShownStaysEnded(t *testing.T) {
+	t.Parallel()
+	svc, st, b := newService(t)
+	ctx := t.Context()
+	sub, _, _, _ := svc.bus.(*events.Bus).Subscribe(0, 100)
+	defer sub.Close()
+	var seen []string
+	drain := func() {
+		for {
+			select {
+			case ev := <-sub.C:
+				seen = append(seen, ev.Type)
+			default:
+				return
+			}
+		}
+	}
+	cancelled := make(chan struct{})
+	var last atomic.Value
+	svc.Engine.(*fakeEngine).moved = func(r domain.ApprovalRequest) {
+		if r.State == domain.ApprovalPending {
+			if drain(); len(seen) > 0 {
+				t.Errorf("shown before the bot and its task wait: %v", seen)
+			}
+			go func() { defer close(cancelled); svc.CancelPending(ctx, b.ID) }()
+			select {
+			case <-cancelled:
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		last.Store(r.State)
+	}
+	d := svc.Ask(ctx, Request{BotID: b.ID, Kind: "execute", Title: "make"})
+	<-cancelled
+	if drain(); d.Outcome != OutcomeCancelled || last.Load() != domain.ApprovalCancelled {
+		t.Errorf("outcome %s, the bot and its task hear last %v", d.Outcome, last.Load())
+	}
+	want := []string{events.TypeItemCreated, events.TypeApprovalRequest, events.TypeItemUpdated, events.TypeApprovalResolved}
+	if !slices.Equal(seen, want) {
+		t.Errorf("events %v, want %v", seen, want)
+	}
+	r, err := st.ApprovalRequest(ctx, d.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it, err := st.Item(ctx, r.ItemID); err != nil || it.Status != domain.ItemCancelled {
+		t.Errorf("card %s %v", it.Status, err)
+	}
+}
+
+func TestARequestThatIsNotStoredIsNotShown(t *testing.T) {
+	t.Parallel()
+	svc, st, b := newService(t)
+	svc.Engine.(*fakeEngine).moved = func(r domain.ApprovalRequest) { t.Errorf("the bot waits for %s", r.ID) }
+	if _, err := st.DB().Exec(`CREATE TRIGGER full BEFORE INSERT ON approval_requests BEGIN SELECT RAISE(ABORT, 'full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if d := svc.Ask(t.Context(), Request{BotID: b.ID, Kind: "execute", Title: "make"}); d.Allowed || d.Outcome != OutcomeCancelled {
+		t.Errorf("%+v", d)
+	}
 }
 
 func TestAskTimeoutAndQuestion(t *testing.T) {

@@ -1,3 +1,4 @@
+import AcornKit
 import Foundation
 import Testing
 @testable import AcornApple
@@ -10,6 +11,11 @@ import AppleFixtures
         return d
     }()
     let now = Date(timeIntervalSince1970: 1_780_000_000)
+
+    @Test func aTestNeverReadsTheNotesAndMessagesOfTheUser() throws {
+        let own = try #require(UserFolders.ofTest)
+        for file in [NotesDatabase.standardFile, MessagesDatabase.standardFile] { #expect(file.path.hasPrefix(own.path + "/")) }
+    }
 
     private func notes(_ list: [FixtureDatabases.Note], scripts: RecordingScripts = RecordingScripts()) -> NotesDatabase {
         FixtureDatabases.notes(dir.appending(path: "n.sqlite"), list)
