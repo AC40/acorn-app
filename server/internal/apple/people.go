@@ -123,13 +123,16 @@ func (s *Service) contactTools() []tools.Tool {
 	create["device"] = tools.Str(deviceHelp)
 	update := contactProps()
 	update["id"] = tools.Str("Contact id.")
-	return []tools.Tool{
-		tool(s, "contact_find", "Find a contact", "Find people in the user's contacts by name, company, phone number or email address.", reads, tools.Kept,
+	ts := tools.Merge([]tools.Tool{
+		tool(s, "contact_find", "Find a contact", "Find people in the user's contacts by name, company, phone number or email address. With id: read that contact with addresses, birthday and related people.", reads, tools.Kept,
 			tools.Schema(tools.Props{"query": tools.Str("A name, company, number or address, or a part of it."), "limit": tools.Int("Default 10, at most 50."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}, "query"), s.contactFind),
 		tool(s, "contact_read", "Read a contact", "Read one contact with addresses, birthday and related people.", reads, tools.Kept, tools.Schema(tools.Props{"id": tools.Str("Contact id.")}, "id"), s.contactRead),
 		tool(s, "contact_create", "Add a contact", "Add a person or company to the user's contacts.", changes, tools.Clean, tools.Schema(create), s.contactCreate),
 		tool(s, "contact_update", "Change a contact", "Change a contact. Fields you leave out stay. phones and emails replace the whole list, so include the ones to keep.", changes, tools.Kept, tools.Schema(update, "id"), s.contactUpdate),
-	}
+	}, tools.Tool{Name: "contact_find"}, tools.Props{"id": tools.Str("Read this contact.")})
+	return tools.Merge(ts, tools.Tool{Name: "contact_save", Title: "Add or change a contact",
+		Description: "Add a person or company to the user's contacts, or change one. With id it changes that contact: fields you leave out stay, but phones and emails replace the whole list, so include the ones to keep. Without id it adds a new contact. To change a person who is there, find the id first with contact_find.",
+	}, tools.Props{"id": tools.Str("The contact to change. Leave it out to add one.")})
 }
 
 func (s *Service) contactFind(ctx context.Context, call tools.Call, a struct {
@@ -282,13 +285,13 @@ func (n wireNote) row(d Device, loc *time.Location) noteRow {
 const offsetHelp = "For a long text: the nextOffset of the last result."
 
 func (s *Service) noteTools() []tools.Tool {
-	return []tools.Tool{
-		tool(s, "note_search", "Search notes", "Search the user's Notes app by words in the title or text, last changed first. Without a query: the notes changed last.", reads, tools.Others,
+	return tools.Merge([]tools.Tool{
+		tool(s, "note_search", "Search notes", "Search the user's Notes app by words in the title or text, last changed first. Without a query: the notes changed last. With id: read the text of that note; a locked note cannot be read.", reads, tools.Others,
 			tools.Schema(tools.Props{"query": tools.Str("Words that must all be in the note."), "folder": tools.Str("Only this folder (name)."), "limit": tools.Int("Default 20, at most 100."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}), s.noteSearch),
 		tool(s, "note_read", "Read a note", "Read the text of a note. A locked note cannot be read.", reads, tools.Others, tools.Schema(tools.Props{"id": tools.Str("Note id."), "offset": tools.Int(offsetHelp)}, "id"), s.noteRead),
 		tool(s, "note_create", "Add a note", "Add a new note to the user's Notes app. Existing notes cannot be changed: that could break their drawings, tables and attachments.", changes, tools.Clean,
 			tools.Schema(tools.Props{"title": tools.Str("First line."), "text": tools.Str("The note, plain text."), "folder": tools.Str("Folder name (default: the user's default folder)."), "device": tools.Str(deviceHelp)}, "title", "text"), s.noteCreate),
-	}
+	}, tools.Tool{Name: "note_search"}, tools.Props{"id": tools.Str("Read this note."), "offset": tools.Int("With id: " + offsetHelp)})
 }
 
 func (s *Service) noteSearch(ctx context.Context, call tools.Call, a struct {

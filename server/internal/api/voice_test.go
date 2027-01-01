@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
+	"acorn/internal/runtime"
 	"acorn/internal/usage"
 	"acorn/internal/voice"
 )
@@ -249,16 +251,60 @@ func TestVoiceTalkerCall(t *testing.T) {
 
 func TestVoiceCallHearsBackgroundTasks(t *testing.T) {
 	t.Parallel()
-	c := newCall(t, taskScript)
+	var c *call
+	start := func(group, title, prompt string) {
+		if _, err := c.app.Engine.StartTasks(context.Background(), engine.TaskStart{OwnerID: c.bot.ID, GroupID: group, Specs: []domain.TaskSpec{{Title: title, Prompt: prompt}}}); err != nil {
+			t.Error(err)
+		}
+	}
+	c = newCall(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
+		if strings.Contains(fakeruntime.PromptText(req), "compare trains") && fakeruntime.SessionOf(r.Config()).TaskID() == "" {
+			start("", "Train prices", "WAIT")
+		}
+		return taskScript(ctx, r, req)
+	})
+	other := c.createBot("Bob", nil)
+	var g domain.Group
+	c.do("POST", "/api/groups", map[string]any{"memberIds": []string{c.bot.ID, other.ID}}, 201, &g)
+	start(g.ID, "Group work", "WAIT")
+	start("", "Before the call", "WAIT")
+
 	next := c.follow("/news", "")
 	if ev := next(); ev.Type != "started" {
 		t.Fatalf("first %+v", ev)
 	}
-	if _, err := c.app.Engine.StartTasks(t.Context(), engine.TaskStart{OwnerID: c.bot.ID, Specs: []domain.TaskSpec{{Prompt: "Compare train prices"}}}); err != nil {
-		t.Fatal(err)
+	runs := func(what string, titles ...string) {
+		t.Helper()
+		for {
+			ev := next()
+			if ev.Type != "running" || strings.Contains(ev.Text, "Group work") {
+				t.Fatalf("%s: %+v", what, ev)
+			}
+			if strings.Count(ev.Text, "\n") == len(titles) && !slices.ContainsFunc(titles, func(s string) bool { return !strings.Contains(ev.Text, s) }) {
+				return
+			}
+		}
 	}
-	if ev := next(); ev.Type != "result" || ev.Text != "chat answer" {
-		t.Fatalf("news %+v", ev)
+	runs("at the start", "Before the call")
+	raw := c.worker("POST", "/tasks", map[string]string{"text": "compare trains"}, 200, nil)
+	if !strings.Contains(string(raw), `{"type":"done","background":true}`) {
+		t.Fatalf("work that only started: %s", raw)
+	}
+	runs("after a start", "Before the call", "Train prices")
+	c.do("POST", "/api/tasks/stop", map[string]any{"botId": c.bot.ID}, 200, nil)
+	runs("after the end")
+
+	start("", "Quick one", "Compare bus prices")
+	for ev := next(); ; ev = next() {
+		if ev.Type == "result" && ev.Text == "chat answer" {
+			break
+		}
+		if ev.Type != "running" {
+			t.Fatalf("news %+v", ev)
+		}
+	}
+	if raw := c.worker("POST", "/tasks", map[string]string{"text": "say hello"}, 200, nil); strings.Contains(string(raw), "background") {
+		t.Fatalf("an ordinary answer: %s", raw)
 	}
 }
 

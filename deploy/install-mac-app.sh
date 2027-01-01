@@ -6,6 +6,14 @@ fail() { printf '\n  ✗ %s\n' "$1" >&2; [ -z "${2:-}" ] || printf '    %s\n' "$
 # >>> release (the same lines are in install.sh and install-mac-app.sh; a test compares them)
 # The public keys that sign releases, with spaces between them.
 KEYS="O8KqWtTdfbPvlsO2VOd2oFW9FP56+AJmfh3C1iwGeHg="
+fetch() {
+  local url=$1 to=$2 rc code pause; shift 2
+  for pause in 1 2 4 0; do
+    rc=0; code=$(curl -fsSL --connect-timeout 20 "$@" -w '%{http_code}' "$url" -o "$to") || rc=$?
+    case "$rc:$code" in 5:* | 6:* | 28:* | 22:408 | 22:429 | 22:5*) sleep $pause ;; *) break ;; esac
+  done
+  return $rc
+}
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 sum_of() { awk -v n="$2" '$2 == n || $2 == "*" n { print $1; exit }' "$1"; }
 older() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, /[.-]/); split(b, y, /[.-]/); for (i = 1; i <= 3; i++) if (x[i]+0 != y[i]+0) exit (x[i]+0 > y[i]+0); exit 1 }'; }
@@ -31,12 +39,12 @@ release() {
   local keys=${ACORN_RELEASE_KEY:-$KEYS} f rc
   [ "$1" != "$OFFICIAL" ] || keys=$KEYS
   for f in SHA256SUMS:sums VERSION:version; do
-    curl -fsSL --retry 3 --connect-timeout 20 "$1/${f%:*}" -o "$2/${f#*:}" || fail "Could not download Acorn from $1" "Check the internet connection of this machine."
+    fetch "$1/${f%:*}" "$2/${f#*:}" || fail "Could not download Acorn from $1" "Check the internet connection of this machine."
   done
   if [ "$keys" != none ]; then
     verifier >/dev/null || fail "Nothing on this machine can check the signature of Acorn." "Install OpenSSL 3, or OpenSSH 8.1 or newer, then run this again."
     for f in sig sshsig; do
-      rc=0; curl -fsSL --retry 3 --connect-timeout 20 "$1/SHA256SUMS.$f" -o "$2/sums.$f" || rc=$?
+      rc=0; fetch "$1/SHA256SUMS.$f" "$2/sums.$f" || rc=$?
       [ $rc != 22 ] || fail "This release is not signed, so it was not installed." "Report this if it comes from the page of Acorn. For releases of your own, set ACORN_RELEASE_KEY (docs/SELF-HOSTING.md)."
       [ $rc = 0 ] || fail "Could not download Acorn from $1" "Check the internet connection of this machine."
     done
@@ -56,7 +64,7 @@ to=${ACORN_APP_FOLDER:-$to}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 echo "Downloading Acorn…"
 release "$from" "$tmp" "$(plutil -extract CFBundleShortVersionString raw "$to/Acorn.app/Contents/Info.plist" 2>/dev/null || true)"
-curl -fL --retry 3 --progress-bar "$from/Acorn-mac.zip" -o "$tmp/Acorn-mac.zip" || fail "Could not download Acorn from $from" "Check the internet connection of this Mac."
+fetch "$from/Acorn-mac.zip" "$tmp/Acorn-mac.zip" --no-silent --progress-bar || fail "Could not download Acorn from $from" "Check the internet connection of this Mac."
 [ "$(sha "$tmp/Acorn-mac.zip")" = "$(sum_of "$tmp/sums" Acorn-mac.zip)" ] || fail "The download is damaged." "Run this again."
 ditto -x -k "$tmp/Acorn-mac.zip" "$tmp/new"
 codesign --verify --deep --strict "$tmp/new/Acorn.app" || fail "The signature of the app is broken." "Run this again."

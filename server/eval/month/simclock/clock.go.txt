@@ -83,10 +83,14 @@ func simGuard(args []string) {
 	if os.Args[1] != "pair" && (addr == "" || strings.HasSuffix(addr, ":7777")) {
 		simRefuse("give --addr, and not port 7777")
 	}
-	real := func(p string) string {
+	var real func(p string) string
+	real = func(p string) string {
 		p, _ = filepath.Abs(p)
 		if q, err := filepath.EvalSymlinks(p); err == nil {
 			return q
+		}
+		if dir := filepath.Dir(p); dir != p {
+			return filepath.Join(real(dir), filepath.Base(p))
 		}
 		return p
 	}

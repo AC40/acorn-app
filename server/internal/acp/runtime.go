@@ -463,7 +463,7 @@ func (r *Runtime) prompt(ctx context.Context, req runtime.PromptRequest, hidden 
 		}
 		r.emit(*u)
 	}
-	if failure != "" && res.StopReason == runtime.StopEndTurn {
+	if failure != "" && res.StopReason != runtime.StopCancelled {
 		return res, antigravityError(failure, time.Now())
 	}
 	return res, nil

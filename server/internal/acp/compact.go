@@ -56,6 +56,10 @@ func (r *Runtime) Compact(ctx context.Context) (string, error) {
 	return chunks, nil
 }
 
+func (c CompactionUpdate) ended() bool {
+	return c.Status == "completed" || c.Status == "failed" || c.Status == "cancelled"
+}
+
 func tooShort(s string) bool {
 	s = strings.ToLower(s)
 	return strings.Contains(s, "not enough messages") || strings.Contains(s, "nothing to compact") || strings.Contains(s, "no messages to compact")
@@ -99,6 +103,10 @@ func (r *Runtime) onCompaction(kind string, raw json.RawMessage, emit bool) {
 		c.Status = "in_progress"
 	}
 	r.mu.Lock()
+	if r.compaction.ended() && c.ID != "" && c.ID == r.compaction.ID {
+		r.mu.Unlock()
+		return
+	}
 	if c.Status == "in_progress" && r.compaction.Status != "in_progress" {
 		r.compactSummary.Reset()
 	}

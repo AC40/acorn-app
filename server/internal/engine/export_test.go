@@ -6,6 +6,8 @@ import (
 	"slices"
 )
 
+func (e *Engine) LookAtTheClock() { e.pokeResume() }
+
 func (e *Engine) Quiet(ctx context.Context) bool {
 	for calm := 0; calm < 2; calm++ {
 		e.tasks.beforeActorMu.Lock()

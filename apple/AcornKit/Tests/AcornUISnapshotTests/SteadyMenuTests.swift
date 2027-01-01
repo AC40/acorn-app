@@ -163,7 +163,7 @@ final class MenuStand {
         host = NSHostingView(rootView: content.frame(width: 420, height: 160)
             .environment(\.menuTracking, tracking).environment(focus).environment(app).environment(store))
         window.contentView = host
-        window.orderBack(nil)
+        window.orderUnseen()
         beatMenu.update()
     }
 

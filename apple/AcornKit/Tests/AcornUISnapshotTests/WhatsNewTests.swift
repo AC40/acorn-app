@@ -38,6 +38,19 @@ struct WhatsNewTests {
         #expect(ReleaseNotes(version: "0.2.0", markdown: "The first version.\n\n```bash\ncurl\n```\n") == nil)
     }
 
+    @Test func everyVersionCanShowItsNews() {
+        let files = ["0.4.0": Self.markdown, "0.4.1": "## Fixed\n\n- One thing.", "0.4.2": "Only words before the news.", "next": "## New\n\n- Still coming."]
+        func shown(_ version: String, without gone: String? = nil) -> ReleaseNotes? {
+            let left = files.filter { $0.key != gone }
+            return ReleaseNotes.latest(for: version, among: Array(left.keys)) { left[$0] }
+        }
+        #expect(shown("0.4.0")?.version == "0.4.0")
+        #expect(shown("0.4.3-nightly.12")?.sections.first?.points.first?.text == "Still coming.", "A nightly shows what comes next")
+        #expect(shown("0.4.3-nightly.12", without: "next")?.version == "0.4.1", "Without next, the newest release with news")
+        #expect(shown("0.4.3")?.version == "0.4.1", "A release without notes still shows the last news")
+        #expect(shown("0.3.9") == nil)
+    }
+
     @Test func oncePerUpdateAndNeverOnAFirstInstall() {
         #expect(!WhatsNew.isDue("0.4.0", seen: nil, updated: false))
         #expect(WhatsNew.isDue("0.4.0", seen: nil, updated: true))

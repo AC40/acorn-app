@@ -15,10 +15,29 @@ struct ReleaseNotes: Equatable {
     var version: String
     var sections: [Section]
 
-    static let current: ReleaseNotes? = {
-        guard let url = Bundle.main.url(forResource: DeviceFacts.appVersion, withExtension: "md"), let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return ReleaseNotes(version: DeviceFacts.appVersion, markdown: text)
-    }()
+    static let current: ReleaseNotes? = bundled(DeviceFacts.appVersion).flatMap { ReleaseNotes(version: DeviceFacts.appVersion, markdown: $0) }
+
+    static let latest: ReleaseNotes? = latest(for: DeviceFacts.appVersion, among: bundledNames) { bundled($0) }
+
+    static func latest(for version: String, among names: [String], read: (String) -> String?) -> ReleaseNotes? {
+        if let text = read(version), let notes = ReleaseNotes(version: version, markdown: text) { return notes }
+        if AcornRelease.isNightly(version), let text = read(nextName), let notes = ReleaseNotes(version: version, markdown: text) { return notes }
+        let released = names.filter { AcornRelease.isNewer(version, than: $0) }.sorted { AcornRelease.isNewer($0, than: $1) }
+        for name in released {
+            if let text = read(name), let notes = ReleaseNotes(version: name, markdown: text) { return notes }
+        }
+        return nil
+    }
+
+    private static let nextName = "next"
+
+    private static var bundledNames: [String] {
+        Bundle.main.urls(forResourcesWithExtension: "md", subdirectory: nil)?.map { $0.deletingPathExtension().lastPathComponent } ?? []
+    }
+
+    private static func bundled(_ name: String) -> String? {
+        Bundle.main.url(forResource: name, withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
 
     init?(version: String, markdown: String) {
         self.version = version
@@ -96,7 +115,7 @@ extension AppModel {
 }
 
 struct WhatsNewSheet: View {
-    var notes: ReleaseNotes? = .current
+    var notes: ReleaseNotes? = .latest
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

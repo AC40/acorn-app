@@ -1,6 +1,8 @@
 package native
 
 import (
+	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +23,23 @@ func (e *APIError) outOfCredit() bool {
 	}
 	m := strings.ToLower(e.Message)
 	return e.Status >= 400 && e.Status < 500 && (strings.Contains(m, "credit balance is too low") || strings.Contains(m, "exceeded your current quota"))
+}
+
+var tooLongWords = []string{
+	"prompt is too long",
+	"exceed context limit",
+	"maximum context length",
+	"exceeds the context window",
+	"exceeds the maximum number of tokens allowed",
+}
+
+func contextTooLong(err error) bool {
+	var e *APIError
+	if !errors.As(err, &e) {
+		return false
+	}
+	m := strings.ToLower(e.Message)
+	return e.Code == "context_length_exceeded" || slices.ContainsFunc(tooLongWords, func(w string) bool { return strings.Contains(m, w) })
 }
 
 func (e *APIError) Cause() (string, time.Time) {

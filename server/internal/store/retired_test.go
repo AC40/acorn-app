@@ -24,9 +24,7 @@ func TestTheRoutinesOfTheChiefBecomeThoseOfTheUser(t *testing.T) {
 	add := func(bot domain.Bot, name string, by domain.RoutineMaker) string {
 		r := domain.Routine{ID: domain.NewID(), CreatedBy: by, CreatedAt: domain.Now(), UpdatedAt: domain.Now(),
 			RoutineInput: domain.RoutineInput{BotID: bot.ID, Name: name, Prompt: "old", Notify: domain.NotifyNever, Enabled: true}}
-		if err := old.CreateRoutine(ctx, r); err != nil {
-			t.Fatal(err)
-		}
+		createOldRoutine(t, old, r)
 		run(`INSERT INTO routine_triggers (id, routine_id, position, type, config, created_at, updated_at) VALUES (?1, ?1, 0, 'manual', '{}', 1, 1)`, r.ID)
 		return r.ID
 	}

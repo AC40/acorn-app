@@ -14,7 +14,7 @@ import (
 type thread interface {
 	id() string
 	title(ctx context.Context) (string, error)
-	send(ctx context.Context, m engine.MessageInput, deliver string) (domain.Item, error)
+	send(ctx context.Context, m engine.MessageInput, steer bool) (domain.Item, error)
 	cancel(ctx context.Context) (bool, error)
 	removeQueued(ctx context.Context, itemID string) error
 	queueOwner() (domain.Bot, error)
@@ -48,31 +48,21 @@ func (t botThread) id() string { return t.bot.ThreadID }
 
 func (t botThread) title(context.Context) (string, error) { return t.bot.Name, nil }
 
-func (t botThread) send(ctx context.Context, m engine.MessageInput, deliver string) (domain.Item, error) {
+func (t botThread) send(ctx context.Context, m engine.MessageInput, steer bool) (domain.Item, error) {
 	e := t.s.Engine
-	m.Hold = deliver == "steer" || deliver == "now"
+	m.Hold = steer
 	it, err := e.SendUserMessage(ctx, t.bot.ID, m)
-	if err != nil || e.CurrentTurn(domain.ChatSession(t.bot.ID)) == "" {
+	if err != nil || !steer || e.CurrentTurn(domain.ChatSession(t.bot.ID)) == "" {
 		return it, err
 	}
-	return t.deliverStored(ctx, it, deliver), nil
-}
-
-func (t botThread) deliverStored(ctx context.Context, it domain.Item, deliver string) domain.Item {
-	e := t.s.Engine
-	switch deliver {
-	case "steer":
-		st, outcome, err := e.SteerQueued(ctx, domain.ChatSession(t.bot.ID), it.ID)
-		if err == nil {
-			it = st
-		}
-		if outcome != engine.SteerSteered {
-			e.ReleaseMessage(t.bot.ID, it.ID)
-		}
-	case "now":
-		_, _ = e.SendQueuedNow(ctx, domain.ChatSession(t.bot.ID), it.ID)
+	st, outcome, err := e.SteerQueued(ctx, domain.ChatSession(t.bot.ID), it.ID)
+	if err == nil {
+		it = st
 	}
-	return it
+	if outcome != engine.SteerSteered {
+		e.ReleaseMessage(t.bot.ID, it.ID)
+	}
+	return it, nil
 }
 
 func (t botThread) cancel(ctx context.Context) (bool, error) {
@@ -102,7 +92,7 @@ func (t groupThread) id() string { return t.group.ThreadID }
 
 func (t groupThread) title(context.Context) (string, error) { return t.group.Name, nil }
 
-func (t groupThread) send(ctx context.Context, m engine.MessageInput, _ string) (domain.Item, error) {
+func (t groupThread) send(ctx context.Context, m engine.MessageInput, _ bool) (domain.Item, error) {
 	return t.s.Engine.SendGroupMessage(ctx, t.group.ID, m)
 }
 
@@ -142,7 +132,7 @@ func (t taskThread) id() string { return t.task.ThreadID }
 
 func (t taskThread) title(context.Context) (string, error) { return t.task.Title, nil }
 
-func (t taskThread) send(ctx context.Context, m engine.MessageInput, _ string) (domain.Item, error) {
+func (t taskThread) send(ctx context.Context, m engine.MessageInput, _ bool) (domain.Item, error) {
 	return t.s.Engine.MessageTask(ctx, "", t.task.ID, m)
 }
 
@@ -176,7 +166,7 @@ func (t sideThread) title(ctx context.Context) (string, error) {
 	return b.Name, err
 }
 
-func (t sideThread) send(ctx context.Context, m engine.MessageInput, _ string) (domain.Item, error) {
+func (t sideThread) send(ctx context.Context, m engine.MessageInput, _ bool) (domain.Item, error) {
 	return t.s.Engine.MessageSide(ctx, t.side.ID, m)
 }
 

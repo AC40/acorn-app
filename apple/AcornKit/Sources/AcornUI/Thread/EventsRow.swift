@@ -114,6 +114,7 @@ struct EventLine: View {
     var symbol: String
     var tint = AcornColor.inkTertiary
     var title: String
+    var spokenTitle: String?
     var detail: String?
     var date: Date?
     var isOpen: Bool
@@ -124,6 +125,7 @@ struct EventLine: View {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint).frame(width: textScaled(14)).accessibilityHidden(true)
                 Text(title).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).layoutPriority(1)
+                    .accessibilityLabel(spokenTitle ?? title)
                 if let detail, !detail.isEmpty {
                     Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.tail)
                 }
@@ -197,7 +199,7 @@ private struct EventItemView: View {
             }
         case .botMessage(let d):
             EventLine(symbol: d.direction == .out ? "arrow.up.right" : "arrow.down.left", title: BotMessageWords.title(item, d, bot: bot, store: store),
-                      detail: d.expectsReply ? String(localized: "waiting for reply") : nil, date: item.createdAt, isOpen: isOpen, action: toggle)
+                      spokenTitle: BotMessageWords.spoken(item, d, bot: bot, store: store), date: item.createdAt, isOpen: isOpen, action: toggle)
         case .taskResults(let d):
             EventLine(symbol: "square.stack.3d.up", tint: d.failed > 0 ? AcornColor.rust : AcornColor.inkTertiary, title: TaskResultsList.title(d), date: item.createdAt, isOpen: isOpen, action: toggle)
         default: EmptyView()
@@ -224,7 +226,17 @@ enum EmailWords {
 
 @MainActor enum BotMessageWords {
     static func title(_ item: Item, _ data: BotMessageData, bot: Bot, store: AcornStore) -> String {
-        if data.direction == .out { return String(localized: "\(bot.name) wrote to \(store.bot(data.toBotId)?.name ?? String(localized: "another bot"))") }
-        return String(localized: "\(store.bot(data.fromBotId)?.name ?? item.author.name ?? String(localized: "A bot")) wrote to \(bot.name)")
+        let (from, to) = names(item, data, bot: bot, store: store)
+        return "\(from) → \(to)"
+    }
+
+    static func spoken(_ item: Item, _ data: BotMessageData, bot: Bot, store: AcornStore) -> String {
+        let (from, to) = names(item, data, bot: bot, store: store)
+        return String(localized: "\(from) wrote to \(to)")
+    }
+
+    private static func names(_ item: Item, _ data: BotMessageData, bot: Bot, store: AcornStore) -> (String, String) {
+        if data.direction == .out { return (bot.name, store.bot(data.toBotId)?.name ?? String(localized: "another bot")) }
+        return (store.bot(data.fromBotId)?.name ?? item.author.name ?? String(localized: "A bot"), bot.name)
     }
 }

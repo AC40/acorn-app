@@ -134,9 +134,9 @@ func callHeader(clock, lines string, tasks bool) string {
 	b.WriteString("[" + clock + ". You are on a live voice call with the user. Your voice half, a fast model that speaks as you, handed you the task below because it needs your tools. ")
 	b.WriteString("The user is waiting on the line: take the direct route and be quick. ")
 	b.WriteString("Your final answer goes to your voice half, which tells the user the main point aloud; it also shows in the chat. ")
-	b.WriteString("So start with the result, in a few plain sentences with the facts that matter (names, times, numbers). No preamble. ")
+	b.WriteString("So answer in two or three plain sentences: the result first, with the facts that matter (names, times, numbers), and the question if the user must decide something. No preamble, no other topic, no status of other work, nothing about what comes next. ")
 	if tasks {
-		b.WriteString("Work that takes more than a minute or two belongs in a background task (task_start): then say only that it runs. Its result is told in the call, or stands in the chat when the call is over. ")
+		b.WriteString("Work that takes more than a minute or two belongs in a background task (task_start): then give only what you can answer already, and say that the rest runs. Its result is told in the call, or stands in the chat when the call is over. ")
 	}
 	b.WriteString("What the user said comes from speech recognition, so names can be misspelled.]\n\n")
 	if lines != "" {

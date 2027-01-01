@@ -149,7 +149,6 @@ public enum SettingsCatalog {
             row(.general, "Quick message", "Shortcut", "global hotkey shortcut change record conflict", shown: "Quick Message shortcut")
             row(.general, "Message field", "Send with", "enter return key command new line shortcut composer")
         }
-        row(.general, "Message field", "While a bot is working", "queue steer interrupt enter return key busy composer")
         row(.general, "Message field", "Suggested replies", "suggestion proposal autocomplete next prompt ghost text model")
 
         page(.features, "status summary what is on off all bots start")
@@ -338,7 +337,7 @@ public enum SettingsCatalog {
 
         page(.deleted, "trash bin undo restore bring back recover removed")
         page(.about, "version build number app info")
-        if ReleaseNotes.current != nil {
+        if ReleaseNotes.latest != nil {
             row(.about, nil, "What's New", "release notes changes news version history")
         }
         row(.about, nil, "Send Feedback", "bug problem report idea wish contact support help")

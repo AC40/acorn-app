@@ -8,6 +8,7 @@ public final class PhoneSetup {
     public static let shared = PhoneSetup()
 
     public private(set) var xcode: PhoneInstaller.Xcode?
+    public private(set) var hasAccount = false
     public private(set) var teams: [AppleTeam] = []
     public private(set) var phones: [ApplePhone] = []
     public private(set) var isLooking = false
@@ -30,10 +31,11 @@ public final class PhoneSetup {
     }
 
     #if DEBUG
-    init(xcode: PhoneInstaller.Xcode?, teams: [AppleTeam] = [], phones: [ApplePhone] = [], installed: PhoneInstall? = nil, step: PhoneInstaller.Step? = nil, error: AcornError? = nil) {
+    init(xcode: PhoneInstaller.Xcode?, hasAccount: Bool = false, teams: [AppleTeam] = [], phones: [ApplePhone] = [], installed: PhoneInstall? = nil, step: PhoneInstaller.Step? = nil, error: AcornError? = nil) {
         release = .current
         file = nil
         self.xcode = xcode
+        self.hasAccount = hasAccount
         self.teams = teams
         self.phones = phones
         self.installed = installed
@@ -67,6 +69,7 @@ public final class PhoneSetup {
         isLooking = true
         defer { isLooking = false }
         xcode = await installer.xcode()
+        hasAccount = installer.hasAccount()
         teams = installer.teams()
         guard case .ready = xcode else { phones = []; return }
         if let found = try? await installer.phones() { phones = found }
@@ -158,7 +161,7 @@ public final class PhoneSetup {
     }
 
     private func target(_ current: PhoneInstall) async throws -> (ApplePhone, AppleTeam) {
-        guard case .ready = await installer.xcode(), let team = installer.teams().first(where: { $0.id == current.team.id }) else {
+        guard case .ready = await installer.xcode(), let team = installer.savedTeam(current.team.id) else {
             throw AcornError(code: "phone_xcode", message: String(localized: "Xcode on this Mac is not ready. Settings › Devices › Acorn for iPhone shows what is missing."))
         }
         guard let phone = try await installer.phones().first(where: { $0.id == current.phone.id }), phone.reachable else {

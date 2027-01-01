@@ -64,6 +64,36 @@ func TestTrackerStreamsTheReplyOfItsTurn(t *testing.T) {
 	}
 }
 
+func TestTrackerTellsWorkThatOnlyStartedFromWorkThatIsDone(t *testing.T) {
+	start := item("call", domain.KindToolCall, "t1", "", domain.ItemDone, map[string]any{"title": "Start a task"})
+	card := func(turn string) domain.Item {
+		return item("card", domain.KindTasks, turn, "Compare trains", domain.ItemDone, domain.TasksData{TaskIDs: []string{"told", "open"}})
+	}
+	for name, c := range map[string]struct {
+		text    string
+		items   []domain.Item
+		ended   bool
+		started bool
+	}{
+		"only started":                 {text: "I'm checking now.", items: []domain.Item{start, card("t1")}, started: true},
+		"started, and a real answer":   {text: "Your meeting is at three. The rest runs.", items: []domain.Item{start, card("t1")}, started: true},
+		"the start failed":             {text: "I'm checking now.", items: []domain.Item{start}},
+		"its end was read in the turn": {text: "The train costs 40 euros.", items: []domain.Item{start, card("t1")}, ended: true},
+		"another turn started it":      {text: "Done.", items: []domain.Item{card("t0")}},
+	} {
+		tr := newTracker("th", "")
+		tr.turnID, tr.owesAnEnd = "t1", func(id string) bool { return id == "open" && !c.ended }
+		for _, it := range c.items {
+			collect(tr, ev(events.TypeItemCreated, it))
+		}
+		got := collect(tr, ev(events.TypeItemCreated, item("a", domain.KindAssistantMessage, "t1", c.text, domain.ItemDone, nil)),
+			ev(events.TypeTurnCompleted, map[string]any{"threadId": "th", "turnId": "t1", "status": "done"}))
+		if len(got) != 2 || got[0].Text != c.text || got[1] != (TurnEvent{Type: EventDone, Background: c.started}) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestTrackerReportsAFailedTurn(t *testing.T) {
 	tr := newTracker("th", "c1")
 	tr.userItemID = "u1"

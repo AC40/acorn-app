@@ -136,12 +136,42 @@ enum Steady {
     static func picture(of window: Window) -> Picture? {
         guard let host = window.contentView else { return nil }
         host.layoutSubtreeIfNeeded()
+        let selections = SelectionStandIn.replaceSelections(in: host)
+        defer { for s in selections { s.giveBack() } }
         let w = Int(host.bounds.width), h = Int(host.bounds.height)
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                          isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32)?.retagging(with: .sRGB) else { return nil }
         rep.size = host.bounds.size
         host.cacheDisplay(in: host.bounds, to: rep)
         return rep.cgImage.flatMap(Picture.init)
+    }
+
+    private final class SelectionStandIn: NSView {
+        private let system: NSVisualEffectView
+
+        private init(for system: NSVisualEffectView) {
+            self.system = system
+            super.init(frame: system.frame)
+            system.superview?.addSubview(self, positioned: .below, relativeTo: system)
+            system.isHidden = true
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        static func replaceSelections(in view: NSView) -> [SelectionStandIn] {
+            if let system = view as? NSVisualEffectView, system.material == .selection, !system.isHidden { return [SelectionStandIn(for: system)] }
+            return view.subviews.flatMap(replaceSelections)
+        }
+
+        func giveBack() {
+            removeFromSuperview()
+            system.isHidden = false
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        }
     }
 
     static var machine: String {

@@ -8,7 +8,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     case newBot, newGroup, importBot, quickMessage, focusMessage, attach, captureWindow, captureArea, voice, dictate, brain, moreEffort, lessEffort, copyAnswer, readAloud, botSettings, memory, stop
     case sideQuestion, compact, freshSession
     case find, findNext, findPrevious, previousQuestion, nextQuestion, reply
-    case editQueued, steerQueued, sendQueuedNow
+    case editQueued, steerQueued
     case approve, allowAlways, deny, denyWithNote
     case sidebar, unreadOnly, details, toolCalls, theme, textLarger, textSmaller, textNormal, reconnect, lock, whatsNew, shortcuts, feedback
 
@@ -39,7 +39,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reply: "Reply to Last Message"
         case .editQueued: "Edit Last Queued Message"
         case .steerQueued: "Steer With Next Queued Message"
-        case .sendQueuedNow: "Interrupt With Next Queued Message"
         case .inbox: "Inbox"
         case .routines: LibraryPage.routines.name
         case .meetings: LibraryPage.meetings.name
@@ -121,7 +120,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reply: KeyCombo("r", [.command, .option])
         case .editQueued: KeyCombo("e", [.command, .option])
         case .steerQueued: KeyCombo("return", [.command, .control])
-        case .sendQueuedNow: KeyCombo("return", [.command, .shift])
         case .inbox: KeyCombo("i", [.command, .shift])
         case .routines: KeyCombo("r", [.command, .shift])
         case .meetings: KeyCombo("j", [.command, .option])
@@ -225,7 +223,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reply: "arrowshape.turn.up.left.fill"
         case .editQueued: "pencil"
         case .steerQueued: "arrow.turn.down.right"
-        case .sendQueuedNow: "forward.end.fill"
         case .inbox: "tray.fill"
         case .routines: LibraryPage.routines.symbol
         case .meetings: LibraryPage.meetings.symbol
@@ -362,7 +359,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reply: "quote answer respond"
         case .editQueued: "queue change fix waiting"
         case .steerQueued: "queue interrupt add while working"
-        case .sendQueuedNow: "queue interrupt stop skip waiting"
         default: nil
         }
     }
@@ -379,7 +375,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
              .focusMessage, .attach, .captureWindow, .captureArea, .dictate, .copyAnswer, .readAloud,
              .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .exportChat: .chat
         case .duplicateBot, .shareBot, .memory, .voice, .brain, .moreEffort, .lessEffort, .sideQuestion, .compact, .freshSession,
-             .editQueued, .steerQueued, .sendQueuedNow: .bot
+             .editQueued, .steerQueued: .bot
         }
     }
 

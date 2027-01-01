@@ -20,7 +20,6 @@ func (s *Server) threadRoutes() {
 	s.device("POST /api/threads/{id}/read", s.markRead)
 	s.device("DELETE /api/threads/{id}/queue/{itemId}", s.removeQueued)
 	s.device("PATCH /api/threads/{id}/queue/{itemId}", s.editQueued)
-	s.device("POST /api/threads/{id}/queue/{itemId}/send-now", s.sendQueuedNow)
 	s.device("POST /api/threads/{id}/queue/{itemId}/steer", s.steerQueued)
 	s.device("PUT /api/threads/{id}/queue", s.reorderQueue)
 	s.device("GET /api/search", s.search)
@@ -130,16 +129,11 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	switch in.Deliver {
-	case "", "queue", "steer", "now":
-	default:
-		return invalidErr("deliver must be queue, steer or now")
-	}
 	m, err := s.messageInput(r, &in)
 	if err != nil {
 		return err
 	}
-	it, err := th.send(r.Context(), m, in.Deliver)
+	it, err := th.send(r.Context(), m, in.Deliver == "steer")
 	if err != nil {
 		return err
 	}
@@ -153,7 +147,7 @@ func queueErr(err error, tooLate string) error {
 		return httpx.Err(409, "not_queued", tooLate, "The bot already started on it. Send a new message instead.")
 	case errors.Is(err, engine.ErrCannotSteer):
 		return httpx.Err(409, "cannot_steer", "This bot cannot take a message while it works.",
-			"Leave it in the queue, or use Interrupt to stop the turn and send it.")
+			"It keeps waiting and gets its own answer.")
 	case errors.Is(err, engine.ErrSteerNotReady):
 		return httpx.Err(409, "steer_not_ready", "The bot is still starting its turn.", "Try again in a moment.")
 	}
@@ -178,19 +172,6 @@ func (s *Server) editQueued(w http.ResponseWriter, r *http.Request) error {
 		return queueErr(err, "Too late to change this message.")
 	}
 	httpx.Write(w, 200, it)
-	return nil
-}
-
-func (s *Server) sendQueuedNow(w http.ResponseWriter, r *http.Request) error {
-	b, err := s.queueOwner(r)
-	if err != nil {
-		return err
-	}
-	stopped, err := s.Engine.SendQueuedNow(r.Context(), domain.ChatSession(b.ID), r.PathValue("itemId"))
-	if err != nil {
-		return queueErr(err, "This message is no longer waiting.")
-	}
-	httpx.Write(w, 200, map[string]any{"stopped": stopped})
 	return nil
 }
 

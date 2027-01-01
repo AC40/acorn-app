@@ -29,7 +29,7 @@ var routeRights = map[domain.Rights][]string{
 		"GET /api/threads/{id}/items", "GET /api/threads/{id}/export", "POST /api/threads/{id}/export", "POST /api/threads/{id}/messages", "POST /api/threads/{id}/cancel",
 		"POST /api/threads/{id}/suggestion", "POST /api/threads/{id}/read", "POST /api/threads/{id}/unread",
 		"DELETE /api/threads/{id}/queue/{itemId}", "PATCH /api/threads/{id}/queue/{itemId}", "PUT /api/threads/{id}/queue",
-		"POST /api/threads/{id}/queue/{itemId}/send-now", "POST /api/threads/{id}/queue/{itemId}/steer",
+		"POST /api/threads/{id}/queue/{itemId}/steer",
 		"GET /api/items/{id}", "POST /api/items/{id}/reactions", "DELETE /api/items/{id}/reactions",
 		"POST /api/items/{id}/stop", "POST /api/items/{id}/retry", "POST /api/items/{id}/recovery",
 		"POST /api/items/{id}/sign-in/dismiss", "GET /api/turn-settings",

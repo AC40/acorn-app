@@ -241,7 +241,7 @@ func (s *Service) ask(ctx context.Context, req Request, onCard func(id string)) 
 	if d, ok := s.takeGrant(key); ok {
 		return d
 	}
-	if w := s.reattach(key); w != nil {
+	if w := s.reattach(key, req.TurnID); w != nil {
 		return s.wait(call, w)
 	}
 	now := domain.Now()
@@ -258,7 +258,7 @@ func (s *Service) ask(ctx context.Context, req Request, onCard func(id string)) 
 		ar.ExpiresAt = &expires
 	}
 	s.offerRule(ctx, &ar)
-	w := &waiter{id: ar.ID, key: key, turnID: req.TurnID, req: ar, expires: expires, ch: make(chan Decision, 1)}
+	w := &waiter{id: ar.ID, key: key, turns: []string{req.TurnID}, req: ar, expires: expires, ch: make(chan Decision, 1)}
 	s.mu.Lock()
 	s.waiters[ar.ID] = w
 	s.mu.Unlock()
@@ -559,7 +559,9 @@ func (s *Service) CancelTurn(ctx context.Context, botID, turnID string) {
 		}
 	}
 	s.mu.Unlock()
-	s.cancelPending(ctx, func(r domain.ApprovalRequest) bool { return turnID != "" && r.TurnID == turnID })
+	s.cancelPending(ctx, func(r domain.ApprovalRequest) bool {
+		return turnID != "" && (r.TurnID == turnID || s.waitedIn(r.ID, turnID))
+	})
 }
 
 func (s *Service) updateCard(ctx context.Context, r domain.ApprovalRequest) {

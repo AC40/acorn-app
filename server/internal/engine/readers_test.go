@@ -53,9 +53,10 @@ func TestReaders(t *testing.T) {
 		case name == "bob" && strings.Contains(in, "first question"):
 			look(ctx, "asked", call)
 			_, _ = eng.SendBotMessage(tools.WithCall(ctx, call), id, "cid", "second question", true)
+			_, _ = eng.BotReply(ctx, id, askedItem(in), "first answer")
 		case name == "cid" && strings.Contains(in, "second question"):
 			look(ctx, "asked by one who was asked", call)
-			return answer(r, "second answer")
+			_, _ = eng.BotReply(ctx, id, askedItem(in), "second answer")
 		case name == "bob" && strings.Contains(in, "second answer"):
 			look(ctx, "with the answer for another", call)
 		case name == "ada" && strings.Contains(in, "first"):
@@ -66,7 +67,7 @@ func TestReaders(t *testing.T) {
 	eng = e.eng
 	bots := map[string]domain.Bot{}
 	for _, n := range []string{"ada", "bob", "cid", "dan"} {
-		bots[n] = e.bot(n, domain.BotPermissions{})
+		bots[n] = e.bot(n, domain.BotPermissions{MessageBots: true})
 		names[bots[n].ID] = n
 	}
 	if _, err := e.eng.SendUserMessage(e.ctx, bots["ada"].ID, engine.MessageInput{Text: "relay"}); err != nil {
@@ -105,9 +106,15 @@ func TestReadersOfATask(t *testing.T) {
 	e := newEnv(t, nil)
 	owner, worker, asker, member := e.bot("ada", domain.BotPermissions{}), e.bot("bob", domain.BotPermissions{}), e.bot("cid", domain.BotPermissions{}), e.bot("dan", domain.BotPermissions{})
 	g := e.group(owner, member)
+	asked := domain.Item{ThreadID: owner.ThreadID, Kind: domain.KindBotMessage, Author: threads.BotAuthor(asker), Status: domain.ItemDone, Text: domain.Ptr("Q"),
+		Data: domain.MustJSON(domain.BotMessageData{FromBotID: asker.ID, ToBotID: owner.ID, Direction: "in"})}
+	if err := e.store.CreateItem(e.ctx, &asked); err != nil {
+		t.Fatal(err)
+	}
 	now := domain.Now()
 	task := domain.Task{ID: domain.NewID(), BatchID: domain.NewID(), OwnerID: owner.ID, WorkerID: worker.ID, GroupID: &g.ID, ThreadID: domain.NewID(), CardItemID: domain.NewID(),
-		Kind: "agent", Title: "T", Prompt: "P", StartedBy: "bot", State: "running", CreatedAt: now, UpdatedAt: now, Origin: domain.TaskOrigin{FromBotID: asker.ID}}
+		Kind: "agent", Title: "T", Prompt: "P", StartedBy: "bot", State: "running", CreatedAt: now, UpdatedAt: now,
+		Origin: domain.TaskOrigin{Trigger: domain.TurnByBot, InputItemID: asked.ID}}
 	if err := e.store.CreateTasks(e.ctx, []domain.Task{task}); err != nil {
 		t.Fatal(err)
 	}

@@ -237,6 +237,14 @@ func (s *Service) Check(ctx context.Context, in domain.RoutineInput) (string, er
 }
 
 func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy domain.RoutineMaker) (domain.Routine, error) {
+	return s.create(ctx, in, createdBy, "")
+}
+
+func (s *Service) CreateByBot(ctx context.Context, in domain.RoutineInput, makerBotID string) (domain.Routine, error) {
+	return s.create(ctx, in, domain.CreatedByBot, makerBotID)
+}
+
+func (s *Service) create(ctx context.Context, in domain.RoutineInput, createdBy domain.RoutineMaker, makerBotID string) (domain.Routine, error) {
 	if _, err := s.store.Bot(ctx, in.BotID); err != nil {
 		return domain.Routine{}, invalid("unknown bot %q", in.BotID)
 	}
@@ -247,7 +255,7 @@ func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy 
 	if err != nil {
 		return domain.Routine{}, err
 	}
-	r := domain.Routine{RoutineInput: in, ID: domain.NewID(), CreatedBy: createdBy, CreatedAt: now, UpdatedAt: now}
+	r := domain.Routine{RoutineInput: in, ID: domain.NewID(), CreatedBy: createdBy, MakerBotID: makerBotID, CreatedAt: now, UpdatedAt: now}
 	r.Triggers = nil
 	r.Schedule = primarySchedule(ts)
 	r.NextRunAt = nextOf(r, ts)
@@ -456,6 +464,10 @@ func planNext(r *domain.Routine, ts, changed []domain.Trigger) {
 	r.NextRunAt = nextOf(*r, ts)
 }
 
+func EndedByItself(r domain.Routine, ts []domain.Trigger) bool {
+	return !r.Enabled && (r.EndedAt != nil || over(ts))
+}
+
 func over(ts []domain.Trigger) bool {
 	for _, t := range ts {
 		if t.Schedule == nil || t.Schedule.Type != domain.ScheduleOnce || t.State.NextRunAt != nil {
@@ -559,7 +571,7 @@ func (s *Service) finishLocked(ctx context.Context, runID string, res RunResult)
 		return
 	}
 	text := strings.TrimSpace(res.FinalText)
-	if !ok && text == "" {
+	if !ok {
 		text = domain.Deref(run.Reason)
 	}
 	send := false

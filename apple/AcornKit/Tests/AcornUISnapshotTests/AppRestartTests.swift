@@ -77,14 +77,11 @@ struct AppRestartTests {
 
     @Test func anOpenSheetStopsTheNewStart() {
         func window() -> NSWindow {
-            let w = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
-            w.isReleasedWhenClosed = false
-            w.alphaValue = 0
-            return w
+            FarWindow(size: CGSize(width: 200, height: 100))
         }
         let main = window(), sheet = window()
         #expect(!AppRestart.isBlocked(by: [main]))
-        main.orderBack(nil)
+        main.orderUnseen()
         main.beginSheet(sheet, completionHandler: nil)
         #expect(AppRestart.isBlocked(by: [main]))
         sheet.preventsApplicationTerminationWhenModal = false

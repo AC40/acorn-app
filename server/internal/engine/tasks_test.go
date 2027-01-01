@@ -749,28 +749,6 @@ func TestStopRoutineRunAsShutdownCutsItsTurn(t *testing.T) {
 	}
 }
 
-func TestBotGetsTheAnswerAfterTheTasks(t *testing.T) {
-	t.Parallel()
-	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
-	a, b := te.bot("ada", taskPerms), te.bot("bob", taskPerms)
-	if _, err := te.eng.SendBotMessage(te.ctx, a.ID, b.ID, "split", true); err != nil {
-		t.Fatal(err)
-	}
-	te.waitFor("running", func() bool { return te.crew.busy() == 1 && te.idle(b) })
-	te.settle()
-	if n := count(te.items(a), domain.KindBotMessage); n != 1 {
-		t.Fatalf("answered before the tasks ended: %d", n)
-	}
-	te.crew.open()
-	te.waitFor("answer", func() bool { return count(te.items(a), domain.KindBotMessage) == 2 })
-	items := te.items(a)
-	for _, it := range items {
-		if it.Kind == domain.KindBotMessage && domain.Deref(it.Author.ID) == b.ID && domain.Deref(it.Text) != "collected" {
-			t.Fatalf("answer %q", domain.Deref(it.Text))
-		}
-	}
-}
-
 func TestTaskForAnotherBot(t *testing.T) {
 	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "Ask Bob", Prompt: "a", Bot: "@bob"}}}}, nil)
@@ -900,7 +878,10 @@ func TestCommandTask(t *testing.T) {
 	if ts[1].ExitCode == nil || *ts[1].ExitCode != 3 || !strings.Contains(domain.Deref(ts[1].Result), "oops") {
 		t.Fatalf("bad %+v", ts[1])
 	}
-	home := files.New(te.dir).HomeDir("ada")
+	home, err := filepath.EvalSymlinks(files.New(te.dir).HomeDir("ada"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if raw, err := os.ReadFile(filepath.Join(home, "where")); err != nil || strings.TrimSpace(string(raw)) != home {
 		t.Fatalf("ran in %q %v", raw, err)
 	}

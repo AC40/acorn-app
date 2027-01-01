@@ -262,7 +262,7 @@ struct HelpAcornGroup: View {
 
     var body: some View {
         SettingsGroup {
-            if ReleaseNotes.current != nil {
+            if ReleaseNotes.latest != nil {
                 SettingsRow(title: String(localized: "What's New")) {
                     Button("Show") { showsNews = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("about.whatsNew")
                 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -518,5 +519,116 @@ func TestCutTurnGoesOnBeforeTheMessagesThatWaitedBehindIt(t *testing.T) {
 	s.waitFor("both turns", func() bool { return count(s.items(b), domain.KindTurnSummary) == 2 })
 	if p := s.promptTexts(); len(p) != 2 || !strings.Contains(p[0], "do the work") || !strings.HasSuffix(p[1], "it waited") {
 		t.Fatalf("prompts %q", p)
+	}
+}
+
+func TestWaitingRunOfAnEndedRoutineSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	const ok, failed = string(domain.RunOK), string(domain.RunError)
+	daily := domain.Trigger{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 86400}}
+	nothing := func(*srv, domain.Routine, string) error { return nil }
+	off := func(s *srv, r domain.Routine, _ string) error {
+		_, err := s.routines.Update(s.ctx, r.ID, domain.RoutinePatch{Enabled: domain.Ptr(false)})
+		return err
+	}
+	stopped := func(s *srv, r domain.Routine, runID string) error {
+		_, err := s.routines.StopRun(s.ctx, r.ID, runID)
+		return err
+	}
+	deleted := func(s *srv, r domain.Routine, _ string) error { return s.routines.Delete(s.ctx, r.ID) }
+	for name, c := range map[string]struct {
+		triggers []domain.Trigger
+		maxRuns  int
+		retry    bool
+		user     func(s *srv, r domain.Routine, runID string) error
+		runs     []string
+	}{
+		"one time":                {[]domain.Trigger{dueNow()}, 0, false, nothing, []string{ok}},
+		"one time, retry":         {[]domain.Trigger{dueNow()}, 0, true, nothing, []string{ok, failed}},
+		"last run":                {[]domain.Trigger{dueNow(), daily}, 1, false, nothing, []string{ok}},
+		"last run, retry":         {[]domain.Trigger{dueNow(), daily}, 1, true, nothing, []string{ok, failed}},
+		"turned off":              {[]domain.Trigger{dueNow(), daily}, 0, false, off, []string{failed}},
+		"turned off, retry":       {[]domain.Trigger{dueNow(), daily}, 0, true, off, []string{ok, failed, failed}},
+		"one time, stopped":       {[]domain.Trigger{dueNow()}, 0, false, stopped, []string{failed}},
+		"one time, retry stopped": {[]domain.Trigger{dueNow()}, 0, true, stopped, []string{failed, failed}},
+		"one time, deleted":       {[]domain.Trigger{dueNow()}, 0, false, deleted, []string{failed}},
+		"one time, retry deleted": {[]domain.Trigger{dueNow()}, 0, true, deleted, []string{failed, failed}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			start := func(script fakeruntime.Script) (*srv, func()) {
+				s := startSrv(t, dir, script, nil, nil)
+				ctx, end := context.WithCancel(s.ctx)
+				var loop sync.WaitGroup
+				loop.Go(func() { s.routines.Run(ctx, time.Now()) })
+				stop := sync.OnceFunc(func() { end(); loop.Wait(); s.stop() })
+				t.Cleanup(stop)
+				return s, stop
+			}
+			s, stop := start(func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
+				if strings.Contains(fakeruntime.PromptText(req), "Read the news") {
+					return runtime.TurnResult{}, errors.New("boom")
+				}
+				<-ctx.Done()
+				return runtime.TurnResult{}, ctx.Err()
+			})
+			b := s.bot("ada", domain.BotPermissions{})
+			if !c.retry {
+				s.say(b, "something long")
+			}
+			r, err := s.routines.Create(s.ctx, domain.RoutineInput{BotID: b.ID, Name: "News", Prompt: "Read the news", Enabled: true, Notify: domain.NotifyNever,
+				RoutineOptions: domain.RoutineOptions{MaxRuns: c.maxRuns}, Triggers: c.triggers}, "user")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.retry {
+				s.waitFor("the failed run", func() bool {
+					left, err := s.store.RunningRoutineRuns(s.ctx)
+					return err == nil && len(left) == 0 && count(s.items(b), domain.KindError) == 1
+				})
+				s.say(b, "something long")
+				if _, err := s.eng.RetryTurn(s.ctx, s.last(b, domain.KindError).ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var waits []domain.RoutineRun
+			s.waitFor("the waiting run", func() bool {
+				waits, err = s.store.RunningRoutineRuns(s.ctx)
+				return err == nil && len(waits) == 1 && waits[0].ItemID != nil
+			})
+			if err := c.user(s, r, waits[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			stop()
+
+			var news atomic.Int32
+			s, _ = start(func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
+				if strings.Contains(fakeruntime.PromptText(req), "Read the news") {
+					news.Add(1)
+				}
+				return answer(r, "done")
+			})
+			want := strings.Count(strings.Join(c.runs, " "), ok)
+			s.waitFor("the end of the work", func() bool {
+				left, err := s.store.RunningRoutineRuns(s.ctx)
+				return err == nil && len(left) == 0 && count(s.items(b), domain.KindTurnSummary) >= 1+want && s.idle(b)
+			})
+			time.Sleep(200 * time.Millisecond)
+			if n := int(news.Load()); n != want {
+				t.Errorf("the routine ran %d times after the restart, want %d", n, want)
+			}
+			runs, err := s.store.RoutineRuns(s.ctx, r.ID, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var states []string
+			for _, run := range runs {
+				states = append(states, string(run.Status))
+			}
+			if !slices.Equal(states, c.runs) {
+				t.Errorf("runs %v, want %v", states, c.runs)
+			}
+		})
 	}
 }

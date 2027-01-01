@@ -133,6 +133,30 @@ struct OutboxTests {
         #expect(!thread.items.contains { $0.isLocal })
     }
 
+    @Test func sendsWhatAnOlderAppKept() async throws {
+        server.mode = .away
+        var (store, thread) = try await open()
+        store.outbox.backoff.base = 60
+        let kept = ["queue", "steer", "now"]
+        for deliver in kept {
+            let m = try thread.post(MessageDraft(text: deliver))
+            try await until("waits") { store.outbox.messages.last?.send.stage == .waiting }
+            let file = folder.appendingPathComponent(m.id + ".json")
+            var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            json["deliver"] = deliver
+            try JSONSerialization.data(withJSONObject: json).write(to: file)
+        }
+        store.stop()
+
+        (store, thread) = try await open()
+        #expect(thread.items.suffix(3).map(\.text) == kept)
+        server.mode = .up
+        store.outbox.wake()
+        try await until("sent") { store.outbox.messages.isEmpty }
+        #expect(server.texts == kept)
+        #expect(server.bodies.map { $0["deliver"] as? String } == [nil, "steer", nil])
+    }
+
     @Test func sideQuestionsWait() async throws {
         server.mode = .away
         var (store, _) = try await open()

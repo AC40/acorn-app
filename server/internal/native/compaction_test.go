@@ -78,11 +78,22 @@ func TestAHistoryOverTheWindowRecovers(t *testing.T) {
 	}
 }
 
+type countingWriter struct {
+	http.ResponseWriter
+	request int
+}
+
+func (c countingWriter) Write(b []byte) (int, error) {
+	_, err := io.WriteString(c.ResponseWriter, strings.Replace(string(b), `"input_tokens":10}`, fmt.Sprintf(`"input_tokens":%d}`, c.request/4), 1))
+	return len(b), err
+}
+
 func TestCompactionInsideATurn(t *testing.T) {
 	big := strings.Repeat("word ", 900)
 	step, compactions := 0, 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
+		w = countingWriter{w, len(raw)}
 		if strings.Contains(string(raw), "getting long") {
 			compactions++
 			textAnswer("SUMMARY")(w, nil)
@@ -130,6 +141,7 @@ func TestCompactionAndSummarize(t *testing.T) {
 	var compactions, summaries int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
+		w = countingWriter{w, len(raw)}
 		switch {
 		case strings.Contains(string(raw), "getting long"):
 			compactions++

@@ -30,11 +30,12 @@ const (
 const grantTime = 30 * time.Minute
 
 type waiter struct {
-	id, key, turnID string
-	req             domain.ApprovalRequest
-	expires         time.Time
-	ch              chan Decision
-	reattached      chan struct{}
+	id, key    string
+	turns      []string
+	req        domain.ApprovalRequest
+	expires    time.Time
+	ch         chan Decision
+	reattached chan struct{}
 }
 
 func (w *waiter) detachLocked() <-chan struct{} {
@@ -138,15 +139,25 @@ func (s *Service) takeGrant(key string) (Decision, bool) {
 	return g.d, ok && time.Now().Before(g.until)
 }
 
-func (s *Service) reattach(key string) *waiter {
+func (s *Service) reattach(key, turnID string) *waiter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, w := range s.waiters {
 		if w.key == key && w.reattachLocked() {
+			if !slices.Contains(w.turns, turnID) {
+				w.turns = append(w.turns, turnID)
+			}
 			return w
 		}
 	}
 	return nil
+}
+
+func (s *Service) waitedIn(id, turnID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.waiters[id]
+	return w != nil && slices.Contains(w.turns, turnID)
 }
 
 func (s *Service) forget(id string) {
@@ -185,7 +196,7 @@ func (s *Service) wait(ctx context.Context, w *waiter) Decision {
 	case <-expired:
 		return s.finishWaiter(w, domain.ApprovalExpired)
 	case <-ctx.Done():
-		if w.turnID == "" || !s.Engine.TurnAlive(w.turnID) {
+		if !slices.ContainsFunc(w.turns, func(id string) bool { return id != "" && s.Engine.TurnAlive(id) }) {
 			return s.finishWaiter(w, domain.ApprovalCancelled)
 		}
 		s.mu.Lock()

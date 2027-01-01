@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -256,8 +257,43 @@ type SaveNotes struct {
 	Actions  []draftAction     `json:"actions"`
 }
 
+type unknownSpeakers []string
+
+func (u unknownSpeakers) Error() string {
+	return "Nothing was saved. These speakers are not in the call:\n" + strings.Join(u, "\n")
+}
+
+func namesOf(m domain.Meeting) (names []string) {
+	for _, sp := range m.Speakers {
+		names = append(names, speakerName(m, sp.ID))
+	}
+	return names
+}
+
+func checkRenames(m domain.Meeting, renames map[string]string) error {
+	names := namesOf(m)
+	var unknown unknownSpeakers
+	for _, old := range slices.Sorted(maps.Keys(renames)) {
+		if !slices.Contains(names, old) {
+			unknown = append(unknown, old)
+		}
+	}
+	if len(unknown) > 0 {
+		return unknown
+	}
+	for _, old := range names {
+		if name, ok := renames[old]; ok && cleanName(name) == "" {
+			return httpx.Invalid("Nothing was saved. The new name for this speaker is empty: "+old, "")
+		}
+	}
+	return nil
+}
+
 func (s *Service) saveNotes(ctx context.Context, id string, in SaveNotes) (domain.Meeting, error) {
 	r, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
+		if err := checkRenames(r.Meeting, in.Speakers); err != nil {
+			return err
+		}
 		n := &r.Notes
 		setTexts(n, in.Summary, in.Markdown)
 		if in.Title != nil && strings.TrimSpace(*in.Title) != "" {

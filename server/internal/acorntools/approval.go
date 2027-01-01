@@ -13,6 +13,10 @@ import (
 type changesFunc func(ctx context.Context, call tools.Call) []domain.ApprovalChange
 
 func (p *Provider) gated(t tools.Tool, preview func(json.RawMessage) string, changes changesFunc) tools.Tool {
+	return p.gatedUnless(nil, t, preview, changes)
+}
+
+func (p *Provider) gatedUnless(harmless func(context.Context, tools.Call) bool, t tools.Tool, preview func(json.RawMessage) string, changes changesFunc) tools.Tool {
 	inner := t.Handler
 	t.InputSchema = withReason(t.InputSchema)
 	t.Handler = func(ctx context.Context, call tools.Call) (tools.Result, error) {
@@ -26,7 +30,11 @@ func (p *Provider) gated(t tools.Tool, preview func(json.RawMessage) string, cha
 		if preview != nil {
 			req.Preview = preview(call.Args)
 		}
-		d := p.Approvals.Check(ctx, req)
+		check := p.Approvals.Check
+		if harmless != nil && harmless(ctx, call) {
+			check = p.Approvals.CheckHarmless
+		}
+		d := check(ctx, req)
 		if d.Allowed {
 			return inner(ctx, call)
 		}

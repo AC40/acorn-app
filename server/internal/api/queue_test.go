@@ -89,19 +89,6 @@ func TestQueueOverHTTP(t *testing.T) {
 		return slices.Equal(st.Queue, []string{x.ID}) && st.CurrentTurnID != nil
 	})
 	h.waitPrompts(2)
-	var now struct{ Stopped bool }
-	h.do("POST", base+"/queue/"+x.ID+"/send-now", nil, 200, &now)
-	if !now.Stopped {
-		t.Fatal("send now did not stop the turn")
-	}
-	h.waitItems(b.ThreadID, func(items []domain.Item) bool {
-		for _, it := range items {
-			if it.ID == x.ID && it.Status == domain.ItemDone {
-				return true
-			}
-		}
-		return false
-	})
 	h.do("POST", "/api/threads/"+b.ThreadID+"/cancel", nil, 200, nil)
 }
 
@@ -119,8 +106,55 @@ func TestDeliverSteerOnNewMessage(t *testing.T) {
 	if it.Status != domain.ItemDone || it.TurnID == nil {
 		t.Fatalf("steered message %+v", it)
 	}
-	h.do("POST", base+"/messages", map[string]any{"text": "x", "deliver": "later"}, 400, nil)
 	h.waitIdle(b.ID)
+}
+
+func TestInterruptOfAnOlderAppSendsNormally(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	h := newHarness(t, fakeruntime.Gate(release))
+	b := h.createBot("Old", nil)
+	base := "/api/threads/" + b.ThreadID
+	h.do("POST", base+"/messages", map[string]any{"text": "long task"}, 201, nil)
+	h.waitPrompts(1)
+	turn := h.status(b.ID).CurrentTurnID
+
+	var queued, now domain.Item
+	h.do("POST", base+"/messages", map[string]any{"text": "first", "deliver": "queue"}, 201, &queued)
+	h.do("POST", base+"/messages", map[string]any{"text": "second", "deliver": "now"}, 201, &now)
+	var e apiErr
+	h.do("POST", base+"/queue/"+now.ID+"/send-now", nil, 404, &e)
+	if e.Error.Message == "" {
+		t.Fatal("the older app has no error to show")
+	}
+	st := h.status(b.ID)
+	if turn == nil || st.CurrentTurnID == nil || *st.CurrentTurnID != *turn || !slices.Equal(st.Queue, []string{queued.ID, now.ID}) {
+		t.Fatalf("turn %v, status %+v", turn, st)
+	}
+
+	close(release)
+	h.waitItems(b.ThreadID, func(items []domain.Item) bool {
+		answered := 0
+		for _, it := range items {
+			if (it.ID == queued.ID || it.ID == now.ID) && it.Status == domain.ItemDone && it.TurnID != nil {
+				answered++
+			}
+		}
+		return answered == 2
+	})
+	h.waitIdle(b.ID)
+}
+
+func TestAMessageReachesARunningTaskThatCannotBeSteered(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, fakeruntime.WaitForCancel)
+	b := h.createBot("Tas", nil)
+	var task domain.Task
+	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "Compare train prices"}, 201, &task)
+	h.waitPrompts(1)
+	h.do("POST", "/api/threads/"+task.ThreadID+"/messages", map[string]any{"text": "only to Kiel"}, 201, nil)
+	h.waitPrompts(2)
+	h.do("POST", "/api/threads/"+task.ThreadID+"/cancel", nil, 200, nil)
 }
 
 func TestSteerRefusedOverHTTP(t *testing.T) {

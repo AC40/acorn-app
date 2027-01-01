@@ -118,7 +118,13 @@ func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 			}),
 		}, argString("group"), p.groupChanges),
 	)
-	return out
+	return tools.Merge(out, tools.Tool{Name: "group_update",
+		Description: fmt.Sprintf("Change a group chat, or make a new one. With group: rename it, set its members (the whole list, the lead first) or how many bots answer a message that names nobody (maxAnswers, 1–10). Without group: create a group of %d to %d bots; members is needed then. "+groupsNeedYes, domain.GroupMinMembers, domain.GroupMaxMembers),
+	}, tools.Props{
+		"group":   tools.Str("The group to change: its id or exact name. Leave it out to create one."),
+		"name":    tools.Str("The name, or the new name (optional)."),
+		"members": tools.List("The bots in the group (@handles or ids), the lead first."),
+	})
 }
 
 func (p *Provider) findGroup(ctx context.Context, ref string) (domain.Group, error) {

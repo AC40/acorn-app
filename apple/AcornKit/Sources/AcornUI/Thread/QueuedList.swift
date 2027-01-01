@@ -82,7 +82,6 @@ struct QueuedList: View {
                     iconButton("arrow.turn.down.right", help: AppAction.steerQueued.hint(String(localized: "Steer: give it to \(bot.name) now, without stopping")),
                                label: String(localized: "Steer")) { steer(item) }
                 }
-                iconButton("forward.end.fill", help: String(localized: "Interrupt: stop the current turn and run this next"), label: String(localized: "Interrupt")) { sendNow(item) }
                 iconButton("pencil", help: String(localized: "Edit (↑ in the empty message field)"), label: String(localized: "Edit")) { onEdit(item) }
             }
             iconButton("xmark", help: String(localized: "Remove"), label: String(localized: "Remove")) { remove(item) }
@@ -124,7 +123,6 @@ struct QueuedList: View {
             if bot.status.canSteer {
                 Button("Steer", systemImage: "arrow.turn.down.right") { ifQueued(item, steer) }
             }
-            Button("Interrupt", systemImage: "forward.end.fill") { ifQueued(item, sendNow) }
         }
         if count > 1, canChange {
             Divider()
@@ -166,11 +164,6 @@ struct QueuedList: View {
                 }
             } catch { store.report(error) }
         }
-    }
-
-    private func sendNow(_ item: Item) {
-        Haptics.tap()
-        Task { do { try await thread.sendQueuedNow(item.id) } catch { store.report(error) } }
     }
 
     private func move(_ id: String, to position: Int) {

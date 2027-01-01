@@ -372,6 +372,7 @@ END;`,
 	`DROP TABLE forgotten;`,
 	memoryFilesMigration,
 	retireMigration,
+	`ALTER TABLE routines ADD COLUMN maker_bot_id TEXT NOT NULL DEFAULT '';`,
 }
 
 var searchKinds = []string{"user_message", "assistant_message", "bot_message", "routine_run", "tool_call", "files", "page"}

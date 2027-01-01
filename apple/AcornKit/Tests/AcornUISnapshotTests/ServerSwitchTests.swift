@@ -28,10 +28,9 @@ struct ServerSwitchTests {
             app.store?.stop()
             for a in [one, two] { SnapshotCache.remove(for: a) }
         }
-        let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 1100, height: 700), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
+        let w = FarWindow(size: CGSize(width: 1100, height: 700), styleMask: [.titled, .resizable, .fullSizeContentView])
         w.contentView = NSHostingView(rootView: AcornRootView().environment(app))
-        w.orderBack(nil)
+        w.orderUnseen()
         defer { w.close() }
         let content = try #require(w.contentView)
         try await until("the Inbox of the first server") { stage(in: content)?.subviews.isEmpty == false }

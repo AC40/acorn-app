@@ -334,7 +334,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 			"postNoChanges": tools.Flag("Write \"no changes\" in the chat after a check that found none (default false)."),
 		}, "required": []string{"kind"}}
 	triggersSchema := map[string]any{"type": "array",
-		"description": "What starts the routine (instead of schedule; you can combine several). Each is {type: \"schedule\", schedule: {...}}, {type: \"webhook\"} (an address other services POST to; the user finds its secret key in the app), {type: \"watch\", watch: {...}} or {type: \"event\", event: {...}} (something happens in an app; call event_sources first). In routine_update the list replaces all triggers: give the id of each trigger to keep (routine_list shows them), or its webhook gets a new address and key.",
+		"description": "What starts the routine (instead of schedule; you can combine several). Each is {type: \"schedule\", schedule: {...}}, {type: \"webhook\"} (an address other services POST to; the user finds its secret key in the app), {type: \"watch\", watch: {...}} or {type: \"event\", event: {...}} (something happens in an app; call routine_list with sources: true first). In routine_update the list replaces all triggers: give the id of each trigger to keep (routine_list shows them), or its webhook gets a new address and key.",
 		"items": map[string]any{"type": "object", "properties": map[string]any{
 			"id":       tools.Str("Id of an existing trigger to keep (routine_update)."),
 			"type":     tools.Enum("schedule, webhook, watch or event", "schedule", "webhook", "watch", "event"),
@@ -368,7 +368,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		}
 		return r, nil
 	}
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		p.gated(tools.Tool{
 			Name: "routine_create", Always: true, Class: steers, Answer: tools.Clean,
 			Description: "Make a routine: a prompt that runs for you later, regularly (schedule), when something happens in an app (event), when another service calls a webhook, or when something you watch changes. Write the prompt as an instruction to yourself. It does not run when it is made.",
@@ -399,8 +399,8 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 				if err := p.askForTriggers(ctx, call, a.Name, nil, ts); err != nil {
 					return tools.Error(err.Error()), nil
 				}
-				r, err := p.Routines.Create(ctx, domain.RoutineInput{BotID: bid, Name: a.Name, Prompt: a.Prompt,
-					Triggers: ts, Enabled: true, Notify: a.Notify, RoutineOptions: opts}, "bot")
+				r, err := p.Routines.CreateByBot(ctx, domain.RoutineInput{BotID: bid, Name: a.Name, Prompt: a.Prompt,
+					Triggers: ts, Enabled: true, Notify: a.Notify, RoutineOptions: opts}, call.BotID)
 				if err != nil {
 					return tools.Result{}, err
 				}
@@ -410,7 +410,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		}, argString("name"), p.newRoutine),
 		{
 			Name: "routine_list", Class: reads, Answer: tools.Kept,
-			Description: "List routines (yours by default).",
+			Description: "List routines (yours by default). With sources: true, list instead the apps whose events can start a routine (email, calendar), with their events, filter fields and the accounts the user connected.",
 			InputSchema: tools.Schema(tools.Props{"bot": tools.Str("Other bot's @handle (needs manage bots permission).")}),
 			Handler: handler(func(ctx context.Context, call tools.Call, a listArgs) (tools.Result, error) {
 				bid, err := targetBot(ctx, call.BotID, a.Bot)
@@ -431,7 +431,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 				return jsonResult(vs), nil
 			}),
 		},
-		p.gated(tools.Tool{
+		p.gatedUnless(p.turnsOffOwnRoutine, tools.Tool{
 			Name: "routine_update", Class: steers, Answer: tools.Kept,
 			Description: "Change a routine. Give its id and only what changes; the rest stays. schedule replaces the first schedule, triggers replaces all triggers; \"\" or 0 takes endsAt, model or maxRuns away.",
 			InputSchema: tools.Schema(withOptions(map[string]any{"id": tools.Str("Routine id."), "name": tools.Str("New name."), "prompt": tools.Str("New prompt."),
@@ -485,7 +485,7 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 				return tools.Text(fmt.Sprintf("Updated routine %s (%s). %s Notify: %s.%s", r.ID, r.HumanSchedule, nextRunText(r, loc), r.Notify, triggerNotes(r))), nil
 			}),
 		}, argString("id"), p.routineChanges),
-		p.gated(tools.Tool{
+		p.gatedUnless(p.deletesOwnRoutine, tools.Tool{
 			Name: "routine_delete", Class: deletes, Answer: tools.Clean,
 			Description: "Delete a routine.",
 			InputSchema: tools.Schema(tools.Props{"id": tools.Str("Routine id.")}, "id"),
@@ -516,7 +516,27 @@ func (p *Provider) routineTools(ctx context.Context, self domain.Bot) []tools.To
 		},
 		p.eventSourcesTool(),
 		p.suggestTool(scheduleSchema, triggersSchema, notifyEnum),
+	}, tools.Tool{Name: "routine_list"}, tools.Props{"sources": tools.Flag("List the apps for event triggers instead of the routines.")})
+}
+
+func (p *Provider) turnsOffOwnRoutine(ctx context.Context, call tools.Call) bool {
+	rest, own := p.ofOwnRoutine(ctx, call)
+	return own && len(rest) == 1 && string(rest["enabled"]) == "false"
+}
+
+func (p *Provider) deletesOwnRoutine(ctx context.Context, call tools.Call) bool {
+	rest, own := p.ofOwnRoutine(ctx, call)
+	return own && len(rest) == 0
+}
+
+func (p *Provider) ofOwnRoutine(ctx context.Context, call tools.Call) (rest map[string]json.RawMessage, own bool) {
+	var id string
+	if json.Unmarshal(call.Args, &rest) != nil || json.Unmarshal(rest["id"], &id) != nil {
+		return nil, false
 	}
+	delete(rest, "id")
+	r, err := p.Store.Routine(ctx, id)
+	return rest, err == nil && r.MakerBotID != "" && r.MakerBotID == call.BotID
 }
 
 func (p *Provider) startsOf(ctx context.Context, bot domain.Bot, schedule *scheduleArg, more []triggerArg, loc *time.Location) ([]domain.Trigger, error) {

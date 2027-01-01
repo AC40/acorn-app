@@ -312,6 +312,9 @@ func (s *anthropicStream) response() ChatResponse {
 	if s.stop == "stop_sequence" || s.stop == "pause_turn" {
 		out.StopReason = "end_turn"
 	}
+	if s.stop == "model_context_window_exceeded" {
+		out.StopReason = "max_tokens"
+	}
 	for _, i := range s.order {
 		p := s.blocks[i]
 		if p.Type == "tool_use" {

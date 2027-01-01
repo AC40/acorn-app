@@ -107,9 +107,9 @@ extension OnboardingTests {
         return try JSONDecoder().decode(BrainCatalog.self, from: Data(json.utf8))
     }
 
-    private static func buttons(in windows: [NSWindow], _ fits: (String) -> Bool) -> [VoiceOverNode] {
+    private static func buttons(in views: [NSView], _ fits: (String) -> Bool) -> [VoiceOverNode] {
         func all(_ e: VoiceOverNode, depth: Int) -> [VoiceOverNode] { depth > 80 ? [] : [e] + e.children.flatMap { all($0, depth: depth + 1) } }
-        return windows.compactMap(\.contentView).flatMap { all(VoiceOverNode(object: $0), depth: 0) }
+        return views.flatMap { all(VoiceOverNode(object: $0), depth: 0) }
             .filter { $0.role == .button && fits([$0.label, $0.title].compactMap(\.self).joined(separator: " ")) }
     }
 
@@ -124,18 +124,20 @@ extension OnboardingTests {
         #expect(first.model == "gw/model-1" && store.models(for: first).count == 83)
         VoiceOverTree.wake()
         let window = Steady.window(FirstBotStep().environment(app), size: CGSize(width: 760, height: 600), dark: false)
-        window.setFrameOrigin(NSPoint(x: -32000, y: -32000))
-        window.orderFrontRegardless()
+        UnopenedPopovers.insteadOfPopovers()
+        window.orderUnseen()
+        let step = try #require(window.contentView)
         defer {
-            for child in window.childWindows ?? [] { child.close() }
+            UnopenedPopovers.forget()
             window.contentView = nil
             window.close()
         }
-        try await until("the step is drawn") { !Self.buttons(in: [window]) { $0.contains("Back") }.isEmpty }
-        let chip = try #require(Self.buttons(in: [window]) { $0.contains("Stand-in 01") }.first, "The brain of the first bot looks like a choice, and is no button")
+        try await until("the step is drawn") { !Self.buttons(in: [step]) { $0.contains("Back") }.isEmpty }
+        let chip = try #require(Self.buttons(in: [step]) { $0.contains("Stand-in 01") }.first, "The brain of the first bot looks like a choice, and is no button")
         #expect(chip.press())
-        try await until("the models of the gateway open") { !Self.buttons(in: NSApp.windows) { $0.hasPrefix("Stand-in 05") }.isEmpty }
-        #expect(Self.buttons(in: NSApp.windows) { $0.hasPrefix("Stand-in 05") }.first?.press() == true)
+        #expect(!NSApp.windows.contains { $0.isVisible && String(describing: type(of: $0)).contains("Popover") })
+        try await until("the models of the gateway open") { !Self.buttons(in: UnopenedPopovers.views) { $0.hasPrefix("Stand-in 05") }.isEmpty }
+        #expect(Self.buttons(in: UnopenedPopovers.views) { $0.hasPrefix("Stand-in 05") }.first?.press() == true)
         try await until("the first bot thinks with the chosen model") { app.onboarding.brain?.model == "gw/model-5" }
     }
 }

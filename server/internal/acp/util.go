@@ -43,6 +43,9 @@ func HandoffText(h *runtime.Handoff) string {
 	b.WriteString("This session continues an existing conversation (your thread in Acorn). ")
 	b.WriteString("Earlier parts happened in another session, possibly with another model. ")
 	b.WriteString("Use this context as your memory of the conversation; do not reply to it directly.\n")
+	if h.Missing && !strings.Contains(h.Summary, runtime.OlderMissing) {
+		b.WriteString(runtime.OlderMissing + "\n")
+	}
 	if s := strings.TrimSpace(h.Summary); s != "" {
 		b.WriteString("\n<summary>\n")
 		b.WriteString(s)

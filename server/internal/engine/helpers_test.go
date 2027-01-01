@@ -148,7 +148,7 @@ func startSrv(t *testing.T, dir string, script fakeruntime.Script, cfg func(*eng
 		fake:  &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script, SummaryText: "SUMMARY FROM OLD BRAIN", Resume: true, SetModelOK: true},
 		other: &fakeruntime.Factory{Kind: "api", AgentID: "other"}}}
 	s.routines = routines.New(routines.Deps{Store: st, Bus: bus, Notify: deps.Notify, Engine: ref,
-		Env: struct{ routines.WatchEnv }{}, Apps: struct{ routines.EventSource }{},
+		Env: struct{ routines.WatchEnv }{}, Apps: oneMail{},
 		Sender: func(context.Context, string, domain.EventConfig, appevents.Event) string { return "" }})
 	c := engine.Config{Factories: []runtime.Factory{s.fake, s.other}, BaseURL: "http://127.0.0.1:7777", CancelGrace: time.Second, ResumeDelay: 20 * time.Millisecond, ResumeStart: 10 * time.Millisecond}
 	if cfg != nil {

@@ -192,12 +192,6 @@ extension APIClient {
     public func editQueued(thread: String, itemId: String, _ body: SendMessageRequest) async throws -> Item {
         try await request(.patch, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))", body: body)
     }
-    @discardableResult
-    public func sendQueuedNow(thread: String, itemId: String) async throws -> Bool {
-        struct Answer: Decodable { var stopped: Bool }
-        let a: Answer = try await request(.post, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))/send-now", body: Empty())
-        return a.stopped
-    }
     public func steerQueued(thread: String, itemId: String) async throws -> SteerAnswer {
         try await request(.post, "/api/threads/\(Self.esc(thread))/queue/\(Self.esc(itemId))/steer", body: Empty())
     }

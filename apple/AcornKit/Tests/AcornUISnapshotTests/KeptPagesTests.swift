@@ -61,10 +61,9 @@ struct KeptPagesTests {
     private func open(_ log: Log) -> NSWindow {
         _ = NSApplication.shared
         let store = Fixtures.store()
-        let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 1000, height: 600), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
+        let w = FarWindow(size: CGSize(width: 1000, height: 600), styleMask: [.titled, .resizable, .fullSizeContentView])
         w.contentView = NSHostingView(rootView: Window(log: log).environment(store).environment(AppModel(store: store)))
-        w.orderBack(nil)
+        w.orderUnseen()
         return w
     }
 

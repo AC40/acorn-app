@@ -44,6 +44,15 @@ func ada(t *testing.T) (m *Manager, root Root, home, outside string) {
 	return m, m.BotRoot("ada"), home, outside
 }
 
+func realPath(t *testing.T, p string) string {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return real
+}
+
 func link(t *testing.T, to, at string) {
 	t.Helper()
 	if err := os.Symlink(to, at); err != nil {
@@ -106,7 +115,7 @@ func TestWriteKeepsTheMode(t *testing.T) {
 func TestPathsStayInTheHome(t *testing.T) {
 	_, root, home, outside := ada(t)
 	for _, p := range []string{"../../../etc/passwd", "/../x", "notes/../../.."} {
-		if full, err := root.Resolve(p); err != nil || !strings.HasPrefix(full, home) {
+		if full, err := root.Resolve(p); err != nil || !within(full, realPath(t, home)) {
 			t.Errorf("%s: %s %v", p, full, err)
 		}
 	}
@@ -290,7 +299,8 @@ func TestEnsureHomeAtTheSameTime(t *testing.T) {
 }
 
 func TestBotPath(t *testing.T) {
-	data := t.TempDir()
+	data := filepath.Join(t.TempDir(), "data")
+	link(t, t.TempDir(), data)
 	m := New(data)
 	home, err := m.EnsureHome("ada")
 	if err != nil {
@@ -314,6 +324,9 @@ func TestBotPath(t *testing.T) {
 		{"shared/s.txt", "shared", "/s.txt"},
 		{"~/shared/s.txt", "shared", "/s.txt"},
 		{filepath.Join(m.SharedDir(), "s.txt"), "shared", "/s.txt"},
+		{filepath.Join(realPath(t, home), "out", "r.pdf"), "bot:B1", "/out/r.pdf"},
+		{filepath.Join(realPath(t, home), "shared", "s.txt"), "shared", "/s.txt"},
+		{filepath.Join(realPath(t, m.SharedDir()), "s.txt"), "shared", "/s.txt"},
 	}
 	for _, c := range ok {
 		root, rel, r, err := m.BotPath("ada", "B1", c.in)
@@ -332,6 +345,8 @@ func TestBotPath(t *testing.T) {
 		"../bob/home/b.txt",
 		"~/../../bob/home/b.txt",
 		filepath.Join(other, "b.txt"),
+		filepath.Join(realPath(t, other), "b.txt"),
+		filepath.Join(realPath(t, home), "escape", "secret"),
 		filepath.Join(data, "acorn.db"),
 		"escape/secret",
 		"link-file",

@@ -321,7 +321,7 @@ struct ThreadScrollerTests {
         let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 760, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: ThreadView(bot: bot).environment(store).environment(app))
-        window.orderBack(nil)
+        window.orderUnseen()
         defer { window.orderOut(nil) }
         func find(_ view: NSView?) -> NSScrollView? {
             guard let view else { return nil }

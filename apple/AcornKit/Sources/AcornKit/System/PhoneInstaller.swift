@@ -105,8 +105,35 @@ public struct PhoneInstaller: Sendable {
     }
 
     public func teams() -> [AppleTeam] {
-        CFPreferencesAppSynchronize("com.apple.dt.Xcode" as CFString)
-        return Self.teams(from: CFPreferencesCopyAppValue("IDEProvisioningTeamByIdentifier" as CFString, "com.apple.dt.Xcode" as CFString))
+        Self.teams(xcode: savedTeams(), xcodebuild: savedTeams(of: "com.apple.dt.xcodebuild"), accounts: accounts())
+    }
+
+    public func savedTeam(_ id: String) -> AppleTeam? {
+        Self.savedTeam(id, xcode: savedTeams(), xcodebuild: savedTeams(of: "com.apple.dt.xcodebuild"))
+    }
+
+    public func hasAccount() -> Bool { !accounts().isEmpty }
+
+    private func accounts() -> Set<String> { Self.accounts(from: setting("DVTDeveloperAccountManagerAppleIDLists")) }
+    private func savedTeams(of program: String = "com.apple.dt.Xcode") -> Any? { setting("IDEProvisioningTeamByIdentifier", of: program) }
+
+    private func setting(_ key: String, of program: String = "com.apple.dt.Xcode") -> Any? {
+        CFPreferencesAppSynchronize(program as CFString)
+        return CFPreferencesCopyAppValue(key as CFString, program as CFString)
+    }
+
+    static func accounts(from value: Any?) -> Set<String> {
+        Set(((value as? [String: Any]) ?? [:]).values.flatMap { ($0 as? [Any]) ?? [] }.compactMap { ($0 as? [String: Any])?["identifier"] as? String })
+    }
+
+    static func teams(xcode: Any?, xcodebuild: Any?, accounts: Set<String>) -> [AppleTeam] {
+        guard !accounts.isEmpty else { return teams(from: xcode) }
+        let own = (xcode as? [String: Any]) ?? [:], other = (xcodebuild as? [String: Any]) ?? [:]
+        return teams(from: other.merging(own) { teams(from: ["": $1] as [String: Any]).isEmpty ? $0 : $1 }.filter { accounts.contains($0.key) })
+    }
+
+    static func savedTeam(_ id: String, xcode: Any?, xcodebuild: Any?) -> AppleTeam? {
+        (teams(from: xcode) + teams(from: xcodebuild)).first { $0.id == id }
     }
 
     static func teams(from value: Any?) -> [AppleTeam] {
@@ -349,7 +376,7 @@ public struct PhoneInstaller: Sendable {
             return AcornError(code: "phone_id_limit", message: String(localized: "Your Apple account made too many app ids this week."), hint: String(localized: "A free account may make 10 in 7 days. Try again in some days."))
         }
         if has("No Accounts", "No Account for Team", "Unable to log in", "session has expired", "Your session", "missing Xcode-Token") {
-            return AcornError(code: "phone_account", message: String(localized: "Xcode is not signed in to your Apple account."), hint: String(localized: "In Xcode: Settings › Accounts, sign in, and try again."))
+            return AcornError(code: "phone_account", message: String(localized: "Xcode is not signed in to your Apple account."), hint: String(localized: "In Xcode: Settings › Apple Accounts, sign in, and try again."))
         }
         if has("PLA Update available", "agreement has been updated", "accept the latest", "license agreement") {
             return AcornError(code: "phone_agreement", message: String(localized: "Apple waits for you to accept its agreement."), hint: String(localized: "Sign in at developer.apple.com/account and accept it, then try again."))

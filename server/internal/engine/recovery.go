@@ -84,10 +84,14 @@ func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in
 			text = rec.Source.Name + " has reached its plan limit."
 			hint = "Wait until the limit starts again, or switch this bot to another brain."
 		}
-		if !f.resetsAt.IsZero() {
-			rec.ResetsAt = &f.resetsAt
-			loc := usertz.Location(ctx, e.Store)
-			hint = "The limit starts again " + clockWords(e.cfg.Now(), f.resetsAt, loc) + ". Until then you can switch this bot to another brain."
+	}
+	if at := e.firstReset(ctx, bot, t.own, f); !at.IsZero() {
+		rec.ResetsAt = &at
+		starts := "The limit starts again " + clockWords(e.cfg.Now(), at, usertz.Location(ctx, e.Store)) + "."
+		if f.cause == domain.CauseLimit {
+			hint = starts + " Until then you can switch this bot to another brain."
+		} else {
+			hint = strings.TrimSpace(hint + " " + starts)
 		}
 	}
 	if t.fallbackNote != "" {
@@ -108,6 +112,22 @@ func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in
 		_, _ = e.Store.TakeSetting(ctx, resumePrefix+it.ID)
 	}
 	e.pokeResume()
+}
+
+func (e *Engine) firstReset(ctx context.Context, bot domain.Bot, own domain.Brain, f failure) time.Time {
+	other := &own
+	if brainEqual(bot.Brain, own) {
+		if _, helps := fallbackCauses[f.cause]; !helps || f.cause == domain.CauseSpending {
+			return f.resetsAt
+		}
+		if other = e.FallbackOf(ctx, bot); other == nil {
+			return f.resetsAt
+		}
+	}
+	if o, out := e.outNow(ctx, *other); out && o.Known && (f.resetsAt.IsZero() || o.Until.Before(f.resetsAt)) {
+		return o.Until
+	}
+	return f.resetsAt
 }
 
 func (a *actor) recoveryOf(ctx context.Context, bot domain.Bot, turnID string, in *input, cause string) domain.Recovery {
@@ -333,9 +353,6 @@ func (e *Engine) resultsAgain(ctx context.Context, it domain.Item) (*input, erro
 		if t, err := e.Store.Task(ctx, id); err == nil {
 			in.results = append(in.results, t)
 			in.origin, in.hops = t.Origin, t.Origin.Hops
-			if o := t.Origin; o.FromBotID != "" {
-				in.fromBotID, in.expectsReply, in.replyToItemID = o.FromBotID, true, o.ReplyToItemID
-			}
 		}
 	}
 	if len(in.results) == 0 {

@@ -50,16 +50,6 @@ struct QueueTests {
         #expect(!thread.queued.contains { $0.id == "q-a" })
     }
 
-    @Test func enterChoices() {
-        #expect(BusyDelivery.queue.alternate(canSteer: true) == .steer)
-        #expect(BusyDelivery.queue.alternate(canSteer: false) == .now)
-        #expect(BusyDelivery.steer.alternate(canSteer: true) == .queue)
-        #expect(BusyDelivery.now.alternate(canSteer: false) == .queue)
-        #expect(BusyDelivery.steer.effective(canSteer: false) == .queue)
-        #expect(BusyDelivery.steer.effective(canSteer: true) == .steer)
-        #expect(BusyDelivery.now.effective(canSteer: false) == .now)
-    }
-
     @Test(arguments: [("done", false), ("queued", true)])
     func steeredMessage(status: String, waits: Bool) async throws {
         let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer", status: status))
@@ -71,7 +61,7 @@ struct QueueTests {
         }
         let thread = store.thread(for: bot)
         await thread.loadInitial()
-        let id = try thread.post(MessageDraft(text: "also this"), deliver: .steer).id
+        let id = try thread.post(MessageDraft(text: "also this"), steer: true).id
         await store.outbox.flush()
         #expect(thread.item("srv-steer")?.text == "steer")
         #expect(thread.queued.contains { $0.id == "srv-steer" } == waits)
@@ -104,7 +94,7 @@ struct QueueTests {
         #expect(!old.free && old.answers.isEmpty)
     }
 
-    @Test func queueSendsNoDeliver() async throws {
+    @Test func aNormalMessageSendsNoDeliver() async throws {
         let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer"))
         await store.refreshAll()
         let bot = try #require(store.bots.first)

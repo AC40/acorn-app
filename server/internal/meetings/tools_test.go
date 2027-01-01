@@ -16,6 +16,7 @@ func TestToolsKeepToTheirBot(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	id := r.recorded("client-0005", said("eng", "speaker_0|0|A secret plan"))
+	r.until("notes", func() bool { return r.meeting(id).Notes.State == domain.PartReady })
 	other := makeBot(t, r.st, "Bea")
 
 	if txt, bad := r.tool(other.ID, "meeting_read", map[string]any{"id": id}); !bad || strings.Contains(txt, "secret") {

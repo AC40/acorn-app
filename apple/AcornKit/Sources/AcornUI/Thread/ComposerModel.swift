@@ -28,7 +28,6 @@ final class ComposerModel {
         var bot: Bot
         var kind: ThreadKind
         var hasVoiceMode: Bool
-        var busyEnter: BusyDelivery
         var sendKey: SendKey
         var suggests: Bool
     }
@@ -109,14 +108,7 @@ final class ComposerModel {
         !text.isEmpty || attached.isInUse || dictation.showsBar || suggestion != nil
     }
 
-    var primary: BusyDelivery {
-        switch kind {
-        case .chat: around.busyEnter.effective(canSteer: bot.status.canSteer)
-        case .task: bot.status.canSteer ? .steer : .now
-        case .group, .side: .queue
-        }
-    }
-    var alternate: BusyDelivery? { kind.isChat ? primary.alternate(canSteer: bot.status.canSteer) : nil }
+    var canSteer: Bool { busy && kind.isChat && edit == nil && bot.status.canSteer }
 
     private var canCall: Bool { around.hasVoiceMode && kind.isChat && store.has(.voice) }
     var mainAction: MainAction {
@@ -143,12 +135,7 @@ final class ComposerModel {
         if case .task = kind { return busy ? String(localized: "Change what the task does…") : String(localized: "Ask for more…") }
         if let suggestion { return suggestion }
         if case .side = kind { return busy ? String(localized: "Ask more. It is read next…") : String(localized: "Ask \(bot.name) on the side…") }
-        guard busy else { return String(localized: "Message \(bot.name)…") }
-        switch primary {
-        case .queue: return kind.isChat ? String(localized: "Message \(bot.name)…") : String(localized: "Queue a message for \(bot.name)…")
-        case .steer: return String(localized: "Tell \(bot.name) while it works…")
-        case .now: return String(localized: "Message \(bot.name) now…")
-        }
+        return String(localized: "Message \(bot.name)…")
     }
 
     private var cursor: String.Index? {
@@ -521,11 +508,11 @@ final class ComposerModel {
         }
     }
 
-    func send(_ how: BusyDelivery? = nil) {
+    func send(steer: Bool = false) {
         if dictation.isOn {
             Task {
                 await dictation.stop(.shared)
-                send(how)
+                send(steer: steer)
             }
             return
         }
@@ -536,9 +523,8 @@ final class ComposerModel {
         guard canSend else { return }
         var message = current
         message.mentions = ComposerTokens.activeMentions(mentions, in: text)
-        let deliver = busy ? (how ?? primary).effective(canSteer: bot.status.canSteer) : .queue
         do {
-            try thread.post(message, deliver: deliver)
+            try thread.post(message, steer: steer && canSteer)
         } catch {
             self.error = AcornError.from(error)
             Haptics.error()
@@ -724,12 +710,7 @@ final class ComposerModel {
         case .return:
             if around.sendKey == .commandReturn && !key.command { return false }
             if key.shift || key.control { return false }
-            if key.option {
-                guard busy, edit == nil, let alternate else { return false }
-                send(alternate)
-                return true
-            }
-            send()
+            send(steer: key.option)
             return true
         }
     }

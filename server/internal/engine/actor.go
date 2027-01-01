@@ -28,11 +28,9 @@ type input struct {
 	runTurn   string
 	callLines string
 
-	fromBotID     string
-	expectsReply  bool
-	replyToItemID string
-	hops          int
-	replied       bool
+	fromBotID    string
+	expectsReply bool
+	hops         int
 
 	routine      *domain.Routine
 	runID        string
@@ -90,7 +88,7 @@ func inputFromItem(it domain.Item) (*input, bool) {
 			return nil, false
 		}
 		return &input{kind: domain.TurnByBot, message: message{itemID: it.ID, seq: it.Seq, text: domain.Deref(it.Text)},
-			fromBotID: d.FromBotID, expectsReply: d.ExpectsReply, replyToItemID: domain.Deref(d.PeerItemID)}, true
+			fromBotID: d.FromBotID, expectsReply: d.ExpectsReply}, true
 	}
 	return nil, false
 }
@@ -102,6 +100,7 @@ type switchReq struct {
 type turnState struct {
 	id           string
 	in           *input
+	own          domain.Brain
 	started      time.Time
 	rt           runtime.Runtime
 	host         *turnHost
@@ -432,7 +431,7 @@ func (a *actor) run() {
 			return
 		case <-a.wake:
 		case <-idle.C:
-			a.closeRuntime()
+			a.closeAfterPause()
 		}
 	}
 }
@@ -498,7 +497,10 @@ func (h sessionHost) RequestPermission(ctx context.Context, req runtime.Permissi
 	return runtime.PermissionDecision{Cancelled: true}
 }
 
-const idleTimeout = 15 * time.Minute
+const (
+	idleTimeout    = 15 * time.Minute
+	largeSessionAt = 16_000
+)
 
 func (a *actor) closeRuntime() {
 	if a.rt == nil {

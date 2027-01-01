@@ -115,9 +115,13 @@ func (e *Problem) UserMessage() string { return e.Message }
 func (e *Problem) UserHint() string    { return e.Hint }
 
 type Handoff struct {
-	Summary string
-	Recent  []HandoffTurn
+	Summary   string
+	Recent    []HandoffTurn
+	Missing   bool
+	Shortened bool
 }
+
+const OlderMissing = "Some older messages of this chat are not shown here. search_history finds them."
 
 type HandoffTurn struct {
 	Role   string
@@ -318,6 +322,10 @@ type DenialNoter interface {
 
 type Compactor interface {
 	Compact(ctx context.Context) (summary string, err error)
+}
+
+type ConversationSizer interface {
+	ConversationTokens() int
 }
 
 var ErrNothingToCompact = errors.New("runtime: nothing to compact")

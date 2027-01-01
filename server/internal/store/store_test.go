@@ -22,6 +22,14 @@ func openTest(t *testing.T) *Store {
 	return s
 }
 
+func createOldRoutine(t *testing.T, s *Store, r domain.Routine) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, notify, created_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.BotID, r.Name, r.Prompt, toJSON(r.Schedule), r.Enabled, r.Notify, r.CreatedBy, ms(r.CreatedAt), ms(r.UpdatedAt)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func openAt(t *testing.T, path, text string) *Store {
 	t.Helper()
 	at := slices.IndexFunc(migrations, func(m string) bool { return strings.Contains(m, text) })

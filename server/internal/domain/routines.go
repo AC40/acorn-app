@@ -64,6 +64,8 @@ type Routine struct {
 	RoutineProgress
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+
+	MakerBotID string `json:"-"`
 }
 
 type TriggerType string

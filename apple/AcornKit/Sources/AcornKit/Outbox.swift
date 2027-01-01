@@ -24,8 +24,10 @@ public struct OutgoingMessage: Codable, Hashable, Identifiable, Sendable {
     public var ownerId: String
     public var createdAt: Date
     public var draft: MessageDraft
-    public var deliver: BusyDelivery
+    public var deliver: String?
     public var send: LocalSend
+
+    var steers: Bool { deliver == "steer" }
 }
 
 @MainActor
@@ -108,7 +110,7 @@ public final class Outbox {
 
     public func messages(thread threadId: String) -> [OutgoingMessage] { messages.filter { $0.threadId == threadId } }
 
-    func send(_ draft: MessageDraft, thread: ThreadStore, deliver: BusyDelivery) throws -> OutgoingMessage {
+    func send(_ draft: MessageDraft, thread: ThreadStore, steer: Bool) throws -> OutgoingMessage {
         var draft = draft
         draft.text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if draft.replyTo == nil, draft.quotes.count == 1, let q = draft.quotes.first?.quote, !q.hasComment, let reply = q.reply {
@@ -116,7 +118,7 @@ public final class Outbox {
             draft.quotes = []
         }
         let m = OutgoingMessage(id: UUID().uuidString, threadId: thread.threadId, ownerId: thread.botId, createdAt: nextDate(), draft: draft,
-                                deliver: deliver, send: LocalSend(uploaded(draft) ? .sending : .uploading))
+                                deliver: steer ? "steer" : nil, send: LocalSend(uploaded(draft) ? .sending : .uploading))
         try write(m)
         messages.append(m)
         prepare(m)
@@ -139,7 +141,7 @@ public final class Outbox {
                     try FileManager.default.copyItem(at: share.url(of: f, in: item.id), to: to)
                 }
                 let m = OutgoingMessage(id: item.id, threadId: threadId, ownerId: owner, createdAt: nextDate(), draft: MessageDraft(text: item.text, files: files),
-                                        deliver: .queue, send: LocalSend(.waiting))
+                                        send: LocalSend(.waiting))
                 try write(m)
                 messages.append(m)
             } catch {
@@ -211,7 +213,7 @@ public final class Outbox {
     private func uploaded(_ draft: MessageDraft) -> Bool { draft.files.allSatisfy { ref(of: $0) != nil } }
 
     private func prepare(_ m: OutgoingMessage) {
-        if m.send.stage == .sending { store?.threadIfOpen(m.threadId)?.willSend(m.id, deliver: m.deliver) }
+        if m.send.stage == .sending { store?.threadIfOpen(m.threadId)?.willSend(m.id, steer: m.steers) }
     }
 
     private func run(_ threadId: String) {
@@ -255,16 +257,16 @@ public final class Outbox {
         } else {
             refs = m.draft.files.compactMap { ref(of: $0) }
         }
-        store.threadIfOpen(m.threadId)?.willSend(m.id, deliver: m.deliver)
+        store.threadIfOpen(m.threadId)?.willSend(m.id, steer: m.steers)
         if m.send.stage != .waiting { update(m.id, LocalSend(.sending)) }
         let d = m.draft
         let mentions = d.mentions.filter { $0.kind != .unknown }
-        let how = store.isBusy(ownerId: m.ownerId) && m.deliver != .queue ? m.deliver : nil
+        let steer = m.steers && store.isBusy(ownerId: m.ownerId)
         posting.insert(m.id)
         defer { posting.remove(m.id) }
         let body = SendMessageRequest(
             text: d.text, attachments: refs.isEmpty ? nil : refs, clientId: m.id, mentions: mentions.isEmpty ? nil : mentions,
-            replyTo: d.replyTo.map { ReplyTarget($0) }, quotes: d.quotes.isEmpty ? nil : d.quotes.map { QuoteInput($0.quote) }, deliver: how?.rawValue,
+            replyTo: d.replyTo.map { ReplyTarget($0) }, quotes: d.quotes.isEmpty ? nil : d.quotes.map { QuoteInput($0.quote) }, deliver: steer ? "steer" : nil,
             pageId: d.writtenByPage)
         if let draft = SideChat(draftThread: m.threadId) {
             let answer = try await store.api.askSide(bot: draft.botId, body)
@@ -275,7 +277,7 @@ public final class Outbox {
         }
         let item = try await store.api.sendMessage(thread: m.threadId, body)
         messages.removeAll { $0.id == m.id }
-        store.threadIfOpen(m.threadId)?.sent(item, clientId: m.id, steer: how == .steer)
+        store.threadIfOpen(m.threadId)?.sent(item, clientId: m.id, steer: steer)
         drop(m)
     }
 

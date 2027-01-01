@@ -9,7 +9,7 @@ extension AppModel {
 
     public func canPerform(_ action: AppAction) -> Bool {
         if action == .feedback { return !isLocked }
-        if action == .whatsNew { return !isLocked && ReleaseNotes.current != nil }
+        if action == .whatsNew { return !isLocked && ReleaseNotes.latest != nil }
         guard let store, !isOnboarding, !isLocked, !action.isApprovalKey, action.worksHere else { return false }
         if action == .voice, botOnCall != nil { return true }
         if let parent, !action.staysInChatWindow { return parent.canPerform(action) }
@@ -29,7 +29,7 @@ extension AppModel {
         case .newGroup: return store.bots.count >= BotGroup.minMembers
         case .quickMessage: return !store.bots.isEmpty
         case .stop: return selectedBot?.status.state.isBusy == true || selectedGroup?.status.state.isBusy == true
-        case .editQueued, .sendQueuedNow: return firstQueued != nil
+        case .editQueued: return firstQueued != nil
         case .steerQueued: return selectedBot?.status.canSteer == true && firstQueued != nil
         case .moreEffort: return brain(steppedBy: 1) != nil
         case .lessEffort: return brain(steppedBy: -1) != nil
@@ -62,7 +62,6 @@ extension AppModel {
         case .reply: replyToken += 1
         case .editQueued: editQueuedToken += 1
         case .steerQueued: steerFirstQueued()
-        case .sendQueuedNow: sendFirstQueuedNow()
         case .inbox: selection = .inbox
         case .routines, .meetings, .tasks, .files, .pages, .skills, .usage: selection = action.page.map(SidebarItem.library)
         case .joinCall: meetingSheet = .sendBot("")
@@ -139,11 +138,6 @@ extension AppModel {
                 self?.notice = Notice(text: String(localized: "The turn had ended. It runs next"), symbol: "text.append")
             }
         }
-    }
-
-    private func sendFirstQueuedNow() {
-        guard let thread = openThread, let first = firstQueued else { return }
-        store?.attempt { _ in try await thread.sendQueuedNow(first.id) }
     }
 
     private func openNeighbour(by delta: Int) -> Bool {

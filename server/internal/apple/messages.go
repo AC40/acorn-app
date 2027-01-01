@@ -64,16 +64,24 @@ func (m wireMessage) row(loc *time.Location) messageRow {
 }
 
 func (s *Service) messageTools() []tools.Tool {
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		tool(s, "message_chats", "List chats", "List the chats of the user's Messages app (iMessage, SMS), last active first.", reads, tools.Others,
 			tools.Schema(tools.Props{"query": tools.Str("Only chats with this name, number or address."), "unread": tools.Flag("Only chats with unread messages."), "limit": tools.Int("Default 20, at most 100."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}), s.messageChats),
-		tool(s, "message_read", "Read a chat", "Read the messages of one chat, newest page first, in the order they were written. They stay unread on the user's devices.", reads, tools.Others,
-			tools.Schema(tools.Props{"chat": tools.Str("Chat id from message_chats or message_search."), "since": tools.Str("Only from this day or time on."), "before": tools.Str("Only before this day or time."), "limit": tools.Int("Default 30, at most 200."), "cursor": tools.Str("The \"next\" value of the last result, to get older messages.")}, "chat"), s.messageRead),
+		tool(s, "message_read", "Read a chat", "Read the user's Messages app (iMessage, SMS). With chat: the messages of that chat, newest page first, in the order they were written. With query: search the text of all messages, newest first. With neither: list the chats, last active first, with their ids. Messages stay unread on the user's devices.", reads, tools.Others,
+			tools.Schema(tools.Props{"chat": tools.Str("Chat id from the list or a search."), "since": tools.Str("Only from this day or time on."), "before": tools.Str("Only before this day or time."), "limit": tools.Int("Default 30, at most 200."), "cursor": tools.Str("The \"next\" value of the last result, to get older messages.")}, "chat"), s.messageRead),
 		tool(s, "message_search", "Search messages", "Search the text of the user's messages, newest first.", reads, tools.Others,
 			tools.Schema(tools.Props{"query": tools.Str("Words that must all be there."), "since": tools.Str("Only from this day or time on."), "before": tools.Str("Only before this day or time."), "limit": tools.Int("Default 20, at most 100."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}, "query"), s.messageSearch),
 		tool(s, "message_send", "Send a message", "Send a message from the user's Messages app, in the user's name. The user sees recipient and text and must allow every message.", sends, tools.Clean,
-			tools.Schema(tools.Props{"to": tools.Str("A chat id from message_chats, or a phone number with country code (+49...) or an email address. Find it first (contact_find); do not guess it."), "text": tools.Str("The message."), "device": tools.Str(deviceHelp)}, "to", "text"), s.messageSend),
-	}
+			tools.Schema(tools.Props{"to": tools.Str("A chat id from message_read, or a phone number with country code (+49...) or an email address. Find it first (contact_find); do not guess it."), "text": tools.Str("The message."), "device": tools.Str(deviceHelp)}, "to", "text"), s.messageSend),
+	}, tools.Tool{Name: "message_read"}, tools.Props{
+		"query":  tools.Str("Search for these words; all must be there. Not together with chat."),
+		"who":    tools.Str("For the list: only chats with this name, number or address."),
+		"unread": tools.Flag("For the list: only chats with unread messages."),
+		"since":  tools.Str("With chat or query: only from this day or time on."),
+		"before": tools.Str("With chat or query: only before this day or time."),
+		"limit":  tools.Int("Default 20, or 30 for a chat; at most 100, or 200 for a chat."),
+		"cursor": tools.Str(cursorHelp),
+	})
 }
 
 func (s *Service) messageChats(ctx context.Context, call tools.Call, a struct {
@@ -152,7 +160,7 @@ func (s *Service) messageSearch(ctx context.Context, call tools.Call, a struct {
 	Limit                                int
 }) (tools.Result, error) {
 	if strings.TrimSpace(a.Query) == "" {
-		return tools.Result{}, errorf("query is empty. To see the newest messages use message_chats and message_read.")
+		return tools.Result{}, errorf("query is empty. To see the newest messages use message_read.")
 	}
 	loc := s.loc(ctx)
 	p := tools.Props{"query": a.Query, "limit": limitOr(a.Limit, 20, 100)}
@@ -202,7 +210,7 @@ func (s *Service) messageTarget(ctx context.Context, r request, to string, out *
 		return Device{}, err
 	}
 	if _, _, err := deviceOfID(ov.Devices, to); err != nil {
-		return Device{}, errorf("%q is not a chat id, a phone number or an email address. Use message_chats or contact_find first.", to)
+		return Device{}, errorf("%q is not a chat id, a phone number or an email address. Use message_read or contact_find first.", to)
 	}
 	return s.askID(ctx, to, "chat", tools.Props{}, r, out)
 }

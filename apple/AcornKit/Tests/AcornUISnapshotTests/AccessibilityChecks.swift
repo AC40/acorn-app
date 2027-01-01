@@ -93,15 +93,20 @@ struct VoiceOverNode {
         return get(unsafeBitCast(object, to: (any NSAccessibilityProtocol).self))
     }
 
+    private func text(_ selector: String) -> String? {
+        guard object.responds(to: Selector((selector))), let answer = object.perform(Selector((selector)))?.takeUnretainedValue() else { return nil }
+        return (answer as? String) ?? (answer as? NSAttributedString)?.string
+    }
+
     var isElement: Bool { ask("isAccessibilityElement") { $0.isAccessibilityElement() } ?? false }
     var role: NSAccessibility.Role? { ask("accessibilityRole") { $0.accessibilityRole() } }
-    var label: String? { ask("accessibilityLabel") { $0.accessibilityLabel() } }
-    var title: String? { ask("accessibilityTitle") { $0.accessibilityTitle() } }
+    var label: String? { text("accessibilityLabel") }
+    var title: String? { text("accessibilityTitle") }
     var titleElement: VoiceOverNode? { ask("accessibilityTitleUIElement") { $0.accessibilityTitleUIElement() as? NSObject }.map(VoiceOverNode.init) }
     var isSwitch: Bool { ask("accessibilitySubrole") { $0.accessibilitySubrole() } == .switch }
     func press() -> Bool { ask("accessibilityPerformPress") { $0.accessibilityPerformPress() } ?? false }
-    var help: String? { ask("accessibilityHelp") { $0.accessibilityHelp() } }
-    var placeholder: String? { ask("accessibilityPlaceholderValue") { $0.accessibilityPlaceholderValue() } }
+    var help: String? { text("accessibilityHelp") }
+    var placeholder: String? { text("accessibilityPlaceholderValue") }
     var value: String? { ask("accessibilityValue") { $0.accessibilityValue().map { "\($0)" } } }
     var frame: CGRect {
         let f = ask("accessibilityFrame") { $0.accessibilityFrame() } ?? .zero

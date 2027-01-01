@@ -418,59 +418,105 @@ func TestEveryFormOfAToolNameIsTheSameCall(t *testing.T) {
 	}
 }
 
+const (
+	quotaText  = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h34m19s."
+	stepUsage  = `{"sessionUpdate":"usage_update","used":15,"size":1000,"_meta":{"antigravity":{"turnUsage":{"totalTokens":15}}}}`
+	plainUsage = `{"sessionUpdate":"usage_update","used":15,"size":1000}`
+)
+
+func said(text string) string {
+	return string(mustJSON(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}}))
+}
+
+func warned(text string) string { return said("\n⚠ " + text + "\n") }
+
+func replayed(stopReason string, lines ...string) string {
+	return "REPLAY " + stopReason + "\n" + strings.Join(lines, "\n")
+}
+
+func openAntigravity(t *testing.T, h *recHost, env ...string) *Runtime {
+	t.Helper()
+	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h, env...)
+	r.opts.AgentID = "antigravity-acp"
+	return r
+}
+
+func ask(r *Runtime, h *recHost, text string) (res runtime.TurnResult, shown string, err error) {
+	h.mu.Lock()
+	h.events = nil
+	h.mu.Unlock()
+	res, err = r.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: text}}})
+	return res, h.text("message"), err
+}
+
 func TestAntigravityFailureSentAsAReply(t *testing.T) {
-	cases := []struct {
-		chunk, cause string
-		resets       time.Duration
+	h := &recHost{}
+	r := openAntigravity(t, h)
+	for _, c := range []struct {
+		warning, cause string
+		resets         time.Duration
 	}{
-		{"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h8m22s.", runtime.CauseLimit, time.Hour + 8*time.Minute + 22*time.Second},
+		{quotaText, runtime.CauseLimit, time.Hour + 34*time.Minute + 19*time.Second},
 		{"You have exhausted your quota on this model.", runtime.CauseLimit, 0},
 		{"agent executor error: Error 401, Message: no, Status: UNAUTHENTICATED, Details: []", runtime.CauseSignedOut, 0},
 		{"agent executor error: Error 503, Message: busy, Status: UNAVAILABLE, Details: []", runtime.CauseDown, 0},
 		{"agent executor error: Error 400, Message: bad, Status: INVALID_ARGUMENT, Details: []", "", 0},
-	}
-	h := &recHost{}
-	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
-	r.opts.AgentID = "antigravity-acp"
-	ask := func(text string) (runtime.TurnResult, string, error) {
-		h.mu.Lock()
-		h.events = nil
-		h.mu.Unlock()
-		res, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: text}}})
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		var shown strings.Builder
-		for _, e := range h.events {
-			if d, ok := e.(runtime.TextDelta); ok {
-				shown.WriteString(d.Text)
-			}
-		}
-		return res, shown.String(), err
-	}
-	for _, c := range cases {
+	} {
 		before := time.Now()
-		res, shown, err := ask("AGYSAYS " + c.chunk)
+		res, shown, err := ask(r, h, replayed("end_turn", said("Let me look."), stepUsage, warned(c.warning)))
 		var ce runtime.CauseError
-		if !errors.As(err, &ce) || err.Error() != c.chunk {
-			t.Fatalf("%s: %v", c.chunk, err)
+		if !errors.As(err, &ce) || err.Error() != c.warning {
+			t.Fatalf("%s: %v", c.warning, err)
 		}
 		cause, at := ce.Cause()
 		if cause != c.cause || at.IsZero() != (c.resets == 0) || c.resets != 0 && (at.Before(before.Add(c.resets)) || at.After(time.Now().Add(c.resets))) {
-			t.Errorf("%s: %q %v", c.chunk, cause, at)
+			t.Errorf("%s: %q %v", c.warning, cause, at)
 		}
 		if shown != "Let me look." || res.FinalText != "Let me look." {
-			t.Errorf("%s: shown %q, final %q", c.chunk, shown, res.FinalText)
+			t.Errorf("%s: shown %q, final %q", c.warning, shown, res.FinalText)
 		}
 	}
+}
 
-	res, shown, err := ask("AGYSAYS REPLY Mind the step.")
-	if want := "Let me look.\n⚠ Mind the step.\n"; err != nil || shown != want || !strings.HasSuffix(res.FinalText, "⚠ Mind the step.") {
-		t.Errorf("a reply that starts like a failure: %v, shown %q, final %q", err, shown, res.FinalText)
+func TestAntigravityAnswerOrFailure(t *testing.T) {
+	for name, c := range map[string]struct {
+		agent, stopReason string
+		lines             []string
+		fails             bool
+		shown             string
+	}{
+		"plain usage behind it":      {"antigravity-acp", "end_turn", []string{warned(quotaText), plainUsage}, true, ""},
+		"another stop reason":        {"antigravity-acp", "refusal", []string{said("I start."), warned(quotaText)}, true, "I start."},
+		"no stop reason":             {"antigravity-acp", "", []string{warned(quotaText)}, true, ""},
+		"cancelled":                  {"antigravity-acp", "cancelled", []string{said("I start."), warned(quotaText)}, false, "I start."},
+		"usage of the step":          {"antigravity-acp", "end_turn", []string{warned(quotaText), stepUsage}, false, "\n⚠ " + quotaText + "\n"},
+		"the sentence as the answer": {"antigravity-acp", "end_turn", []string{said(quotaText)}, false, quotaText},
+		"quoted in an answer":        {"antigravity-acp", "end_turn", []string{said("It says:\n⚠ " + quotaText + "\nSo wait.")}, false, "It says:\n⚠ " + quotaText + "\nSo wait."},
+		"another agent":              {"fake", "end_turn", []string{warned(quotaText)}, false, "\n⚠ " + quotaText + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := &recHost{}
+			r := openAntigravity(t, h)
+			r.opts.AgentID = c.agent
+			res, shown, err := ask(r, h, replayed(c.stopReason, c.lines...))
+			if (err != nil) != c.fails || shown != c.shown || res.FinalText != strings.TrimSpace(c.shown) {
+				t.Errorf("%v, shown %q, final %q", err, shown, res.FinalText)
+			}
+		})
 	}
+}
 
-	r.opts.AgentID = "fake"
-	if _, shown, err := ask("AGYSAYS Individual quota reached."); err != nil || !strings.Contains(shown, "quota") {
-		t.Errorf("another agent: %v %q", err, shown)
+func TestAntigravityFailureIsNoSummary(t *testing.T) {
+	lines := []string{said("We talked about bees."), warned(quotaText)}
+	r := openAntigravity(t, &recHost{}, "FAKE_COMPACT="+strings.Join(lines, "\n"))
+	for name, summarize := range map[string]func() (string, error){
+		"summarize": func() (string, error) { return r.Summarize(context.Background(), replayed("end_turn", lines...)) },
+		"compact":   func() (string, error) { return r.Compact(context.Background()) },
+	} {
+		var ce runtime.CauseError
+		if got, err := summarize(); got != "" || !errors.As(err, &ce) {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
 	}
 }
 

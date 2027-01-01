@@ -6,6 +6,7 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
     case thoughts([Item], showsAvatar: Bool)
     case approvals([Item])
     case events([ThreadEvent])
+    case brainSwitch(BrainSwitch)
     case time(Date)
     case newMessages
 
@@ -16,6 +17,7 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         case .thoughts(let items, _): return items.first?.id ?? ""
         case .approvals(let items): return "approvals-" + (items.first?.pendingPermission?.botId ?? "")
         case .events(let events): return events.first?.id ?? ""
+        case .brainSwitch(let change): return change.id
         case .time(let d): return "time-\(Int(d.timeIntervalSince1970 / 60))"
         case .newMessages: return Self.newMessagesId
         }
@@ -26,6 +28,7 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         case .item(let item, _, _): return item.id == itemId
         case .work(let items, _), .thoughts(let items, _), .approvals(let items): return items.contains { $0.id == itemId }
         case .events(let events): return events.contains { $0.id == itemId }
+        case .brainSwitch(let change): return change.itemIds.contains(itemId)
         case .time, .newMessages: return false
         }
     }
@@ -53,6 +56,7 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         case .work(let items, _), .thoughts(let items, _): return items.last?.seq ?? 0
         case .approvals(let items): return items.map(\.seq).min() ?? 0
         case .events(let events): return events.last?.item.seq ?? 0
+        case .brainSwitch(let change): return change.lastSeq
         case .time, .newMessages: return 0
         }
     }
@@ -114,6 +118,7 @@ public enum ThreadLayout {
         let empty = emptyRuns(in: items)
         let hidden = beside.union(empty)
         let asked = askedAgain(items)
+        let switches = BrainSwitches(items)
         let items = items.filter {
             shows($0, display) && !isBesideStep($0, hidden) && !asked.contains($0.id) && !($0.saysNothingNew && $0.turnId.map(empty.contains) == true)
         }
@@ -139,7 +144,7 @@ public enum ThreadLayout {
 
         for item in items {
             if item.kind == .userMessage && item.status == .queued { continue }
-            if stacks.hides(item) { continue }
+            if stacks.hides(item) || switches.hides(item) { continue }
             if item.startedTasks { continue }
             if item.kind == .taskResults && (item.status == .queued || item.status == .cancelled) { continue }
 
@@ -201,6 +206,8 @@ public enum ThreadLayout {
                 let key = authorKey(item)
                 if let stack = stacks.stack(at: item) {
                     rows.append(.approvals(stack))
+                } else if let change = switches.change(at: item) {
+                    rows.append(.brainSwitch(change))
                 } else {
                     if item.kind == .userMessage, case .item(let before, let avatar, _) = rows.last, before.kind == .userMessage,
                        item.createdAt.timeIntervalSince(before.createdAt) < runGap {

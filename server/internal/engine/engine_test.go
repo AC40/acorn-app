@@ -248,9 +248,13 @@ func botScript(eng **engine.Engine) fakeruntime.Script {
 			r.Say("asked")
 			return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: "asked"}, nil
 		}
-		if strings.Contains(full, "Message from bot") && strings.Contains(full, "expect a reply") {
-			r.Say("the answer is 42")
-			return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: "the answer is 42"}, nil
+		if id := askedItem(full); id != "" && strings.Contains(full, "would like an answer") {
+			if _, err := (*eng).BotReply(ctx, r.Config().BotID, id, "the answer is 42"); err != nil {
+				r.Say("error: " + err.Error())
+				return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
+			}
+			r.Say("I told alice")
+			return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: "I told alice"}, nil
 		}
 		return fakeruntime.Echo(ctx, r, req)
 	}
@@ -286,8 +290,11 @@ func TestBotToBotReplyRouting(t *testing.T) {
 		t.Fatalf("reply %q %+v (out %s)", domain.Deref(aIn.Text), inData, aOut.ID)
 	}
 	bItems := e.items(b)
-	if count(bItems, domain.KindBotMessage) != 1 || count(bItems, domain.KindTurnSummary) != 1 {
+	if count(bItems, domain.KindBotMessage) != 2 || count(bItems, domain.KindTurnSummary) != 1 {
 		t.Fatalf("bob items %v", kinds(bItems))
+	}
+	if txt := e.lastAssistant(b); txt != "I told alice" {
+		t.Fatalf("bob's chat shows %q", txt)
 	}
 	if p := fakeruntime.PromptText(e.fake.Runtimes()[1].Prompts()[0]); !strings.Contains(p, "@alice") {
 		t.Fatalf("bob prompt %q", p)

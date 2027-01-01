@@ -67,7 +67,9 @@ public struct PhoneSettings: View {
                 } else { Done() }
             }
         } else {
-            SettingsRow(icon: "person.crop.circle", title: String(localized: "Apple account"), subtitle: String(localized: "In Xcode: Settings › Accounts › + to sign in. Acorn never sees your password.")) {
+            SettingsRow(icon: "person.crop.circle", title: String(localized: "Apple account"), subtitle: setup.hasAccount
+                ? String(localized: "Signed in, but Xcode has not loaded your team yet. Try this in Xcode: Settings › Apple Accounts › your account › your team › Manage Certificates.")
+                : String(localized: "In Xcode: sign in under Settings › Apple Accounts. Acorn never sees your password.")) {
                 Button("Open Xcode") { openXcode() }.buttonStyle(.acornSecondary(small: true)).disabled(!hasXcode)
             }
         }

@@ -55,9 +55,15 @@ func (t *turn) run(ctx context.Context) (stop string, err error) {
 			}
 		}
 		r.compactWhenFull(ctx)
-		resp, err := r.opts.Provider.Chat(ctx, ChatRequest{
-			Model: r.model, System: r.system(), Messages: t.messages(), Tools: r.toolDefs(), Effort: r.effort, OneShot: r.cfg.Bare,
-		}, t.show)
+		ask := func() (ChatResponse, error) {
+			return r.opts.Provider.Chat(ctx, ChatRequest{
+				Model: r.model, System: r.system(), Messages: t.messages(), Tools: r.toolDefs(), Effort: r.effort, OneShot: r.cfg.Bare,
+			}, t.show)
+		}
+		resp, err := ask()
+		if contextTooLong(err) && r.compactAfterRejection(ctx) {
+			resp, err = ask()
+		}
 		r.addUsage(&t.usage, resp.Usage)
 		if err == nil && t.look.saysDone(resp.Message) {
 			t.look.held = nil
@@ -84,6 +90,7 @@ func (t *turn) run(ctx context.Context) (stop string, err error) {
 		t.usage.ContextWindow = r.window()
 		r.host.Emit(runtime.Context{Tokens: t.usage.ContextTokens, Window: r.known})
 		t.add(resp.Message)
+		r.noteReported(resp.Usage)
 		if text := strings.TrimSpace(resp.Message.TextOf()); text != "" {
 			t.final = text
 		}

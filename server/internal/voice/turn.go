@@ -2,6 +2,7 @@ package voice
 
 import (
 	"encoding/json"
+	"slices"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
@@ -20,14 +21,16 @@ const (
 	EventResult    EventType = "result"
 	EventAsk       EventType = "ask"
 	EventAskGone   EventType = "ask_gone"
+	EventRunning   EventType = "running"
 )
 
 type TurnEvent struct {
-	Type    EventType `json:"type"`
-	Text    string    `json:"text,omitempty"`
-	Ahead   int       `json:"ahead,omitempty"`
-	Ask     string    `json:"ask,omitempty"`
-	ByVoice bool      `json:"byVoice,omitempty"`
+	Type       EventType `json:"type"`
+	Text       string    `json:"text,omitempty"`
+	Ahead      int       `json:"ahead,omitempty"`
+	Ask        string    `json:"ask,omitempty"`
+	ByVoice    bool      `json:"byVoice,omitempty"`
+	Background bool      `json:"background,omitempty"`
 }
 
 type tracker struct {
@@ -41,6 +44,9 @@ type tracker struct {
 	order      []string
 	errText    string
 	done       bool
+
+	started   []string
+	owesAnEnd func(taskID string) bool
 }
 
 func newTracker(threadID, clientID string) *tracker {
@@ -89,7 +95,7 @@ func (t *tracker) handle(ev events.Event) []TurnEvent {
 		if c.Status == "cancelled" && len(t.order) == 0 {
 			return []TurnEvent{{Type: EventCancelled}}
 		}
-		return []TurnEvent{{Type: EventDone}}
+		return []TurnEvent{{Type: EventDone, Background: t.owesAnEnd != nil && slices.ContainsFunc(t.started, t.owesAnEnd)}}
 	}
 	return nil
 }
@@ -151,6 +157,10 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 		}
 		_ = json.Unmarshal(it.Data, &d)
 		return []TurnEvent{{Type: EventApproval, Text: d.Title}}
+	case domain.KindTasks:
+		var d domain.TasksData
+		_ = json.Unmarshal(it.Data, &d)
+		t.started = append(t.started, d.TaskIDs...)
 	case domain.KindError:
 		if it.Text != nil {
 			t.errText = *it.Text

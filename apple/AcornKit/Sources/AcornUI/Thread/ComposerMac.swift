@@ -65,11 +65,9 @@ struct ComposerMacBox: View {
                 Text("Esc again to stop").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.rust).lineLimit(1).fixedSize()
             }
             if model.store.has(.voice) || model.dictation.isOn { DictateButton(isOn: model.dictation.isOn, action: model.toggleDictation) }
-            if model.busy, model.canSend, model.edit == nil, model.escapeArmed == nil, let alternate = model.alternate {
-                let sendKey = model.around.sendKey
+            if model.canSteer, model.canSend, model.escapeArmed == nil {
                 ViewThatFits(in: .horizontal) {
-                    Text("\(sendKey.keys) \(model.primary.title) · \(sendKey.alternateKeys) \(alternate.title)")
-                    Text("\(sendKey.alternateKeys) \(alternate.title)")
+                    Text(verbatim: "\(model.around.sendKey.steerKeys) \(String(localized: "Steer"))")
                     EmptyView()
                 }
                 .font(.acornMicro)

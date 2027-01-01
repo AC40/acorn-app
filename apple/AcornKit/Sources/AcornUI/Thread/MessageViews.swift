@@ -29,6 +29,8 @@ struct ThreadRowView: View, Equatable {
                 .padding(.leading, ThreadMetrics.contentInset)
         case .events(let events):
             ThreadEventsView(events: events, bot: bot)
+        case .brainSwitch(let change):
+            HandoffDivider(data: change.data, summary: change.summary)
         case .item(let item, let showsAvatar, let continues):
             ItemView(item: item, bot: author(of: item), showsAvatar: showsAvatar, continues: continues)
         }
@@ -125,9 +127,9 @@ struct ItemView: View {
         case .botMessage, .routineRun, .taskResults:
             EmptyView()
         case .handoff(let data):
-            HandoffDivider(item: item, data: data)
+            HandoffDivider(data: data, text: item.text)
         case .compaction(let data):
-            CompactionView(item: item, data: data)
+            CompactionDivider(item: item, data: data)
         case .system(let data) where data.code == "fresh_session":
             FreshSessionDivider(item: item, bot: bot)
         case .system(let data):
@@ -466,7 +468,7 @@ struct EmailMessageView: View {
     }
 }
 
-struct BubbleShape: Shape {
+nonisolated struct BubbleShape: Shape {
     #if os(macOS)
     static let verticalRoom = EdgeInsets(top: 8, leading: 0, bottom: 10, trailing: 0)
     #else
@@ -646,7 +648,7 @@ struct BotMessageView: View {
     var body: some View {
         MarkdownView(item.text ?? "", size: .callout, color: AcornColor.inkSecondary)
             .frame(maxWidth: 640, alignment: .leading)
-            .readsAsMessage(from: BotMessageWords.title(item, data, bot: bot, store: store), at: item.createdAt)
+            .readsAsMessage(from: BotMessageWords.spoken(item, data, bot: bot, store: store), at: item.createdAt)
     }
 }
 
@@ -662,28 +664,19 @@ struct TimeMark: View {
 }
 
 struct HandoffDivider: View {
-    var item: Item
     var data: HandoffData
+    var text: String?
+    var summary: String?
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        LabeledRule {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.swap").font(.system(size: 10, weight: .semibold)).foregroundStyle(AcornColor.accent)
-                Text(label).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(1)
-        }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isStaticText)
+        SummaryRule(symbol: "arrow.triangle.swap", label: label, summary: summary)
     }
 
     var label: String {
         let modelOptions = store.models(for: data.toBrain).first { $0.id == data.toBrain.model }?.options ?? []
         return data.label(
-            text: item.text,
+            text: text,
             sourceName: { store.sourceName(for: $0) },
             modelName: { store.modelName(for: $0) },
             modelOptions: modelOptions

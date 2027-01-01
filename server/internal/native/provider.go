@@ -167,11 +167,16 @@ type wireError struct {
 	Type    string `json:"type"`
 	Code    any    `json:"code"` // a name, or at OpenRouter a status
 	Message string `json:"message"`
+
+	Metadata struct {
+		ErrorType string `json:"error_type"`
+	} `json:"metadata"`
 }
 
 func (w wireError) apiError(status int) *APIError {
 	e := &APIError{Status: status, Type: w.Type, Message: domain.Truncate(w.Message, 1000)}
 	e.Code, _ = w.Code.(string)
+	e.Code = cmp.Or(e.Code, w.Metadata.ErrorType)
 	return e
 }
 

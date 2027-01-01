@@ -83,14 +83,13 @@ func TestGroupQueueOnlyRemoves(t *testing.T) {
 	base := "/api/threads/" + g.ThreadID
 	h.do("POST", base+"/messages", map[string]any{"text": "first"}, 201, nil)
 	var it domain.Item
-	h.do("POST", base+"/messages", map[string]any{"text": "second", "deliver": "now"}, 201, &it)
+	h.do("POST", base+"/messages", map[string]any{"text": "second", "deliver": "steer"}, 201, &it)
 	var e apiErr
 	h.do("PATCH", base+"/queue/"+it.ID, map[string]any{"text": "changed"}, 409, &e)
 	if e.Error.Code != "group_queue" {
 		t.Fatalf("%+v", e)
 	}
 	h.do("POST", base+"/queue/"+it.ID+"/steer", nil, 409, nil)
-	h.do("POST", base+"/queue/"+it.ID+"/send-now", nil, 409, nil)
 	h.do("PUT", base+"/queue", map[string]any{"itemIds": []string{it.ID}}, 409, nil)
 	h.do("DELETE", base+"/queue/"+it.ID, nil, 204, nil)
 	h.do("POST", base+"/cancel", nil, 200, nil)

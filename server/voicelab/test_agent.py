@@ -675,6 +675,17 @@ class TalkTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.says(FakeModel("Sure, one sec.", "Sure, one", " sec.")), "Sure, one sec.")
         self.assertEqual(await self.says(FakeModel("No,", " no,", " never.")), "No, no, never.")
 
+    async def test_nothing_to_tell_is_silence(self):
+        self.assertEqual(await self.says(FakeModel("[noth", "ing]", ".")), "")
+        for marker in ("[nothing]", "[Nothing].", "[NOTHING]"):
+            self.assertEqual(await self.says(FakeModel(marker)), "")
+            self.assertEqual(await self.says(FakeModel(marker[:4], marker[4:])), "")
+            self.assertEqual(await self.says(FakeModel("At three.", " " + marker)), "At three.")
+        self.assertEqual(await self.says(FakeModel("Nothing", " new", " from him.")), "Nothing new from him.")
+        self.assertEqual(await self.says(FakeModel("Nothing.")), "Nothing.")
+        self.assertEqual(await self.says(FakeModel("At three.", " [nothing].")), "At three.")
+        self.assertEqual(await self.says(FakeModel("No", ".")), "No.")
+
     async def test_a_lecture_ends_with_a_sentence(self):
         said = await self.says(FakeModel(*["One more thing. "] * 60))
         self.assertTrue(said.endswith("thing.") and LONG < len(said) < LONG + 20, len(said))
@@ -791,14 +802,111 @@ class WorkTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("already running", await self.t.start_task(None, "", "send the mail "))
         self.assertEqual(len(self.t.tasks), 1)
 
-    async def test_a_background_result_is_told(self):
+    async def test_work_that_only_started_has_no_outcome(self):
+        task = await self.work(True, {"type": "started", "text": "t1"}, {"type": "activity", "text": "Start a task"}, {"type": "done", "background": True})
+        await until(self.told)
+        await asyncio.sleep(0.1)
+        self.assertEqual((task.state, self.t.session.said), ("background", ["On it."]))
+        self.assertIn("no result yet", self.told()[0])
+
+    async def test_a_real_answer_beside_started_work_is_not_lost(self):
+        task = await self.work(True, {"type": "delta", "text": "Your meeting is at three."}, {"type": "activity", "text": "Start a task"},
+                               {"type": "delta", "text": "The rest runs."}, {"type": "done", "background": True})
+        await until(lambda: task.told)
+        self.assertIn("Your meeting is at three.\nThe rest runs.", self.told()[0])
+        self.assertNotIn("The result is in", self.told()[0])
+        self.assertEqual(self.t.session.said, ["On it.", talk_mod.STARTED])
+
+    async def test_a_start_that_failed_is_told_like_any_answer(self):
+        task = await self.work(True, {"type": "activity", "text": "Start a task"}, {"type": "delta", "text": "I may not start that."}, {"type": "done"})
+        await until(lambda: task.told)
+        self.assertEqual((task.state, self.t.session.said), ("done", ["On it.", talk_mod.OUTCOME]))
+
+    def right_now(self):
+        ctx = llm.ChatContext.empty()
+        ctx.add_message(role="system", content="You are Pac.")
+        return self.t._with_now(ctx).items[0].text_content
+
+    async def test_the_model_sees_what_runs_in_the_background(self):
+        ended = asyncio.Event()
+        await self.work(True, {"type": "done", "background": True})
+        self.server.answers.append([{"type": "started"}, {"type": "running", "text": "- Before the call (a, running)"}, self.go,
+                                    {"type": "running", "text": "- Before the call (a, running)\n- Compare trains (b, queued)"}, ended, {"type": "running"}, asyncio.Event()])
+        news = asyncio.ensure_future(self.t._news())
+        await until(lambda: "Before the call" in self.right_now())
+        self.go.set()
+        await until(lambda: "Compare trains" in self.right_now())
+        sent = list(self.server.sent)
+        self.assertIn("Compare trains", await self.t.check_task(None))
+        self.assertIn("in the background", await self.t.stop_task(None))
+        ended.set()
+        await until(lambda: "Before the call" not in self.right_now())
+        self.assertNotIn("runs in the background", self.right_now())
+        self.assertNotIn("Running in the background", await self.t.check_task(None))
+        self.t.tasks.clear()
+        self.assertEqual(await self.t.check_task(None), "Nothing is running.")
+        self.assertEqual((self.server.sent, self.t.session.said), (sent, ["On it."]))
+        news.cancel()
+
+    async def test_a_change_to_background_work_says_so_to_the_written_side(self):
+        self.server = FakeAcorn([[asyncio.Event()], [asyncio.Event()]])
+        self.t = an_agent(Talker, self.server)
+        self.t.background = "- Compare trains (b, running)"
+        await self.t.start_task(None, "Okay.", "Compare buses")
+        await self.t.start_task(None, "Okay.", "Only on Sunday", replaces_running=True)
+        await until(lambda: len(self.server.sent) == 2)
+        self.assertEqual(self.server.sent, ["Compare buses", "Only on Sunday"], "the work in front is meant")
+        self.t.tasks.clear()
+        self.server.answers.append([asyncio.Event()])
+        await self.t.start_task(None, "Okay.", "Only on Sunday", replaces_running=True)
+        await until(lambda: len(self.server.sent) == 3)
+        self.assertIn("must not run twice", self.server.sent[2])
+
+    async def news(self, silence):
+        self.addCleanup(setattr, talk_mod, "BACKGROUND_SILENCE", talk_mod.BACKGROUND_SILENCE)
+        talk_mod.BACKGROUND_SILENCE = silence
         self.server = FakeAcorn([[{"type": "started"}, {"type": "result", "text": "Three flights."}, self.go]])
         self.t = an_agent(Talker, self.server)
         news = asyncio.ensure_future(self.t._news())
-        await until(lambda: self.t.session.said)
+        self.addCleanup(news.cancel)
+        await until(lambda: self.t.tasks)
+        return self.t.session
+
+    async def test_a_background_result_waits_for_five_seconds_of_silence(self):
+        self.assertEqual(talk_mod.BACKGROUND_SILENCE, 5.0)
+        session = await self.news(0.3)
+        await asyncio.sleep(0.2)
+        session.user_state = "speaking"
+        await asyncio.sleep(0.2)
+        session.user_state, since = "listening", time.monotonic()
+        await asyncio.sleep(0.2)
+        self.assertEqual(session.said, [])
+        self.assertIn("A result from the background is in.", self.right_now())
+        await until(lambda: session.said)
+        self.assertNotIn("A result from the background is in.", self.right_now())
+        self.assertGreaterEqual(time.monotonic() - since, 0.28)
         self.assertIn("Three flights.", self.told()[0])
-        self.assertIn(talk_mod.OUTCOME, self.t.session.said[0])
-        news.cancel()
+        self.assertEqual(session.said, [talk_mod.NEWS])
+
+    async def test_an_answer_and_a_request_go_before_a_background_result(self):
+        session = await self.news(0.4)
+        await asyncio.sleep(0.1)
+        began = time.monotonic()
+        await self.t._tell(Task("look", state="done", reply="It is Thursday."), "The result is in")
+        asks = Asks(Server([{"id": "a", "text": "I want to do A. Yes or no?", "byVoice": True}]), lambda: session, self.t.only_speaker, note=self.t.note, log=None, talks=True)
+        asks.start()
+        self.addCleanup(asks.close)
+        asks._wake.set()
+        await until(lambda: len(session.said) == 2)
+        self.assertLess(time.monotonic() - began, 0.3)
+        self.assertEqual(session.said, [talk_mod.OUTCOME, "I want to do A. Yes or no?"])
+        await asyncio.sleep(0.9)
+        self.assertEqual(len(session.said), 2, "the request still waits for its answer")
+        over = time.monotonic()
+        asks._done()
+        await until(lambda: len(session.said) == 3)
+        self.assertEqual(session.said[2], talk_mod.NEWS)
+        self.assertLess(time.monotonic() - over, 1)
 
 
 class BrainTest(unittest.IsolatedAsyncioTestCase):

@@ -43,7 +43,7 @@ struct ProseLayoutTests {
         let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 900, height: 800), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.contentView = host
-        w.orderBack(nil)
+        w.orderUnseen()
         var wrong: [String] = []
         for (i, step) in [(900, 0), (900, 400), (900, 300), (900, 0), (700, 300), (700, 0), (1100, 340), (640, 0), (1000, 300), (1000, 0), (820, 0), (821, 0), (1240, 340), (1000, 0)].enumerated() {
             w.setContentSize(NSSize(width: step.0, height: 800))

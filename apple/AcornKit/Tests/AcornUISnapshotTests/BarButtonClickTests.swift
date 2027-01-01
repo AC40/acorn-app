@@ -49,7 +49,7 @@ private struct NoBarButton: Error {
     var viewsOfTheBar: [String]
 }
 
-private final class BarWindow: NSWindow {
+private final class BarWindow: FarWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override func noResponder(for event: Selector) {}
@@ -62,17 +62,13 @@ private final class BarWindow: NSWindow {
         }
         let host = NSHostingController(rootView: page)
         host.sceneBridgingOptions = .all
-        let window = BarWindow(contentRect: NSRect(x: -32000, y: -32000, width: 700, height: 400),
-                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
+        let window = BarWindow(size: CGSize(width: 700, height: 400), styleMask: [.titled, .resizable, .fullSizeContentView])
         window.contentViewController = host
         window.toolbar = NSToolbar(identifier: "bar")
         window.toolbarStyle = .unified
         window.titleVisibility = .hidden
         window.setContentSize(CGSize(width: 700, height: 400))
-        window.setFrameOrigin(NSPoint(x: -32000, y: -32000))
-        window.orderBack(nil)
+        window.orderUnseen()
         try await Task.sleep(for: .seconds(1))
         return window
     }

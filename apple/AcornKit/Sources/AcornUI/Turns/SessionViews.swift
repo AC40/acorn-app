@@ -260,71 +260,23 @@ struct FreshSessionDivider: View {
     }
 }
 
-struct CompactionView: View {
+struct CompactionDivider: View {
     var item: Item
     var data: CompactionData
-    @State private var expanded = false
 
-    private var summary: String? { item.text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
     private var failed: Bool { item.status == .error || data.error != nil }
     private var working: Bool { item.status == .streaming && !failed }
-    private var tint: Color { failed ? AcornColor.rust : AcornColor.plum }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if summary != nil, !working, !failed {
-                Button { Motion.toggle(opening: !expanded) { expanded.toggle() } } label: { head.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(expanded ? "Hides the summary" : "Shows the summary")
-            } else {
-                head
-            }
-            if expanded, let summary {
-                MarkdownView(summary, size: .callout, color: AcornColor.inkSecondary).transition(.reveal)
-            }
-        }
-        .padding(12)
-        .acornSurface(tint.opacity(0.06), stroke: tint.opacity(0.2), dash: [4, 3])
-        .padding(.leading, ThreadMetrics.contentInset)
-        .accessibilityIdentifier("thread.compaction")
+        SummaryRule(symbol: failed ? "exclamationmark.triangle" : "text.append", tint: failed ? AcornColor.rust : AcornColor.accent,
+                    label: label, isWorking: working, summary: working || failed ? nil : item.text)
+            .accessibilityIdentifier("thread.compaction")
     }
 
-    private var head: some View {
-        HStack(spacing: 8) {
-            Image(systemName: failed ? "exclamationmark.triangle" : "text.append").foregroundStyle(tint).frame(width: textScaled(18))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
-                Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            if working {
-                ProgressView().controlSize(.small)
-            } else if summary != nil, !failed {
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
-                    .rotationEffect(.degrees(expanded ? 180 : 0))
-            }
-        }
-    }
-
-    private var title: String {
-        if failed { return String(localized: "Couldn’t compact the session") }
-        if working { return String(localized: "Compacting the session…") }
-        return summary == nil ? String(localized: "Session compacted") : String(localized: "Earlier conversation summarized")
-    }
-
-    private var detail: String {
-        if failed { return String(localized: "The session goes on as it was.") + (data.error.map { " " + String(localized: "The brain said: \($0)") } ?? "") }
-        if working { return String(localized: "The chat stays as it is.") }
-        if let before = data.before, let after = data.after { return String(localized: "\(reason) · \(before.compact) → \(after.compact) tokens") }
-        return reason
-    }
-
-    private var reason: String {
-        switch data.reason {
-        case .switch: String(localized: "For the brain switch")
-        case .contextLimit: String(localized: "The context window was getting full")
-        case .manual: String(localized: "On your request")
-        case .unknown: String(localized: "Summary")
-        }
+    private var label: String {
+        if failed { return [String(localized: "Couldn’t compact the context"), data.error].compactMap(\.self).joined(separator: " · ") }
+        if working { return String(localized: "Compacting context…") }
+        guard let before = data.before, let after = data.after else { return String(localized: "Context compacted") }
+        return String(localized: "Context compacted · \(before.compact) → \(after.compact) tokens")
     }
 }

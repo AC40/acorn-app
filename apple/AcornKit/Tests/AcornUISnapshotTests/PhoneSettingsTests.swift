@@ -25,6 +25,7 @@ struct PhoneSettingsTests {
         #expect(!PhoneSetup(xcode: .missing).isReady)
         #expect(!PhoneSetup(xcode: .ready(version: "26.6"), teams: [Made.team]).isReady)
         #expect(!PhoneSetup(xcode: .ready(version: "26.6"), phones: [Made.phone()]).isReady)
+        #expect(!PhoneSetup(xcode: .ready(version: "26.6"), hasAccount: true, phones: [Made.phone()]).isReady)
         #expect(!PhoneSetup(xcode: .ready(version: "26.6"), teams: [Made.team], phones: [Made.phone(developerMode: false)]).isReady)
         #expect(!PhoneSetup(xcode: .ready(version: "26.6"), teams: [Made.team], phones: [Made.phone(reachable: false)]).isReady)
         #expect(PhoneSetup(xcode: .ready(version: "26.6"), teams: [Made.team], phones: [Made.phone()]).isReady)
@@ -108,6 +109,8 @@ struct PhoneSettingsPictures {
         let ready = PhoneInstaller.Xcode.ready(version: "26.6")
         let states: [(String, PhoneSetup, CGFloat)] = [
             ("new", PhoneSetup(xcode: .missing), 620),
+            ("signedout", PhoneSetup(xcode: ready, phones: [Made.phone()]), 640),
+            ("noteam", PhoneSetup(xcode: ready, hasAccount: true, phones: [Made.phone()]), 640),
             ("almost", PhoneSetup(xcode: ready, teams: [team], phones: [Made.phone(developerMode: false)]), 640),
             ("working", PhoneSetup(xcode: ready, teams: [team], phones: [Made.phone()], step: .profile(2, of: 3)), 620),
             ("trust", PhoneSetup(xcode: ready, teams: [team], phones: [Made.phone()], installed: Made.install(opened: false)), 860),

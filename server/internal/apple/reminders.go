@@ -157,15 +157,18 @@ func (s *Service) reminderTools() []tools.Tool {
 	create["list"], create["device"] = tools.Str("Name of the list (default: the user's default list)."), tools.Str(deviceHelp)
 	update := reminderProps()
 	update["id"], update["list"], update["done"] = tools.Str("Reminder id."), tools.Str("Move it to this list."), tools.Flag("true ticks it off, false opens it again.")
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		tool(s, "reminders_list", "Read reminders", "List the user's reminders, soonest due first, those without a date last. The answer also names all lists.", reads, tools.Kept,
 			tools.Schema(tools.Props{"state": tools.Enum("Default open.", "open", "done", "all"), "list": tools.Str("Only this list (name)."), "dueFrom": tools.Str("Only due from this day or time on."),
 				"dueTo": tools.Str("Only due up to this day (included) or time. For today and overdue: today's date."), "query": tools.Str("Only with this text."),
 				"limit": tools.Int("Default 50, at most 200."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}), s.remindersList),
 		tool(s, "reminder_create", "Add a reminder", "Add a reminder to the user's Reminders app.", changes, tools.Clean, tools.Schema(create, "title"), s.reminderCreate),
 		tool(s, "reminder_update", "Change a reminder", "Change a reminder or tick it off. Fields you leave out stay; an empty due removes the date.", changes, tools.Kept, tools.Schema(update, "id"), s.reminderUpdate),
-		tool(s, "reminder_delete", "Delete a reminder", "Delete a reminder. The user is always asked. To finish one, use reminder_update with done: true instead.", deletes, tools.Kept, tools.Schema(tools.Props{"id": tools.Str("Reminder id.")}, "id"), s.reminderDelete),
-	}
+		tool(s, "reminder_delete", "Delete a reminder", "Delete a reminder. The user is always asked. To finish one, use reminder_save with its id and done: true instead.", deletes, tools.Kept, tools.Schema(tools.Props{"id": tools.Str("Reminder id.")}, "id"), s.reminderDelete),
+	}, tools.Tool{Name: "reminder_save", Title: "Add or change a reminder",
+		Description: "Add a reminder to the user's Reminders app, or change one. With id it changes that reminder or ticks it off: fields you leave out stay, and an empty due removes the date. Without id it adds a new one, which needs a title. To change or tick off a reminder that exists, find its id first with reminders_list.",
+	}, tools.Props{"id": tools.Str("The reminder to change. Leave it out to add one."), "done": tools.Flag("With id: true ticks it off, false opens it again."),
+		"list": tools.Str("Name of the list (for a new one the default is the user's default list; with id it moves there).")})
 }
 
 func (s *Service) remindersList(ctx context.Context, call tools.Call, a struct {

@@ -51,6 +51,10 @@ type Runtime struct {
 	allowed   map[string]bool
 	steers    []Part
 	accepting bool
+
+	reported     int
+	reportedUpTo int
+	olderMissing bool
 }
 
 var _ runtime.Runtime = (*Runtime)(nil)
@@ -277,6 +281,9 @@ func (r *Runtime) endOrSteer() bool {
 func (r *Runtime) userMessage(req runtime.PromptRequest) Message {
 	m := Message{Role: "user", Parts: contentParts(req.Content)}
 	prefix := acp.HandoffText(req.Handoff)
+	if h := req.Handoff; h != nil {
+		r.olderMissing = h.Missing || strings.Contains(h.Summary, runtime.OlderMissing)
+	}
 	if prefix != "" {
 		m.Parts = append([]Part{{Type: "text", Text: prefix}}, m.Parts...)
 	}

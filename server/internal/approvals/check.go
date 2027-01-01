@@ -154,6 +154,14 @@ func (s *Service) Check(ctx context.Context, req Request) Decision {
 	return s.askBecause(ctx, req, because)
 }
 
+func (s *Service) CheckHarmless(ctx context.Context, req Request) Decision {
+	_, because, err := s.evaluate(ctx, req)
+	if err != nil || because == nil || because.Kind == domain.BecauseRule {
+		return s.Check(ctx, req)
+	}
+	return decided(true, "")
+}
+
 func (s *Service) turnOf(ctx context.Context, req Request) TurnInfo {
 	info := s.Engine.TurnInfo(ctx, req.BotID, req.TurnID, req.ThreadID)
 	if req.TurnID == "" && !req.Session.IsZero() {
@@ -443,7 +451,7 @@ func (s *Service) Overrule(ctx context.Context, requestID, by string) (domain.Ap
 	s.mu.Lock()
 	req.ScriptsKey = s.scripts[r.ID]
 	s.mu.Unlock()
-	w := &waiter{id: r.ID, key: requestKey(req), turnID: r.TurnID, req: r}
+	w := &waiter{id: r.ID, key: requestKey(req), req: r}
 	s.late(w, d)
 	return r, nil
 }

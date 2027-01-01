@@ -9,22 +9,22 @@ import (
 )
 
 const routineCols = `id, bot_id, name, prompt, schedule, enabled, notify, created_by, last_run_at, next_run_at,
-	last_status, created_at, updated_at, options, progress`
+	last_status, created_at, updated_at, options, progress, maker_bot_id`
 
 func scanRoutine(row scanner) (r domain.Routine, err error) {
 	err = row.Scan(&r.ID, &r.BotID, &r.Name, &r.Prompt, asJSON(&r.Schedule), &r.Enabled, &r.Notify, &r.CreatedBy,
 		asOptionalTime(&r.LastRunAt), asOptionalTime(&r.NextRunAt), &r.LastStatus, asTime(&r.CreatedAt), asTime(&r.UpdatedAt),
-		asJSON(&r.RoutineOptions), asJSON(&r.RoutineProgress))
+		asJSON(&r.RoutineOptions), asJSON(&r.RoutineProgress), &r.MakerBotID)
 	return r, rowErr("routine", r.ID, err)
 }
 
 const liveRoutine = `deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.id = routines.bot_id AND b.deleted_at IS NOT NULL)`
 
 func (s *Store) CreateRoutine(ctx context.Context, r domain.Routine) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO routines (`+routineCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.db.ExecContext(ctx, `INSERT INTO routines (`+routineCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.BotID, r.Name, r.Prompt, toJSON(r.Schedule), r.Enabled, r.Notify, r.CreatedBy,
 		msPtr(r.LastRunAt), msPtr(r.NextRunAt), r.LastStatus, ms(r.CreatedAt), ms(r.UpdatedAt),
-		toJSON(r.RoutineOptions), toJSON(r.RoutineProgress))
+		toJSON(r.RoutineOptions), toJSON(r.RoutineProgress), r.MakerBotID)
 	return err
 }
 

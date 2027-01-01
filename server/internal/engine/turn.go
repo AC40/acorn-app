@@ -125,6 +125,7 @@ func (a *actor) openTurn(promptCtx context.Context, stop context.CancelFunc, bot
 		e.noteFront(ctx, bot.ID, turnID)
 	}
 	a.startItem(ctx, in, turnID)
+	own := bot.Brain
 	a.chooseBrain(ctx, bot, turnID, in)
 	permCtx, permStop := context.WithCancel(promptCtx)
 	host := &turnHost{a: a, bot: *bot, turnID: turnID, ctx: permCtx, tools: map[string]*toolCall{}}
@@ -137,7 +138,7 @@ func (a *actor) openTurn(promptCtx context.Context, stop context.CancelFunc, bot
 			}
 		}
 	}
-	t := &turnState{id: turnID, in: in, started: time.Now(), host: host, permStop: permStop, stop: stop, over: make(chan struct{})}
+	t := &turnState{id: turnID, in: in, own: own, started: time.Now(), host: host, permStop: permStop, stop: stop, over: make(chan struct{})}
 
 	a.mu.Lock()
 	t.cancelled = in.stopped
@@ -301,15 +302,12 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 		return
 	}
 	stopped, waits := e.endOfInput(a, in, t.id, out.end == turnCompleted)
-	final, reason, sorry := out.final, "", ""
+	final, reason := out.final, ""
 	switch out.end {
 	case turnCut:
 		return
 	case turnFailed:
-		reason = humanError(out.err)
-		sorry = "(I could not answer: " + reason + ")"
-	case turnStopped:
-		sorry = "(My turn was stopped before I could answer.)"
+		reason = strings.TrimSpace(e.fallbackFault(ctx, bot, t) + " " + humanError(out.err))
 	case turnCompleted:
 		if waits {
 			return
@@ -322,14 +320,6 @@ func (a *actor) afterTurn(bot domain.Bot, in *input, t *turnState, out turnOutco
 		_, atLimit := spendingOut(out.err)
 		e.Routines.FinishRun(ctx, in.runID, routines.RunResult{OK: out.end == turnCompleted && !stopped, Cancelled: out.end == turnStopped || stopped, Held: atLimit, Reason: reason,
 			FinalText: final, ItemID: domain.StrPtr(in.itemID), Notified: t.host.toolSucceeded("acorn", "notify_user"), Told: t.host.toldUser()})
-	}
-	a.mu.Lock()
-	replied := in.replied
-	a.mu.Unlock()
-	if reply := cmp.Or(sorry, final); in.expectsReply && !replied && in.fromBotID != "" && reply != "" {
-		if err := e.deliverReply(ctx, bot, in.fromBotID, reply, in.replyToItemID, in.itemID, in.hops+1); err != nil {
-			e.Log.Warn("engine: a reply to a bot was not delivered", "from", bot.ID, "to", in.fromBotID, "err", err)
-		}
 	}
 }
 

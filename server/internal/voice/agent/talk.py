@@ -27,6 +27,8 @@ from who import Turn, mark
 logger = logging.getLogger("acorn-voice")
 
 LONG = 420
+BACKGROUND_SILENCE = 5.0
+NOTHING = "[nothing]."
 
 
 def speech_end(said: str) -> int | None:
@@ -85,7 +87,8 @@ Not like this: "That's rough. Make sure to take care of yourself." or "There are
 - Anything that needs the outside world or an action (web, news, weather, prices, mail, calendar, files, code, the computer, reminders, messages, connected services): call start_task. It runs in the background while you two keep talking, and the result reaches you as a note.
 - start_task speaks your short line itself (say): write nothing else in that reply. If you were asked two things and one you can answer yourself, answer that one after.
 - A yes to something you offered or asked yourself means: do it, with start_task.
-- Write the task so that it can be done without hearing the call: what exactly is wanted, with the names, dates and details from the conversation, and what to report back. Fix words that were clearly misheard.
+- Hand work over in the user's own words, with the names, dates and details from the call that it needs to make sense alone. Fix words that were clearly misheard. Add no orders, checks or wishes of your own.
+- They want something noted, added or written down, or you say that you'll do it: call start_task in that same reply. Your words alone write nothing.
 - You can do far more than talk, so never say that you can't, have no access or that the user should do it themselves. Start the work; it will report when something isn't possible.
 - Don't ask permission to look something up; do it. Ask first only when a detail is missing that you can't guess and a wrong guess would cost something.
 - If the user corrects or changes work that is still running, start it again with replaces_running set. Something new is a task of its own. If they no longer want it, use stop_task.
@@ -121,7 +124,7 @@ When they correct you or clear something up, show that it landed before you go o
 - Never say that something is done, sent, found or saved unless a note or a tool told you so in this call. Never invent results, prices, times, messages or events.
 - Give one reason you really have, or none. Don't make up reasons, plans or details about the user's life.
 - If you don't know, say so in a few words, and look it up when it can be looked up.
-- When a result comes in, tell them what they wanted to know in a sentence or two, like a person who just checked. If you two have moved on to something else, pick the topic up first ("Oh, about the heating: he wrote back. The guy comes Thursday between nine and eleven, so someone has to be home."). A thing that is simply done needs three words ("Done, tomorrow at nine."). Add nothing that isn't in the result. Leave out paths, ids and how it was done. The full text is in the chat; mention that only when there is a lot more to see.
+- When a result comes in, tell them what is new in it in a sentence or two, like a person who just checked. Leave out what they have heard in this call already. If it needs their decision, ask them that question. If you two have moved on to something else, say first what it is about, and go back to their topic after ("Oh, about the heating: he wrote back. The guy comes Thursday between nine and eleven, so someone has to be home."). A thing that is simply done needs three words ("Done, tomorrow at nine."). Add nothing that isn't in the result. Leave out paths, ids and how it was done. The full text is in the chat; mention that only when there is a lot more to see.
 - If something failed, say plainly what didn't work and what you'd try next.
 """
 
@@ -132,7 +135,24 @@ PLAINLY = (
     "\"It's late, sorry. Twenty past three now, but you'll still make the train.\", \"Didn't work, the lamp's offline.\""
 )
 
-OUTCOME = "Tell the user the outcome now, in one or two spoken sentences: the thing they wanted to know first. " + PLAINLY
+OUTCOME = (
+    "Tell the user the outcome now, in one or two spoken sentences: the thing they wanted to know first. "
+    "Only what is new to them: not what they have heard in this call, and not what comes next. "
+    "If it asks for their decision, ask them that question with its choices. " + PLAINLY
+)
+
+NEWS = OUTCOME + (
+    " They did not expect it at this moment, so begin with the name of the topic (\"About the heating: ...\"). "
+    f"If nothing in it is new to them, don't say that, and write only {NOTHING}"
+)
+
+BEGAN = "The work on \"{}\" runs on in the background. It has no result yet; you get that by itself."
+
+STARTED = (
+    "There is no outcome yet, so tell none, and don't say that something runs or that you are at it. "
+    "If the note also answers something they asked, say just that answer, in one or two spoken sentences. " + PLAINLY +
+    f" If it holds no such answer, write only {NOTHING}"
+)
 
 GREETING = (
     "The user has just called you. Pick up the phone: one very short, casual greeting of two to six words, "
@@ -150,8 +170,10 @@ class Task:
     started: float = field(default_factory=time.monotonic)
     activity: str = ""
     reply: str = ""
+    earlier: str = ""
     state: str = "running"
     told: bool = False
+    waits: bool = False
     accepted: asyncio.Event = field(default_factory=asyncio.Event)
     settling: asyncio.Lock = field(default_factory=asyncio.Lock)
     runner: asyncio.Task[None] | None = None
@@ -202,6 +224,7 @@ class Talker(Listener):
         self.models = models
         self.session_model = session_model
         self.tasks: list[Task] = []
+        self.background = ""
         self.notes = Notes()
         self._log: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         self._log_task: asyncio.Task[None] | None = None
@@ -224,7 +247,7 @@ class Talker(Listener):
                 # Now and then the model says its line twice in one answer.
                 # Text that repeats the start is held back until it differs.
                 held += chunk.delta.content
-                if said and said.strip().startswith(held.strip()):
+                if said.strip() and said.strip().startswith(held.strip()) or NOTHING.startswith(held.strip().lower()):
                     chunk.delta.content = ""
                 else:
                     before, said, held = said, said + held, ""
@@ -233,11 +256,11 @@ class Talker(Listener):
                     full = full or end is not None
                 self._spoke = self._spoke or bool(said.strip())
             yield chunk
-        if not full and held.strip() and len(held.strip()) < min(12, len(said.strip())):
+        if not full and not NOTHING.startswith(held.strip().lower()) and len(held.strip()) < min(12, len(said.strip())):
             yield llm.ChatChunk(id="held", delta=llm.ChoiceDelta(role="assistant", content=held))
 
     def _with_now(self, ctx: llm.ChatContext) -> llm.ChatContext:
-        """ctx whose instructions say how the bot listens at this moment."""
+        """ctx whose instructions say how the bot listens and what runs at this moment."""
         now = "You answer everything they say."
         name = self.talk.called.name
         if self.talk.quiet:
@@ -247,6 +270,12 @@ class Talker(Listener):
                        "say so when they wonder why you did not answer.")
             if self.asks.waiting:
                 now += f" A request waits for their OK. The app takes a yes or no only together with your name: if that was their answer, a no as well, nothing is decided yet; ask them to say it with your name (\"{name}, no\")."
+        if self.background:
+            now += ("\n\nThis work runs in the background and has no result yet. You get each result by itself, so never order any of it again, also not in other words. "
+                    f"Only to change or stop it, say so with start_task:\n{self.background}")
+        if any(t.waits and not t.told for t in self.tasks):
+            now += ("\n\nA result from the background is in. The app lets you tell it at the next pause, so don't bring it up before and don't order that work again. "
+                    "If they ask about it, use check_task.")
         ctx = ctx.copy()
         for i, m in enumerate(ctx.items):
             if m.type == "message" and m.role in ("system", "developer"):
@@ -378,11 +407,13 @@ class Talker(Listener):
 
         Args:
             say: What you say aloud right now, in the language of the user's last words (English after English, German after German): two to six casual words that react to the person, as in "Keep the work out of the talk". Fit it to what they asked: "Let me see" for a question, "Will do" for something to get done, a word of sympathy first when it's a nuisance, "Lisbon, got it" for a correction. Never the step, the place or the thing you work on. Not a line you used before in this call.
-            task: What to do, complete and self-contained, with all details from the call, and what to report back.
+            task: What to do, in the user's own words, with the details from the call that it needs to make sense alone. No orders that they did not give.
                 Not for a question about what you are doing or how: answer that yourself.
             replaces_running: True when this corrects or changes the work that is running now. That work is dropped.
         """
         if replaces_running:
+            if self.background and not any(o.state == "running" for o in self.tasks):
+                task += "\n\n(This changes work that runs in the background already. Pass it on to that work, or stop that work first: it must not run twice.)"
             if await self._stop_running("Replaced by a corrected task."):
                 await self.note("The work that the new one replaces could not be stopped. It still runs, or it has just ended.")
         elif any(o.state == "running" and o.text.strip().lower() == task.strip().lower() for o in self.tasks):
@@ -401,8 +432,6 @@ class Talker(Listener):
     @function_tool
     async def check_task(self, ctx: RunContext) -> str:
         """How the work that is running, or that has finished, is going. Use it when the user asks about it."""
-        if not self.tasks:
-            return "Nothing is running."
         out = []
         for t in self.tasks[-4:]:
             if t.state == "running":
@@ -410,14 +439,16 @@ class Talker(Listener):
                 out.append(f"Running for {int(time.monotonic() - t.started)} seconds: {t.text}{step}. No result yet.")
             else:
                 t.told = True
-                out.append(f"{t.state.capitalize()}: {t.text}\nResult: {t.reply[:4000]}")
-        return "\n\n".join(out)
+                out.append(f"{t.state.capitalize()}: {t.text}\n{'Written when it began' if t.state == 'background' else 'Result'}: {t.reply[:4000]}")
+        if self.background:
+            out.append(f"Running in the background, no result yet:\n{self.background}")
+        return "\n\n".join(out) or "Nothing is running."
 
     @function_tool
     async def stop_task(self, ctx: RunContext) -> str:
         """Stop the work that is running, when the user no longer wants it."""
         if not any(t.state == "running" for t in self.tasks):
-            return "Nothing was running."
+            return "It runs in the background. Hand over with start_task that it should stop." if self.background else "Nothing was running."
         if left := await self._stop_running("Stopped by the user."):
             names = ", ".join(f"\"{t.text}\"" for t in left)
             return f"Not stopped: {names}. It still runs, or it has just ended and what it did stays done. Tell the user that you could not stop it."
@@ -528,7 +559,7 @@ class Talker(Listener):
                     t.reply += text
                 elif kind == "activity":
                     t.activity = text
-                    t.reply = ""
+                    t.earlier, t.reply = f"{t.earlier}{t.reply}\n", ""
                     self._show()
                 elif kind == "approval":
                     t.activity = "Waiting for your OK"
@@ -539,6 +570,8 @@ class Talker(Listener):
                     t.state, t.reply = "stopped", "It was stopped."
                 elif kind == "done" and t.state == "running":
                     t.state = "done"
+                    if ev.get("background"):
+                        t.state, t.reply = "background", t.earlier + t.reply
             if t.state == "running":
                 t.state, t.reply = "failed", t.reply or "The connection to the work was lost."
         except asyncio.CancelledError:
@@ -551,27 +584,33 @@ class Talker(Listener):
         logger.info("task %s after %.1fs", t.state, time.monotonic() - t.started)
         async with t.settling:
             pass
+        if t.state == "background":
+            began = BEGAN.format(t.text)
+            return await (self._tell(t, began + " Written when it began", STARTED) if t.reply.strip() else self.note(began))
         what = "The result is in" if t.state == "done" else "It did not work"
         await self._tell(t, f"{what} for \"{t.text}\"")
 
-    async def _tell(self, t: Task, what: str, first: str = "") -> None:
+    async def _tell(self, t: Task, what: str, how: str = OUTCOME, silence: float = 0.0) -> None:
         """Tells how t ended, unless the user knows it."""
-        await self._say_unasked(t, f"Note: {what}:\n\n{t.reply.strip()[:6000] or '(no text)'}", first + OUTCOME, outcome=True)
+        await self._say_unasked(t, f"Note: {what}:\n\n{t.reply.strip()[:6000] or '(no text)'}", how, outcome=True, silence=silence)
 
     async def _news(self) -> None:
-        """Tells the user when a background task ends during the call. Such a
-        task outlives the turn that started it, so _run does not see its end."""
+        """Keeps the list of the background tasks, and tells the user when one
+        ends during the call. Such a task outlives the turn that started it, so
+        _run does not see its end."""
         while True:
             try:
                 async for ev in self.acorn.stream("/news", ""):
                     kind, text = ev.get("type"), ev.get("text", "").strip()
+                    if kind == "running":
+                        self.background = text
                     if kind not in ("result", "error") or not text:
                         continue
-                    t = Task("the longer work in the background", state="done" if kind == "result" else "failed", reply=text)
+                    t = Task("the longer work in the background", state="done" if kind == "result" else "failed", reply=text, waits=True)
                     self.tasks.append(t)
                     logger.info("background work ended: %s", t.state)
                     what = "The longer work in the background is done. The result" if kind == "result" else "The longer work in the background did not work"
-                    t.runner = asyncio.create_task(self._tell(t, what, "First say in a few words what it is about. "))
+                    t.runner = asyncio.create_task(self._tell(t, what, NEWS, BACKGROUND_SILENCE))
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -589,25 +628,34 @@ class Talker(Listener):
                 t, "", f"It has been quiet for a while and the work on \"{t.text}\" still runs. "
                 "Say in two to six casual words that you're still at it, without saying what you are doing. No result yet, so claim none.")
 
-    async def _say_unasked(self, t: Task, note: str, how: str, outcome: bool = False) -> None:
-        async with self.only_speaker:
-            while True:
-                await quiet(self.session, lambda: gap(self.talk.among_others))
+    async def _say_unasked(self, t: Task, note: str, how: str, outcome: bool = False, silence: float = 0.0) -> None:
+        """silence: how long nobody may have spoken before; whatever else wants
+        to be said goes first. 0: the next gap will do."""
+        while True:
+            if silence:
+                await quiet(self.session, lambda: silence)
+                if self.only_speaker.locked():
+                    continue
+            async with self.only_speaker:
+                if not silence:
+                    await quiet(self.session, lambda: gap(self.talk.among_others))
                 if outcome and t.told:
                     return
                 if not outcome and t.state != "running":
                     return
+                t.waits = False
                 if note:
                     ctx = self.chat_ctx.copy()
                     ctx.add_message(role="system", content=note)
                     await self.update_chat_ctx(ctx)
                     note = ""
-                if outcome:
-                    self.talk.open_up()
                 start = time.monotonic()
                 handle = self.session.generate_reply(instructions=how, tool_choice="none")
                 await handle
-                if not outcome or not handle.interrupted or self.talk.bot_spoke_at > start:
+                spoke = self.talk.bot_spoke_at > start
+                if outcome and spoke:
+                    self.talk.open_up()
+                if not outcome or not handle.interrupted or spoke:
                     t.told = t.told or outcome
                     return
                 logger.info("the outcome was not heard, once more")

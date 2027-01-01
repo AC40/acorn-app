@@ -133,6 +133,17 @@ func (e *Engine) whyOut(ctx context.Context, b domain.Brain, cause string) strin
 	return e.sourceOf(ctx, b).Name + " " + causeWords(cause)
 }
 
+func (e *Engine) bothFailed(ctx context.Context, own domain.Brain, cause string) string {
+	return e.whyOut(ctx, own, cause) + ", and the fallback brain failed as well."
+}
+
+func (e *Engine) fallbackFault(ctx context.Context, bot domain.Bot, t *turnState) string {
+	if o, out := e.brainOut(ctx, bot, t.own); out && !brainEqual(bot.Brain, t.own) {
+		return e.bothFailed(ctx, t.own, o.Cause)
+	}
+	return t.fallbackNote
+}
+
 func causeWords(cause string) string {
 	switch cause {
 	case domain.CauseLimit:
@@ -308,7 +319,7 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 		if _, helps := fallbackCauses[f.cause]; helps && f.cause != domain.CauseSpending {
 			e.markOut(ctx, fb, f)
 		}
-		t.fallbackNote = e.whyOut(ctx, primary, o.Cause) + ", and the fallback brain failed as well."
+		t.fallbackNote = e.bothFailed(ctx, primary, o.Cause)
 	}
 	return res, err
 }

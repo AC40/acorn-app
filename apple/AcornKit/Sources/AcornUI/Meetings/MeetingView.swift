@@ -285,9 +285,18 @@ struct LivePage: View {
         Group {
             if typeSize.isAccessibilitySize {
                 ScrollView {
-                    VStack(spacing: 0) { head }.containerRelativeFrame(.horizontal)
+                    VStack(spacing: 0) { head }
+                        #if os(macOS)
+                        .frame(maxWidth: .infinity)
+                        #else
+                        .containerRelativeFrame(.horizontal)
+                        #endif
                     MeetingTranscriptView(meeting: meeting, lines: lines, target: $target)
+                        #if os(macOS)
+                        .containerRelativeFrame(.vertical) { length, _ in length * 0.8 }
+                        #else
                         .containerRelativeFrame([.horizontal, .vertical]) { length, axis in axis == .vertical ? length * 0.8 : length }
+                        #endif
                 }
             } else {
                 VStack(spacing: 0) {

@@ -22,6 +22,8 @@ type Factory struct {
 	SetModelOK   bool
 	SummaryText  string
 	SummaryUsage *runtime.Usage
+	Tokens       int
+	OnSummary    func(ctx context.Context, instructions string) (string, error)
 	Resume       bool
 	OpenDelay    time.Duration
 	Commands     []runtime.Command
@@ -215,7 +217,12 @@ func (r *Runtime) SetModel(ctx context.Context, model string, options map[string
 	return nil
 }
 
+func (r *Runtime) ConversationTokens() int { return r.f.Tokens }
+
 func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, error) {
+	if r.f.OnSummary != nil {
+		return r.f.OnSummary(ctx, instructions)
+	}
 	if r.f.SummaryText == "" {
 		return "", runtime.ErrUnsupported
 	}

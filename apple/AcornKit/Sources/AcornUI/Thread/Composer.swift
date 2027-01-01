@@ -16,7 +16,6 @@ struct Composer: View {
     private var takesCommands: Bool { isMain && isOn }
     private var isOn: Bool { visit?.isOn ?? true }
     @Environment(\.pageVisit) private var visit
-    @AppStorage(BusyDelivery.storageKey) private var busyEnter = BusyDelivery.queue
     @AppStorage(SendKey.storageKey) private var sendKey = SendKey.return
     @AppStorage(SuggestedMessage.key) private var suggests = true
     #if os(macOS)
@@ -33,13 +32,13 @@ struct Composer: View {
         self.app = app
         self.menuMaxHeight = menuMaxHeight
         self.voiceModeView = voiceModeView
-        let surroundings = ComposerModel.Surroundings(bot: bot, kind: kind, hasVoiceMode: voiceModeView != nil, busyEnter: _busyEnter.wrappedValue,
+        let surroundings = ComposerModel.Surroundings(bot: bot, kind: kind, hasVoiceMode: voiceModeView != nil,
                                                       sendKey: _sendKey.wrappedValue, suggests: _suggests.wrappedValue)
         _model = State(initialValue: ComposerModel(surroundings, focus: focus, store: store, app: app))
     }
 
     private var surroundings: ComposerModel.Surroundings {
-        .init(bot: bot, kind: kind, hasVoiceMode: voiceModeView != nil, busyEnter: busyEnter, sendKey: sendKey, suggests: suggests)
+        .init(bot: bot, kind: kind, hasVoiceMode: voiceModeView != nil, sendKey: sendKey, suggests: suggests)
     }
 
     // In four parts: one long chain is more than the compiler can check.
@@ -328,7 +327,7 @@ struct ComposerMainButton: View {
             .accessibilityLabel(words(action))
             .accessibilityIdentifier(identifier(action))
             #if os(iOS)
-            .background { if opensDeliveryMenu(action) { shortcutOnly(action) } }
+            .background { if offersSteer(action) { shortcutOnly(action) } }
             #endif
             .disabled(action == .send && !model.canSend)
             .id(action)
@@ -337,11 +336,9 @@ struct ComposerMainButton: View {
 
     @ViewBuilder private func control(_ action: ComposerModel.MainAction) -> some View {
         #if os(iOS)
-        if opensDeliveryMenu(action) {
+        if offersSteer(action) {
             Menu {
-                ForEach(BusyDelivery.allCases.filter { $0 != .steer || model.bot.status.canSteer }) { how in
-                    Button { model.send(how) } label: { Label(how.title, systemImage: how.symbol) }
-                }
+                Button("Steer", systemImage: "arrow.turn.down.right") { model.send(steer: true) }
             } label: { label(action) } primaryAction: { model.perform(action) }
             .menuStyle(.button)
             .menuIndicator(.hidden)
@@ -353,9 +350,7 @@ struct ComposerMainButton: View {
     }
 
     #if os(iOS)
-    private func opensDeliveryMenu(_ action: ComposerModel.MainAction) -> Bool {
-        action == .send && model.busy && model.edit == nil && model.kind.isChat
-    }
+    private func offersSteer(_ action: ComposerModel.MainAction) -> Bool { action == .send && model.canSteer }
 
     private func shortcutOnly(_ action: ComposerModel.MainAction) -> some View {
         Button("") { model.perform(action) }
@@ -383,13 +378,11 @@ struct ComposerMainButton: View {
 
     private var showsCall: Bool { model.app.botOnCall?.id == model.bot.id }
 
-    private var talks: Bool { !model.busy || (model.primary == .queue && model.kind.isChat) }
-
     private func symbol(_ action: ComposerModel.MainAction) -> String {
         switch action {
         case .stop: "stop.fill"
         case .call: "waveform"
-        case .send: model.edit != nil ? "checkmark" : talks ? "arrow.up" : model.primary.symbol
+        case .send: model.edit != nil ? "checkmark" : "arrow.up"
         }
     }
 
@@ -397,14 +390,7 @@ struct ComposerMainButton: View {
         switch action {
         case .stop: return String(localized: "Stop")
         case .call: return showsCall ? String(localized: "Show Call") : String(localized: "Voice mode")
-        case .send:
-            if model.edit != nil { return String(localized: "Save the change") }
-            if talks { return String(localized: "Send") }
-            switch model.primary {
-            case .queue: return String(localized: "Queue message")
-            case .steer: return String(localized: "Steer: send while it works")
-            case .now: return String(localized: "Interrupt")
-            }
+        case .send: return model.edit != nil ? String(localized: "Save the change") : String(localized: "Send")
         }
     }
 
@@ -432,10 +418,8 @@ struct ComposerMainButton: View {
         case .send:
             let sendKey = model.around.sendKey
             if model.edit != nil { return String(localized: "Save the change (\(sendKey.keys))") }
-            guard model.busy else { return String(localized: "Send (\(sendKey.keys))") }
-            if case .task = model.kind { return String(localized: "The task reads it at once (\(sendKey.keys))") }
-            let first = "\(model.primary.title) (\(sendKey.keys))"
-            return model.alternate.map { "\(first) · \($0.title) (\(sendKey.alternateKeys))" } ?? first
+            if model.busy, case .task = model.kind { return String(localized: "The task reads it at once (\(sendKey.keys))") }
+            return String(localized: "Send (\(sendKey.keys))")
         }
     }
     #endif
@@ -468,23 +452,5 @@ struct ComposerBrainButton<Label: View>: View {
             .onChange(of: app.showsBrainPickerFor) { _, id in
                 if id == bot.id { model.showsPicker = true; app.showsBrainPickerFor = nil }
             }
-    }
-}
-
-extension BusyDelivery {
-    var symbol: String {
-        switch self {
-        case .queue: "text.bubble"
-        case .steer: "arrow.turn.down.right"
-        case .now: "forward.end.fill"
-        }
-    }
-
-    static func note(_ how: BusyDelivery) -> String {
-        switch how {
-        case .queue: String(localized: "The bot answers you and keeps working.")
-        case .steer: String(localized: "The bot reads your message at its next step, if supported.")
-        case .now: String(localized: "The bot stops and answers immediately.")
-        }
     }
 }

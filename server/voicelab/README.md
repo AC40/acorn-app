@@ -68,7 +68,9 @@ in real time in one call.
 
 `lines.py` gives the talking model one moment of a call at a time ("check the
 T3 threads") and marks what it would say: does it announce its steps, does it
-start the work, is it short and natural. `called_bench.py` measures the
+start the work, is it short and natural. `--kind moment --no-judge` runs the
+moments with work in the background and counts good and bad for each;
+`LAB_AGENT=DIR` takes the worker of an older checkout, to compare. `called_bench.py` measures the
 decision model on 99 lines with the bot's name (`called_cases.py`): called, or
 only talked about. `--model none` measures the rule that is used without a
 model. `open_bench.py` does the same for an open conversation (`open_cases.py`):
@@ -93,7 +95,9 @@ correctly, so only this and `--real` find such faults.
 ~/.acorn/voice/venv/bin/python server/voicelab/test_who.py     # telling voices apart, without the model
 ```
 
-`approvals.py` needs no key: the talking model and the brain are scripts. The
+`approvals.py` needs no key: the talking model and the brain are scripts. Its
+call `background` needs no OK: work that only started is not told, and its result
+waits for silence. The
 talking model claims in each answer that the user said yes. The lab fails when
 such a claim, an unclear answer or a yes to a request that needs the screen
 decides anything, and when the bot falls silent. `go test ./internal/voice`

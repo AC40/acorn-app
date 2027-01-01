@@ -20,6 +20,7 @@ NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNot
     }
 }
 nsapp.setActivationPolicy(.accessory)
+MainActor.assumeIsolated { OffscreenWindow.keepsEveryWindowWhereItIsPut() }
 func stop(_ why: String) -> Never {
     print(why)
     exit(2)

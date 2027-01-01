@@ -42,6 +42,67 @@ struct ThreadLayoutTests {
         #expect(work.count == 3)
     }
 
+    private func change(_ id: String, _ seq: Int, _ from: String, _ to: String, _ mode: String = "native") -> Item {
+        func brain(_ model: String) -> JSONValue { ["kind": "acp", "agentId": "claude-acp", "model": .string(model)] }
+        return Item(id: id, threadId: "t", seq: seq, kind: .handoff, author: Author(type: .system), createdAt: item(id, seq, .handoff).createdAt, status: .done, text: id,
+                    data: ["fromBrain": brain(from), "toBrain": brain(to), "mode": .string(mode)])
+    }
+
+    private func summary(_ id: String, _ seq: Int, reason: String = "switch") -> Item {
+        Item(id: id, threadId: "t", seq: seq, kind: .compaction, author: Author(type: .system), createdAt: item(id, seq, .compaction).createdAt, status: .done, text: id,
+             data: ["reason": .string(reason)])
+    }
+
+    private func message(_ id: String, _ seq: Int, _ status: ItemStatus) -> Item {
+        Item(id: id, threadId: "t", seq: seq, kind: .userMessage, author: Author(type: .user), createdAt: item(id, seq, .userMessage).createdAt, status: status, text: id)
+    }
+
+    private func changes(_ items: [Item]) -> [String] {
+        ThreadLayout.rows(for: items).compactMap {
+            guard case .brainSwitch(let c) = $0 else { return nil }
+            return "\(c.data.fromBrain.model ?? "") > \(c.data.toBrain.model ?? "") \(c.data.mode.rawValue) \(c.summary ?? "-")"
+        }
+    }
+
+    @Test func switchesWithNothingBetweenThemAreOne() {
+        let items = [item("u", 1, .userMessage), change("h1", 2, "opus", "fable"), change("h2", 3, "fable", "sonnet")]
+        #expect(changes(items) == ["opus > sonnet native -"])
+        let rows = ThreadLayout.rows(for: items)
+        #expect(rows.map(\.id) == ["u", "h1"])
+        #expect(rows[1].contains(itemId: "h2") && rows[1].lastSeq == 3)
+    }
+
+    @Test func aMessageCommitsTheSwitchBeforeIt() {
+        let items = [change("h1", 1, "opus", "fable"), item("u", 2, .userMessage), change("h2", 3, "fable", "sonnet")]
+        #expect(changes(items) == ["opus > fable native -", "fable > sonnet native -"])
+        #expect(changes([items[0], message("u", 2, .queued), items[2]]) == ["opus > sonnet native -"])
+        #expect(changes([items[0], message("u", 2, .cancelled), items[2]]) == ["opus > sonnet native -"])
+    }
+
+    @Test func workThatIsNotShownCommitsASwitchToo() {
+        var display = ThreadDisplay()
+        display.toolCalls = .hidden
+        let rows = ThreadLayout.rows(for: [change("h1", 1, "opus", "fable"), item("c", 2, .toolCall), change("h2", 3, "fable", "sonnet")], display: display)
+        #expect(rows.map(\.id) == ["h1", "h2"])
+    }
+
+    @Test func aSwitchThereAndBackShowsNothingUnlessTheSessionIsNew() {
+        #expect(changes([change("h1", 1, "opus", "fable"), change("h2", 2, "fable", "opus")]).isEmpty)
+        #expect(changes([summary("s1", 1), change("h1", 2, "opus", "x", "summary"), summary("s2", 3), change("h2", 4, "x", "opus", "transcript")])
+            == ["opus > opus summary s2"])
+    }
+
+    @Test func theSummaryOfASwitchHasNoLineOfItsOwn() {
+        let rows = ThreadLayout.rows(for: [summary("s", 1), change("h", 2, "opus", "x", "summary"), summary("full", 3, reason: "context_limit")])
+        #expect(rows.map(\.id) == ["h", "full"])
+        #expect(rows[0].contains(itemId: "s"))
+    }
+
+    @Test func aStandInIsNeverFolded() {
+        let rows = ThreadLayout.rows(for: [change("h1", 1, "opus", "fable"), change("f", 2, "fable", "x", "fallback"), change("e", 3, "x", "fable", "fallback_end")])
+        #expect(rows.map(\.id) == ["h1", "f", "e"])
+    }
+
     private func approval(_ id: String, _ seq: Int, bot: String = "b", kind: String = "execute", state: String = "pending") -> Item {
         var i = item(id, seq, .approval)
         i = Item(id: id, threadId: "t", seq: seq, kind: .approval, author: Author(type: .system), createdAt: i.createdAt, status: .streaming, text: id,

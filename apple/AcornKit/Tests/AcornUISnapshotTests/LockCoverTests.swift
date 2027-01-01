@@ -60,8 +60,7 @@ struct LockCoverTests {
     @Test func aLockedMacShowsNothingButTheLock() async throws {
         _ = NSApplication.shared
         let far = NSRect(x: -9000, y: -9000, width: 900, height: 500)
-        let w = NSWindow(contentRect: far, styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
+        let w = FarWindow(size: far.size, styleMask: [.titled, .closable, .resizable, .fullSizeContentView])
         w.contentView = NSHostingView(rootView: Text("private words"))
         w.title = "bot in the title"
         w.toolbar = NSToolbar(identifier: "lock-test")
@@ -69,6 +68,7 @@ struct LockCoverTests {
         bubble.isReleasedWhenClosed = false
         bubble.contentView = NSHostingView(rootView: Text("words in a popover"))
         w.addChildWindow(bubble, ordered: .above)
+        w.layoutIfNeeded()
         defer { bubble.close(); w.close() }
 
         let (cover, lock) = try await openLock()

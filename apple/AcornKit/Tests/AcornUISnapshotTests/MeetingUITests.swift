@@ -168,26 +168,9 @@ struct MeetingUITests {
     }
 
     #if os(macOS)
-    @Test(arguments: [NSScroller.Style.overlay, .legacy]) func withVeryLargeTextARunningMeetingFillsTheWidth(bars: NSScroller.Style) async throws {
+    @Test func withVeryLargeTextARunningMeetingFillsTheWidth() async throws {
         let (app, store, _) = await stage()
-        let meeting = try #require(store.meetings.meeting("mtg_live")), lines = store.meetings.transcript(meeting.id)
-        await lines.load()
-        let page = LivePage(meeting: meeting, lines: lines, target: .constant(nil)).environment(app).environment(store).environment(\.dynamicTypeSize, .accessibility5)
-        let size = CGSize(width: 402, height: 874), window = Steady.window(page, size: size, dark: false)
-        defer { window.contentView = nil }
-        func scrollers(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers) }
-        let root = try #require(window.contentView)
-        try await until("the page and its transcript are there") { scrollers(root).count >= 2 }
-        for scroller in scrollers(root) { scroller.scrollerStyle = bars }
-        await Snapshot.spin(0.2)
-        root.layoutSubtreeIfNeeded()
-        let bar = bars == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        for scroller in scrollers(root) {
-            let room = scroller.enclosingScrollView?.contentView.bounds.width ?? size.width
-            let width = scroller.frame.width, content = scroller.documentView?.frame.width ?? 0
-            #expect(scroller.scrollerStyle == bars)
-            #expect(abs(width - room) < 1 && abs(content - (room - bar)) < 1, "\(width) wide with \(content) of content, in \(room) with a bar of \(bar)")
-        }
+        try await LivePageWidth.fills(app, store)
     }
     #endif
 
@@ -205,3 +188,38 @@ struct MeetingUITests {
         #expect(store.meetings.deleted.contains("mtg_of_last_month"))
     }
 }
+
+#if os(macOS)
+@Suite("Scroll bars that always show", .serialized)
+struct ScrollBarsThatAlwaysShow {
+    @Test(.alone) func withVeryLargeTextARunningMeetingFillsTheWidthBesideThem() async throws {
+        UserDefaults.standard.setVolatileDomain(["AppleShowScrollBars": "Always"], forName: UserDefaults.argumentDomain)
+        try #require(NSScroller.preferredScrollerStyle == .legacy)
+        let app = await Stage.app(), store = try #require(app.store)
+        await store.meetings.load()
+        try await LivePageWidth.fills(app, store)
+    }
+}
+
+private enum LivePageWidth {
+    static func fills(_ app: AppModel, _ store: AcornStore) async throws {
+        let meeting = try #require(store.meetings.meeting("mtg_live")), lines = store.meetings.transcript(meeting.id)
+        await lines.load()
+        let page = LivePage(meeting: meeting, lines: lines, target: .constant(nil)).environment(app).environment(store).environment(\.dynamicTypeSize, .accessibility5)
+        let size = CGSize(width: 402, height: 874), window = Steady.window(page, size: size, dark: false)
+        defer { window.contentView = nil }
+        func scrollers(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers) }
+        let root = try #require(window.contentView)
+        try await until("the page and its transcript are there") { scrollers(root).count >= 2 }
+        await Snapshot.spin(0.2)
+        root.layoutSubtreeIfNeeded()
+        for scroller in scrollers(root) {
+            let room = scroller.enclosingScrollView?.contentView.bounds.width ?? size.width
+            let bar = scroller.scrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+            let width = scroller.frame.width, content = scroller.documentView?.frame.width ?? 0
+            #expect(scroller.scrollerStyle == NSScroller.preferredScrollerStyle)
+            #expect(abs(width - room) < 1 && abs(content - (room - bar)) < 1, "\(width) wide with \(content) of content, in \(room) with a bar of \(bar)")
+        }
+    }
+}
+#endif

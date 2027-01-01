@@ -36,7 +36,7 @@ struct ActionTests {
              .addMail, .joinCall, .recordCall, .nextBot, .previousBot, .nextUnread, .back, .forward, .pinChat, .markUnread, .muteChat, .hideChat,
              .renameChat, .duplicateBot, .shareBot, .exportChat, .openWindow, .newBot, .newGroup, .importBot, .focusMessage, .attach, .captureWindow,
              .captureArea, .voice, .dictate, .brain, .moreEffort, .lessEffort, .botSettings, .memory, .stop, .sideQuestion, .compact,
-             .freshSession, .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .editQueued, .steerQueued, .sendQueuedNow,
+             .freshSession, .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .editQueued, .steerQueued,
              .approve, .allowAlways, .deny, .denyWithNote, .sidebar, .unreadOnly, .details, .lock, .whatsNew, .shortcuts: false
         }
     }
@@ -55,7 +55,7 @@ struct ActionTests {
 
     @Test func whatOneBotHasIsNotOfferedInAGroup() async {
         let app = await Stage.appWithGroup()
-        for action in [AppAction.memory, .brain, .moreEffort, .lessEffort, .voice, .sideQuestion, .compact, .freshSession, .duplicateBot, .editQueued, .steerQueued, .sendQueuedNow] {
+        for action in [AppAction.memory, .brain, .moreEffort, .lessEffort, .voice, .sideQuestion, .compact, .freshSession, .duplicateBot, .editQueued, .steerQueued] {
             #expect(!app.canPerform(action), "\(action.rawValue)")
         }
         for action in [AppAction.focusMessage, .attach, .copyAnswer, .find, .renameChat, .botSettings, .details] {

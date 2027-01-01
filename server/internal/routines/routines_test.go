@@ -222,9 +222,9 @@ func TestSchedulerFiresAndNotifies(t *testing.T) {
 	if ns := f.notes(t); len(ns) != 1 {
 		t.Fatalf("notified twice: %v", ns)
 	}
-	f.svc.FinishRun(ctx, runNow(), RunResult{FinalText: "the brain is not available", Notified: true, Reason: "the brain is not available"})
-	if ns := f.notes(t); len(ns) != 2 {
-		t.Fatalf("a failed run was not reported: %v", ns)
+	f.svc.FinishRun(ctx, runNow(), RunResult{FinalText: "I read the first mail.", Notified: true, Reason: "the brain is not available"})
+	if ns := f.notes(t); len(ns) != 2 || ns[0].Title != "Check mail failed" || ns[0].Body != "the brain is not available" {
+		t.Fatalf("a failed run was not reported with its reason: %v", ns)
 	}
 	if runs := f.runs(t, r.ID); len(runs) != 4 || runs[0].Status != domain.RunError {
 		t.Fatalf("runs %+v", runs)

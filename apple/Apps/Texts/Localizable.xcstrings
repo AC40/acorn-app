@@ -1981,17 +1981,6 @@
         }
       }
     },
-    "%@ · %@ → %@ tokens" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · %@ → %@ Tokens"
-          }
-        }
-      }
-    },
     "%@ · check it in the next step" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13346,13 +13335,13 @@
         }
       }
     },
-    "Compacting the session…" : {
+    "Compacting context…" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sitzung wird komprimiert …"
+            "value" : "Kontext wird komprimiert …"
           }
         }
       }
@@ -13881,6 +13870,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kontext übernommen"
+          }
+        }
+      }
+    },
+    "Context compacted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontext komprimiert"
+          }
+        }
+      }
+    },
+    "Context compacted · %@ → %@ tokens" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontext komprimiert · %@ → %@ Tokens"
           }
         }
       }
@@ -14677,13 +14688,13 @@
         }
       }
     },
-    "Couldn’t compact the session" : {
+    "Couldn’t compact the context" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Sitzung konnte nicht komprimiert werden"
+            "value" : "Der Kontext konnte nicht komprimiert werden"
           }
         }
       }
@@ -17119,17 +17130,6 @@
         }
       }
     },
-    "Earlier conversation summarized" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Früheres Gespräch zusammengefasst"
-          }
-        }
-      }
-    },
     "Earlier versions" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19501,17 +19501,6 @@
         }
       }
     },
-    "For the brain switch" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Für den Wechsel des Gehirns"
-          }
-        }
-      }
-    },
     "Forget" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20975,17 +20964,6 @@
         }
       }
     },
-    "Hold Send for other options." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Halte die Senden-Taste für weitere Optionen gedrückt."
-          }
-        }
-      }
-    },
     "Hold Space or the button while you talk." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21734,24 +21712,13 @@
         }
       }
     },
-    "In Xcode: Settings › Accounts › + to sign in. Acorn never sees your password." : {
+    "In Xcode: Settings › Apple Accounts, sign in, and try again." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In Xcode: Einstellungen › Accounts › + zum Anmelden. Acorn sieht dein Passwort nie."
-          }
-        }
-      }
-    },
-    "In Xcode: Settings › Accounts, sign in, and try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In Xcode: Settings › Accounts, anmelden und noch einmal versuchen."
+            "value" : "In Xcode: Settings › Apple Accounts, anmelden und noch einmal versuchen."
           }
         }
       }
@@ -21763,6 +21730,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In Xcode: Settings › Components, iOS laden und noch einmal versuchen."
+          }
+        }
+      }
+    },
+    "In Xcode: sign in under Settings › Apple Accounts. Acorn never sees your password." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Xcode: unter Settings › Apple Accounts anmelden. Acorn sieht dein Passwort nie."
           }
         }
       }
@@ -22181,39 +22159,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "internet nur diese websites erlaubt liste domains hosts blockieren proxy firewall surfen"
-          }
-        }
-      }
-    },
-    "Interrupt" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterbrechen"
-          }
-        }
-      }
-    },
-    "Interrupt With Next Queued Message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit nächster wartender Nachricht unterbrechen"
-          }
-        }
-      }
-    },
-    "Interrupt: stop the current turn and run this next" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterbrechen: den laufenden Durchgang stoppen und das als Nächstes ausführen"
           }
         }
       }
@@ -25576,17 +25521,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nachricht"
-          }
-        }
-      }
-    },
-    "Message %@ now…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ jetzt schreiben …"
           }
         }
       }
@@ -30130,17 +30064,6 @@
         }
       }
     },
-    "On your request" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auf deinen Wunsch"
-          }
-        }
-      }
-    },
     "On · selected contacts only" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33140,17 +33063,6 @@
         }
       }
     },
-    "Press %@ for “%@”." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drücke %@ für „%@“."
-          }
-        }
-      }
-    },
     "Press keys…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33701,28 +33613,6 @@
         }
       }
     },
-    "Queue" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einreihen"
-          }
-        }
-      }
-    },
-    "Queue a message for %@…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nachricht für %@ in die Warteschlange …"
-          }
-        }
-      }
-    },
     "queue change fix waiting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33741,39 +33631,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "warteschlange unterbrechen ergänzen während arbeit"
-          }
-        }
-      }
-    },
-    "queue interrupt stop skip waiting" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "warteschlange unterbrechen stoppen überspringen wartend"
-          }
-        }
-      }
-    },
-    "Queue message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In die Warteschlange"
-          }
-        }
-      }
-    },
-    "queue steer interrupt enter return key busy composer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "warteschlange lenken unterbrechen eingabetaste return beschäftigt"
           }
         }
       }
@@ -38839,17 +38696,6 @@
         }
       }
     },
-    "Session compacted" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sitzung komprimiert"
-          }
-        }
-      }
-    },
     "Set how hard %@ thinks" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40445,6 +40291,17 @@
         }
       }
     },
+    "Signed in, but Xcode has not loaded your team yet. Try this in Xcode: Settings › Apple Accounts › your account › your team › Manage Certificates." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist angemeldet, aber Xcode hat dein Team noch nicht geladen. Versuch das in Xcode: Settings › Apple Accounts › dein Account › dein Team › Manage Certificates."
+          }
+        }
+      }
+    },
     "Signed out" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -41701,17 +41558,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lenken: %@ jetzt geben, ohne zu stoppen"
-          }
-        }
-      }
-    },
-    "Steer: send while it works" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lenken: während der Arbeit senden"
           }
         }
       }
@@ -43322,17 +43168,6 @@
         }
       }
     },
-    "Tell %@ while it works…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ während der Arbeit etwas sagen …"
-          }
-        }
-      }
-    },
     "Tell me" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43828,17 +43663,6 @@
         }
       }
     },
-    "The bot answers you and keeps working." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Bot antwortet dir und arbeitet weiter."
-          }
-        }
-      }
-    },
     "The bot asks to come in at once. Someone in the call lets it in." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43894,17 +43718,6 @@
         }
       }
     },
-    "The bot reads your message at its next step, if supported." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Bot liest deine Nachricht beim nächsten Schritt, sofern unterstützt."
-          }
-        }
-      }
-    },
     "The bot says: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43912,17 +43725,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Bot sagt: %@"
-          }
-        }
-      }
-    },
-    "The bot stops and answers immediately." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Bot stoppt und antwortet sofort."
           }
         }
       }
@@ -43971,17 +43773,6 @@
         }
       }
     },
-    "The brain said: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Gehirn sagte: %@"
-          }
-        }
-      }
-    },
     "The call is still recorded. Connect one, and you are heard again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43989,17 +43780,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Anruf wird weiter aufgenommen. Schließ eines an, und du bist wieder zu hören."
-          }
-        }
-      }
-    },
-    "The chat stays as it is." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Chat bleibt, wie er ist."
           }
         }
       }
@@ -44077,17 +43857,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "die Verbindung"
-          }
-        }
-      }
-    },
-    "The context window was getting full" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Kontextfenster wurde voll"
           }
         }
       }
@@ -45232,17 +45001,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Festplatte des Servers wird voll"
-          }
-        }
-      }
-    },
-    "The session goes on as it was." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Sitzung geht weiter wie bisher."
           }
         }
       }
@@ -50347,17 +50105,6 @@
         }
       }
     },
-    "waiting for reply" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "wartet auf Antwort"
-          }
-        }
-      }
-    },
     "Waiting for sign-in…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51553,17 +51300,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Welche Abos sollte ich prüfen?"
-          }
-        }
-      }
-    },
-    "While a bot is working" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Während ein Bot arbeitet"
           }
         }
       }

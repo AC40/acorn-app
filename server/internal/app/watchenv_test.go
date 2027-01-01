@@ -60,11 +60,15 @@ func TestWatchedCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	folder, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string]struct {
 		command, out, err string
 		limit             time.Duration
 	}{
-		"its output":                  {command: `echo "$ACORN_BOT_HANDLE"; pwd`, out: bot.Handle + "\n" + home + "\n"},
+		"its output":                  {command: `echo "$ACORN_BOT_HANDLE"; pwd`, out: bot.Handle + "\n" + folder + "\n"},
 		"a fault":                     {command: "echo broken >&2; exit 3", err: "exit code 3: broken"},
 		"a lot of warnings":           {command: "head -c 3000000 /dev/zero >&2; echo ok", out: "ok\n"},
 		"no end of output":            {command: "yes", err: "more than 1 MB"},

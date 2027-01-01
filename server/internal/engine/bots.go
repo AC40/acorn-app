@@ -64,7 +64,7 @@ func (e *Engine) SendBotMessage(ctx context.Context, fromBotID, to, text string,
 	}
 	e.Approvals.PassMarks(ctx, callerSession(ctx, from.ID, ""), domain.ChatSession(target.ID), target.ID)
 	e.actorFor(domain.ChatSession(target.ID)).enqueue(&input{kind: domain.TurnByBot, message: message{itemID: in.ID, seq: in.Seq, text: text},
-		fromBotID: from.ID, expectsReply: expectReply, replyToItemID: outID, hops: hops})
+		fromBotID: from.ID, expectsReply: expectReply, hops: hops})
 	return out, nil
 }
 
@@ -106,13 +106,6 @@ func (e *Engine) BotReply(ctx context.Context, botID, toItemID, text string) (do
 	if err := e.deliverReply(ctx, bot, d.FromBotID, text, domain.Deref(d.PeerItemID), outID, hops); err != nil {
 		return out, fmt.Errorf("the reply did not reach the bot: %w", err)
 	}
-	if a := e.existingActor(domain.ChatSession(bot.ID)); a != nil {
-		if in := a.currentInput(); in != nil && in.itemID == toItemID {
-			a.mu.Lock()
-			in.replied = true
-			a.mu.Unlock()
-		}
-	}
 	return out, nil
 }
 
@@ -123,26 +116,15 @@ func (e *Engine) deliverReply(ctx context.Context, from domain.Bot, toBotID, tex
 	if err != nil {
 		return err
 	}
-	status := domain.ItemQueued
-	limited := hops > hopLimit
-	if limited {
-		status = domain.ItemDone
-	}
 	it := domain.Item{ThreadID: to.ThreadID, Kind: domain.KindBotMessage, Author: threads.BotAuthor(from),
-		Status: status, Text: &text,
+		Status: domain.ItemQueued, Text: &text,
 		Data: domain.MustJSON(domain.BotMessageData{FromBotID: from.ID, ToBotID: to.ID, Direction: "in",
 			ReplyToItemID: domain.StrPtr(replyToItemID), PeerItemID: domain.StrPtr(peerItemID)})}
 	if err := e.Writer.Create(ctx, &it); err != nil {
 		return err
 	}
-	if limited {
-		note := "Bot conversation paused: too many messages in a row. Write to the bot to continue."
-		sys := domain.Item{ThreadID: to.ThreadID, Kind: domain.KindSystem, Author: threads.SystemAuthor(), Status: domain.ItemDone,
-			Text: &note, Data: domain.MustJSON(domain.SystemData{Level: "warning", Code: domain.Ptr("hop_limit")})}
-		return e.Writer.Create(ctx, &sys)
-	}
 	e.Approvals.PassMarks(ctx, callerSession(ctx, from.ID, ""), domain.ChatSession(to.ID), to.ID)
 	e.actorFor(domain.ChatSession(to.ID)).enqueue(&input{kind: domain.TurnByBot, message: message{itemID: it.ID, seq: it.Seq, text: text},
-		fromBotID: from.ID, hops: hops, replyToItemID: peerItemID})
+		fromBotID: from.ID, hops: hops})
 	return nil
 }

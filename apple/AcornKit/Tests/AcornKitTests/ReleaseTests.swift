@@ -111,6 +111,49 @@ struct PhoneInstallerTests {
         #expect(PhoneInstaller.teams(from: nil).isEmpty)
     }
 
+    @Test func anAccountWithoutALoadedTeamIsStillAnAccount() {
+        let accounts = PhoneInstaller.accounts(from: ["list": [["identifier": "ACCOUNT"]]])
+        #expect(accounts == ["ACCOUNT"])
+        #expect(PhoneInstaller.teams(xcode: nil, xcodebuild: nil, accounts: accounts).isEmpty)
+        #expect(PhoneInstaller.teams(xcode: [String: Any](), xcodebuild: nil, accounts: accounts).isEmpty)
+    }
+
+    private func saved(_ teams: [String: String]) -> [String: Any] {
+        teams.mapValues { [["teamID": $0, "teamName": "Sam", "isFreeProvisioningTeam": true] as [String: Any]] }
+    }
+
+    @Test func theTeamOfTheSignedInAccountCountsAndNotAnOldOne() {
+        func teams(_ xcode: [String: String], _ xcodebuild: [String: String], accounts: Set<String> = ["NOW"]) -> [String] {
+            PhoneInstaller.teams(xcode: saved(xcode), xcodebuild: saved(xcodebuild), accounts: accounts).map(\.id)
+        }
+        #expect(teams(["BEFORE": "OLD"], ["NOW": "TEAM"]) == ["TEAM"])
+        #expect(teams(["BEFORE": "OLD"], ["BEFORE": "OLD"]).isEmpty)
+        #expect(teams([:], ["NOW": "TEAM", "BEFORE": "OLD"]) == ["TEAM"])
+        #expect(teams(["NOW": "XCODE"], ["NOW": "XCODEBUILD"]) == ["XCODE"])
+        #expect(PhoneInstaller.teams(xcode: ["NOW": [[String: Any]]()], xcodebuild: saved(["NOW": "TEAM"]), accounts: ["NOW"]).map(\.id) == ["TEAM"])
+        #expect(teams(["NOW": "ONE"], ["ALSO": "TWO"], accounts: ["NOW", "ALSO"]).sorted() == ["ONE", "TWO"])
+    }
+
+    @Test func withoutAnAccountInTheListXcodesTeamsStay() {
+        #expect(PhoneInstaller.teams(xcode: saved(["ANY": "TEAM"]), xcodebuild: saved(["OTHER": "OLD"]), accounts: []).map(\.id) == ["TEAM"])
+        #expect(PhoneInstaller.teams(xcode: nil, xcodebuild: saved(["OTHER": "OLD"]), accounts: []).isEmpty)
+    }
+
+    @Test func aRenewalFindsItsTeamAfterANewSignIn() {
+        #expect(PhoneInstaller.savedTeam("TEAM", xcode: saved(["BEFORE": "TEAM"]), xcodebuild: nil)?.id == "TEAM")
+        #expect(PhoneInstaller.savedTeam("TEAM", xcode: nil, xcodebuild: saved(["BEFORE": "TEAM"]))?.id == "TEAM")
+        #expect(PhoneInstaller.savedTeam("TEAM", xcode: saved(["NOW": "OTHER"]), xcodebuild: nil) == nil)
+    }
+
+    @Test func oddXcodeSettingsGiveNoAccountAndNoTeam() {
+        let odd: [Any?] = [nil, "text", 1, ["a"], ["a": "text"], ["a": [String]()], ["a": ["text", 1]], ["a": [["identifier": 1]]], ["a": [["teamID": 1]]]]
+        for value in odd {
+            #expect(PhoneInstaller.accounts(from: value).isEmpty)
+            #expect(PhoneInstaller.teams(xcode: value, xcodebuild: value, accounts: ["a"]).isEmpty)
+        }
+        #expect(PhoneInstaller.accounts(from: ["a": ["text", ["identifier": "ACCOUNT"]]]) == ["ACCOUNT"])
+    }
+
     @Test(arguments: [
         ("error: No Accounts: Add a new account in Accounts settings.", "phone_account"),
         ("error: iOS 26.5 is not installed. Please download and install the platform from Xcode > Settings > Components.", "phone_platform"),

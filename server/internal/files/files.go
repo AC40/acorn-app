@@ -133,6 +133,13 @@ func (m *Manager) BotPath(handle, botID, p string) (string, string, Root, error)
 	default:
 		full = filepath.Join(home, p)
 	}
+	for _, dir := range []string{home, shared} {
+		if real, err := filepath.EvalSymlinks(dir); err == nil && !within(full, dir) && within(full, real) {
+			r, _ := filepath.Rel(real, full)
+			full = filepath.Join(dir, r)
+			break
+		}
+	}
 	linked := filepath.Join(home, "shared")
 	var name, rel string
 	var root Root

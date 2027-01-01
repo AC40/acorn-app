@@ -35,7 +35,7 @@ struct CallDeskTests {
 
     private func composer(_ handle: String, _ app: AppModel) throws -> ComposerModel {
         let store = try #require(app.store), bot = try #require(store.bot(handle))
-        return ComposerModel(.init(bot: bot, kind: .chat, hasVoiceMode: true, busyEnter: .queue, sendKey: .return, suggests: false),
+        return ComposerModel(.init(bot: bot, kind: .chat, hasVoiceMode: true, sendKey: .return, suggests: false),
                              focus: ThreadFocus(), store: store, app: app)
     }
 
@@ -180,6 +180,26 @@ struct CallDeskTests {
         call(first, app, voice)
         app.show(demo: nil)
         #expect(app.botOnCall == nil && voice.stops == 2)
+    }
+
+    @Test func theWindowKeepsItsMinimumOnceItShows() async throws {
+        let panel = CallPanel(botName: "Pip")
+        defer { panel.close() }
+        panel.show(GeometryReader { _ in Color.black }.ignoresSafeArea())
+        panel.orderUnseen()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(panel.contentMinSize == CallPanel.smallest)
+        let host = try #require(panel.contentView?.subviews.first)
+        #expect(host.safeAreaInsets.top == panel.frame.height - panel.contentLayoutRect.height && host.safeAreaInsets.top > 0)
+        panel.setContentSize(CGSize(width: 420, height: 640))
+        panel.contentView?.layoutSubtreeIfNeeded()
+        #expect(host.frame.size == CGSize(width: 420, height: 640))
+    }
+
+    @Test func aSavedSizeBelowTheMinimumIsNotUsedAgain() {
+        #expect(!CallPanel.isLargeEnough(CGSize(width: 118, height: 301)))
+        #expect(!CallPanel.isLargeEnough(CGSize(width: 340, height: 301)))
+        #expect(CallPanel.isLargeEnough(CallPanel.smallest) && CallPanel.isLargeEnough(CallPanel.size))
     }
 
     @Test func theWindowIsAlwaysWithinReach() {

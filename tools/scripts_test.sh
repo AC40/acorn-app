@@ -69,6 +69,40 @@ check "and which, with the reason" grep -qx "  2 × \"Set a folder\": one() one(
 rm "$skips/runs"; code=0; KIT_CODE=1 swift_check >/dev/null || code=$?
 check "AcornModules is tested when AcornKit failed, and the check fails" same "$code $(tr '\n' ' ' < "$skips/runs")" "1 ran AcornKit ran AcornModules "
 
+counts="$top/counts"; mkdir -p "$counts/Tools" "$counts/AcornKit" "$counts/stubs"
+cp "$root/apple/Tools/test.sh" "$counts/Tools/"
+cat > "$counts/stubs/swift" <<'S'
+#!/usr/bin/env bash
+[ "$1" = test ] || exit 0
+if [ "$2" = list ]; then printf 'K.Words/%s()\n' one two three four five; exit; fi
+echo '◇ Test run started.'
+if [[ "$*" == *--skip\ * ]]; then cat "$SWIFT_LOG"; exit "${SWIFT_CODE:-0}"; fi
+echo '✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.'
+S
+chmod +x "$counts/stubs/swift"
+counting() { # counting <exit code of swift> <lines of its log…>
+  printf '%s\n' "${@:2}" > "$counts/log"; code=0
+  out="$(PATH="$counts/stubs:$PATH" SWIFT_LOG="$counts/log" SWIFT_CODE="$1" "$counts/Tools/test.sh" 2>&1)" || code=$?
+}
+says() { [ "$code" = "$1" ] && grep -qxF "$2" <<<"$out" && [ "$(tail -n 1 <<<"$out")" = "$3" ]; }
+five='✔ Test run with 5 tests in 2 suites passed after 1.5 seconds.'
+two='✔ Test run with 2 tests in 1 suite passed after 1.5 seconds.'
+three='✔ Test run with 3 tests in 1 suite passed after 0.5 seconds.'
+begin='◇ Test run started.'
+broke='A test run broke off before its end: 0'
+counting 0 "$five"
+check "one end of a run counts" says 0 "5 of 5 tests ran or were skipped" "All passed"
+counting 0 "$two" "$begin" 'Test run with 9 tests' "$three"
+check "several ends of runs in one log count together" says 0 "5 of 5 tests ran or were skipped" "All passed"
+check "and no run broke off" test "${out/broke off/}" = "$out"
+counting 1 "$two" "$begin" '✘ Test run with 3 tests in 1 suite failed after 0.5 seconds with 1 issue.'
+check "a failed run counts its tests and fails" says 1 "5 of 5 tests ran or were skipped" FAILED
+for swift_code in 0 1; do
+  counting $swift_code "$two" "$begin" '◇ Test three() started.'
+  check "a run that broke off fails, also when swift ends with $swift_code" says 1 "2 of 5 tests ran or were skipped" FAILED
+  check "and it says so" grep -qxF "$broke" <<<"$out"
+done
+
 if [ -e "$root/tools/ship.sh" ]; then # not part of the public copy
   ship="$top/ship"; repo="$ship/acorn"; copy="$ship/public"
   mkdir -p "$repo/tools" "$repo/apple/Tools" "$repo/apple/AcornKit" "$repo/apple/AcornModules" "$repo/docs/releases" "$ship/stubs"
@@ -98,7 +132,7 @@ S
 [ "$1" = test ] || exit 0
 modules=; [[ "$*" != *AcornModules* ]] || modules=1
 if [ "$2" = list ]; then
-  if [ -n "$modules" ]; then echo 'M.Sound/five()'; else printf '%s\n' 'K.Words/one()' 'U.SomePictures/two()' 'U.AcceptedPictures/three()' 'U.AccessibilityChecks/four()' 'U.ActionEditorTests/six()' 'U.OlderServerPictures/seven()'; fi
+  if [ -n "$modules" ]; then echo 'M.Sound/five()'; else printf '%s\n' 'K.Words/one()' 'U.SomePictures/two()' 'U.AcceptedPictures/three()' 'U.AccessibilityChecks/four()' 'U.ActionEditorTests/six()' 'U.OlderServerPictures/seven()' 'U.ScrollBarsThatAlwaysShow/eight()'; fi
   exit
 fi
 skips=(); for a in "$@"; do [ "${last:-}" != --skip ] || skips+=("$a"); last="$a"; done
@@ -114,7 +148,7 @@ case "$SWIFT_SAYS" in
   module) [ -z "$modules" ] || bad=1 ;;
   crash) [[ "$*" != *--skip\ * ]] || exit 0 ;;
 esac
-echo "Test run with 1 test in 1 suite"
+echo "✔ Test run with 1 test in 1 suite passed after 0.001 seconds."
 exit "${bad:-0}"
 S
   chmod +x "$repo/tools/"*.sh "$repo/apple/Tools/"*.sh "$ship/stubs/"*

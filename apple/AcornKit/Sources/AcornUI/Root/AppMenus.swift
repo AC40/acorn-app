@@ -12,7 +12,7 @@ public enum AppMenu: String, CaseIterable, Sendable {
         case .go: [[.back, .forward], [.palette], [.inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage], [.connections, .secrets],
                    [.nextBot, .previousBot, .nextUnread]]
         case .message: [[.focusMessage, .reply], [.attach, .captureWindow, .captureArea], [.dictate, .voice],
-                        [.previousQuestion, .nextQuestion], [.copyAnswer, .readAloud], [.editQueued, .steerQueued, .sendQueuedNow]]
+                        [.previousQuestion, .nextQuestion], [.copyAnswer, .readAloud], [.editQueued, .steerQueued]]
         case .bot: [[.botSettings, .memory], [.brain, .moreEffort, .lessEffort], [.sideQuestion, .compact, .freshSession, .stop],
                     [.markUnread, .pinChat, .muteChat, .hideChat], [.renameChat, .duplicateBot, .shareBot, .exportChat]]
         case .approvals: [[.approve, .allowAlways, .deny, .denyWithNote]]

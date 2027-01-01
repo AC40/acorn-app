@@ -58,6 +58,10 @@ func (s *Service) Task(ctx context.Context, id, task string, emit func(TurnEvent
 	}
 	t := newTracker(sess.ThreadID, "")
 	t.turnID = turnID
+	t.owesAnEnd = func(taskID string) bool {
+		x, err := s.d.Store.Task(ctx, taskID)
+		return err == nil && !(x.Ended() && x.DeliveredAt != nil)
+	}
 	return t.follow(ctx, sub, emit)
 }
 
@@ -71,11 +75,24 @@ func (s *Service) News(ctx context.Context, id string, emit func(TurnEvent) erro
 	if err := emit(TurnEvent{Type: EventStarted}); err != nil {
 		return err
 	}
+	running := s.d.Engine.OpenTasks(ctx, sess.BotID)
+	if err := emit(TurnEvent{Type: EventRunning, Text: running}); err != nil {
+		return err
+	}
 	n := &news{threadID: sess.ThreadID, turns: map[string]*newsTurn{}, forUser: func(taskID string) bool {
 		t, err := s.d.Store.Task(ctx, taskID)
 		return err == nil && !t.Origin.Owes()
 	}}
-	return followBus(ctx, sub, emit, func(ev events.Event) ([]TurnEvent, bool) { return n.handle(ev), false })
+	return followBus(ctx, sub, emit, func(ev events.Event) ([]TurnEvent, bool) {
+		if ev.Type != events.TypeTaskUpdated && ev.Type != events.TypeTaskDeleted {
+			return n.handle(ev), false
+		}
+		before := running
+		if running = s.d.Engine.OpenTasks(ctx, sess.BotID); running == before {
+			return nil, false
+		}
+		return []TurnEvent{{Type: EventRunning, Text: running}}, false
+	})
 }
 
 type news struct {

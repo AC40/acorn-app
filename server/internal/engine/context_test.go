@@ -76,6 +76,10 @@ func TestMentionsResolve(t *testing.T) {
 	shared := e.eng.Files.SharedDir()
 	_ = os.MkdirAll(filepath.Join(shared, "notes"), 0o755)
 	_ = os.WriteFile(filepath.Join(shared, "notes", "a.md"), []byte("note"), 0o644)
+	note, err := filepath.EvalSymlinks(filepath.Join(shared, "notes", "a.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	outside := t.TempDir()
 	_ = os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("top secret"), 0o644)
 	_ = os.Symlink(outside, filepath.Join(shared, "escape"))
@@ -132,7 +136,7 @@ func TestMentionsResolve(t *testing.T) {
 	}
 	want := []string{
 		`bot @bob (Bob). Reach it with bot_message (to: "@bob").`,
-		`file "a.md" at ` + filepath.Join(shared, "notes", "a.md"),
+		`file "a.md" at ` + note,
 		`file "secret.txt": refused, the path leaves its folder.`,
 		`file "passwd": not found`,
 		`file "report.txt" (from another bot's folder) copied for you to ` + filepath.Join(e.eng.Files.HomeDir("ada"), "mentions"),

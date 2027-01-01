@@ -204,6 +204,7 @@ func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, beforeSeq int6
 	if err != nil {
 		return nil
 	}
+	chat.Brain = bot.Brain
 	h := e.buildHandoff(ctx, chat, 0)
 	if h == nil {
 		h = &runtime.Handoff{}

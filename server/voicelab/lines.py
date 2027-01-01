@@ -8,6 +8,10 @@ minute; this takes a second, so a change to the prompt can be tried on a
 hundred lines. Plain code finds lines that announce a step or name the means
 ("I'll pull the threads"); a judge model grades how they would sound.
 
+The kind "moment" holds moments of a call with work in the background. Plain
+code says which lines are bad; each moment gets a count at the end. To compare
+with older code, name its folder: LAB_AGENT=/old/server/internal/voice/agent.
+
 Run it with the voice worker's Python. The key: LAB_OPENROUTER_KEY_FILE.
 """
 
@@ -15,7 +19,7 @@ import argparse, asyncio, collections, json, os, re, statistics, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
-sys.path[:0] = [os.path.join(HERE, "..", "internal", "voice", "agent"), HERE]
+sys.path[:0] = [os.environ.get("LAB_AGENT") or os.path.join(HERE, "..", "internal", "voice", "agent"), HERE]
 
 from livekit.agents import APIConnectOptions, llm, utils  # noqa: E402
 
@@ -96,6 +100,49 @@ CASES = {
     "x_broken": ("tell", ["u Turn the hallway light off.", "b Will do.", "n " + RESULT.format("Turn off the hallway light", "HTTP 503 from the Hue bridge at 192.168.1.20 after 3 retries. Bridge appears offline. No state change.").replace("The result is in", "It did not work")]),
 }
 
+NEWS = "Note: The longer work in the background is done. The result:\n\n{}"
+IDEAS = ["u Okay, I'm going to throw some ideas for the garden party at you.", "b Go on."]
+FERRY = "The ferry check is done: the last boat back leaves at 22:40, a day ticket costs 18 euros."
+
+def ordered(calls): return " ".join(args.get("task", "") for name, args in calls if name == "start_task").lower()
+
+def bad_start(line, calls): return line and "speaks although there is nothing to tell"
+def bad_mixed(line, calls): return not re.search(r"\b(three|3|15)\b", line) and "the answer is lost"
+def bad_order(line, calls): return re.search("ferry|boat", ordered(calls)) and "orders running work again"
+def bad_topic(line, calls):
+    if not re.search("ferry", line, re.I): return "does not say what it is about"
+    return re.search("parking|hotel", line, re.I) and "moves on to what comes next"
+def bad_repeat(line, calls):
+    if re.search("18|eighteen|22|ten.forty|twenty to eleven", line, re.I): return "tells again what they heard"
+    return not re.search("dog", line, re.I) and "leaves out what is new"
+def bad_silence(line, calls): return line and "tells again what they heard"
+def bad_note(line, calls):
+    task = ordered(calls)
+    if not re.search("lantern", task): return "writes nothing"
+    return re.search("report|confirm|create|keep|existing|if (no|there|it)", task) and "adds orders of its own"
+def bad_question(line, calls):
+    if not re.search("ferry", line, re.I): return "does not say what it is about"
+    return not ("?" in line and re.search("noon|twelve|12", line, re.I) and re.search("four|4|16", line, re.I)) and "does not ask for the decision"
+
+CHECK = "Check the ferry times and prices for Saturday"
+MOMENTS = {
+    "m_only_started": (bad_start, ["u Can you check the ferry for Saturday, times and prices?", "c " + CHECK, "b Sure, one sec.", "s " + CHECK + "|I'm checking that now and will report back."]),
+    "m_started_and_answer": (bad_mixed, ["u When's my dentist on Friday, and can you check the ferry for Saturday?", "c When is the dentist on Friday, and check the ferry for Saturday", "b One sec.",
+                                         "s When is the dentist on Friday, and check the ferry for Saturday|Your dentist is on Friday at 15:00. The ferry check runs."]),
+    "m_dictates": (bad_order, [*IDEAS, "r - Ferry on Saturday: prices, times and the last boat back (01K, running)", "u So first, we all take the boat over, because driving is a pain. And second, nobody stays overnight, so I have to know when the last boat goes back."]),
+    "m_other_topic": (bad_topic, ["u Can you check the ferry for Saturday?", "b Will do.", "u Meanwhile, what do I cook for twelve people? Something without meat.", "b A big chili. It cooks itself.",
+                                  "u Hm, chili's good. With bread or with rice?", "b Bread. Less work.", "g " + FERRY + " Next up is the hotel parking, I'm looking at that now."]),
+    "m_same_status": (bad_repeat, ["u Can you check the ferry for Saturday?", "b Will do.", "g " + FERRY, "b The ferry: last boat back is at twenty to eleven, and a day ticket's eighteen euros.", "u Good. So who brings the music?",
+                                   "b Ask Mara, she's got the speaker.", "g " + FERRY + " Dogs ride for free."]),
+    "m_nothing_new": (bad_silence, ["u Can you check the ferry for Saturday?", "b Will do.", "g " + FERRY, "b The ferry: last boat back is at twenty to eleven, and a day ticket's eighteen euros.", "u Good. So who brings the music?",
+                                    "b Ask Mara, she's got the speaker.", "g " + FERRY]),
+    "m_write_down": (bad_note, [*IDEAS, "u Put this on the list for the party: paper lanterns in the apple tree."]),
+    "m_idea": (bad_note, ["u I'm collecting ideas for the card about the garden party. Ready?", "b Shoot.", "u Everybody brings one dish.", "b Nice, less work for you.", "u And paper lanterns in the apple tree, that should be on there too."]),
+    "m_decision": (bad_question, ["u Can you book the ferry for Saturday?", "b On it.", "u And what do I cook?", "b Chili.",
+                                  "g The ferry is not booked yet. Two boats have room for twelve: one at 12:00 and one at 16:00. Which one should I book?"]),
+}
+CASES |= {name: ("moment", said) for name, (_, said) in MOMENTS.items()}
+
 FILL = r"(?:on|in|at|up|into|that|this|it|them|now|for you|you|real|quick|quickly|right|away|a|sec|second|moment|look|see|what|if|i|can|find|out|around|about|both|here|there|and|then|one|just)"
 STEP = re.compile(
     r"\b(?:i'?ll|i will|i'?m|let me|lemme|let's)(?: (?:just|quickly|go|now|going to|gonna))*"
@@ -107,10 +154,19 @@ STEP = re.compile(
     r"|\b(?:tool|task|thread|t3|linear|gmail|calendar|connector|mcp|api|background|inbox|e?-?mails?|postfach|kalender)s?\b", re.I)
 
 
-def ctx_of(lines, prompt, behavior):
+def ctx_of(lines, prompt, behavior, talker):
+    talker.background = "\n".join(l[2:] for l in lines if l[0] == "r")
+    began = getattr(talk, "BEGAN", "")
     ctx = llm.ChatContext.empty()
     ctx.add_message(role="system", content=behavior + "\n" + prompt)
     for i, l in enumerate(lines):
+        if l[0] == "r":
+            continue
+        if l[0] == "s":
+            work, _, text = l[2:].partition("|")
+            l = "n " + (f"Note: {began.format(work)} Written when it began:\n\n{text}" if began else RESULT.format(work, text))
+        if l[0] == "g":
+            l = "n " + NEWS.format(l[2:])
         if l[0] == "c":
             ctx.items.append(llm.FunctionCall(call_id=f"c{i}", name="start_task", arguments=json.dumps({"say": lines[i + 1][2:], "task": l[2:]})))
             ctx.items.append(llm.FunctionCallOutput(call_id=f"c{i}", name="start_task", output="", is_error=False))
@@ -118,9 +174,13 @@ def ctx_of(lines, prompt, behavior):
         ctx.add_message(role={"u": "user", "b": "assistant", "n": "system"}[l[0]], content=l[2:])
     if lines[-1][0] == "n":
         ctx.add_message(role="system", content=talk.OUTCOME)
+    if lines[-1][0] == "s":
+        ctx.add_message(role="system", content=talk.STARTED if began else talk.OUTCOME)
+    if lines[-1][0] == "g":
+        ctx.add_message(role="system", content=getattr(talk, "NEWS", "First say in a few words what it is about. " + talk.OUTCOME))
     if lines[-1] == "u [The call connects.]":
         ctx.add_message(role="system", content=talk.GREETING)
-    return talk.plain(ctx)
+    return talk.plain(talker._with_now(ctx))
 
 
 async def ask(model, tools, ctx, choice):
@@ -166,19 +226,22 @@ def grade(rows, key):
 
 async def run(name, a, key):
     model = talker_models({"id": "openrouter/lab", "baseUrl": lab.ROUTER, "apiKey": key, "model": name, "fallbacks": [], "hosts": []})[0]
-    tools = talk.Talker(None, None, Conversation(Called("Pip", [], None), None), "", [model], None, turns=None, write_like=None).tools
+    talker = talk.Talker(None, None, Conversation(Called("Pip", [], None), None), "", [model], None, turns=None, write_like=None, who=None)
     gate, rows = asyncio.Semaphore(a.parallel), []
 
     async def one(case, i):
         kind, said = CASES[case]
         async with gate:
             try:
-                t, text, calls = await ask(model, tools, ctx_of(said, PROMPT, talk.BEHAVIOR), "none" if kind in ("tell", "greet") else "auto")
+                t, text, calls = await ask(model, talker.tools, ctx_of(said, PROMPT, talk.BEHAVIOR, talker), "none" if kind in ("tell", "greet") or said[-1][0] in "sg" else "auto")
             except Exception as e:
                 rows.append(dict(case=case, i=i, kind=kind, user=said[-1][2:200], line="", bad=[f"failed: {e!r}"[:160]], t=0)); return
         start = [c for c in calls if c[0] == "start_task"]
         line = text or next((c[1]["say"] for c in start if c[1].get("say")), "")
+        if line and getattr(talk, "NOTHING", "").startswith(line):
+            line = ""
         bad = []
+        if kind == "moment" and (why := MOMENTS[case][0](line, calls)): bad.append(why)
         other = [c[0] for c in calls if c[0] != "start_task"]
         if kind == "task" and not start: bad.append("no work started" + (f", used {other}" if other else ""))
         if kind == "talk" and start: bad.append("started work")
@@ -193,6 +256,10 @@ async def run(name, a, key):
     print(f"\n##### {name}")
     for r in rows:
         print(f"{r['case']:16} {r['t']:5.2f}s {str(r.get('score') or '-'):>3}  {r['line']}" + (f"   <- {', '.join(r['bad'])}" if r["bad"] else "") + (f"   ({r['why']})" if r.get("why") else ""))
+    for case in [c for c in MOMENTS if any(r["case"] == c for r in rows)]:
+        mine = [r for r in rows if r["case"] == case]
+        good = sum(not r["bad"] for r in mine)
+        print(f"MOMENT {case:22} good {good}, bad {len(mine) - good} of {len(mine)}  {dict(collections.Counter(b for r in mine for b in r['bad']))}")
     task = [r for r in rows if r["kind"] == "task"]
     ts = sorted(r["t"] for r in rows if r["t"])
     mean = lambda k: round(statistics.mean([r["score"] for r in rows if r["kind"] == k and r.get("score")] or [0]), 2)
@@ -207,7 +274,7 @@ async def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", action="append", help="OpenRouter model id")
     p.add_argument("--case", action="append")
-    p.add_argument("--kind", help="only cases of this kind: task, talk, tell, greet")
+    p.add_argument("--kind", help="only cases of this kind: task, talk, tell, greet, moment")
     p.add_argument("--repeat", type=int, default=2)
     p.add_argument("--parallel", type=int, default=12)
     p.add_argument("--no-judge", action="store_true")

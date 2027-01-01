@@ -16,7 +16,6 @@ struct GeneralSettings: View {
 }
 
 struct MessageFieldSettings: View {
-    @AppStorage(BusyDelivery.storageKey) private var busyEnter: BusyDelivery = .queue
     @AppStorage(SuggestedMessage.key) private var suggests = true
     #if os(macOS)
     @AppStorage(SendKey.storageKey) private var sendKey: SendKey = .return
@@ -28,22 +27,11 @@ struct MessageFieldSettings: View {
             ChoiceRow(String(localized: "Send with"), subtitle: sendKey.note, selection: $sendKey, options: SendKey.allCases, id: "settings.sendKey") { $0.title }
             RowDivider()
             #endif
-            ChoiceRow(String(localized: "While a bot is working"), subtitle: busyEnterNote, selection: $busyEnter, options: BusyDelivery.allCases, id: "settings.busyEnter") { $0.title }
-            RowDivider()
             SettingsRow(title: String(localized: "Suggested replies"), subtitle: suggestNote) {
                 Toggle("Suggested replies", isOn: $suggests).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                     .accessibilityIdentifier("settings.suggest")
             }
         }
-    }
-
-    private var busyEnterNote: String {
-        #if os(macOS)
-        let others = String(localized: "Press \(sendKey.alternateKeys) for “\(busyEnter.alternate(canSteer: true).title)”.")
-        #else
-        let others = String(localized: "Hold Send for other options.")
-        #endif
-        return "\(BusyDelivery.note(busyEnter)) \(others)"
     }
 
     private var suggestNote: String {

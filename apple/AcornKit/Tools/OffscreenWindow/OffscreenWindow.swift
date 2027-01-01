@@ -4,7 +4,16 @@ import AppKit
     public static let origin = NSPoint(x: -32000, y: -32000)
     public static let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
 
+    private static let exchange: Void = {
+        let real = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.constrainFrameRect(_:to:)))!
+        let standIn = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.staysWhereItIsPut(_:to:)))!
+        method_exchangeImplementations(real, standIn)
+    }()
+
+    public static func keepsEveryWindowWhereItIsPut() { _ = exchange }
+
     public static func place(_ w: NSWindow, content: NSViewController, size: CGSize, toolbar: Bool) {
+        keepsEveryWindowWhereItIsPut()
         w.styleMask = style
         w.contentViewController = content
         // Closed and replaced windows (settings tabs) must not be freed by
@@ -36,4 +45,8 @@ import AppKit
         guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: url)
     }
+}
+
+private extension NSWindow {
+    @objc dynamic func staysWhereItIsPut(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }

@@ -53,7 +53,7 @@ public struct SystemVoice: Identifiable, Hashable, Sendable {
     }
 }
 
-final class VoiceFile: @unchecked Sendable {
+final class VoiceFile: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
     private enum State {
         case new
         case speaking(CheckedContinuation<Void, any Error>, AVAudioFile?)
@@ -65,7 +65,11 @@ final class VoiceFile: @unchecked Sendable {
     private var state = State.new
     private let url: URL
 
-    private init(_ url: URL) { self.url = url }
+    private init(_ url: URL) {
+        self.url = url
+        super.init()
+        if #available(macOS 27, iOS 27, *) { synth.delegate = self }
+    }
 
     static func make(_ text: String, voice: SystemVoice?, in folder: URL = FileManager.default.temporaryDirectory) async throws -> URL {
         let url = folder.appending(path: "acorn-speech-\(UUID().uuidString).caf")
@@ -98,21 +102,26 @@ final class VoiceFile: @unchecked Sendable {
         }
     }
 
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { end() }
+
     /// An empty piece is the end.
     private func add(_ pcm: AVAudioPCMBuffer) {
-        let end: Result<Void, any Error>? = lock.withLock {
+        guard pcm.frameLength > 0 else { return end() }
+        let failure: SpeechProblem? = lock.withLock {
             guard case .speaking(let c, let open) = state else { return nil }
-            guard pcm.frameLength > 0 else {
-                return open == nil ? .failure(SpeechProblem.voiceFailed(String(localized: "The voice of this device made no sound."))) : .success(())
-            }
             do {
                 let file = try open ?? AVAudioFile(forWriting: url, settings: pcm.format.settings, commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved)
                 try file.write(from: pcm)
                 state = .speaking(c, file)
                 return nil
-            } catch { return .failure(SpeechProblem.voiceFailed(error.localizedDescription)) }
+            } catch { return .voiceFailed(error.localizedDescription) }
         }
-        if let end { finish(end) }
+        if let failure { finish(.failure(failure)) }
+    }
+
+    private func end() {
+        let hasSound = lock.withLock { if case .speaking(_, .some) = state { true } else { false } }
+        finish(hasSound ? .success(()) : .failure(SpeechProblem.voiceFailed(String(localized: "The voice of this device made no sound."))))
     }
 
     private func finish(_ result: Result<Void, any Error>) {

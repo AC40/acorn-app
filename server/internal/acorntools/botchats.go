@@ -172,17 +172,17 @@ func (p *Provider) botChatTools() []tools.Tool {
 		Limit int    `json:"limit"`
 	}
 	sinceProp := tools.Str(`Only messages from this time on: a time ago ("24h", "7d", "2w") or a date (2026-12-24, in the user's time zone).`)
-	return []tools.Tool{
+	return tools.Merge([]tools.Tool{
 		{
 			Name: "bot_chat_read", Class: reads, Answer: tools.HandledByTool,
-			Description: fmt.Sprintf("Read the chat of another bot with the user (you have \"Manage bots\"). Without bot: one line for each bot with how much happened since `since` (default 7d), so that you read only where something happened. With bot: its messages, oldest first, each line `#seq · time · author: text`. Without since, after and around you get the newest messages. A result holds at most %d messages and about %d characters, and a long message is cut; the last line says how to go on. To check a chat again and again, keep the #seq that the result names and pass it as after the next time: then you read only what is new. Your own chat: search_history.",
+			Description: fmt.Sprintf("Read the chat of another bot with the user (you have \"Manage bots\"). Without bot: one line for each bot with how much happened since `since` (default 7d), so that you read only where something happened. With query: search instead, in the chat of bot or of all other bots; every word must match, words match as prefixes, \"double quotes\" find an exact phrase, -word leaves out messages with that word, and each hit names the bot and a #seq to read around. With bot: its messages, oldest first, each line `#seq · time · author: text`. Without since, after and around you get the newest messages. A result holds at most %d messages and about %d characters, and a long message is cut; the last line says how to go on. To check a chat again and again, keep the #seq that the result names and pass it as after the next time: then you read only what is new. Your own chat: search_history.",
 				botChatMessagesMost, botChatResultRunes),
 			InputSchema: tools.Schema(tools.Props{
 				"bot":    tools.Str("The bot's @handle or id. Leave out for the overview of all chats."),
 				"show":   tools.Enum(`What to read: "talk" (default: what the user, the bot, other bots and routines wrote, without tool calls), "user" (only what the user wrote: the cheapest way to find corrections and repeated requests), "problems" (only failed tool calls, errors and denied or expired approvals) or "all" (with tool calls, approvals, files and pages).`, showTalk, showUser, showProblems, showAll),
 				"since":  sinceProp,
 				"after":  tools.Num("Only messages after this #seq (from an earlier result)."),
-				"around": tools.Num("Read everything around this #seq (from bot_chat_search or a cut line), with tool calls and long messages in full."),
+				"around": tools.Num("Read everything around this #seq (from a hit or a cut line), with tool calls and long messages in full."),
 				"limit":  tools.Num(fmt.Sprintf("Most messages to return (default %d, at most %d).", botChatMessagesUsual, botChatMessagesMost)),
 			}),
 			Handler: handler(func(ctx context.Context, call tools.Call, a readArgs) (tools.Result, error) {
@@ -263,7 +263,11 @@ func (p *Provider) botChatTools() []tools.Tool {
 				return r.search(ctx, call, a.Query, f)
 			}),
 		},
-	}
+	}, tools.Tool{Name: "bot_chat_read"}, tools.Props{
+		"bot":   tools.Str("The bot's @handle or id. Leave out for the overview of all chats, or to search them all."),
+		"query": tools.Str("Words to search for."),
+		"limit": tools.Num(fmt.Sprintf("Most messages (default %d, at most %d) or hits (default 10, at most %d).", botChatMessagesUsual, botChatMessagesMost, historySearchMax)),
+	})
 }
 
 func (r *chatReader) overview(ctx context.Context, since time.Time) (tools.Result, error) {

@@ -270,7 +270,11 @@ func (e *Engine) waitingRunFromItem(ctx context.Context, it domain.Item) (*input
 		return nil, false
 	}
 	r, err := e.Store.Routine(ctx, d.RoutineID)
-	if err != nil || !r.Enabled && run.Trigger != domain.TriggerManual {
+	if err != nil {
+		return nil, false
+	}
+	ts, err := e.Store.RoutineTriggers(ctx, r.ID)
+	if err != nil || !r.Enabled && run.Trigger != domain.TriggerManual && !routines.EndedByItself(r, ts) {
 		return nil, false
 	}
 	in := routineInput(it, r, run, d)

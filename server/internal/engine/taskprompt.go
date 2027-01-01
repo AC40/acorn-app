@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -112,9 +113,26 @@ func (e *Engine) taskChat(ctx context.Context, threadID string) string {
 	return b.String() + strings.Join(lines, "") + "\nYour task:\n"
 }
 
+func (e *Engine) askingBot(ctx context.Context, o domain.TaskOrigin) string {
+	if o.Trigger != domain.TurnByBot || o.InputItemID == "" {
+		return ""
+	}
+	it, err := e.Store.Item(ctx, o.InputItemID)
+	if err != nil || it.Kind != domain.KindBotMessage {
+		return ""
+	}
+	var d domain.BotMessageData
+	_ = json.Unmarshal(it.Data, &d)
+	return d.FromBotID
+}
+
 func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.Bot, in *input, ts []domain.Task) string {
 	var b strings.Builder
 	b.WriteString("[" + clock + ". Your background tasks have ended. ")
+	asker := ""
+	if bot.Permissions.MessageBots {
+		asker = e.askingBot(ctx, in.origin)
+	}
 	switch {
 	case in.runID != "":
 		name, notify := "", ""
@@ -123,12 +141,9 @@ func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.B
 		}
 		fmt.Fprintf(&b, "They belong to the run of your routine %q, which is still open: finish it now with these results. ", name)
 		b.WriteString(notifyLine(notify))
-	case in.fromBotID != "":
-		from := in.fromBotID
-		if fb, err := e.Store.Bot(ctx, in.fromBotID); err == nil {
-			from = "@" + fb.Handle
-		}
-		b.WriteString("They belong to what the bot " + from + " asked you: your final answer in this turn is sent back to them.")
+	case asker != "":
+		handle, _ := e.botNames(ctx, asker)
+		fmt.Fprintf(&b, "They belong to what the bot %s asked you in item %s. You decide whom to tell: bot_message with answers: %q answers %s, your normal text goes to the user.", handle, in.origin.InputItemID, in.origin.InputItemID, handle)
 	case in.source != nil:
 		b.WriteString("They belong to what the user asked on Telegram: your final answer in this turn is sent to that chat.")
 	default:
@@ -220,6 +235,10 @@ func tail(s string, n int) string {
 	return strings.ToValidUTF8(s[len(s)-n:], "")
 }
 
+func (e *Engine) OpenTasks(ctx context.Context, botID string) string {
+	return e.openTaskLines(ctx, domain.Bot{ID: botID}, "")
+}
+
 func (e *Engine) openTaskLines(ctx context.Context, bot domain.Bot, groupID string) string {
 	ts, err := e.Tasks(ctx, store.TaskFilter{OwnerID: bot.ID, States: openTaskStates, OldestFirst: true})
 	if err != nil {
@@ -259,7 +278,7 @@ func (e *Engine) taskNotes(ctx context.Context, bot domain.Bot, in *input) strin
 	}
 	var tell []domain.Task
 	for _, t := range ended {
-		if domain.Deref(t.GroupID) != in.groupID || t.Origin.OwesOther() || (t.Origin.Owes() && t.State != domain.TaskStopped) {
+		if domain.Deref(t.GroupID) != in.groupID || t.Origin.RunID != "" || (t.Origin.Owes() && t.State != domain.TaskStopped) {
 			continue
 		}
 		if t.Report == domain.ReportUser || t.State == domain.TaskStopped {

@@ -76,22 +76,18 @@ func TaskEnded(state TaskState) bool {
 }
 
 type TaskOrigin struct {
-	ID            string         `json:"id,omitempty"`
-	Trigger       TurnTrigger    `json:"trigger,omitempty"`
-	RoutineID     string         `json:"routineId,omitempty"`
-	RunID         string         `json:"runId,omitempty"`
-	RunTrigger    TriggerType    `json:"runTrigger,omitempty"`
-	Beside        bool           `json:"beside,omitempty"`
-	FromBotID     string         `json:"fromBotId,omitempty"`
-	ReplyToItemID string         `json:"replyToItemId,omitempty"`
-	InputItemID   string         `json:"inputItemId,omitempty"`
-	Hops          int            `json:"hops,omitempty"`
-	Source        *MessageSource `json:"source,omitempty"`
+	ID          string         `json:"id,omitempty"`
+	Trigger     TurnTrigger    `json:"trigger,omitempty"`
+	RoutineID   string         `json:"routineId,omitempty"`
+	RunID       string         `json:"runId,omitempty"`
+	RunTrigger  TriggerType    `json:"runTrigger,omitempty"`
+	Beside      bool           `json:"beside,omitempty"`
+	InputItemID string         `json:"inputItemId,omitempty"`
+	Hops        int            `json:"hops,omitempty"`
+	Source      *MessageSource `json:"source,omitempty"`
 }
 
-func (o TaskOrigin) Owes() bool { return o.RunID != "" || o.FromBotID != "" || o.Source != nil }
-
-func (o TaskOrigin) OwesOther() bool { return o.RunID != "" || o.FromBotID != "" }
+func (o TaskOrigin) Owes() bool { return o.RunID != "" || o.Source != nil }
 
 type TaskSpec struct {
 	Title          string `json:"title"`

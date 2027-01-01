@@ -61,9 +61,7 @@ func TestMigrationReadsTheSenders(t *testing.T) {
 	} {
 		run(`INSERT INTO outside_marks (session, bot_id, turn_id, kind, label, at) VALUES (?, ?, 't', ?, ?, ?)`, domain.ChatSession(b.ID).String(), b.ID, m[0], m[1], i)
 	}
-	if err := s.CreateRoutine(ctx, domain.Routine{ID: "r", BotID: b.ID, CreatedAt: domain.Now(), UpdatedAt: domain.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	createOldRoutine(t, s, domain.Routine{ID: "r", BotID: b.ID, CreatedAt: domain.Now(), UpdatedAt: domain.Now()})
 	for id, text := range map[string]string{
 		"mail":   "This event started the run:\n" + outside.FenceWithoutMark("Email from a@x.test, somebody unknown", "Hi"),
 		"nested": "This event started the run:\n" + outside.FenceWithoutMark("Changes", "\n"+outside.FenceWithoutMark("Email from a@x.test", "Hi")),

@@ -26,6 +26,7 @@ func TestMigrationsKeepTheirPlaces(t *testing.T) {
 		"DROP TABLE forgotten",
 		"CREATE TABLE memory_files",
 		"DROP TABLE event_accounts",
+		"ALTER TABLE routines ADD COLUMN maker_bot_id",
 	}
 	const first = 30
 	if len(migrations) != first+len(latest) {
@@ -48,7 +49,7 @@ func TestAReleasedMigrationIsNeverEdited(t *testing.T) {
 		"e5daa77dbbc0", "40649afa83f9", "0eff880a53b9", "3ccc35624fa9", "4bddbc0e140f",
 		"4b45498c82a3", "894f3d66c779", "d58d1ddfc7d7", "b917e53358da", "02eb9b167bc7",
 		"2a30d58a7532", "d08f35506d13", "9fef03f30ad8", "31d84927ce9e", "d2f897fccca5",
-		"6a2bbb260c29", "77c71b2d18f8",
+		"6a2bbb260c29", "77c71b2d18f8", "1afcb8ce8075",
 	}
 	for i, want := range released {
 		if i >= len(migrations) {
@@ -68,9 +69,7 @@ func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
 	ctx, path := t.Context(), filepath.Join(t.TempDir(), "acorn.db")
 	old := openAt(t, path, classMigration)
 	b := newBot(t, old, "ada")
-	if err := old.CreateRoutine(ctx, domain.Routine{ID: "r", BotID: b.ID, CreatedAt: domain.Now(), UpdatedAt: domain.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	createOldRoutine(t, old, domain.Routine{ID: "r", BotID: b.ID, CreatedBy: domain.CreatedByBot, CreatedAt: domain.Now(), UpdatedAt: domain.Now()})
 	for _, q := range []string{
 		`UPDATE bots SET limits = '{"memory":0}', permissions = '{"network":true,"internet":"sites","sites":["example.com"]}'`,
 		`INSERT INTO devices (id, name, platform, token_hash, created_at, last_seen_at, rights) VALUES ('d', 'Phone', 'ios', 'h', 1, 2, 'chat')`,
@@ -137,6 +136,9 @@ func TestMigrationsToFieldsKeepTheRest(t *testing.T) {
 		t.Errorf("%+v %v", d, err)
 	}
 	if r, err := s.Rule(ctx, "rule"); err != nil || r.Ends == nil || r.Ends.TaskID != "t" || r.EndedAt == nil {
+		t.Errorf("%+v %v", r, err)
+	}
+	if r, err := s.Routine(ctx, "r"); err != nil || r.CreatedBy != domain.CreatedByBot || r.MakerBotID != "" {
 		t.Errorf("%+v %v", r, err)
 	}
 	if got, err := s.Bot(ctx, b.ID); err != nil || got.Limits == nil || got.Permissions.Internet != domain.InternetSites {

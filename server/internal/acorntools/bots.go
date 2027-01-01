@@ -2,6 +2,7 @@ package acorntools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -41,6 +42,7 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 	}
 	type replyArgs struct {
 		ToItemID string `json:"toItemId"`
+		To       string `json:"to"`
 		Text     string `json:"text"`
 	}
 
@@ -83,9 +85,9 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 		out = append(out,
 			tools.Tool{
 				Name: "bot_message", Class: works, Answer: tools.Clean,
-				Description: "Send a message to another bot. With expectReply: true, their answer comes back to you as a new message in your thread (you do not need to wait).",
+				Description: "Send a message to another bot. That bot reads only what you send here, not your normal text. With expectReply: true they know that you would like an answer; it comes only if they write one with bot_message, as a new message in your thread. Do not wait for it. With answers, it is your answer to that message of theirs.",
 				InputSchema: tools.Schema(tools.Props{"to": tools.Str("The bot's @handle or id."), "text": tools.Str("The message."),
-					"expectReply": tools.Flag("Whether you want an answer (default false).")}, "to", "text"),
+					"expectReply": tools.Flag("Whether you would like an answer (default false). Only a hint: an answer is not guaranteed.")}, "to", "text"),
 				Handler: handler(func(ctx context.Context, call tools.Call, a msgArgs) (tools.Result, error) {
 					it, err := p.Engine.SendBotMessage(tools.WithCall(ctx, call), call.BotID, a.To, a.Text, a.ExpectReply)
 					if err != nil {
@@ -93,22 +95,27 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 					}
 					msg := "Sent (item " + it.ID + ")."
 					if a.ExpectReply {
-						msg += " The reply will arrive as a message in your thread."
+						msg += " If they answer, it comes as a message in your thread."
 					}
 					return tools.Text(msg), nil
 				}),
 			},
 			tools.Tool{
 				Name: "bot_reply", Class: works, Answer: tools.Clean,
-				Description: "Reply to a message from another bot by its item id. Normally your final answer is sent back automatically; use this to answer a different or earlier message.",
-				InputSchema: tools.Schema(tools.Props{"toItemId": tools.Str("Item id of the bot message you answer."), "text": tools.Str("Your reply.")}, "toItemId", "text"),
+				Description: "Answer a message from another bot, by its item id. Only this reaches that bot: your normal text goes to the user.",
+				InputSchema: tools.Schema(tools.Props{"toItemId": tools.Str("Item id of the bot message you answer."), "text": tools.Str("Your reply."), "to": tools.Str("The bot that wrote it (optional).")}, "toItemId", "text"),
 				Handler: handler(func(ctx context.Context, call tools.Call, a replyArgs) (tools.Result, error) {
+					if err := p.wroteTo(ctx, a.To, a.ToItemID); err != nil {
+						return tools.Result{}, err
+					}
 					if _, err := p.Engine.BotReply(ctx, call.BotID, a.ToItemID, a.Text); err != nil {
 						return tools.Result{}, err
 					}
 					return tools.Text("Reply sent."), nil
 				}),
 			})
+		out = tools.Merge(out, tools.Tool{Name: "bot_message"}, tools.Props{"to": tools.Str("The bot's @handle or id."), "text": tools.Str("The message."),
+			"answers": tools.Str("For a reply: the item id of the bot message you answer."), "toItemId": nil})
 	}
 	if self.Permissions.ManageBots {
 		out = append(out, p.botChatTools()...)
@@ -180,6 +187,21 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 		)
 	}
 	return out
+}
+
+func (p *Provider) wroteTo(ctx context.Context, bot, itemID string) error {
+	if strings.TrimSpace(bot) == "" {
+		return nil
+	}
+	b, err := p.Bots.Get(ctx, bot)
+	if err != nil {
+		return err
+	}
+	var d domain.BotMessageData
+	if it, err := p.Store.Item(ctx, itemID); err != nil || json.Unmarshal(it.Data, &d) != nil || d.FromBotID != b.ID {
+		return fmt.Errorf("that message is not from @%s, so nothing was sent", b.Handle)
+	}
+	return nil
 }
 
 func presetStrictness(p domain.Preset) int {

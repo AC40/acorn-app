@@ -238,9 +238,6 @@ func originOf(in *input, turnID string) domain.TaskOrigin {
 			o.RoutineID = in.routine.ID
 		}
 	}
-	if in.expectsReply {
-		o.FromBotID, o.ReplyToItemID = in.fromBotID, in.replyToItemID
-	}
 	if in.source != nil && in.source.Chat() {
 		o.Source = in.source
 	}

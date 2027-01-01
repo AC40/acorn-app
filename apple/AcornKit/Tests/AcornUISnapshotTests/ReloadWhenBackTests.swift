@@ -36,10 +36,9 @@ struct ReloadWhenBackTests {
         }
         .onAppear { seen.shown = true }
         .environment(store)
-        let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 480, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
+        let w = FarWindow(size: CGSize(width: 480, height: 400))
         w.contentView = NSHostingView(rootView: cards)
-        w.orderBack(nil)
+        w.orderUnseen()
         defer { w.close() }
         try await until("the cards show") { seen.shown }
         #expect(store.streamState != .connected && seen.loads == 0)
@@ -65,10 +64,9 @@ struct ReloadWhenBackTests {
             }
             .loads(id: "asks the server nothing") { seen.otherLoads += 1 }
             .environment(store)
-        let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 480, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
+        let w = FarWindow(size: CGSize(width: 480, height: 400))
         w.contentView = NSHostingView(rootView: screen)
-        w.orderBack(nil)
+        w.orderUnseen()
         defer { w.close() }
         try await until("the first load has failed") { seen.loads == 1 && seen.otherLoads == 1 && store.lastError != nil }
 
@@ -95,10 +93,9 @@ struct ReloadWhenBackTests {
             FilePathLabel(path: path).environment(\.workBotId, "bot_pip")
         }
         .environment(store)
-        let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 480, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
+        let w = FarWindow(size: CGSize(width: 480, height: 400))
         w.contentView = NSHostingView(rootView: chat)
-        w.orderBack(nil)
+        w.orderUnseen()
         defer { w.close() }
         try await until("the first loads have failed") { asked("GET \(picture)") > 0 && asked("POST /api/files/find") > 0 }
         try await Task.sleep(for: .milliseconds(300))

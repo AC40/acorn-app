@@ -40,12 +40,12 @@ private actor SlowQueue: HTTPTransport {
 struct ComposerModelTests {
     private let server = WritesTransport()
 
-    private func model(_ handle: String = "scout", _ kind: ThreadKind = .chat, busyEnter: BusyDelivery = .queue, sendKey: SendKey = .return) async throws -> ComposerModel {
+    private func model(_ handle: String = "scout", _ kind: ThreadKind = .chat, sendKey: SendKey = .return) async throws -> ComposerModel {
         let store = AcornStore(account: Fixtures.account, transport: server)
         await Fixtures.load(store, threadsFor: [handle])
         store.turnSettings = TurnSettings()
         let bot = try #require(store.bot(handle))
-        return ComposerModel(.init(bot: bot, kind: kind, hasVoiceMode: true, busyEnter: busyEnter, sendKey: sendKey, suggests: false),
+        return ComposerModel(.init(bot: bot, kind: kind, hasVoiceMode: true, sendKey: sendKey, suggests: false),
                              focus: ThreadFocus(), store: store, app: AppModel(store: store))
     }
 
@@ -117,22 +117,34 @@ struct ComposerModelTests {
         #expect(direct.isEmpty, "Use ComposerPasteboard.current: the off-screen checks must not touch the clipboard of the user")
     }
 
-    @Test func onlyAChatHasASecondWayToSend() async throws {
-        var m = try await model(busyEnter: .steer)
-        #expect(m.primary == .steer)
-        #expect(m.alternate == .queue)
-        m = try await model(busyEnter: .queue)
-        #expect(m.primary == .queue)
-        #expect(m.alternate == .steer)
-        m = try await model("scout", .group(group), busyEnter: .steer)
-        #expect(m.primary == .queue)
-        #expect(m.alternate == nil)
-        m = try await model("scout", .task(try TaskViewTests.task("t", "running")))
-        #expect(m.primary == .steer)
-        #expect(m.alternate == nil)
+    private func delivery(_ m: ComposerModel, _ key: ComposerKey) -> String? {
         type(m, "more")
+        #expect(m.handleKey(key))
+        #expect(m.text.isEmpty)
+        #expect(m.store.outbox.messages.last?.draft.text == "more")
+        return m.store.outbox.messages.last?.deliver
+    }
+
+    @Test func optionReturnSteersWhileTheBotWorks() async throws {
+        let m = try await model()
+        #expect(m.canSteer)
+        #expect(delivery(m, ComposerKey(name: .return)) == nil)
+        #expect(delivery(m, ComposerKey(name: .return, option: true)) == "steer")
+        m.around.sendKey = .commandReturn
         #expect(!m.handleKey(ComposerKey(name: .return, option: true)))
-        #expect(m.text == "more")
+        #expect(delivery(m, ComposerKey(name: .return, option: true, command: true)) == "steer")
+    }
+
+    @Test func optionReturnSendsNormallyWhereNothingCanBeSteered() async throws {
+        let unable = try await model()
+        unable.around.bot.status.canSteer = false
+        let idle = try await model("fern")
+        let task = try await model("scout", .task(try TaskViewTests.task("t", "running")))
+        for m in [unable, idle, task] {
+            #expect(!m.canSteer)
+            #expect(delivery(m, ComposerKey(name: .return, option: true)) == nil)
+        }
+        #expect(try await !model("scout", .group(group)).canSteer)
     }
 
     @Test func returnSendsOrMakesALineAsTheSettingSays() async throws {
@@ -230,7 +242,7 @@ struct ComposerModelTests {
         let slow = SlowQueue()
         let store = AcornStore(account: Fixtures.account, transport: slow)
         await Fixtures.load(store, threadsFor: ["scout"])
-        let m = ComposerModel(.init(bot: try #require(store.bot("scout")), kind: .chat, hasVoiceMode: true, busyEnter: .queue, sendKey: .return, suggests: false),
+        let m = ComposerModel(.init(bot: try #require(store.bot("scout")), kind: .chat, hasVoiceMode: true, sendKey: .return, suggests: false),
                               focus: ThreadFocus(), store: store, app: AppModel(store: store))
         var waiting = try #require(m.thread.queued.last)
         type(m, "my draft")

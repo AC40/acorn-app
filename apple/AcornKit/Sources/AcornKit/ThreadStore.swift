@@ -231,22 +231,22 @@ public final class ThreadStore {
 
     private var fromOutbox: Set<String> = []
 
-    private func startsAtOnce(_ deliver: BusyDelivery) -> Bool {
+    private func startsAtOnce(steer: Bool) -> Bool {
         guard store?.isBusy(ownerId: botId) == true else { return true }
         if store?.task(botId)?.state == .running { return true }
         guard let status = store?.bot(botId)?.status else { return false }
-        return status.free && deliver != .steer || deliver == .now || (deliver == .steer && status.canSteer)
+        return steer ? status.canSteer : status.free
     }
 
     @discardableResult
-    public func post(_ draft: MessageDraft, deliver: BusyDelivery = .queue) throws -> OutgoingMessage {
+    public func post(_ draft: MessageDraft, steer: Bool = false) throws -> OutgoingMessage {
         guard let store else { throw CancellationError() }
-        return try store.outbox.send(draft, thread: self, deliver: deliver)
+        return try store.outbox.send(draft, thread: self, steer: steer)
     }
 
-    func willSend(_ clientId: String, deliver: BusyDelivery) {
+    func willSend(_ clientId: String, steer: Bool) {
         keepsUnread = false
-        if startsAtOnce(deliver) { startsNow.insert(clientId) } else { startsNow.remove(clientId) }
+        if startsAtOnce(steer: steer) { startsNow.insert(clientId) } else { startsNow.remove(clientId) }
     }
 
     func notSent(_ clientId: String) { startsNow.remove(clientId) }
@@ -344,13 +344,6 @@ public final class ThreadStore {
             }
             throw error
         }
-    }
-
-    public func sendQueuedNow(_ itemId: String) async throws {
-        var order = queued.map(\.id)
-        order.removeAll { $0 == itemId }
-        store?.setQueueOrder(botId: botId, [itemId] + order)
-        try await api.sendQueuedNow(thread: threadId, itemId: itemId)
     }
 
     @discardableResult
@@ -580,33 +573,4 @@ enum ThreadCacheWriter {
     static func writeNow(_ write: @Sendable () -> Void) { serial.sync(execute: write) }
     static func writeSoon(_ write: @escaping @Sendable () -> Void) { serial.async(execute: write) }
     static func finish() { serial.sync {} }
-}
-
-public enum BusyDelivery: String, CaseIterable, Codable, Identifiable, Sendable {
-    case queue
-    case steer
-    case now
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .queue: String(localized: "Queue")
-        case .steer: String(localized: "Steer")
-        case .now: String(localized: "Interrupt")
-        }
-    }
-
-    public func alternate(canSteer: Bool) -> BusyDelivery {
-        switch self {
-        case .queue: canSteer ? .steer : .now
-        case .steer, .now: .queue
-        }
-    }
-
-    public func effective(canSteer: Bool) -> BusyDelivery {
-        self == .steer && !canSteer ? .queue : self
-    }
-
-    public static let storageKey = "busyEnter"
 }

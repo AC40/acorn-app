@@ -6,8 +6,7 @@ import Testing
 
 @MainActor @Suite("The menu of a tile in a list") struct TileMenuTests {
     @Test func aRightClickReachesTheTileAndNotTheRowOfTheList() async throws {
-        let window = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 260, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = FarWindow(size: CGSize(width: 260, height: 300))
         defer { window.close() }
         let root = NSHostingView(rootView: List {
             HStack {
@@ -16,7 +15,7 @@ import Testing
             }
         })
         window.contentView = root
-        window.orderFrontRegardless()
+        window.orderUnseen()
         var tiles: [TileMenuView] = []
         for _ in 0..<100 where tiles.count < 2 {
             try await Task.sleep(for: .milliseconds(20))

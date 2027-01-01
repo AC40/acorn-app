@@ -470,6 +470,7 @@ type NoticeUpdate struct {
 }
 
 type CompactionUpdate struct {
+	ID      string          `json:"compactionId"`
 	Status  string          `json:"status"`
 	Error   string          `json:"error"`
 	Summary json.RawMessage `json:"summary"`

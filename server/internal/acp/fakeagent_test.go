@@ -280,8 +280,8 @@ func (f *fakeAgent) say(s string) {
 	f.notify(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": s}})
 }
 
-func (f *fakeAgent) compact(id json.RawMessage) {
-	for _, line := range strings.Split(os.Getenv("FAKE_COMPACT"), "\n") {
+func (f *fakeAgent) replay(id json.RawMessage, stopReason, lines string) {
+	for _, line := range strings.Split(lines, "\n") {
 		if strings.HasPrefix(line, "{") {
 			f.send(map[string]any{"jsonrpc": "2.0", "method": "session/update",
 				"params": map[string]any{"sessionId": "s1", "update": json.RawMessage(line)}})
@@ -289,13 +289,13 @@ func (f *fakeAgent) compact(id json.RawMessage) {
 			f.say(line)
 		}
 	}
-	f.reply(id, map[string]any{"stopReason": "end_turn"})
+	f.reply(id, map[string]any{"stopReason": stopReason})
 }
 
 func (f *fakeAgent) prompt(id json.RawMessage, text string) {
 	switch {
 	case text == "/compact":
-		f.compact(id)
+		f.replay(id, "end_turn", os.Getenv("FAKE_COMPACT"))
 	case strings.Contains(text, "DIE"):
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)
@@ -328,17 +328,9 @@ func (f *fakeAgent) prompt(id json.RawMessage, text string) {
 		return
 	case strings.Contains(text, "SUBAGENT"):
 		f.subagents(id, text)
-	case strings.Contains(text, "AGYSAYS "):
-		_, chunk, _ := strings.Cut(text, "AGYSAYS ")
-		step := map[string]any{"sessionUpdate": "usage_update", "used": 15, "size": 1000,
-			"_meta": map[string]any{"antigravity": map[string]any{"turnUsage": map[string]any{"totalTokens": 15}}}}
-		f.say("Let me look.")
-		f.notify(step)
-		f.say("\n⚠ " + strings.TrimPrefix(chunk, "REPLY ") + "\n")
-		if strings.HasPrefix(chunk, "REPLY ") {
-			f.notify(step)
-		}
-		f.reply(id, map[string]any{"stopReason": "end_turn"})
+	case strings.HasPrefix(text, "REPLAY "):
+		stopReason, lines, _ := strings.Cut(strings.TrimPrefix(text, "REPLAY "), "\n")
+		f.replay(id, stopReason, lines)
 	case strings.Contains(text, "SHELL"):
 		f.shell(id)
 	case strings.Contains(text, "TOOL"):

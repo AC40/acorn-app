@@ -235,7 +235,7 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (domain.Page, erro
 	for range 3 {
 		p, err := s.Store.PageByName(ctx, in.BotID, in.Name)
 		if errors.Is(err, store.ErrNotFound) {
-			return p, invalid("you have no page named %q (page_list shows your pages; page_write makes one)", in.Name)
+			return p, invalid("you have no page named %q (page_read without name lists your pages; page_write makes one)", in.Name)
 		}
 		if err != nil {
 			return p, err

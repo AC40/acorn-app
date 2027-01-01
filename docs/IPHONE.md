@@ -7,7 +7,7 @@ Acorn requires **iOS 26**. Because Acorn isn't on the App Store, iOS requires th
 Open **Settings › Devices › Acorn for iPhone** in Acorn on your Mac. The checklist detects what's already ready and walks you through each step:
 
 1. **Install Xcode** from the Mac App Store (free; it's a large download). Open it once, accept the license, and install the **iOS** platform component when prompted.
-2. **Sign in to Xcode:** Open **Xcode › Settings › Accounts**, click **+**, and sign in with your Apple account. Acorn never sees your Apple credentials.
+2. **Sign in to Xcode:** Open **Xcode › Settings › Apple Accounts** and sign in with your Apple account. Acorn never sees your Apple credentials.
 3. **Connect your iPhone** via USB, unlock it, and tap **Trust**. After initial setup, renewals and updates work wirelessly over Wi-Fi.
 4. **Enable Developer Mode** on your iPhone: **Settings › Privacy & Security › Developer Mode** (at the bottom). Your iPhone will restart once. *(If the toggle doesn't appear, plug the iPhone into your Mac while Xcode is open.)*
 5. Click **Install Acorn on iPhone** in the Mac app (takes about a minute). If macOS asks whether `codesign` may access your keychain, choose **Always Allow**.
@@ -65,6 +65,7 @@ To keep calls inside Acorn, turn off **Settings › Voice › Show as phone call
 | *"Has three apps from free Apple accounts already"* | Remove one of your other sideloaded apps on the iPhone. |
 | *"Made too many App IDs this week"* | Free Apple accounts allow 10 new App IDs per 7 days, and Acorn uses 3 (app + share extension + widgets). Wait a few days and retry. |
 | *"Xcode does not have its iOS part yet"* | Open **Xcode › Settings › Components** and download the iOS platform. |
+| *"Signed in, but Xcode has not loaded your team yet"* | In **Xcode › Settings › Apple Accounts**, choose your account and your team, and click **Manage Certificates**. This should make Xcode load the team. |
 | iPhone doesn't appear in the list | Unlock the phone, plug it in via USB, and tap **Trust**. |
 
 Detailed Xcode/signing logs are saved on your Mac at `~/Library/Logs/Acorn/iphone-install.log`.

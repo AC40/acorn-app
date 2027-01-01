@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,7 @@ func TestCompact(t *testing.T) {
 		"summary in chunks":       {[]string{compactionLine("in_progress", ""), summaryChunk("We talked "), summaryChunk("about bees."), compactionLine("completed", "")}, "We talked about bees.", ""},
 		"summary at the end":      {[]string{compactionLine("started", ""), summaryChunk("draft"), compactionLine("completed", `,"summary":"Bees."`)}, "Bees.", ""},
 		"only the last summary":   {[]string{compactionLine("running", ""), summaryChunk("first"), compactionLine("completed", ""), compactionLine("running", ""), summaryChunk("second"), compactionLine("completed", "")}, "second", ""},
+		"the end told twice":      {[]string{compactionLine("in_progress", `,"compactionId":"c1"`), compactionLine("completed", `,"compactionId":"c1","summary":"Bees."`), compactionLine("completed", `,"compactionId":"c1"`)}, "Bees.", ""},
 		"no summary":              {[]string{compactionLine("completed", "")}, "", ""},
 		"no report":               {[]string{"Compacted."}, "", ""},
 		"failed":                  {[]string{compactionLine("in_progress", ""), compactionLine("failed", `,"error":"out of credit"`)}, "", "out of credit"},
@@ -62,10 +64,11 @@ func TestCompactNeedsTheCommand(t *testing.T) {
 	}
 }
 
-func TestCompactionByTheAgentIsReported(t *testing.T) {
+func reportedCompactions(t *testing.T, updates ...string) []runtime.Compaction {
+	t.Helper()
 	h := &recHost{}
 	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
-	for _, u := range []string{compactionLine("in_progress", ""), summaryChunk("Bees."), compactionLine("completed", ""), compactionLine("failed", `,"error":"no"`)} {
+	for _, u := range updates {
 		var k updateKind
 		if err := json.Unmarshal([]byte(u), &k); err != nil {
 			t.Fatal(err)
@@ -80,14 +83,25 @@ func TestCompactionByTheAgentIsReported(t *testing.T) {
 			got = append(got, c)
 		}
 	}
+	return got
+}
+
+func TestCompactionByTheAgentIsReported(t *testing.T) {
+	got := reportedCompactions(t, compactionLine("in_progress", ""), summaryChunk("Bees."), compactionLine("completed", ""), compactionLine("failed", `,"error":"no"`))
 	want := []runtime.Compaction{{Status: "started"}, {Status: "completed", Summary: "Bees."}, {Status: "failed", Error: "no"}}
-	if len(got) != len(want) {
-		t.Fatalf("%+v", got)
+	if !slices.Equal(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
-		}
+}
+
+func TestOneCompactionIsReportedOnce(t *testing.T) {
+	one, two := `,"compactionId":"c1"`, `,"compactionId":"c2"`
+	got := reportedCompactions(t,
+		compactionLine("in_progress", one), compactionLine("completed", one+`,"summary":"Bees."`), compactionLine("completed", one),
+		compactionLine("in_progress", two), compactionLine("completed", two+`,"summary":"Wasps."`), compactionLine("completed", two))
+	want := []runtime.Compaction{{Status: "started"}, {Status: "completed", Summary: "Bees."}, {Status: "started"}, {Status: "completed", Summary: "Wasps."}}
+	if !slices.Equal(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 }
 

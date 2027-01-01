@@ -68,30 +68,45 @@ func (b *signalBody) Read(p []byte) (int, error) {
 func TestPairingLimitHoldsForParallelGuesses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
-	const n = 300
+	const n, fitsTheQueueOfAMac = 300, 50
 	asked := make(chan struct{}, n)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = &signalBody{ReadCloser: r.Body, asked: asked}
 		h.app.API.Handler().ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	statuses := make(chan int, n)
+	statuses, failed := make(chan int, n), make(chan error, n)
 	var bodies []*io.PipeWriter
-	for range n {
+	defer func() {
+		for _, pw := range bodies {
+			_ = pw.Close()
+		}
+	}()
+	for i := range n {
 		pr, pw := io.Pipe()
 		bodies = append(bodies, pw)
 		go func() {
 			resp, err := http.Post(srv.URL+"/api/pair", "application/json", pr)
 			if err != nil {
+				failed <- err
 				statuses <- 0
 				return
 			}
 			resp.Body.Close()
 			statuses <- resp.StatusCode
 		}()
-	}
-	for range n {
-		<-asked
+		if (i+1)%fitsTheQueueOfAMac != 0 {
+			continue
+		}
+		for range fitsTheQueueOfAMac {
+			select {
+			case <-asked:
+			case err := <-failed:
+				t.Fatal(err)
+			case status := <-statuses:
+				t.Fatalf("a request ended with %d before its code was sent", status)
+			}
+		}
 	}
 	for _, pw := range bodies {
 		go func() {

@@ -28,7 +28,7 @@ type eventArg struct {
 	LeadMinutes int    `json:"leadMinutes"`
 }
 
-var eventSchema = map[string]any{"type": "object", "description": "What happens in an app. event_sources lists the apps, events, fields and accounts.",
+var eventSchema = map[string]any{"type": "object", "description": "What happens in an app. routine_list with sources: true lists the apps, events, fields and accounts.",
 	"properties": map[string]any{
 		"source":  tools.Enum("The app.", appevents.Email, appevents.Calendar),
 		"account": tools.Str("For email: name or id of the connected account (may be left out when there is only one)."),

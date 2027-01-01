@@ -110,6 +110,166 @@ func TestCardOutlivesItsCall(t *testing.T) {
 	})
 }
 
+func turnsRunning(t *testing.T, ids ...string) (*Service, Request, chan lateCall, map[string]bool) {
+	s, b, late, _ := longWait(t)
+	running := map[string]bool{}
+	for _, id := range ids {
+		running[id] = true
+	}
+	s.Engine.(*fakeEngine).alive = func(id string) bool { return running[id] }
+	t.Cleanup(func() { s.CancelPending(context.Background(), b.ID) })
+	req := execReq("git push origin main")
+	req.BotID = b.ID
+	return s, req, late, running
+}
+
+func inTurn(req Request, id string) Request {
+	req.TurnID = id
+	return req
+}
+
+func mustState(t *testing.T, s *Service, id string, want domain.ApprovalState) {
+	t.Helper()
+	synctest.Wait()
+	if r, err := s.store.ApprovalRequest(t.Context(), id); err != nil || r.State != want {
+		t.Fatalf("the card is %q, not %q: %v", r.State, want, err)
+	}
+}
+
+func TestCardOutlivesACallOfTheNextTurn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, req, late, running := turnsRunning(t, "T1")
+		req.Timeout = time.Hour
+		askGone(s, inTurn(req, "T1"))
+		r := pendingOne(t, s)
+		delete(running, "T1")
+		running["T2"] = true
+		time.Sleep(20 * time.Minute)
+		if d := askGone(s, inTurn(req, "T2")); d.Allowed || d.RequestID != r.ID {
+			t.Fatalf("the next turn did not wait on the same card: %+v", d)
+		}
+		mustState(t, s, r.ID, domain.ApprovalPending)
+		if again := pendingOne(t, s); r.ExpiresAt == nil || again.ExpiresAt == nil || !again.ExpiresAt.Equal(*r.ExpiresAt) {
+			t.Fatalf("the expiry moved from %v to %v", r.ExpiresAt, again.ExpiresAt)
+		}
+		if _, err := s.Decide(t.Context(), r.ID, domain.DecisionAllowOnce, "", "x"); err != nil {
+			t.Fatal(err)
+		}
+		if l := <-late; !l.d.Allowed || l.r.ID != r.ID {
+			t.Fatalf("%+v", l)
+		}
+		otherCall, otherBot, otherThread := inTurn(req, ""), inTurn(req, ""), inTurn(req, "")
+		otherCall.Preview, otherCall.Input = "git push origin prod", domain.MustJSON(map[string]string{"command": "git push origin prod"})
+		otherBot.BotID = "someone"
+		otherThread.ThreadID = "background task"
+		for _, x := range []Request{otherCall, otherBot, otherThread} {
+			if d := askGone(s, x); d.Allowed {
+				t.Fatalf("the late yes covers another call: %+v", x)
+			}
+		}
+		if d := askGone(s, inTurn(req, "T2")); !d.Allowed {
+			t.Fatal("the late yes does not work")
+		}
+		if d := askGone(s, inTurn(req, "T2")); d.Allowed {
+			t.Fatal("the late yes works twice")
+		}
+	})
+}
+
+func TestTheNextTurnDoesNotExtendTheCard(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, req, late, running := turnsRunning(t, "T1")
+		req.Timeout = time.Hour
+		askGone(s, inTurn(req, "T1"))
+		r := pendingOne(t, s)
+		delete(running, "T1")
+		running["T2"] = true
+		time.Sleep(50 * time.Minute)
+		askGone(s, inTurn(req, "T2"))
+		time.Sleep(time.Until(*r.ExpiresAt) - time.Second)
+		mustState(t, s, r.ID, domain.ApprovalPending)
+		time.Sleep(2 * time.Second)
+		mustState(t, s, r.ID, domain.ApprovalExpired)
+		if _, err := s.Decide(t.Context(), r.ID, domain.DecisionAllowOnce, "", "x"); !errors.Is(err, ErrNotPending) {
+			t.Fatalf("an expired request can be allowed: %v", err)
+		}
+		if len(late) != 0 {
+			t.Fatalf("told the bot about an expired card: %+v", <-late)
+		}
+	})
+}
+
+func TestStopInTheNextTurnEndsTheCardItWaitsOn(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"the call waits", "the call gave up", "the user said yes before"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, req, late, running := turnsRunning(t, "T1")
+				askGone(s, inTurn(req, "T1"))
+				r := pendingOne(t, s)
+				delete(running, "T1")
+				running["T2"] = true
+				got := make(chan Decision, 1)
+				want := domain.ApprovalCancelled
+				switch when {
+				case "the call waits":
+					go func() { got <- s.Ask(context.Background(), inTurn(req, "T2")) }()
+					synctest.Wait()
+				case "the call gave up":
+					got <- askGone(s, inTurn(req, "T2"))
+				default:
+					got <- askGone(s, inTurn(req, "T2"))
+					if _, err := s.Decide(t.Context(), r.ID, domain.DecisionAllowOnce, "", "x"); err != nil {
+						t.Fatal(err)
+					}
+					<-late
+					want = domain.ApprovalAllowed
+				}
+				delete(running, "T2")
+				s.CancelTurn(t.Context(), req.BotID, "T2")
+				mustState(t, s, r.ID, want)
+				if d := <-got; d.Allowed || d.RequestID != r.ID {
+					t.Fatalf("%+v", d)
+				}
+				if _, err := s.Decide(t.Context(), r.ID, domain.DecisionAllowOnce, "", "x"); !errors.Is(err, ErrNotPending) {
+					t.Fatalf("a stopped request can be allowed: %v", err)
+				}
+				synctest.Wait()
+				if len(late) != 0 {
+					t.Fatalf("told the bot about a stop: %+v", <-late)
+				}
+				running["T3"] = true
+				if d := askGone(s, inTurn(req, "T3")); d.Allowed || d.RequestID == r.ID {
+					t.Fatalf("a yes or a card survived the stop: %+v", d)
+				}
+			})
+		})
+	}
+}
+
+func TestACardBelongsToEveryTurnThatWaitedOnIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, req, _, running := turnsRunning(t, "chat", "routine")
+		askGone(s, inTurn(req, "chat"))
+		r := pendingOne(t, s)
+		askGone(s, inTurn(req, ""))
+		mustState(t, s, r.ID, domain.ApprovalPending)
+		askGone(s, inTurn(req, "a turn that is over"))
+		mustState(t, s, r.ID, domain.ApprovalPending)
+		askGone(s, inTurn(req, "routine"))
+		askGone(s, inTurn(req, "chat"))
+		s.CancelTurn(t.Context(), req.BotID, "another turn")
+		mustState(t, s, r.ID, domain.ApprovalPending)
+		delete(running, "routine")
+		s.CancelTurn(t.Context(), req.BotID, "routine")
+		mustState(t, s, r.ID, domain.ApprovalCancelled)
+	})
+}
+
 type endsAfterStart struct {
 	context.Context
 	cancel context.CancelFunc

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -330,6 +331,67 @@ func TestTheInstallersCheck(t *testing.T) {
 			want("no signature", check(pub, ""), "not signed")
 			want("opt-out", check("none", ""), "")
 		})
+	}
+}
+
+func TestTheInstallersDownload(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("../../../deploy/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for _, name := range []string{"install.sh", "install-mac-app.sh"} {
+		if strings.Contains(read(name), "--retry") {
+			t.Errorf("%s: curl 8.14.1 of macOS 27 reports success after a failure when it has --retry; use fetch", name)
+		}
+	}
+	_, part, _ := strings.Cut(read("install.sh"), "\nfetch() {")
+	part, _, ok := strings.Cut(part, "\n}\n")
+	if !ok {
+		t.Fatal("install.sh has no fetch")
+	}
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := asked.Add(1)
+		switch {
+		case r.URL.Path == "/missing":
+			w.WriteHeader(404)
+		case r.URL.Path == "/down", r.URL.Path == "/busy" && n < 3:
+			w.WriteHeader(503)
+		case r.URL.Path == "/cut":
+			w.Header().Set("Content-Length", "100")
+			w.Write([]byte("half"))
+		default:
+			w.Write([]byte("whole"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	for _, c := range []struct {
+		name, url string
+		code      int
+		asked     int32
+	}{
+		{"a file", srv.URL + "/file", 0, 1},
+		{"a file that is not there", srv.URL + "/missing", 22, 1},
+		{"a server that is busy for a moment", srv.URL + "/busy", 0, 3},
+		{"a server that stays down", srv.URL + "/down", 22, 4},
+		{"half a file", srv.URL + "/cut", 18, 1},
+		{"no server", gone.URL + "/file", 7, 0},
+	} {
+		asked.Store(0)
+		to := filepath.Join(t.TempDir(), "file")
+		cmd := exec.Command("bash", "-c", "set -euo pipefail\nsleep() { :; }\nfetch() {"+part+"\n}\n"+`fetch "$1" "$2"`, "bash", c.url, to)
+		out, _ := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != c.code || asked.Load() != c.asked {
+			t.Errorf("%s: exit %d after %d requests, want %d after %d: %s", c.name, code, asked.Load(), c.code, c.asked, out)
+		}
+		if got, _ := os.ReadFile(to); c.code == 0 && string(got) != "whole" {
+			t.Errorf("%s: got %q", c.name, got)
+		}
 	}
 }
 

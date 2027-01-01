@@ -5,7 +5,7 @@ complete=0
 case "${1:-}" in --complete) complete=1 ;; "") ;; *) echo "usage: test.sh [--complete]" >&2; exit 2 ;; esac
 jobs="${ACORN_TEST_JOBS:-4}"
 pictures='(Snapshots|Pictures)/'
-alone=(AcceptedPictures AccessibilityChecks ActionEditorTests OlderServerPictures)
+alone=(AcceptedPictures AccessibilityChecks ActionEditorTests OlderServerPictures ScrollBarsThatAlwaysShow)
 needs_a_live_server='Suite "System features, live"|Test (aSharedFileReachesTheBotAndIsRead|askGivesTheAnswer|theWidgetsGetTheRealThing)\(\)'
 needs_a_german_program='Suite "Pictures in German"|Test (germanAndEnglishWordsFindASetting|germanScreens|germanQuickMessage)\(\)'
 export ACORN_SNAPSHOT_DIR="${ACORN_SNAPSHOT_DIR:-/tmp/acorn-snapshots}"
@@ -37,7 +37,8 @@ for p in $pids; do wait $p || failed=1; done
 
 ran=0
 for log in "$logs"/*.log; do
-  n=$(grep -oE "Test run with [0-9]+ test" "$log" | grep -oE "[0-9]+" | head -1); ran=$((ran + ${n:-0}))
+  for n in $(sed -nE 's/^.*Test run with ([0-9]+) tests? .*(passed|failed) after .*$/\1/p' "$log"); do ran=$((ran + n)); done
+  (( $(grep -cE 'Test run started\.$' "$log") <= $(grep -cE 'Test run with [0-9]+ tests? .*(passed|failed) after ' "$log") )) || echo "A test run broke off before its end: ${log:t:r}"
   awk '/recorded an issue|(Test|Suite) .* failed after|Fatal error/ { print; words = /Issue recorded$/; next } words { print; words = 0 }' "$log"
   sed -n '/^Pictures: not compared/,/^Look at/p' "$log"
 done

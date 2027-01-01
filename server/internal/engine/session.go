@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -303,17 +304,17 @@ func (e *Engine) freshNote(ctx context.Context, bot domain.Bot) string {
 	return "[The user started a fresh session of this chat. What was said before it is not here on purpose. When the user refers to it, find it with search_history.]\n\n"
 }
 
-func (e *Engine) lastSummary(ctx context.Context, bot domain.Bot, after, before int64) string {
+func (e *Engine) lastSummary(ctx context.Context, bot domain.Bot, after, before int64) (text string, covered int64) {
 	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindCompaction}, before, 10)
 	if err != nil {
-		return ""
+		return "", after
 	}
 	for i := len(items) - 1; i >= 0 && items[i].Seq > after; i-- {
 		if s := domain.Deref(items[i].Text); items[i].Status == domain.ItemDone && s != "" {
-			return s
+			return s, items[i].Seq
 		}
 	}
-	return ""
+	return "", after
 }
 
 func (e *Engine) forgetSession(ctx context.Context, botID string) {
@@ -398,6 +399,72 @@ func (a *actor) compact() {
 	e.flushContext(ctx, bot.ID)
 }
 
+func (a *actor) closeAfterPause() {
+	if a.isChat() && a.rtHolds && a.rtBrain.Kind == runtime.BrainAPI && !a.sumUpBeforeClosing() {
+		return
+	}
+	a.closeRuntime()
+}
+
+func (a *actor) sumUpBeforeClosing() (quiet bool) {
+	e := a.e
+	ctx, cancel := context.WithTimeout(a.ctx, compactTimeout)
+	defer cancel()
+	bot, err := e.Store.Bot(ctx, a.BotID)
+	if err != nil {
+		return true
+	}
+	bot.Brain = a.rtBrain
+	if a.fitsInHandoff(ctx, bot) || e.overLimit(ctx, bot.ID, bot.Brain) != nil {
+		return true
+	}
+	rt, instructions := a.rt, SummaryInstructions+e.talkInFronts(ctx, bot)
+	var summary string
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		summary, err = rt.Summarize(ctx, instructions)
+	}()
+	select {
+	case <-done:
+	case <-a.wake:
+		cancel()
+		<-done
+		a.poke()
+		return false
+	}
+	if len(a.wake) > 0 {
+		return false
+	}
+	if summary = strings.TrimSpace(summary); err != nil || summary == "" {
+		e.Log.Warn("engine: no summary before a pause", "bot", bot.ID, "err", err)
+		return true
+	}
+	it := domain.Item{ThreadID: bot.ThreadID, Kind: domain.KindCompaction, Author: threads.SystemAuthor(),
+		Status: domain.ItemDone, Text: &summary, Data: domain.MustJSON(domain.CompactionData{Reason: "context_limit"})}
+	if err := e.Writer.Create(ctx, &it); err != nil {
+		e.Log.Warn("engine: the summary before a pause was not saved", "bot", bot.ID, "err", err)
+	}
+	return true
+}
+
+func (a *actor) fitsInHandoff(ctx context.Context, bot domain.Bot) bool {
+	if s, ok := a.rt.(runtime.ConversationSizer); ok && s.ConversationTokens() > largeSessionAt {
+		return false
+	}
+	h := a.e.buildHandoff(ctx, bot, 0)
+	return h == nil || !h.Missing && !h.Shortened
+}
+
+func (e *Engine) talkInFronts(ctx context.Context, bot domain.Bot) string {
+	told := e.frontTold(ctx, bot.ID)
+	lines, _ := e.recentTalk(ctx, bot, 0, 4*recentMessages, func(it domain.Item) bool { return slices.Contains(told, domain.Deref(it.TurnID)) })
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\nYou also talked with the user in another session of yours. Cover this, too:\n" + strings.Join(lines, "")
+}
+
 func (a *actor) compactSession(ctx context.Context, bot domain.Bot, seq int64) (string, error) {
 	e := a.e
 	if err := a.ensureRuntime(ctx, bot); err != nil {
@@ -448,6 +515,9 @@ func (h *turnHost) compaction(ctx context.Context, ev runtime.Compaction) {
 	switch ev.Status {
 	case "completed":
 		it.Status, it.Text = domain.ItemDone, &ev.Summary
+		if h.bot.Brain.Kind == runtime.BrainAPI && (h.a.isFront() || h.a.RoutineID() != "") {
+			it.Text = domain.Ptr("")
+		}
 	case "failed":
 		it.Status, d.Error = domain.ItemError, ev.Error
 	}

@@ -439,7 +439,7 @@ func TestSendingShowsRecipientsAndText(t *testing.T) {
 		t.Fatalf("%q %q %v", c.Title, c.Preview, w.b.last)
 	}
 	w.want("message_send", m{"to": "030 1234567", "text": "x"}, true, "country code")
-	w.want("message_send", m{"to": "Anna", "text": "x"}, true, "message_chats or contact_find")
+	w.want("message_send", m{"to": "Anna", "text": "x"}, true, "message_read or contact_find")
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) {
 		return m{"id": "any;+;c1", "group": true, "name": "Team"}, nil
 	}

@@ -37,11 +37,20 @@ func TestNotesThatFailAndAreWrittenAgain(t *testing.T) {
 	a := r.meeting(id).Notes.Actions[0].ID
 	r.call("PATCH", "/api/meetings/"+id+"/actions/"+a, map[string]any{"done": true}, 200)
 	at := *r.meeting(id).Notes.UpdatedAt
+	const again = "They set the budget again."
+	r.mu.Lock()
+	r.answer = func(string, string) (string, error) {
+		return strings.Replace(goodNotes, "They set the budget.", again, 1), nil
+	}
+	r.mu.Unlock()
 	r.call("POST", "/api/meetings/"+id+"/notes", map[string]any{"instructions": "as a poem"}, 202)
 	r.until("new notes", func() bool {
 		m := r.meeting(id)
-		return m.Notes.State == domain.PartReady && m.Notes.UpdatedAt.After(at)
+		return m.Notes.State == domain.PartReady && m.Notes.Summary == again
 	})
+	if now := *r.meeting(id).Notes.UpdatedAt; now.Before(at) {
+		t.Fatalf("the new notes of %s look older than those of %s", now, at)
+	}
 	if got := r.meeting(id).Notes.Actions[0]; !got.Done || got.ID != a {
 		t.Fatalf("the action is another one: %+v", got)
 	}

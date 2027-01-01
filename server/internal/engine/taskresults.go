@@ -129,7 +129,7 @@ func (e *Engine) wakeLocked(ctx context.Context, t domain.Task) {
 	if !allEnded && t.Report != domain.ReportEach {
 		return
 	}
-	if !news && !(allEnded && t.Origin.OwesOther()) {
+	if !news && !(allEnded && t.Origin.RunID != "") {
 		return
 	}
 	e.queueWake(ctx, t, batch)
@@ -180,9 +180,6 @@ func (e *Engine) queueWake(ctx context.Context, t domain.Task, batch []domain.Ta
 		batchID: t.BatchID, origin: t.Origin, groupID: group, hops: t.Origin.Hops}
 	if o := t.Origin; o.RunID != "" {
 		in.runID, in.runTrigger, in.routine = o.RunID, o.RunTrigger, routine
-	}
-	if o := t.Origin; o.FromBotID != "" {
-		in.fromBotID, in.expectsReply, in.replyToItemID = o.FromBotID, true, o.ReplyToItemID
 	}
 	if c, ok := e.wakesAgain.LoadAndDelete(t.BatchID); ok {
 		in.again = c.(*continuation)

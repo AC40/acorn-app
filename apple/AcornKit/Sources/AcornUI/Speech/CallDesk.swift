@@ -112,7 +112,15 @@ final class CallPanel: NSPanel {
     func show(_ content: some View) {
         let host = NSHostingView(rootView: content)
         host.sizingOptions = []
-        contentView = host
+        contentView = Self.containerThatKeepsTheWindowMinimum(host)
+    }
+
+    private static func containerThatKeepsTheWindowMinimum(_ host: NSView) -> NSView {
+        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        return container
     }
 
     func appear() {
@@ -122,7 +130,7 @@ final class CallPanel: NSPanel {
 
     private func placeOnScreen() {
         let restored = setFrameUsingName(Self.frameName)
-        if !restored || !Self.canBeReached(frame, on: NSScreen.screens.map(\.visibleFrame)),
+        if !restored || !Self.isLargeEnough(frame.size) || !Self.canBeReached(frame, on: NSScreen.screens.map(\.visibleFrame)),
            let screen = NSApp.mainWindow?.screen ?? NSScreen.main {
             setFrame(Self.firstFrame(in: screen.visibleFrame), display: false)
         }
@@ -144,6 +152,10 @@ final class CallPanel: NSPanel {
     static func firstFrame(in area: NSRect) -> NSRect {
         let w = min(size.width, area.width - 2 * margin), h = min(size.height, area.height - 2 * margin)
         return NSRect(x: area.maxX - margin - w, y: area.maxY - margin - h, width: w, height: h)
+    }
+
+    static func isLargeEnough(_ size: CGSize) -> Bool {
+        size.width >= smallest.width && size.height >= smallest.height
     }
 
     static func canBeReached(_ frame: NSRect, on areas: [NSRect]) -> Bool {

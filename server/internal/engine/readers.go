@@ -39,7 +39,7 @@ func (e *Engine) Readers(ctx context.Context, call tools.Call) ([]string, error)
 		if err != nil {
 			return nil, err
 		}
-		add(t.OwnerID, t.WorkerID, t.Origin.FromBotID)
+		add(t.OwnerID, t.WorkerID)
 		if id := domain.Deref(t.GroupID); id != "" {
 			if err := group(id); err != nil {
 				return nil, err

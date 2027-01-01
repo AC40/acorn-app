@@ -8,7 +8,7 @@ enum SendKey: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { self == .return ? String(localized: "↩ Return") : String(localized: "⌘↩ Command-Return") }
     var keys: String { self == .return ? "↩" : "⌘↩" }
-    var alternateKeys: String { self == .return ? "⌥↩" : "⌥⌘↩" }
+    var steerKeys: String { self == .return ? "⌥↩" : "⌥⌘↩" }
     var newLineKeys: String { self == .return ? "⇧↩" : "↩" }
     var note: String {
         self == .return ? String(localized: "⇧↩ starts a new line.") : String(localized: "↩ starts a new line.")
