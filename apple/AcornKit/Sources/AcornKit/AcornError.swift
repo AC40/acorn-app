@@ -21,6 +21,11 @@ public struct AcornError: Error, LocalizedError, Hashable, Sendable {
     public var isDeviceLimit: Bool { code == "device_limited" }
     public var canWait: Bool { isConnectivity && code != "network_bad_url" || [502, 503, 504].contains(status) }
     public var isLostConnection: Bool { isConnectivity && code != "network_bad_url" || code == "unavailable" || isUnauthorized }
+    private static let lostOnTheWay = "network_lost"
+    var leavesOpenWhetherItArrived: Bool {
+        [Self.lostOnTheWay, "network_timeout", "network_error", "bad_response"].contains(code) || [500, 502, 504].contains(status)
+    }
+    var provesItDidNotArrive: Bool { status.map { 400..<500 ~= $0 } == true && !isUnauthorized && !isDeviceLimit }
     public var isStopping: Bool { code == "stopping" }
 
     public static let olderServer = AcornError(code: "older_server", message: String(localized: "Your server is older than this app."),
@@ -59,7 +64,7 @@ public struct AcornError: Error, LocalizedError, Hashable, Sendable {
     public static func network(_ e: URLError) -> AcornError {
         switch e.code {
         case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
-            return AcornError(code: "network_offline", message: String(localized: "You're offline."), hint: String(localized: "Acorn reconnects by itself when the network is back."))
+            return AcornError(code: e.code == .networkConnectionLost ? lostOnTheWay : "network_offline", message: String(localized: "You're offline."), hint: String(localized: "Acorn reconnects by itself when the network is back."))
         case .cannotFindHost, .dnsLookupFailed:
             return AcornError(code: "network_host", message: String(localized: "Can't find the server."), hint: String(localized: "Check the address. On a tailnet, make sure Tailscale is on."))
         case .cannotConnectToHost:

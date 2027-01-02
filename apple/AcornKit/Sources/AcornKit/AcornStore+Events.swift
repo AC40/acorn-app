@@ -56,7 +56,7 @@ extension AcornStore {
              .chatListUpdated, .agentUpdated, .favoriteModelsUpdated, .connectionUpdated, .channelUpdated, .channelDeleted,
              .appleUpdated, .mailUpdated, .calendarsUpdated, .pageUpdated, .pageDeleted:
             break
-        case .turnStarted, .unknown, .pageAction:
+        case .turnStarted, .unknown, .pageAction, .approvalReminder:
             break
         }
         for listener in eventListeners.values { listener(event) }

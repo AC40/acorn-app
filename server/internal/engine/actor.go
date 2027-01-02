@@ -546,7 +546,7 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	}
 	rt, err := f.New(bot.Brain)
 	if err != nil {
-		return err
+		return &brainDidNotStart{err}
 	}
 	resumeID, cost := "", 0.0
 	if a.resumes() {
@@ -583,7 +583,7 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	}
 	if err != nil {
 		_ = rt.Close()
-		return err
+		return &brainDidNotStart{err}
 	}
 	a.seenSeq, a.ownTurns = 0, nil
 	a.rt, a.rtBrain, a.rtHolds, a.rtKey = rt, bot.Brain, resumed, key

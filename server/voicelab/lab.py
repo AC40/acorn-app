@@ -369,7 +369,7 @@ class Call:
         elif k == "quiet": await asyncio.sleep(s[1])
         elif k == "mode":
             await self.room.local_participant.perform_rpc(destination_identity=self.agent, method="acorn.mode", payload=json.dumps({"mode": s[1]}))
-        elif k in ("near", "other"):
+        elif k in ("near", "other", "hold"):
             r = await self.say(s[1], k, "other" if k == "other" else "")
             await asyncio.sleep(s[2])
             if any(x > r["start"] + 0.2 for x in self.agent_starts):
@@ -465,7 +465,7 @@ class Call:
     def measure(self):
         m = {"pickup": self.pickup and round(self.pickup, 2), "latency": [], "stop": []}
         for i, s in enumerate(self.said):
-            if s["kind"] in ("sound", "near", "other") or "end" not in s: continue
+            if s["kind"] in ("sound", "near", "other", "hold") or "end" not in s: continue
             nxt = self.said[i + 1]["start"] if i + 1 < len(self.said) else 1e9
             first = [x for x in self.agent_starts if s["end"] - 0.05 < x < nxt + 0.5]
             if first: m["latency"].append(round(first[0] - s["end"], 2))

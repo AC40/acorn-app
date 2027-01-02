@@ -24,6 +24,10 @@ public final class ThreadStore {
     @ObservationIgnored private weak var store: AcornStore?
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private var older: Task<Void, any Error>?
+    @ObservationIgnored private var initial: Task<Void, Never>?
+    @ObservationIgnored private var nextTry: Task<Void, Never>?
+    @ObservationIgnored private var failedLoads = 0
+    static let tries = Backoff(base: 2, cap: 30)
     @ObservationIgnored private var catchingUp: Task<Void, Never>?
     @ObservationIgnored private var catchUps = 0
     @ObservationIgnored private var index: [String: Int] = [:]
@@ -72,9 +76,18 @@ public final class ThreadStore {
     public func item(_ id: String) -> Item? { index[id].map { items[$0] } }
 
     public func loadInitial(force: Bool = false) async {
-        guard force || !loaded, !isLoadingInitial else { return }
+        if let initial { return await initial.value }
+        guard force || !loaded else { return }
+        nextTry?.cancel()
+        nextTry = nil
+        let load = Task { await loadFirstPage() }
+        initial = load
+        await load.value
+    }
+
+    private func loadFirstPage() async {
         isLoadingInitial = true
-        defer { isLoadingInitial = false }
+        defer { (isLoadingInitial, initial) = (false, nil) }
         let before = Set(items.map(\.id))
         do {
             let page = try await api.items(thread: threadId, limit: 60)
@@ -84,10 +97,29 @@ public final class ThreadStore {
             hasMoreBefore = page.hasMore
             loaded = true
             loadError = nil
+            failedLoads = 0
             saveCacheNow()
         } catch {
-            loadError = AcornError.from(error)
+            let error = AcornError.from(error)
+            loadError = error
+            if !loaded, error.canWait { tryAgainLater() }
         }
+    }
+
+    private func tryAgainLater() {
+        let wait = Self.tries.delay(attempt: failedLoads)
+        failedLoads += 1
+        nextTry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self, store?.streamState == .connected else { return }
+            nextTry = nil
+            await loadInitial()
+        }
+    }
+
+    func stop() {
+        nextTry?.cancel()
+        saveCacheSoon()
     }
 
     func forgetForRestore() {
@@ -133,7 +165,10 @@ public final class ThreadStore {
     }
 
     private func readMissed() async {
-        if !loaded, opensSideOf == nil, loadError != nil { return await loadInitial() }
+        if !loaded, opensSideOf == nil {
+            await initial?.value
+            if !loaded, loadError != nil { return await loadInitial() }
+        }
         guard loaded, opensSideOf == nil else { return }
         var after = lastSeq
         for _ in 0..<20 {

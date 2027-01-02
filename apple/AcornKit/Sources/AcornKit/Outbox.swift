@@ -11,8 +11,10 @@ public struct LocalSend: Codable, Hashable, Sendable {
     public var stage: Stage
     public var message: String?
     public var hint: String?
-    public init(_ stage: Stage, error: AcornError? = nil) {
+    public var unconfirmed: Bool?
+    public init(_ stage: Stage, error: AcornError? = nil, unconfirmed: Bool = false) {
         self.stage = stage
+        self.unconfirmed = unconfirmed ? true : nil
         message = error?.message
         hint = error?.hint
     }
@@ -47,6 +49,7 @@ public final class Outbox {
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var posting: Set<String> = []
+    @ObservationIgnored private var mayHaveArrived: Set<String> = []
     @ObservationIgnored var backoff: Backoff = {
         var b = Backoff()
         b.base = 2
@@ -62,6 +65,8 @@ public final class Outbox {
     }
 
     private var filesDirectory: URL { directory.appendingPathComponent("files") }
+
+    var bodiesDirectory: URL { directory.appendingPathComponent("bodies") }
 
     public func url(of file: DraftFile) -> URL { filesDirectory.appendingPathComponent(file.id) }
 
@@ -81,10 +86,11 @@ public final class Outbox {
         if let ref = ref(of: file) { return ref }
         if let running = uploads[file.id] { return try await running.value }
         guard let api = store?.api else { throw CancellationError() }
-        let url = url(of: file)
+        let url = url(of: file), bodies = bodiesDirectory
         let task = Task {
             if file.size > Self.streamsAbove, FileManager.default.fileExists(atPath: url.path) {
-                return try await api.upload(file: url, name: file.name, mimeType: file.mimeType, scratch: FileManager.default.temporaryDirectory)
+                try FileManager.default.createDirectory(at: bodies, withIntermediateDirectories: true)
+                return try await api.upload(file: url, name: file.name, mimeType: file.mimeType, scratch: bodies)
             }
             guard let data = try? Data(contentsOf: url) else {
                 throw AcornError(code: "file_gone", message: String(localized: "“\(file.name)” is no longer on this device."), hint: String(localized: "Edit the message and attach the file again."))
@@ -233,13 +239,13 @@ public final class Outbox {
                 let e = AcornError.from(error)
                 guard !Task.isCancelled, messages.contains(where: { $0.id == m.id }) else { continue }
                 if e.canWait {
-                    for w in messages where w.threadId == threadId && w.send.stage != .failed { set(w.id, LocalSend(.waiting)) }
+                    for w in messages where w.threadId == threadId && w.send.stage != .failed { set(w.id, LocalSend(.waiting, unconfirmed: mayHaveArrived.contains(w.id))) }
                     store?.threadIfOpen(threadId)?.outboxChanged()
                     scheduleRetry()
                     return
                 }
                 store?.threadIfOpen(threadId)?.notSent(m.id)
-                set(m.id, LocalSend(.failed, error: e))
+                set(m.id, LocalSend(.failed, error: e, unconfirmed: mayHaveArrived.contains(m.id)))
                 store?.threadIfOpen(threadId)?.outboxChanged()
             }
         }
@@ -269,16 +275,24 @@ public final class Outbox {
             replyTo: d.replyTo.map { ReplyTarget($0) }, quotes: d.quotes.isEmpty ? nil : d.quotes.map { QuoteInput($0.quote) }, deliver: steer ? "steer" : nil,
             pageId: d.writtenByPage)
         if let draft = SideChat(draftThread: m.threadId) {
-            let answer = try await store.api.askSide(bot: draft.botId, body)
+            let answer = try await noting(m.id) { try await store.api.askSide(bot: draft.botId, body) }
             messages.removeAll { $0.id == m.id }
             store.sideOpened(answer)
             drop(m)
             return
         }
-        let item = try await store.api.sendMessage(thread: m.threadId, body)
+        let item = try await noting(m.id) { try await store.api.sendMessage(thread: m.threadId, body) }
         messages.removeAll { $0.id == m.id }
         store.threadIfOpen(m.threadId)?.sent(item, clientId: m.id, steer: steer)
         drop(m)
+    }
+
+    private func noting<T>(_ id: String, _ post: () async throws -> T) async throws -> T {
+        do { return try await post() } catch {
+            let e = AcornError.from(error)
+            if e.leavesOpenWhetherItArrived { mayHaveArrived.insert(id) } else if e.provesItDidNotArrive { mayHaveArrived.remove(id) }
+            throw error
+        }
     }
 
     func move(from threadId: String, to next: ThreadStore) {
@@ -296,6 +310,7 @@ public final class Outbox {
 
     private func drop(_ m: OutgoingMessage) {
         messages.removeAll { $0.id == m.id }
+        mayHaveArrived.remove(m.id)
         try? FileManager.default.removeItem(at: messageURL(m))
         discard(m.draft.files)
     }
@@ -338,10 +353,17 @@ public final class Outbox {
         messages = files.filter { $0.pathExtension == "json" }
             .compactMap { try? AcornJSON.decoder.decode(OutgoingMessage.self, from: Data(contentsOf: $0)) }
             .sorted { $0.createdAt < $1.createdAt }
-        for i in messages.indices where messages[i].send.stage != .failed { messages[i].send = LocalSend(.waiting) }
+        mayHaveArrived = Set(messages.filter { $0.send.unconfirmed == true }.map(\.id))
+        for list in Dictionary(grouping: messages, by: \.threadId).values {
+            if let wasOnItsWay = list.first(where: { $0.send.stage == .sending }) { mayHaveArrived.insert(wasOnItsWay.id) }
+        }
+        for i in messages.indices where messages[i].send.stage != .failed {
+            messages[i].send = LocalSend(.waiting, unconfirmed: mayHaveArrived.contains(messages[i].id))
+        }
     }
 
     func removeLeftovers(keep drafts: [MessageDraft]) {
+        if uploads.isEmpty { try? FileManager.default.removeItem(at: bodiesDirectory) }
         let used = Set((messages.map(\.draft) + drafts).flatMap(\.files).map(\.id))
         for name in (try? FileManager.default.contentsOfDirectory(atPath: filesDirectory.path)) ?? [] where !used.contains(name) {
             try? FileManager.default.removeItem(at: filesDirectory.appendingPathComponent(name))

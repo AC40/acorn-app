@@ -124,7 +124,7 @@ func (e *Engine) firstReset(ctx context.Context, bot domain.Bot, own domain.Brai
 			return f.resetsAt
 		}
 	}
-	if o, out := e.outNow(ctx, *other); out && o.Known && (f.resetsAt.IsZero() || o.Until.Before(f.resetsAt)) {
+	if o, out := e.outNow(ctx, bot.ID, *other); out && o.Known && (f.resetsAt.IsZero() || o.Until.Before(f.resetsAt)) {
 		return o.Until
 	}
 	return f.resetsAt

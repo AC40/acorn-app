@@ -66,16 +66,7 @@ private struct NoToolbarBand: ViewModifier {
         content
             .scrollEdgeEffectHidden(true, for: .top)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { toolbarHeight = $0 }
-            .overlay(alignment: .top) {
-                if fades, toolbarHeight > 0 {
-                    CanvasFade(stops: [.init(color: AcornColor.canvas, location: 0),
-                                       .init(color: AcornColor.canvas, location: 0.75),
-                                       .init(color: AcornColor.canvas.opacity(0), location: 1)])
-                        .frame(height: toolbarHeight)
-                        .offset(y: -toolbarHeight)
-                        .allowsHitTesting(false)
-                }
-            }
+            .blursUnderToolbar(height: fades ? toolbarHeight : 0)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }

@@ -19,6 +19,45 @@ struct ChatListUITests {
         #expect(!h.canStep(back: false, from: .library(.files)) { _ in true })
     }
 
+    @MainActor @Test func aChatInAMenuSaysWhatIsNew() async throws {
+        let store = await Stage.app().store!
+        func mark(_ state: BotState, _ detail: String? = nil, unread: Int = 0) -> String? {
+            store.mark(of: .group(BotGroup(id: "g", name: "Trip", memberIds: [], threadId: "tg", status: GroupStatus(state: state, detail: detail), createdAt: .now, updatedAt: .now, unreadCount: unread)))
+        }
+        #expect(mark(.idle) == nil)
+        #expect(mark(.idle, unread: 1) == "1 unread")
+        #expect(mark(.working, unread: 3) == "3 unread")
+        #expect(mark(.waitingApproval, unread: 3) == "Waiting for your approval")
+        #expect(mark(.waitingApproval, BotStatus.asksDetail) == "Waiting for your answer")
+    }
+
+    @MainActor @Test func noRowMovesUnderThePointer() async throws {
+        let app = await Stage.app(), store = app.store!
+        func rows() -> [String] { app.chatLayout.parts.filter { $0.kind != .pinned }.flatMap(\.visible).map(\.id) }
+        let before = rows()
+        let last = try #require(store.bots.last { before.contains($0.id) && $0.id != before.first })
+        var news = last
+        news.lastActivityAt = .now.addingTimeInterval(600)
+        app.pointerOverSidebar(true)
+        store.upsertBot(news)
+        #expect(rows() == before)
+        app.pointerOverSidebar(false)
+        #expect(rows() != before)
+    }
+
+    #if os(macOS)
+    @MainActor @Test func quitAsksOnlyWhenWorkIsLost() async throws {
+        let app = await Stage.app()
+        var asked: [String] = []
+        #expect(QuitQuestion.reply(app) { asked.append($0.informativeText); return true } == .terminateNow)
+        #expect(asked.isEmpty)
+        app.botUsingThisMac = { "Clover" }
+        #expect(QuitQuestion.reply(app) { asked.append($0.informativeText); return false } == .terminateCancel)
+        #expect(asked == ["Clover is using this Mac and has to stop."])
+        #expect(QuitQuestion.reply(app) { _ in true } == .terminateNow)
+    }
+    #endif
+
     @Test func historySkipsWhatIsGoneOrOnlyPassed() {
         var h = NavHistory()
         let t = Date(timeIntervalSince1970: 0)
@@ -151,5 +190,21 @@ struct PinGridTests {
         #expect(store.waitingApproval(in: .bot(bot))?.id == open.id)
         bot.status.state = .thinking
         #expect(store.waitingApproval(in: .bot(bot)) == nil)
+    }
+
+    @Test func aChatKnowsTheRequestsOfItsOpenTasks() throws {
+        let store = Fixtures.store()
+        let bot = try TaskViewTests.task("a", "waiting"), group = try TaskViewTests.task("b", "waiting", group: "g1"), done = try TaskViewTests.task("c", "done")
+        for t in [bot, group, done] { store.apply(.taskUpdated(t)) }
+        for (i, t) in [bot, bot, group, done].enumerated() {
+            store.apply(.approvalRequested(try ApprovalStackTests.req("r\(i)", ["threadId": t.threadId, "botId": t.botId])))
+        }
+        #expect(store.pendingApprovals(tasksOf: bot.botId).map(\.id) == ["r1", "r0"])
+        #expect(store.pendingApprovals(tasksOf: "g1").map(\.id) == ["r2"])
+        #expect(store.pendingApprovals(tasksOf: "nobody").isEmpty)
+        var answered = try #require(store.pendingApprovals(tasksOf: bot.botId).first)
+        answered.state = .allowed
+        store.apply(.approvalResolved(answered))
+        #expect(store.pendingApprovals(tasksOf: bot.botId).map(\.id) == ["r0"])
     }
 }

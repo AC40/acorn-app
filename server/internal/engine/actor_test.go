@@ -99,7 +99,11 @@ func askAndGiveUp(ctx context.Context, st *store.Store, r *fakeruntime.Runtime) 
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	r.Host().RequestPermission(call, runtime.PermissionRequest{
+	deploy(call, r)
+}
+
+func deploy(ctx context.Context, r *fakeruntime.Runtime) runtime.PermissionDecision {
+	return r.Host().RequestPermission(ctx, runtime.PermissionRequest{
 		ToolCall: runtime.ToolCall{ID: "t1", Title: "Deploy", Kind: "delete", Input: json.RawMessage(`{"command":"deploy now"}`)},
 		Options:  []runtime.PermissionOption{{ID: "allow", Kind: "allow_once"}, {ID: "reject", Kind: "reject_once"}}})
 }

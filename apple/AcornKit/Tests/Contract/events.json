@@ -68,6 +68,168 @@
   "seq": 7,
   "type": "apple.updated"
  },
+ "approval.reminder": {
+  "data": {
+   "deviceId": "ID1",
+   "requests": [
+    {
+     "answer": "Some text",
+     "answers": [
+      {
+       "optionIds": [
+        "ID2"
+       ],
+       "questionId": "ID3",
+       "text": "Some text"
+      }
+     ],
+     "askedAgainAt": "2026-01-02T03:04:05.678Z",
+     "attachments": [
+      {
+       "id": "ID4",
+       "mimeType": "Some text",
+       "name": "Some text",
+       "size": 3,
+       "url": "https://example.com/"
+      }
+     ],
+     "because": {
+      "kind": "preset",
+      "preset": "careful",
+      "ruleId": "ID5",
+      "text": "Some text"
+     },
+     "botId": "ID6",
+     "changes": [
+      {
+       "after": "Some text",
+       "before": "Some text",
+       "label": "Some text"
+      }
+     ],
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "decidedAt": "2026-01-02T03:04:05.678Z",
+     "decidedBy": "Some text",
+     "editable": "Some text",
+     "edited": {
+      "path": "/notes.md"
+     },
+     "edits": [
+      {
+       "after": "Some text",
+       "before": "Some text",
+       "label": "Some text"
+      }
+     ],
+     "endChoices": [
+      {
+       "id": "ID7",
+       "title": "Some text"
+      }
+     ],
+     "expiresAt": "2026-01-02T03:04:05.678Z",
+     "id": "ID8",
+     "input": {
+      "path": "/notes.md"
+     },
+     "itemId": "ID9",
+     "kind": "mcp",
+     "noRule": "Some text",
+     "options": [
+      {
+       "id": "allow_once",
+       "kind": "allow_once",
+       "name": "Some text"
+      }
+     ],
+     "outside": [
+      "Some text"
+     ],
+     "overruledBy": "Some text",
+     "preview": "Some text",
+     "questions": [
+      {
+       "id": "ID10",
+       "multiple": true,
+       "options": [
+        {
+         "id": "allow_once",
+         "kind": "allow_once",
+         "name": "Some text"
+        }
+       ],
+       "text": "Some text"
+      }
+     ],
+     "reason": "Some text",
+     "review": {
+      "decision": "deny",
+      "failed": true,
+      "model": "Some text",
+      "ms": 12,
+      "reason": "Some text"
+     },
+     "risk": "high",
+     "ruleChoices": [
+      {
+       "allBots": true,
+       "detail": "Some text",
+       "id": "ID11",
+       "match": {
+        "exact": true,
+        "kind": "mcp",
+        "pattern": "Some text",
+        "server": "Some text",
+        "tool": "Some text"
+       },
+       "title": "Some text",
+       "wide": true
+      }
+     ],
+     "ruleEnd": "Some text",
+     "ruleId": "ID12",
+     "secretRequest": {
+      "label": "Some text",
+      "name": "Some text",
+      "replaces": true,
+      "url": "https://example.com/"
+     },
+     "server": "Some text",
+     "shownInFull": true,
+     "state": "pending",
+     "suggestion": {
+      "botId": "ID13",
+      "choice": "Some text",
+      "count": 3,
+      "days": 3,
+      "description": "Some text",
+      "id": "ID14",
+      "match": {
+       "exact": true,
+       "kind": "mcp",
+       "pattern": "Some text",
+       "server": "Some text",
+       "tool": "Some text"
+      },
+      "title": "Some text"
+     },
+     "summary": "Some text",
+     "threadId": "ID15",
+     "title": "Some text",
+     "tool": "Some text",
+     "turnId": "ID16",
+     "warnings": [
+      {
+       "kind": "sends",
+       "text": "Some text"
+      }
+     ]
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "approval.reminder"
+ },
  "approval.requested": {
   "data": {
    "answer": "Some text",
@@ -192,6 +354,7 @@
     "url": "https://example.com/"
    },
    "server": "Some text",
+   "shownInFull": true,
    "state": "pending",
    "suggestion": {
     "botId": "ID12",
@@ -348,6 +511,7 @@
     "url": "https://example.com/"
    },
    "server": "Some text",
+   "shownInFull": true,
    "state": "denied",
    "suggestion": {
     "botId": "ID12",

@@ -49,6 +49,7 @@ final class RowRoom {
         var offset: () -> CGFloat
         var range: () -> ClosedRange<CGFloat>
         var move: (CGFloat) -> Void
+        var screen: () -> (top: CGFloat, height: CGFloat)? = { nil }
     }
 
     enum Spot {
@@ -97,13 +98,24 @@ final class RowRoom {
     }
 
     static func firstBuilt(_ rows: [ThreadRow], screen: CGFloat) -> Int {
-        var missing = (screen > 0 ? screen : 900) + near + 100
-        var first = rows.count
-        while first > 0, rows.count - first < 9, missing > 0 || rows.count - first < 3 {
-            first -= 1
-            missing -= rows[first].leastHeight + spacing
+        let screen = screen > 0 ? screen : 900
+        let filled = count(rows.reversed(), fill: screen), ready = count(rows.reversed(), fill: screen + near + 100)
+        return rows.count - min(rows.count, max(3, filled, min(ready, 9)))
+    }
+
+    static func around(_ index: Int, in rows: [ThreadRow], screen: CGFloat) -> Range<Int> {
+        let screen = screen > 0 ? screen : 900
+        let above = count(rows[..<index].reversed(), fill: screen / 2), below = count(rows[index...], fill: screen)
+        return max(0, index - max(above, 4))..<min(rows.count, index + max(below, 6))
+    }
+
+    private static func count(_ rows: some Sequence<ThreadRow>, fill height: CGFloat) -> Int {
+        var missing = height, count = 0
+        for row in rows where missing > 0 {
+            missing -= row.leastHeight + spacing
+            count += 1
         }
-        return first
+        return count
     }
 
     func note(_ id: String, _ height: CGFloat) {
@@ -185,14 +197,25 @@ final class RowRoom {
     }
 
     func offset(of id: String, _ spot: Spot, short: CGFloat = 0) -> CGFloat? {
-        guard let port, screen.height > 0, measured.contains(id), let y = y(id), let h = heights[id] else { return nil }
+        guard measured.contains(id) else { return nil }
+        return likelyOffset(of: id, spot, short: short)
+    }
+
+    func lookAtTheRealPlace() {
+        if let now = port?.screen(), now.height > 0 { screen = now }
+    }
+
+    private func likelyOffset(of id: String, _ spot: Spot, short: CGFloat) -> CGFloat? {
+        lookAtTheRealPlace()
+        guard let port, screen.height > 0, let y = y(id) else { return nil }
+        let h = step(id) - Self.spacing
         let now = port.offset(), range = port.range()
         let goal = now + spot.top(y: y, height: h, screen: screen.height) + short * screen.height - (screen.top - Self.spacing)
         return min(max(goal, range.lowerBound), range.upperBound)
     }
 
     func place() {
-        guard let aim, !travels, let port, let y = y(aim.id), let goal = offset(of: aim.id, aim.spot, short: aim.short) else { return }
+        guard let aim, !travels, let port, let y = y(aim.id), let goal = likelyOffset(of: aim.id, aim.spot, short: aim.short) else { return }
         let missing = goal - port.offset()
         anchor = (aim.id, y)
         placed = goal
@@ -202,6 +225,12 @@ final class RowRoom {
     }
 
     func startsAbove(_ id: String) -> Bool { y(id).map { $0 < screen.top - Self.spacing } ?? false }
+
+    func isOnScreen(_ id: String) -> Bool {
+        guard let y = y(id), let height = heights[id] else { return false }
+        let top = screen.top - Self.spacing
+        return y < top + screen.height && y + height > top
+    }
 
     var isReady: Bool { range().allSatisfy { measured.contains(ids[$0]) } }
 
@@ -221,7 +250,7 @@ final class RowRoom {
         }
     }
 
-    func top(offset: CGFloat, inset: CGFloat) -> CGFloat { offset + inset - 16 }
+    static func top(offset: CGFloat, inset: CGFloat) -> CGFloat { offset + inset - 16 }
 
     var spot: (row: String, into: CGFloat)? {
         guard shift != nil, let anchor = row(at: screen.top - header - Self.spacing), let height = heights[anchor.id], height > 0 else { return nil }
@@ -234,11 +263,25 @@ final class RowRoom {
         // While the thread follows its end, the end is on screen. The scroll view
         // tells its new place only later: after an older page had come in, rows
         // far from the end were built here, and thrown away again.
-        let top = shift == nil && !isAiming ? max(0, space(0..<ids.count) - screen.height) : screen.top - header - Self.spacing
+        let end = max(0, space(0..<ids.count) - screen.height)
+        let top = shift == nil && !isAiming ? end : min(screen.top - header - Self.spacing, end)
         look(top: top)
-        guard let new = fit(top: top, bottom: top + screen.height), let next = span(new) else { return }
+        let isFirst = span?.thread != thread
+        guard let new = fit(top: top, bottom: top + screen.height) ?? (isFirst ? range() : nil), let next = span(new) else { return }
         if new.lowerBound < range().lowerBound { builtAbove = .now }
         span = next
+    }
+
+    var coversScreen: Bool {
+        guard screen.height > 0, !ids.isEmpty else { return true }
+        let end = max(0, space(0..<ids.count) - screen.height)
+        let built = range(), top = min(screen.top - header - Self.spacing, end), bottom = top + screen.height
+        let isBuiltAbove = built.lowerBound == 0 || space(0..<built.lowerBound) + Self.spacing <= top + 1
+        return isBuiltAbove && (built.upperBound == ids.count || space(0..<built.upperBound) >= bottom - 1)
+    }
+
+    func letGoOfARowThatIsGone() {
+        if let aim, !ids.contains(aim.id) { release() }
     }
 
     func look(top: CGFloat) {
@@ -378,11 +421,13 @@ struct SlideToNextPlace {
     private var until = 0.0
     private var place: CGFloat?
     private var cause = Cause.newRow
+    private var time = Motion.slideTime
 
     private var isArmed: Bool { CACurrentMediaTime() < until }
 
-    mutating func arm(at offset: CGFloat?) {
+    mutating func arm(at offset: CGFloat?, time: Double = Motion.slideTime) {
         guard !Motion.reduced else { return }
+        self.time = time
         cause = .newRow
         place = offset
         until = CACurrentMediaTime() + Self.wait
@@ -392,6 +437,7 @@ struct SlideToNextPlace {
         guard !Motion.reduced, !isArmed || cause != .newRow else { return }
         if !isArmed || cause != .growth(in: room) { place = offset }
         cause = .growth(in: room)
+        time = Motion.slideTime
         until = CACurrentMediaTime() + Self.wait
     }
 
@@ -408,7 +454,7 @@ struct SlideToNextPlace {
         place = offset
         let way = min(max(offset - from, -Self.longest), Self.longest)
         guard let content else { return }
-        let slide = CASpringAnimation(perceptualDuration: Motion.slideTime, bounce: 0)
+        let slide = CASpringAnimation(perceptualDuration: time, bounce: 0)
         slide.keyPath = "position.y"
         slide.isAdditive = true
         slide.fromValue = way * down
@@ -423,9 +469,15 @@ struct SlideToNextPlace {
 final class ScrollHandle {
     static let glideTime = 0.3
     var onReader: (() -> Void)?
+    var onMove: (() -> Void)?
     private var slides = SlideToNextPlace()
 
-    func slideToNextPlace() { slides.arm(at: offsetOnScreen ?? offset) }
+    func slideToNextPlace(time: Double = Motion.slideTime) { slides.arm(at: offsetOnScreen ?? offset, time: time) }
+
+    var onScreen: (offset: CGFloat, inset: CGFloat, height: CGFloat)? {
+        guard let room, let offset else { return nil }
+        return (offset, room.top, room.size.height - room.top - room.bottom)
+    }
 
     func slideWithGrowth() {
         guard let room else { return }
@@ -478,6 +530,7 @@ final class ScrollHandle {
     private var offsetOnScreen: CGFloat? { probe?.enclosingScrollView?.contentView.layer?.presentation()?.bounds.origin.y }
 
     private func placeChanged() {
+        onMove?()
         guard let content = probe?.enclosingScrollView?.documentView, let offset, let room else { return }
         slides.moved(to: offset, fromEnd: range.upperBound - offset, in: room, content: content.layer, down: content.isFlipped ? 1 : -1)
     }
@@ -541,6 +594,7 @@ final class ScrollHandle {
     }
 
     private func placeChanged() {
+        onMove?()
         guard let scroll, let room, !scroll.isTracking, !scroll.isDecelerating else { return slides.disarm() }
         slides.moved(to: scroll.contentOffset.y, fromEnd: range.upperBound - scroll.contentOffset.y, in: room, content: contentLayer, down: 1)
     }

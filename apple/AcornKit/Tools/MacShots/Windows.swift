@@ -24,6 +24,12 @@ import SwiftUI
         Shots.settings = Shots.makeWindow(MacSettingsView().environment(Shots.app).environment(notificationAccess), size: CGSize(width: 940, height: height))
     }
 
+    private static func frame(_ text: String) throws -> CGRect {
+        let n = text.split(separator: ",").compactMap { Double($0) }
+        guard n.count == 4 else { throw Problem("\(text) is not x,y,width,height") }
+        return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
+    }
+
     private enum SlideHow: String, CaseIterable { case button, key }
 
     private static func slide(_ how: SlideHow) async throws {
@@ -89,6 +95,20 @@ import SwiftUI
                     let id = try name.map { try bot($0).id }, urls = files.map { Shots.folder.appendingPathComponent($0) }
                     await QuickMessageCenter.shared.fill(text, bot: id, files: urls, in: Shots.store, sends: sends)
                     if Shots.quick == nil { Shots.quick = Shots.makeWindow(QuickMessageCenter.shared.content(Shots.app), size: CGSize(width: 680, height: 620)) }
+                }
+            },
+            Command("choose", options: ["windows", "controls"], "the frozen screen (window \"choice\") with the picture of \"screenPicture\", in this size: [1512,982].\n\"windows\", \"controls\": made-up frames as \"x,y,width,height\", the front one first.\nThe chosen area goes into the window \"quick\"") { f in
+                let size = try f.numbers(2), frames = try ["windows", "controls"].map { try (f.texts($0) ?? []).map(frame) }
+                return {
+                    guard let image = ScreenGrab.previewPicture else { throw Problem("\"screenPicture\" comes first") }
+                    ScreenChoiceStage.store = Shots.store
+                    let stage = ScreenChoiceStage(image, size: CGSize(width: size[0], height: size[1]), windows: frames[0], controls: frames[1],
+                                                  chosen: { print("chosen", Int($0.minX), Int($0.minY), Int($0.width), Int($0.height)) }, cancelled: { print("choice cancelled") })
+                    let w = Shots.makeWindow(stage.ignoresSafeArea(), size: CGSize(width: size[0], height: size[1]))
+                    w.styleMask = .borderless
+                    w.setFrame(NSRect(origin: OffscreenWindow.origin, size: CGSize(width: size[0], height: size[1])), display: true)
+                    Shots.choice = w
+                    Shots.quick = Shots.makeWindow(QuickMessageCenter.shared.askContent(Shots.app), size: CGSize(width: 680, height: 620))
                 }
             },
             Command("theme", "the theme of the app") { f in

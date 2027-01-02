@@ -1178,6 +1178,17 @@
         }
       }
     },
+    "%@ is still working" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ arbeitet noch"
+          }
+        }
+      }
+    },
     "%@ is still working on it. You will find the answer in Acorn." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1185,6 +1196,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ arbeitet noch daran. Du findest die Antwort in Acorn."
+          }
+        }
+      }
+    },
+    "%@ is still working." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ arbeitet noch."
           }
         }
       }
@@ -1229,6 +1251,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ wird von macOS verwendet. Wähle einen anderen oder deaktiviere ihn in Systemeinstellungen › Tastatur › Tastaturkurzbefehle."
+          }
+        }
+      }
+    },
+    "%@ is using this Mac and has to stop." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ benutzt gerade diesen Mac und muss aufhören."
           }
         }
       }
@@ -1526,6 +1559,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ neu"
+          }
+        }
+      }
+    },
+    "%@ no longer offers this model." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bietet dieses Modell nicht mehr an."
           }
         }
       }
@@ -2509,6 +2553,17 @@
         }
       }
     },
+    "%lld files are not uploaded yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dateien sind noch nicht hochgeladen."
+          }
+        }
+      }
+    },
     "%lld files fit, but none of the kind you chose." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2824,17 +2879,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld weitere um %@"
-          }
-        }
-      }
-    },
-    "%lld more bots work" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld weitere Bots arbeiten"
           }
         }
       }
@@ -3158,6 +3202,17 @@
         }
       }
     },
+    "%lld requests still wait for you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Anfragen warten noch auf dich"
+          }
+        }
+      }
+    },
     "%lld routines" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3429,6 +3484,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "+ %lld weitere"
+          }
+        }
+      }
+    },
+    "+ %lld more requests from tasks of this chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ %lld weitere Anfragen aus Aufgaben dieses Chats"
+          }
+        }
+      }
+    },
+    "+ 1 more request from tasks of this chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ 1 weitere Anfrage aus Aufgaben dieses Chats"
           }
         }
       }
@@ -3763,6 +3840,17 @@
         }
       }
     },
+    "1 file is not uploaded yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei ist noch nicht hochgeladen."
+          }
+        }
+      }
+    },
     "1 group" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3913,17 +4001,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Modell"
-          }
-        }
-      }
-    },
-    "1 more bot works" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 weiterer Bot arbeitet"
           }
         }
       }
@@ -4485,6 +4562,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eine Hintergrundaufgabe wurde gestoppt"
+          }
+        }
+      }
+    },
+    "A backup is still being copied." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Backup wird noch kopiert."
           }
         }
       }
@@ -8670,6 +8758,17 @@
         }
       }
     },
+    "Ask about the screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Bildschirm fragen"
+          }
+        }
+      }
+    },
     "Ask Again" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9018,6 +9117,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In eine Nachricht passen höchstens %lld Zitate"
+          }
+        }
+      }
+    },
+    "Attach a picture of this screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Bild dieses Bildschirms anhängen"
+          }
+        }
+      }
+    },
+    "Attach a picture of this screen (%@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Bild dieses Bildschirms anhängen (%@)"
           }
         }
       }
@@ -9513,6 +9634,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auf diesem Mac zurück zu Releases?"
+          }
+        }
+      }
+    },
+    "Back to where you were" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zur vorigen Stelle"
           }
         }
       }
@@ -12136,6 +12268,17 @@
         }
       }
     },
+    "Check in System Settings › Privacy & Security › Screen & System Audio Recording that Acorn is on, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe unter „Systemeinstellungen“ › „Datenschutz & Sicherheit“ › „Bildschirm- & Systemaudioaufnahme“, ob Acorn eingeschaltet ist, und versuche es dann noch einmal."
+          }
+        }
+      }
+    },
     "Check my calendar and inbox, and tell me what matters today." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12565,6 +12708,17 @@
         }
       }
     },
+    "Choose an area of the screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen Bereich des Bildschirms wählen"
+          }
+        }
+      }
+    },
     "Choose another brain." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12869,6 +13023,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klicke auf einen Kurzbefehl, um ihn zu ändern. Drücke ⌫ zum Entfernen."
+          }
+        }
+      }
+    },
+    "Click an area or drag one" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereich anklicken oder aufziehen"
           }
         }
       }
@@ -18076,28 +18241,6 @@
         }
       }
     },
-    "Esc again to stop" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch einmal esc zum Stoppen"
-          }
-        }
-      }
-    },
-    "Esc again to stop %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch einmal esc, um %@ zu stoppen"
-          }
-        }
-      }
-    },
     "esc esc" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19677,6 +19820,17 @@
         }
       }
     },
+    "Freezes the screen. Click a window or a button, or drag an area, and ask a bot about it. Acorn can find buttons and fields only when it may use Accessibility." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Friert den Bildschirm ein. Klicke auf ein Fenster oder eine Taste oder ziehe einen Bereich auf und frage einen Bot dazu. Tasten und Felder findet Acorn nur, wenn es die Bedienungshilfen verwenden darf."
+          }
+        }
+      }
+    },
     "French" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19783,6 +19937,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ab jetzt"
+          }
+        }
+      }
+    },
+    "From task %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Aufgabe %@"
           }
         }
       }
@@ -20201,6 +20366,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Glas"
+          }
+        }
+      }
+    },
+    "global hotkey freeze screenshot capture area window ask anywhere system wide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "globaler hotkey einfrieren bildschirmfoto bereich fenster fragen überall systemweit"
           }
         }
       }
@@ -20674,6 +20850,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herzen"
+          }
+        }
+      }
+    },
+    "Held back while you use Acorn on any device, and sent when you leave. Tapping opens Acorn to respond." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werden zurückgehalten, solange du Acorn auf einem Gerät benutzt, und gesendet, wenn du gehst. Antippen öffnet Acorn zum Antworten."
           }
         }
       }
@@ -22500,6 +22687,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Es gab keine Schritte."
+          }
+        }
+      }
+    },
+    "It waits in the chat." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie wartet im Chat."
           }
         }
       }
@@ -24596,6 +24794,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS fragt dich um Erlaubnis, bevor eine App andere Fenster sehen darf."
+          }
+        }
+      }
+    },
+    "macOS asks for your permission first. Turn on Acorn in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen Acorn. A picture goes nowhere until you send it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS fragt dich zuerst um Erlaubnis. Schalte Acorn unter „Systemeinstellungen“ › „Datenschutz & Sicherheit“ › „Bildschirm- & Systemaudioaufnahme“ ein und öffne Acorn dann neu. Ein Bild geht nirgendwohin, bis du es sendest."
+          }
+        }
+      }
+    },
+    "macOS gave no picture of the screen." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS hat kein Bild des Bildschirms geliefert."
           }
         }
       }
@@ -28799,6 +29019,28 @@
         }
       }
     },
+    "Not confirmed yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht bestätigt"
+          }
+        }
+      }
+    },
+    "Not confirmed, check the chat first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht bestätigt, sieh zuerst im Chat nach"
+          }
+        }
+      }
+    },
     "Not connected" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30741,6 +30983,17 @@
         }
       }
     },
+    "Open Acorn to send it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Acorn, um sie zu senden."
+          }
+        }
+      }
+    },
     "Open an attachment" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31088,6 +31341,17 @@
         }
       }
     },
+    "Open Task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe öffnen"
+          }
+        }
+      }
+    },
     "Open the **Health** app." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31172,6 +31436,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Öffne die Routine, um den Schlüssel und ein Beispiel mit curl zu sehen."
+          }
+        }
+      }
+    },
+    "Open the task %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Aufgabe %@ öffnen"
           }
         }
       }
@@ -33063,6 +33338,17 @@
         }
       }
     },
+    "Press Esc again to stop." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Stoppen noch einmal esc drücken."
+          }
+        }
+      }
+    },
     "Press keys…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33818,6 +34104,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beende Acorn, bewege es in den Ordner „Programme“ und öffne es dort."
+          }
+        }
+      }
+    },
+    "Quit Acorn?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn beenden?"
           }
         }
       }
@@ -39169,6 +39466,17 @@
         }
       }
     },
+    "Shortcut for asking about the screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurzbefehl für Fragen zum Bildschirm"
+          }
+        }
+      }
+    },
     "Shortcuts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39363,17 +39671,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle Aufgaben anzeigen"
-          }
-        }
-      }
-    },
-    "Show All · %@ words" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alles zeigen · %@ Wörter"
           }
         }
       }
@@ -39605,6 +39902,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Weniger von dieser Nachricht zeigen"
+          }
+        }
+      }
+    },
+    "Show Menu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü zeigen"
           }
         }
       }
@@ -41628,6 +41936,17 @@
         }
       }
     },
+    "Still waiting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet noch"
+          }
+        }
+      }
+    },
     "Stop" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42405,17 +42724,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Supportbericht ohne Chats, Namen oder Geheimnisse. Du kannst ihn vor dem Sichern prüfen."
-          }
-        }
-      }
-    },
-    "Suppressed while Acorn is active on any device. Tapping opens Acorn to respond." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wird unterdrückt, solange Acorn auf einem Gerät aktiv ist. Tippen öffnet Acorn zum Antworten."
           }
         }
       }
@@ -43861,6 +44169,17 @@
         }
       }
     },
+    "The connection broke before the server answered. Acorn asks it again by itself, and the message never arrives twice." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung brach ab, bevor der Server geantwortet hat. Acorn fragt von selbst noch einmal nach, und die Nachricht kommt nie doppelt an."
+          }
+        }
+      }
+    },
     "The copy gets the brain, instructions, permissions, rules and connections. Chat, files, routines and Apple data stay with %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44616,6 +44935,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Aufnahme hört bald auf. Lösche einige Dateien, um weiterzumachen."
+          }
+        }
+      }
+    },
+    "The recording stops. What is recorded so far stays on this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Aufnahme stoppt. Was bisher aufgenommen ist, bleibt auf diesem Mac."
           }
         }
       }
@@ -46437,6 +46767,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In dieser Version fehlt %@."
+          }
+        }
+      }
+    },
+    "This request needs a decision in Acorn." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Anfrage braucht eine Entscheidung in Acorn."
           }
         }
       }
@@ -52641,6 +52982,17 @@
         }
       }
     },
+    "Your call with %@ ends." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Gespräch mit %@ endet."
+          }
+        }
+      }
+    },
     "your chat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52736,6 +53088,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine eigenen Änderungen an den Notizen werden ersetzt."
+          }
+        }
+      }
+    },
+    "Your reply was not sent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Antwort wurde nicht gesendet"
           }
         }
       }

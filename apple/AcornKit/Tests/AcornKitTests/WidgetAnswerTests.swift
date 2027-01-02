@@ -75,6 +75,9 @@ struct WidgetAnswerTests {
         #""kind":"apple","risk":"medium","summary":"send a message","tool":"message_send""#,
         #""kind":"other","risk":"low","summary":"go on","options":[{"id":"x","name":"Plan A","kind":"answer"}]"#,
         #""kind":"edit","risk":"low","summary":"change an event","changes":[{"label":"Time","before":"9","after":"10"}]"#,
+        #""kind":"mcp","risk":"low","summary":"use “create page” in Notion""#,
+        #""kind":"mcp","risk":"low","summary":"use “create page” in Notion","shownInFull":false"#,
+        #""kind":"acorn","server":"acorn","tool":"group_create","risk":"low","summary":"make a group chat with a, b","shownInFull":true"#,
         #""kind":"execute","risk":"medium","summary":"run a command","review":{"decision":"deny","reason":"odd"}"#,
     ])
     func whatNeedsACloserLookIsOnlyOpened(_ fields: String) async {

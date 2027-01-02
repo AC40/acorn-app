@@ -155,6 +155,7 @@ public final class AppUpdate {
             }
             try await waitUntilFree()
             try AppRestart.now(here)
+        } catch is CancellationError {
         } catch { self.error = AcornError.from(error) }
     }
 

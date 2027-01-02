@@ -55,17 +55,22 @@ struct ComposerMacBox: View {
 
     private var controls: some View {
         HStack(spacing: 6) {
-            attachMenu
-            if model.kind.isChat {
-                ComposerBrainButton(model: model) { BrainChipLabel(brain: $0, height: textScaled(28)) }
-                ContextRing(bot: model.bot)
+            HStack(spacing: 6) {
+                attachMenu
+                if model.kind.isChat {
+                    ComposerBrainButton(model: model) { BrainChipLabel(brain: $0, height: textScaled(28)) }
+                    ContextRing(bot: model.bot)
+                }
+                Spacer(minLength: 4)
             }
-            Spacer(minLength: 4)
-            if model.escapeArmed != nil, !model.text.isEmpty {
-                Text("Esc again to stop").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.rust).lineLimit(1).fixedSize()
+            .opacity(asksToStop ? 0 : 1)
+            .allowsHitTesting(!asksToStop)
+            .accessibilityHidden(asksToStop)
+            .overlay(alignment: .leading) {
+                if asksToStop { EscapeHint(model: model).transition(.opacity) }
             }
             if model.store.has(.voice) || model.dictation.isOn { DictateButton(isOn: model.dictation.isOn, action: model.toggleDictation) }
-            if model.canSteer, model.canSend, model.escapeArmed == nil {
+            if model.canSteer, model.canSend, !asksToStop {
                 ViewThatFits(in: .horizontal) {
                     Text(verbatim: "\(model.around.sendKey.steerKeys) \(String(localized: "Steer"))")
                     EmptyView()
@@ -80,7 +85,10 @@ struct ComposerMacBox: View {
         }
         .animation(Motion.quick, value: model.busy)
         .animation(Motion.quick, value: model.mainAction)
+        .animation(Motion.quick, value: asksToStop)
     }
+
+    private var asksToStop: Bool { model.escapeArmed != nil }
 
     private var attachMenu: some View {
         Menu {
@@ -100,6 +108,28 @@ struct ComposerMacBox: View {
         .help("Add files or a screenshot")
         .accessibilityLabel("Add to the message")
         .accessibilityIdentifier("composer.add")
+    }
+}
+
+private struct EscapeHint: View {
+    var model: ComposerModel
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { words.fixedSize() }
+            VStack(alignment: .leading, spacing: 0) { words }
+        }
+        .font(.acornCallout.weight(.semibold))
+        .foregroundStyle(AcornColor.rust)
+        .lineLimit(1)
+        .padding(.leading, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("composer.escape")
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(model.stillWorking)
+        Text(ComposerModel.escapeAgain)
     }
 }
 #endif

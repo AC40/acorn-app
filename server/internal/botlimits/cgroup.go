@@ -29,6 +29,7 @@ type cgroups struct {
 	root           string
 	knowsOOMPolicy bool
 	cpu            bool
+	countsAtFork   bool
 }
 
 func newCgroups(dataDir string, limits domain.BotLimits) (*cgroups, error) {
@@ -70,6 +71,8 @@ func newCgroups(dataDir string, limits domain.BotLimits) (*cgroups, error) {
 	// systemd turns this one on only for a slice that uses it.
 	has, _ := os.ReadFile(filepath.Join(c.root, "..", "..", "cgroup.controllers"))
 	c.cpu = slices.Contains(strings.Fields(string(has)), "cpu")
+	mounts, _ := os.ReadFile("/proc/self/mounts")
+	c.countsAtFork = refusalsCountAtFork(string(mounts))
 	return c, nil
 }
 
@@ -164,22 +167,82 @@ func (c *cgroups) command(group, path string, args []string) (string, []string) 
 }
 
 type counters struct {
-	oom     int64
-	killed  int64
-	refused int64
+	oom       int64
+	killed    int64
+	processes processCounters
+}
+
+type processCounters struct {
+	atLimit int64
+	atFork  map[string]int64
+	peak    int64
+	limit   int64
 }
 
 func (c *cgroups) counters(group string) counters {
 	mem := wordsOf(filepath.Join(c.dir(group), "memory.events"))
-	return counters{oom: mem.after("oom"), killed: mem.after("oom_kill"), refused: wordsOf(filepath.Join(c.dir(group), "pids.events")).after("max")}
+	return counters{oom: mem.after("oom"), killed: mem.after("oom_kill"), processes: c.processCounters(c.dir(group))}
+}
+
+func (c *cgroups) processCounters(slice string) processCounters {
+	if !c.countsAtFork {
+		if own := wordsOf(filepath.Join(slice, "pids.events.local")); len(own) > 0 {
+			return processCounters{atLimit: own.after("max"), peak: unknown, limit: unknown}
+		}
+	}
+	p := processCounters{atFork: map[string]int64{}, peak: numberIn(filepath.Join(slice, "pids.peak")), limit: numberIn(filepath.Join(slice, "pids.max"))}
+	_ = filepath.WalkDir(slice, func(file string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "pids.events" {
+			p.atFork[filepath.Dir(file)] = wordsOf(file).after("max")
+		}
+		return nil
+	})
+	return p
+}
+
+func (now processCounters) reachedLimitSince(was processCounters) bool {
+	if now.atLimit > was.atLimit {
+		return true
+	}
+	if now.limit == unknown {
+		return false
+	}
+	if now.peak != unknown && now.peak < now.limit {
+		return false
+	}
+	if now.peak > was.peak {
+		return true
+	}
+	for dir, n := range now.atFork {
+		if n > was.atFork[dir] {
+			return true
+		}
+	}
+	return false
+}
+
+const unknown = int64(-1)
+
+func numberIn(file string) int64 {
+	b, _ := os.ReadFile(file)
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return unknown
+	}
+	return n
+}
+
+func refusalsCountAtFork(mounts string) bool {
+	for line := range strings.Lines(mounts) {
+		if f := strings.Fields(line); len(f) > 3 && f[2] == "cgroup2" && slices.Contains(strings.Split(f[3], ","), "pids_localevents") {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *cgroups) usage(group string) Usage {
-	number := func(file string) int64 {
-		b, _ := os.ReadFile(filepath.Join(c.dir(group), file))
-		n, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-		return n
-	}
+	number := func(file string) int64 { return max(0, numberIn(filepath.Join(c.dir(group), file))) }
 	u := Usage{Memory: number("memory.current"), Processes: number("pids.current")}
 	u.Memory = max(0, u.Memory-wordsOf(filepath.Join(c.dir(group), "memory.stat")).after("file"))
 	return u

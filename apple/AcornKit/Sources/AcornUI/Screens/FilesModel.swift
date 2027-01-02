@@ -112,7 +112,10 @@ final class FilesModel {
 
     func dropQuestion() { if asking != nil { transfer = nil } }
 
+    private(set) static var filesOnTheWay = 0
+
     func send(_ upload: FileUpload, _ store: AcornStore) async {
+        Self.filesOnTheWay += upload.urls.count
         var u = upload
         transfer = .running(u)
         var problems: [AcornError] = []
@@ -122,6 +125,7 @@ final class FilesModel {
                 try await store.api.putFile(root: u.root, path: u.target(of: url), data: data)
             } catch { problems.append(AcornError.from(error)) }
             u.done += 1
+            Self.filesOnTheWay -= 1
             transfer = .running(u)
         }
         transfer = nil

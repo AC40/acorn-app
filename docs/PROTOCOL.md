@@ -307,7 +307,7 @@ A restart of the server: a turn it cut off goes on by itself, with a `system` li
 
 ### The fallback brain
 
-`Fallback`: `{mode: "default"|"off"|"own", brain?: Brain}` on a bot (left out = `default`: the one of `/api/turn-settings`, if any). When the bot's own brain has reached its limit, is signed out, has no working key, is not installed or does not answer, the same turn goes on with the fallback brain, and the thread gets a `handoff` item with mode `fallback`. Only a brain the user chose is used, and only when it is set up. `fallbackNow` (`{brain, cause, until?}`) is there while it stands in; `brain` stays the bot's own. The own brain is asked again at the reset of the limit, 10 minutes after it was down (30 for a limit without a known reset), or after a sign-in or a new key. It then gets what was said meanwhile.
+`Fallback`: `{mode: "default"|"off"|"own", brain?: Brain}` on a bot (left out = `default`: the one of `/api/turn-settings`, if any). When the bot's own brain has reached its limit, is signed out, has no working key, no longer offers the model, is not installed, does not start or does not answer, the same turn goes on with the fallback brain, and the thread gets a `handoff` item with mode `fallback`. Only a brain the user chose is used, and only when it is set up. `fallbackNow` (`{brain, cause, until?}`) is there while it stands in; `brain` stays the bot's own. The own brain is asked again at the reset of the limit, 10 minutes after it was down (30 for a limit without a known reset), or after a sign-in or a new key. It then gets what was said meanwhile. What the provider reports counts for all bots on that brain. An agent that does not start or that ends counts only for the bot it happened to.
 
 At a spending limit the bot does not switch by itself: the user says so for the month (`useFallback`, see "Usage"), and only a fallback on a subscription counts. The bot goes back when the limit is raised or a new month starts.
 
@@ -643,6 +643,7 @@ The first check stores a baseline and does not run. Later, a change starts a run
 - `because: {kind: "rule"|"preset"|"tool", text, ruleId?, preset?}`: why Acorn asks. `ruleId` leads to the rule, `preset` to the bot's setting.
 - `warnings: [{kind: "irreversible"|"sends"|"costs"|"leaves"|"secret"|"admin", text}]`.
 - `changes: [{label, before, after}]`: the fields that a change of a bot, group, routine or page touches.
+- `shownInFull: bool`: whether `title`, `summary`, `preview` and `changes` show everything that `input` holds. Left out of this are fields that do not change what happens, such as the description or the time limit of a command. A command that runs in another folder than the bot's home gets `false`, because no text names the folder. With `false`, a place that shows only these texts (a notification, a widget, a messenger) must not offer to allow the request. A client treats a missing value (a server up to 0.4.6) as `false`, except for commands.
 - `ruleChoices: [{id, title, detail?, match, wide?, allBots?}]`: the rules "Always allow" can make. The first is the one made without a `scope`; `wide` covers much more than this request; `allBots` = may be made for all bots. `noRule`: why there is none.
 - `endChoices: [{id: "hour"|"today"|"task"|"always", title}]`: how long such a rule may count. See "Rules that end".
 - `questions: [{id, text, options: [{id, name, kind}], multiple}]`: several questions, or one with several choices. One plain question has only `title` and `options`.
@@ -842,9 +843,15 @@ A note of the server itself (its disk, its backups) has an empty `botId`.
 `GET /api/notifications` → `[Notification]`; `POST /api/notifications/read` `{ids?: [string], all?: bool}` (`all` leaves snoozed ones alone); `POST /api/notifications/unread` `{ids}`; `POST /api/notifications/{id}/snooze` `{until: time|null}` → `Notification`; `DELETE /api/notifications/{id}` (undo: see "Deleted things").
 `Notification`: `{id, botId, title, body, itemId|null, createdAt, read, snoozedUntil?, returnedAt?}`. When a snooze is over the note is unread again, `returnedAt` says since when, and `notification.updated` is sent. Bots create them with the `notify_user` tool (`itemId` is then the item of that call, or the bot's last message of the turn; it may be in a group thread); routine results with notify policy create them too.
 
+### Reminders
+
+A request that waits for the user (approval, question, secret) reminds 15 minutes after it was made, and one last time after 4 hours. When its first message through ntfy was kept and came late, the first reminder comes 15 minutes after that message. Requests due within 5 minutes of each other share one reminder. A request ends as before: one that ends after 30 minutes (the default wait) reminds once, and the reminder after 4 hours is for those that wait longer. There is no reminder in the last minute of a request, for a muted chat, or for a request that has its answer or has ended.
+
+The server picks one place: an app in use (an iPhone before a Mac), else ntfy when it is on for approvals, else one connected app. An app learns of it with the event `approval.reminder` `{deviceId, requests: [ApprovalRequest]}`; only the device `deviceId` shows it, by its own notification settings. Replayed reminders are not shown.
+
 ### Notifications through ntfy
 
-For a phone that gets no notifications from Acorn itself (an app installed with a free Apple account), the server can send them to an [ntfy](https://ntfy.sh) server. Off by default. It sends what the apps would show as a system notification (approval requests, questions, answers, notes and routine results, errors), leaves out muted chats, and sends nothing while an Acorn app is in use (the rule of Telegram). An answer to a message from Telegram is left out too: it is there already. A tap opens an `acorn://` link; nothing can be decided through ntfy.
+For a phone that gets no notifications from Acorn itself (an app installed with a free Apple account), the server can send them to an [ntfy](https://ntfy.sh) server. Off by default. It sends what the apps would show as a system notification (approval requests, questions, answers, notes and routine results, errors) and leaves out muted chats. While an Acorn app is in use (the rule of Telegram) it keeps the message. When no app has been in use for 10 seconds, it sends what is still unread or unanswered; several messages become one, with the number and up to three lines. A kept message survives a restart, goes out at most once, and is dropped after 12 hours. After a start the server waits a minute for the apps to connect before it sends kept messages. An answer to a message from Telegram is left out too: it is there already. A tap opens an `acorn://` link; nothing can be decided through ntfy.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -1229,6 +1236,7 @@ but do not announce it (no local notification, no sound).
 | `item.delta` | `{itemId, threadId, seq, textDelta}` append to `text` |
 | `turn.started` / `turn.completed` | `{threadId, botId, turnId, trigger, inputItemId, status?}` (`inputItemId`: the item that started the turn, or empty). `turn.started` also has `forUser: bool`: false on a `task_results` turn whose results a routine, another bot or a channel waits for |
 | `approval.requested` / `approval.resolved` | `ApprovalRequest` |
+| `approval.reminder` | `{deviceId, requests: [ApprovalRequest]}`: requests that still wait; the app on the device `deviceId` shows a notification (see "Reminders") |
 | `task.updated` | `Task` (at most every 500 ms while it works) |
 | `task.deleted` | `{id}` |
 | `routine.updated` | `Routine` (also when a trigger's state changes: a check, a pause, a new key hint, a run starting or ending) |

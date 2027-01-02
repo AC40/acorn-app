@@ -55,6 +55,7 @@ import (
 	"acorn/internal/notify"
 	"acorn/internal/ntfy"
 	"acorn/internal/pages"
+	"acorn/internal/reminders"
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
 	"acorn/internal/sandbox"
@@ -135,6 +136,7 @@ type App struct {
 	Backups   *backup.Service
 	Meetings  *meetings.Service
 	Ntfy      *ntfy.Service
+	Reminders *reminders.Service
 
 	restart chan struct{}
 	started time.Time
@@ -392,6 +394,7 @@ func (a *App) buildAroundEngine() {
 	a.Channels = channels.New(channels.Deps{Store: st, Bus: a.Bus, Engine: a.Engine, Approvals: a.Approvals, Files: a.Files,
 		Log: o.Log, TelegramURL: o.TelegramURL, SlackURL: o.SlackURL, AppOnline: a.Apple.AppOnline, Mail: a.Mail})
 	a.Ntfy = ntfy.New(ntfy.Deps{Store: st, Bus: a.Bus, Log: o.Log, AppOnline: a.Apple.AppOnline, Muted: a.ChatList.Muted, Scrub: scrubAll(st, o.Log)})
+	a.Reminders = reminders.New(reminders.Deps{Store: st, Bus: a.Bus, Log: o.Log, Apps: a.Apple, Phone: a.Ntfy, Muted: a.ChatList.Muted})
 	a.Tools = acorntools.New(acorntools.Deps{Store: st, Engine: a.Engine, Memory: a.Memory, Bots: a.Bots, Groups: a.Groups,
 		Routines: a.Routines, Apps: a.Apps, Notify: a.Notify, Approvals: a.Approvals, Computer: a.Computer, Files: a.Files, Skills: a.Skills,
 		Threads: a.Writer, Usage: a.Usage, Limits: a.Limits, Pages: a.Pages,
@@ -575,7 +578,7 @@ func (a *App) Start(ctx context.Context) error {
 	loops := []func(context.Context){
 		func(ctx context.Context) { a.Routines.Run(ctx, started) },
 		func(ctx context.Context) { a.Notify.Run(ctx, a.Opts.Log) },
-		a.Calendars.Run, a.Trash.Run, a.Meetings.Run, a.Ntfy.Run, a.Approvals.RunSafety, a.Pages.FollowActions,
+		a.Calendars.Run, a.Trash.Run, a.Meetings.Run, a.Ntfy.Run, a.Reminders.Run, a.Approvals.RunSafety, a.Pages.FollowActions,
 	}
 	if a.Opts.Full {
 		loops = append(loops, a.AgentSvc.CheckInstalled, a.AgentSvc.RunUpdates, a.API.Updates.Run, a.BotLimits.Run, a.Sandbox.RunSignIns,

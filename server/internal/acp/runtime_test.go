@@ -459,6 +459,8 @@ func TestAntigravityFailureSentAsAReply(t *testing.T) {
 		{quotaText, runtime.CauseLimit, time.Hour + 34*time.Minute + 19*time.Second},
 		{"You have exhausted your quota on this model.", runtime.CauseLimit, 0},
 		{"agent executor error: Error 401, Message: no, Status: UNAUTHENTICATED, Details: []", runtime.CauseSignedOut, 0},
+		{"Authentication required", runtime.CauseSignedOut, 0},
+		{"agent executor error: Error 404, Message: gone, Status: NOT_FOUND, Details: []", runtime.CauseModel, 0},
 		{"agent executor error: Error 503, Message: busy, Status: UNAVAILABLE, Details: []", runtime.CauseDown, 0},
 		{"agent executor error: Error 400, Message: bad, Status: INVALID_ARGUMENT, Details: []", "", 0},
 	} {

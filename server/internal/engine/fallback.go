@@ -38,19 +38,21 @@ type standIn struct {
 }
 
 var fallbackCauses = map[string]bool{
-	domain.CauseLimit: false, domain.CauseSignedOut: true, domain.CauseKey: true, domain.CauseNotInstalled: true, domain.CauseDown: true,
+	domain.CauseLimit: false, domain.CauseModel: false, domain.CauseSignedOut: true, domain.CauseKey: true, domain.CauseNotInstalled: true, domain.CauseDown: true,
 	domain.CauseSpending: true,
 }
 
 func outKey(b domain.Brain, cause string) string {
 	k := outPrefix + domain.HarnessKey(b) + "|"
-	if cause == domain.CauseLimit {
+	if cause == domain.CauseLimit || cause == domain.CauseModel {
 		k += b.Model
 	}
 	return k
 }
 
-func (e *Engine) markOut(ctx context.Context, b domain.Brain, f failure) brainOut {
+func outKeyOfBot(b domain.Brain, botID string) string { return outKey(b, "") + "bot:" + botID }
+
+func (e *Engine) markOut(ctx context.Context, botID string, b domain.Brain, f failure) brainOut {
 	o := brainOut{Cause: f.cause, Until: f.resetsAt, Known: !f.resetsAt.IsZero()}
 	if !o.Known {
 		o.Until = e.cfg.Now().Add(retryDown)
@@ -58,12 +60,16 @@ func (e *Engine) markOut(ctx context.Context, b domain.Brain, f failure) brainOu
 			o.Until = e.cfg.Now().Add(retryLimit)
 		}
 	}
-	e.saveState(ctx, outKey(b, f.cause), o)
+	key := outKey(b, f.cause)
+	if f.ofOnlyABot {
+		key = outKeyOfBot(b, botID)
+	}
+	e.saveState(ctx, key, o)
 	return o
 }
 
-func (e *Engine) outNow(ctx context.Context, b domain.Brain) (brainOut, bool) {
-	for _, k := range []string{outKey(b, domain.CauseLimit), outKey(b, "")} {
+func (e *Engine) outNow(ctx context.Context, botID string, b domain.Brain) (brainOut, bool) {
+	for _, k := range []string{outKey(b, domain.CauseLimit), outKey(b, ""), outKeyOfBot(b, botID)} {
 		o, ok := loadState[brainOut](ctx, e, k)
 		if !ok {
 			continue
@@ -117,7 +123,7 @@ func (e *Engine) usableFallback(ctx context.Context, bot domain.Bot, primary dom
 	if !e.CanRun(*p) || e.cfg.BrainReady != nil && !e.cfg.BrainReady(ctx, *p) {
 		return fb, false, "The fallback brain " + name + " is not set up either."
 	}
-	if o, out := e.outNow(ctx, *p); out {
+	if o, out := e.outNow(ctx, bot.ID, *p); out {
 		return fb, false, "The fallback brain " + name + " is no help: it " + causeWords(o.Cause) + "."
 	}
 	if e.overLimit(ctx, bot.ID, *p) != nil {
@@ -154,6 +160,8 @@ func causeWords(cause string) string {
 		return "has no working API key"
 	case domain.CauseNotInstalled:
 		return "is not installed"
+	case domain.CauseModel:
+		return "no longer offers this model"
 	}
 	return "does not answer"
 }
@@ -281,7 +289,7 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 	}
 	o, spent := spendingOut(err)
 	if !spent {
-		o = e.markOut(ctx, bot.Brain, f)
+		o = e.markOut(ctx, bot.ID, bot.Brain, f)
 	} else if !e.Spending.UsesFallback(ctx, bot.ID) {
 		return res, err
 	}
@@ -317,7 +325,7 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 	if err != nil && ctx.Err() == nil {
 		f := e.classify(ctx, err, fb)
 		if _, helps := fallbackCauses[f.cause]; helps && f.cause != domain.CauseSpending {
-			e.markOut(ctx, fb, f)
+			e.markOut(ctx, bot.ID, fb, f)
 		}
 		t.fallbackNote = e.bothFailed(ctx, primary, o.Cause)
 	}

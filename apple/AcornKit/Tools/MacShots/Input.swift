@@ -383,6 +383,13 @@ struct Key {
         print("drag in", type(of: view))
         w.makeFirstResponder(view)
         view.mouseDown(with: down)
+        if ms == 0 { sendMovesThatTheViewLeft(to: view) }
+    }
+
+    private static func sendMovesThatTheViewLeft(to view: NSView) {
+        while let e = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .now, inMode: .default, dequeue: true) {
+            if e.type == .leftMouseUp { view.mouseUp(with: e) } else { view.mouseDragged(with: e) }
+        }
     }
 
     static func spot(of words: String) -> CGPoint? {

@@ -21,12 +21,15 @@ struct UnsentFooter: View {
             Text("Uploading files…")
         case .sending:
             Text("Sending…")
+        case .waiting where send.unconfirmed == true:
+            Label("Not confirmed yet", systemImage: "clock")
+                .help("The connection broke before the server answered. Acorn asks it again by itself, and the message never arrives twice.")
         case .waiting:
             Label("Waiting for connection", systemImage: "clock")
                 .help("It goes out by itself as soon as the server can be reached. Right-click to change or delete it.")
         case .failed:
             VStack(alignment: .trailing, spacing: 6) {
-                Label("Not sent", systemImage: "exclamationmark.circle.fill")
+                Label(send.unconfirmed == true ? "Not confirmed, check the chat first" : "Not sent", systemImage: "exclamationmark.circle.fill")
                     .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.rust)
                 let why = [send.message, send.hint].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
                 if !why.isEmpty {
@@ -59,7 +62,7 @@ struct UnsentActions: View {
                 Button("Resend", systemImage: "arrow.clockwise") { store.outbox.resend(id) }
                     .accessibilityIdentifier("unsent.resend")
             }
-            if let focus {
+            if let focus, send.stage == .failed || send.unconfirmed != true {
                 Button("Edit", systemImage: "pencil") { focus.draft.editUnsent = id }
                     .accessibilityIdentifier("unsent.edit")
             }

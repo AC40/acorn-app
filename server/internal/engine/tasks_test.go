@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
@@ -102,9 +103,17 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 		<-ctx.Done()
 		return say("done just in time")
 	case strings.Contains(text, "has now allowed it"):
-		return say("did it after the late yes")
+		return say("did it after the late yes: " + deploy(ctx, r).OptionID)
 	case strings.Contains(text, "expired before I could answer"):
 		return say("asked once more")
+	case strings.Contains(text, "INSIST"):
+		if d := deploy(ctx, r); d.OptionID == "allow" {
+			return say("the first call was answered")
+		}
+		if err := c.eng.Store.SetSetting(ctx, approvals.SettingWait, "1800"); err != nil {
+			return runtime.TurnResult{}, err
+		}
+		return say("the repeated call: " + deploy(ctx, r).OptionID)
 	case strings.Contains(text, "GIVEUP"):
 		askAndGiveUp(ctx, c.eng.Store, r)
 		return say("gave up")

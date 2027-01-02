@@ -53,6 +53,39 @@ struct ProseTextTests {
         #expect(picks.count == 2 && picks.last! == nil)
     }
 
+    private func fadingView(_ start: String, then next: String) -> (NSWindow, ProseTextView) {
+        let window = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = ProseTextView()
+        view.wantsLayer = true
+        view.fadesNewWords = true
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        window.contentView = view
+        window.displayIfNeeded()
+        show(start, in: view)
+        show(next, in: view)
+        view.viewWillDraw()
+        return (window, view)
+    }
+
+    private func show(_ md: String, in view: ProseTextView) { view.show(ProseContent(body: .blocks(MarkdownParser.parse(md)))) }
+
+    @Test func aTextThatIsReplacedDuringItsFadeIsNotCovered() {
+        let (window, view) = fadingView("One", then: "One **all done")
+        defer { window.close() }
+        #expect(view.layer?.mask != nil)
+        show("One **all done**", in: view)
+        #expect(view.layer?.mask == nil)
+    }
+
+    @Test func aFadeEndsWhileTheWindowDrawsNothing() async throws {
+        let (window, view) = fadingView("One", then: "One two")
+        defer { window.close() }
+        #expect(view.layer?.mask != nil)
+        for _ in 0..<100 where view.layer?.mask != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(view.layer?.mask == nil)
+    }
+
     @Test func heightFollowsTheWidth() {
         let view = ProseTextView()
         view.show(ProseContent(body: .blocks([.paragraph(String(repeating: "word ", count: 60))])))

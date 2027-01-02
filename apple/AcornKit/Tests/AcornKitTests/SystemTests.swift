@@ -334,17 +334,78 @@ struct GlanceTests {
         #expect(DeepLink(url: DeepLink.routines.url) == .routines)
     }
 
-    @Test func workStateKeepsItsBotAndItsStart() throws {
-        let a = GlanceChat(id: "a", name: "A", avatars: [], state: .working), b = GlanceChat(id: "b", name: "B", avatars: [], state: .working)
+    private func chat(_ id: String, _ state: GlanceChat.State = .working, isGroup: Bool = false, avatars: [Avatar] = []) -> GlanceChat {
+        GlanceChat(id: id, isGroup: isGroup, name: id.uppercased(), avatars: avatars, state: state, detail: "Reads \(id)")
+    }
+
+    private func work(_ chats: [GlanceChat], after previous: WorkState? = nil, approvals: [GlanceApproval] = [], start: Date? = nil) -> WorkState? {
+        WorkState.make(chats: chats, approvals: approvals, startedAt: { _ in start }, previous: previous)
+    }
+
+    @Test func aBotKeepsItsPlaceAndItsStart() throws {
         let start = Date(timeIntervalSince1970: 100)
-        let one = try #require(WorkState.make(chats: [b], approvals: [], startedAt: { _ in start }, hides: false))
-        let two = try #require(WorkState.make(chats: [a, b], approvals: [], startedAt: { _ in nil }, previous: one, hides: false))
-        #expect(two.chatId == "b" && two.startedAt == start && two.others == 1 && two.link == .bot("b"))
-        let team = GlanceChat(id: "g", isGroup: true, name: "Team", avatars: [], state: .working)
-        #expect(WorkState.make(chats: [team], approvals: [], startedAt: { _ in nil }, hides: false)?.link == .group("g"))
-        let hidden = try #require(WorkState.make(chats: [a], approvals: [], startedAt: { _ in nil }, hides: true))
-        #expect(hidden.name == nil && hidden.chatId == nil && hidden.avatar == nil && hidden.detail == nil)
-        #expect(WorkState.make(chats: [], approvals: [], startedAt: { _ in nil }, hides: false) == nil)
+        let one = try #require(work([chat("b")], start: start))
+        #expect(one.detail == "Reads b" && one.link == .bot("b"))
+        let two = try #require(work([chat("a"), chat("b")], after: one))
+        #expect(two.bots.map(\.chatId) == ["b", "a"] && two.bots[0].startedAt == start && two.detail == nil)
+        #expect(work([chat("g", isGroup: true)])?.link == .group("g"))
+        #expect(work([]) == nil && work([chat("a", .idle)]) == nil)
+    }
+
+    @Test func waitingComesFirstThenWorkingThenDone() throws {
+        let first = try #require(work([chat("a"), chat("b"), chat("c")]))
+        let asks = GlanceApproval(id: "x", chatId: "c", botName: "C", avatar: nil, text: "send it", createdAt: Date())
+        let then = try #require(work([chat("a", .idle), chat("b"), chat("c", .waiting)], after: first, approvals: [asks]))
+        #expect(then.bots.map(\.chatId) == ["c", "b", "a"])
+        #expect(then.bots.map(\.phase) == [.waiting, .working, .done])
+        #expect(then.bots.map(\.link) == [.bot("c"), .bot("b"), .bot("a")])
+    }
+
+    @Test func newWorkJoinsWhatIsDone() throws {
+        let done = try #require(work([chat("a", .idle)], after: work([chat("a")], start: Date(timeIntervalSince1970: 100))))
+        #expect(done.isDone)
+        let joined = try #require(work([chat("a", .idle), chat("b")], after: done))
+        #expect(joined.bots.map(\.phase) == [.working, .done] && !joined.isDone)
+        let again = Date(timeIntervalSince1970: 500)
+        #expect(work([chat("a")], after: done, start: again)?.bots.map(\.startedAt) == [again])
+        #expect(work([], after: done) == nil)
+    }
+
+    @Test func moreThanFourBotsBecomeThreeAndACount() throws {
+        let four = try #require(work(["a", "b", "c", "d"].map { chat($0) })).forActivity(hides: false)
+        #expect(four.bots.count == 4 && four.rest == 0)
+        let six = try #require(work(["a", "b", "c", "d", "e", "f"].map { chat($0) })).forActivity(hides: false)
+        #expect(six.bots.count == 3 && six.rest == 3)
+    }
+
+    @Test func hiddenWorkSaysNothingAboutTheBots() throws {
+        let asks = GlanceApproval(id: "x", chatId: "b", botName: "B", avatar: nil, text: "send it", createdAt: Date())
+        for chats in [[chat("a")], [chat("a"), chat("b", .waiting)]] {
+            let full = try #require(work(chats, approvals: [asks]))
+            let hidden = full.forActivity(hides: true)
+            #expect(hidden.detail == nil && hidden.count == chats.count)
+            #expect(hidden.bots.allSatisfy { $0.name == nil && $0.chatId == nil && $0.avatar == nil })
+            #expect(hidden.bots.map(\.phase) == full.bots.map(\.phase))
+        }
+    }
+
+    @Test func theLargestStateFitsIntoAnActivity() throws {
+        let heavy = Avatar(colors: Array(repeating: "#AABBCC", count: 9), seed: .max, shape: "hummingbird", picture: Data(repeating: 7, count: 48 << 10))
+        let family = String(repeating: "👨‍👩‍👧‍👦", count: 200)
+        for n in [1, 4, 9] {
+            let chats = (0..<n).map { GlanceChat(id: UUID().uuidString + "\($0)", name: family, avatars: [heavy], state: .waiting, detail: family) }
+            let s = try #require(work(chats)).forActivity(hides: false)
+            #expect(try JSONEncoder().encode(s).count < WorkState.maxBytes - 256)
+            let whole = s.withAvatars(from: Glance(accountId: "", chats: chats))
+            #expect(whole.bots.allSatisfy { $0.avatar == heavy })
+        }
+    }
+
+    @Test func anActivityOfAnOlderAppIsStillReadable() throws {
+        let old = #"{"phase":"working","chatId":"b","isGroup":false,"name":"B","detail":"Reads","startedAt":100,"seenAt":200,"others":2}"#
+        let s = try JSONDecoder().decode(WorkState.self, from: Data(old.utf8))
+        #expect(s.bots.map(\.chatId) == ["b"] && s.count == 1 && s.detail == "Reads" && s.seenAt == Date(timeIntervalSinceReferenceDate: 200))
+        #expect(try JSONDecoder().decode(WorkState.self, from: JSONEncoder().encode(s)) == s)
     }
 }
 

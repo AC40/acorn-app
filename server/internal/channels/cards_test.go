@@ -117,14 +117,14 @@ func TestTelegramCardsOfNewKinds(t *testing.T) {
 		}
 	}
 
-	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "git push origin main", Reason: "Publish"})
+	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "git push origin main", Input: domain.MustJSON(map[string]string{"command": "git push origin main"}), Reason: "Publish"})
 	if labels(card) != "Allow once,Always allow,Deny" || !strings.Contains(card.Text, "covers: Only this command") || !strings.Contains(card.Text, "Open until") {
 		t.Fatalf("%s\n%s", labels(card), card.Text)
 	}
 	h.do("POST", "/api/approvals/"+h.pendingID(), map[string]any{"decision": "deny", "note": "Not on a Friday"}, 200, nil)
 	<-ch
 	edited(card, "Denied: Not on a Friday")
-	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "echo $(id)"})
+	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "echo $(id)", Input: domain.MustJSON(map[string]string{"command": "echo $(id)"})})
 	if labels(card) != "Allow once,Deny" {
 		t.Fatalf("%s", labels(card))
 	}
@@ -150,7 +150,7 @@ func TestTelegramTellsOfACardItDoesNotTake(t *testing.T) {
 	h.tg.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go h.app.Approvals.Ask(ctx, approvals.Request{BotID: bot.ID, Kind: "execute", Title: "Run", Preview: "make"})
+	go h.app.Approvals.Ask(ctx, approvals.Request{BotID: bot.ID, Kind: "execute", Title: "Run", Preview: "make", Input: domain.MustJSON(map[string]string{"command": "make"})})
 	waitFor(t, "the note", func() bool { return h.tg.got(chat, "Asker needs your approval. Open Acorn") == 1 })
 }
 
@@ -173,7 +173,7 @@ func TestTelegramPressBeforeTheCardIsKept(t *testing.T) {
 	h.tg.mu.Unlock()
 	done := make(chan approvals.Decision, 1)
 	go func() {
-		done <- h.app.Approvals.Ask(context.Background(), approvals.Request{BotID: bot.ID, Kind: "execute", Title: "Run", Preview: "make"})
+		done <- h.app.Approvals.Ask(context.Background(), approvals.Request{BotID: bot.ID, Kind: "execute", Title: "Run", Preview: "make", Input: domain.MustJSON(map[string]string{"command": "make"})})
 	}()
 	waitFor(t, "cards", func() bool { return len(h.tg.cards(chat)) == 1 && len(h.tg.cards(other)) == 1 })
 	waitFor(t, "cards kept", func() bool {

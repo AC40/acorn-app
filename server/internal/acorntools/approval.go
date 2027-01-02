@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
@@ -26,6 +29,7 @@ func (p *Provider) gatedUnless(harmless func(context.Context, tools.Call) bool, 
 		req.Title, req.Reason = approvals.ToolTitle(cmp.Or(t.Title, t.Name), call.Args), reason
 		if changes != nil {
 			req.Changes = changes(ctx, call)
+			req.HidesPart = slices.ContainsFunc(req.Changes, isCut)
 		}
 		if preview != nil {
 			req.Preview = preview(call.Args)
@@ -41,6 +45,12 @@ func (p *Provider) gatedUnless(harmless func(context.Context, tools.Call) bool, 
 		return tools.Error(d.Refused("nothing was done")), nil
 	}
 	return t
+}
+
+func isCut(c domain.ApprovalChange) bool {
+	return slices.ContainsFunc([]string{c.Before, c.After}, func(s string) bool {
+		return strings.HasSuffix(s, "…") && utf8.RuneCountInString(s) >= maxChangeText
+	})
 }
 
 func denied(d approvals.Decision, said, expired string) string {

@@ -64,6 +64,17 @@ struct SerializedDemoTests {
         #expect(outside.requests.isEmpty)
     }
 
+    @Test func aChatThatIsOpenedTwiceAtOnceStillLoads() async throws {
+        let (app, store) = try await started()
+        defer { app.leaveDemo() }
+        let thread = store.thread(for: try #require(store.bot("scout")))
+        let first = Task { await thread.loadInitial() }
+        await Task.yield()
+        first.cancel()
+        await thread.loadInitial()
+        #expect(thread.loaded && thread.loadError == nil)
+    }
+
     @Test func aBotAnswers() async throws {
         let (app, store) = try await started()
         defer { app.leaveDemo() }

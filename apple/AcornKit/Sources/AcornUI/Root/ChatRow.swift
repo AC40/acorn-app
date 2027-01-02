@@ -15,6 +15,13 @@ extension ChatEntry {
         }
     }
 
+    fileprivate var statusDetail: String? {
+        switch self {
+        case .bot(let b): b.status.detail
+        case .group(let g): g.status.detail
+        }
+    }
+
     fileprivate var identifier: String {
         switch self {
         case .bot(let b): "bot.\(b.handle)"
@@ -43,6 +50,14 @@ extension AcornStore {
             case .group(let g): return members(of: g).map(\.name).allOf
             }
         }
+    }
+
+    func mark(of entry: ChatEntry) -> String? {
+        if entry.state == .waitingApproval || !pendingApprovals(thread: entry.threadId).isEmpty {
+            return BotStatus.waitingText(entry.state == .waitingApproval ? entry.statusDetail : nil)
+        }
+        let unread = entry.unreadCount
+        return unread == 0 ? nil : unread == 1 ? String(localized: "1 unread") : String(localized: "\(unread) unread")
     }
 
     func spoken(_ entry: ChatEntry, unread: Int) -> String {

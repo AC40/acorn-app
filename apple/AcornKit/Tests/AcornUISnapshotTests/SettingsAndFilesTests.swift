@@ -314,17 +314,21 @@ struct ContrastTests {
 private final class FakeKeys: HotKeySystem {
     var taken: Set<UInt16> = []
     var system: Set<UInt16> = []
-    var registered: (UInt16, KeyCombo.Mods)?
-    var press: (@MainActor () -> Void)?
-    func register(keyCode: UInt16, mods: KeyCombo.Mods, pressed: @escaping @MainActor () -> Void) -> HotKeyProblem? {
-        unregister()
+    private var held: [HotKeySlot: (UInt16, KeyCombo.Mods)] = [:]
+    private var presses: [HotKeySlot: @MainActor () -> Void] = [:]
+    var registered: (UInt16, KeyCombo.Mods)? { held[.quickMessage] }
+    var press: (@MainActor () -> Void)? { presses[.quickMessage] }
+    func key(of slot: HotKeySlot) -> (UInt16, KeyCombo.Mods)? { held[slot] }
+    func press(_ slot: HotKeySlot) { presses[slot]?() }
+    func register(_ slot: HotKeySlot, keyCode: UInt16, mods: KeyCombo.Mods, pressed: @escaping @MainActor () -> Void) -> HotKeyProblem? {
+        unregister(slot)
         if system.contains(keyCode) { return .system }
         if taken.contains(keyCode) { return .taken }
-        registered = (keyCode, mods)
-        press = pressed
+        held[slot] = (keyCode, mods)
+        presses[slot] = pressed
         return nil
     }
-    func unregister() { registered = nil; press = nil }
+    func unregister(_ slot: HotKeySlot) { held[slot] = nil; presses[slot] = nil }
     func belongsToSystem(keyCode: UInt16, mods: KeyCombo.Mods) -> Bool { system.contains(keyCode) }
 }
 
@@ -358,6 +362,66 @@ struct QuickMessageTests {
         #expect(!QuickKey(defaults: d).setting.isOn)
         q.reset()
         #expect(q.setting == .standard && keys.registered?.0 == 49)
+    }
+
+    @Test func twoKeysWorkSideBySide() {
+        let keys = FakeKeys(), d = defaults(), quick = QuickKey(defaults: d), ask = QuickKey(slot: .askScreen, defaults: d)
+        var pressed: [HotKeySlot] = []
+        quick.goesBefore(ask)
+        quick.start(system: keys) { pressed.append(.quickMessage) }
+        ask.start(system: keys) { pressed.append(.askScreen) }
+        #expect(quick.isActive && ask.isActive && ask.setting.combo.display == "⌃⇧⌘Space")
+        #expect(QuickKey.rule(ask.setting.combo) == nil)
+        keys.press(.askScreen)
+        keys.press(.quickMessage)
+        #expect(pressed == [.askScreen, .quickMessage])
+        #expect(ask.set(quick.setting.combo, keyCode: 49)?.contains("Quick Message") == true)
+        #expect(ask.isActive && keys.key(of: .askScreen)?.1 == [.control, .shift, .command], "the old key stays")
+        ask.turn(on: false)
+        #expect(quick.isActive && keys.key(of: .quickMessage) != nil && keys.key(of: .askScreen) == nil)
+        #expect(!QuickKey(slot: .askScreen, defaults: d).setting.isOn && QuickKey(defaults: d).setting.isOn)
+        ask.reset()
+        #expect(ask.isActive && ask.setting == .askScreen)
+    }
+
+    @Test(arguments: [true, false]) func theOlderKeyWinsTheSameKeys(quickStartsFirst: Bool) {
+        let keys = FakeKeys(), d = defaults(), same = KeyCombo("k", [.control, .option])
+        for slot in [HotKeySlot.quickMessage, .askScreen] {
+            let alone = QuickKey(slot: slot, defaults: d)
+            alone.start(system: FakeKeys()) {}
+            #expect(alone.set(same, keyCode: 40) == nil)
+        }
+        let quick = QuickKey(defaults: d), ask = QuickKey(slot: .askScreen, defaults: d)
+        quick.goesBefore(ask)
+        for key in quickStartsFirst ? [quick, ask] : [ask, quick] { key.start(system: keys) {} }
+        func quickHasIt() -> Bool { quick.isActive && quick.problem == nil && keys.key(of: .quickMessage)?.0 == 40 && !ask.isActive && ask.problem == .ours(.quickMessage) && keys.key(of: .askScreen) == nil }
+        #expect(quickHasIt())
+        quick.turn(on: false)
+        #expect(ask.isActive && ask.problem == nil && keys.key(of: .askScreen)?.0 == 40)
+        quick.turn(on: true)
+        #expect(quickHasIt())
+        for key in [ask, quick] { key.pause() }
+        for key in [ask, quick] { key.resume() }
+        #expect(quickHasIt())
+        quick.reset()
+        #expect(quick.isActive && ask.isActive && keys.key(of: .askScreen)?.0 == 40)
+        #expect(ask.set(quick.setting.combo, keyCode: 49) != nil && quick.set(same, keyCode: 40) != nil && quick.isActive && ask.isActive)
+    }
+
+    @Test func oneRecorderStopsTheOther() {
+        let first = KeyRecorder(), second = KeyRecorder()
+        var cancels = 0
+        first.start { _ in
+            cancels += 1
+            first.stop()
+        }
+        second.start { _ in Issue.record("the second goes on") }
+        second.start { _ in Issue.record("the second goes on") }
+        #expect(cancels == 1)
+        second.stop()
+        first.start { _ in cancels += 1 }
+        #expect(cancels == 1)
+        first.stop()
     }
 
     @Test func aConflictIsSaid() {
@@ -491,7 +555,16 @@ struct QuickMessageTests {
         item(.userMessage, .done, "And now?")
         item(.assistantMessage, .done, "Something else.")
         #expect(q.answers(in: store).count == 2 && q.phase(in: store) == .answered)
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 680, height: 620), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: QuickStage.view(q, AppModel(store: store)))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: QuickPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true))
+        #expect(!q.wasSeen, "another question window came to the front")
         q.markSeen(in: store)
+        q.open(asBefore: true)
+        #expect(q.sent != nil, "a window that comes back shows the same answer")
         q.open()
         #expect(q.sent == nil && q.phase(in: store) == .writing)
     }

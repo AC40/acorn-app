@@ -428,7 +428,7 @@ func (s *Service) tickSlice(ctx context.Context, g *group, l domain.BotLimits) {
 	if now.killed > was.killed {
 		s.tell(ctx, g, reached{code: OverMemory, limit: *l.Memory, machineFull: now.oom <= was.oom})
 	}
-	if now.refused > was.refused {
+	if now.processes.reachedLimitSince(was.processes) {
 		s.tell(ctx, g, reached{code: TooManyProcesses, limit: *l.Processes})
 	}
 }

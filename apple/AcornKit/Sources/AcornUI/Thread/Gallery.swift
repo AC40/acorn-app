@@ -407,6 +407,13 @@ private struct Thumbnail: View {
     @Environment(AcornStore.self) private var store
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @State private var large = false
+    @State private var roomKeptForUnknownShape: CGFloat?
+
+    init(file: AttachmentRef, size: CGFloat?) {
+        self.file = file
+        self.size = size
+        _roomKeptForUnknownShape = State(initialValue: size == nil && Pictures.aspect(file.url) == nil ? 195 : nil)
+    }
 
     var body: some View {
         Button(action: open) {
@@ -415,11 +422,12 @@ private struct Thumbnail: View {
                     Color.clear.frame(width: size, height: size)
                         .overlay { RemoteImage(url: file.url, api: store.api, maxPixel: 360).scaledToFill() }
                 } else {
-                    RemoteImage(url: file.url, api: store.api, maxPixel: 780).frame(maxWidth: 260, maxHeight: 200)
+                    RemoteImage(url: file.url, api: store.api, maxPixel: 780).frame(maxWidth: 260, maxHeight: roomKeptForUnknownShape ?? 200)
                 }
             }
             .acornClipped(radius: Radius.l)
             .contentShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+            .frame(height: roomKeptForUnknownShape)
         }
         .buttonStyle(.plain)
         .help(file.name)

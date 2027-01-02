@@ -174,13 +174,14 @@ struct FloatingButtonStyle<S: InsettableShape>: ButtonStyle {
     var tint: Color?
     var insideGlass = false
     var fingerRoom: CGFloat = 0
+    var besideBarButtons = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(!isEnabled ? 0.5 : (insideGlass || Self.dimsTheWords) && configuration.isPressed ? 0.6 : 1)
             .background(insideGlass ? tint ?? AcornColor.control : .clear, in: shape)
-            .acornFloating(in: shape, tint: tint, holdsButtons: isEnabled, unlessInside: insideGlass)
+            .acornFloating(in: shape, tint: tint, holdsButtons: isEnabled, unlessInside: insideGlass, besideBarButtons: besideBarButtons)
             .padding(fingerRoom)
             .contentShape(shape)
     }
@@ -193,9 +194,9 @@ struct FloatingButtonStyle<S: InsettableShape>: ButtonStyle {
 }
 
 extension ButtonStyle {
-    static func acornFloating<S: InsettableShape>(in shape: S, tint: Color? = nil, insideGlass: Bool = false, fingerRoom: CGFloat = 0) -> Self
+    static func acornFloating<S: InsettableShape>(in shape: S, tint: Color? = nil, insideGlass: Bool = false, fingerRoom: CGFloat = 0, besideBarButtons: Bool = false) -> Self
         where Self == FloatingButtonStyle<S> {
-        FloatingButtonStyle(shape: shape, tint: tint, insideGlass: insideGlass, fingerRoom: fingerRoom)
+        FloatingButtonStyle(shape: shape, tint: tint, insideGlass: insideGlass, fingerRoom: fingerRoom, besideBarButtons: besideBarButtons)
     }
 }
 

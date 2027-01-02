@@ -253,7 +253,7 @@ func (c *Service) approve(ctx context.Context, in gateway.ApprovalInput) (bool, 
 			BotID: in.BotID, TurnID: turnID, Kind: approvals.KindSecret, Server: in.ConnectionName, Tool: in.Tool,
 			Title:   fmt.Sprintf("Send %s %s to %s: %s", word, strings.Join(names, ", "), in.ConnectionName, in.Tool),
 			Input:   domain.MustJSON(map[string]any{"names": names, "connection": in.ConnectionName, "tool": in.Tool}),
-			Preview: previewArgs(in.Args),
+			Preview: previewArgs(in.Args), HidesPart: !approvals.ShownInFull(req),
 		})
 	}
 	if d.Allowed {

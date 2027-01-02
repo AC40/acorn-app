@@ -4,7 +4,7 @@ import AppKit
 import OffscreenWindow
 import SwiftUI
 
-enum WindowName: String, CaseIterable { case main, settings, settingsSheet, sheet, popover, chat, chatSheet, quick, page, call }
+enum WindowName: String, CaseIterable { case main, settings, settingsSheet, sheet, popover, chat, chatSheet, quick, page, call, choice, quit }
 
 @MainActor enum Shots {
     static let net = SwitchTransport()
@@ -15,6 +15,8 @@ enum WindowName: String, CaseIterable { case main, settings, settingsSheet, shee
     static var chat: NSWindow?
     static var quick: NSWindow?
     static var page: NSWindow?
+    static var choice: NSWindow?
+    static var quitAlert: NSAlert?
     static var folder = URL(fileURLWithPath: ".")
     static var out = URL(fileURLWithPath: ".")
 
@@ -45,6 +47,8 @@ enum WindowName: String, CaseIterable { case main, settings, settingsSheet, shee
         case .chatSheet: chat?.attachedSheet
         case .page: page
         case .quick: quick
+        case .choice: choice
+        case .quit: quitAlert?.window
         case .call: app.calls.window
         }
         guard let w else { throw Problem("the window \"\(name.rawValue)\" is not open") }

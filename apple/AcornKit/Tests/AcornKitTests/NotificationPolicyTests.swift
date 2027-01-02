@@ -21,28 +21,78 @@ struct NotificationPolicyTests {
         return posts(policy.handle(.turnCompleted(TurnEvent(threadId: "t1", botId: "b1", turnId: turn, trigger: trigger, status: status)), c))
     }
 
-    @Test func sendingHasNoAllowInTheNotification() {
+    private func alert(_ a: ApprovalRequest, rows: Int = 10) -> LocalAlert? {
         var p = NotificationPolicy()
+        p.rowsShown = rows
+        return posts(p.handle(.approvalRequested(a), ctx())).first
+    }
+
+    @Test func sendingHasNoAllowInTheNotification() {
         for (tool, offers) in [("message_send", false), ("calendar_event_create", true)] {
-            var a = approval("ap-" + tool, kind: "apple")
+            var a = approval("ap-" + tool, kind: "apple", ["shownInFull": true])
             a.tool = tool
-            #expect((posts(p.handle(.approvalRequested(a), ctx())).first?.approvalId != nil) == offers)
+            #expect(alert(a)?.canAllow == offers && alert(a)?.approvalId == a.id)
         }
     }
 
     @Test func aWebsiteHasNoAllowInTheNotification() {
-        var p = NotificationPolicy()
-        let a = posts(p.handle(.approvalRequested(approval("ap2", kind: "site", title: "Allow example.com", preview: "example.com")), ctx()))
-        #expect(a.count == 1 && a.first?.approvalId == nil)
+        let a = alert(approval("ap2", kind: "site", title: "Allow example.com", preview: "example.com", ["shownInFull": true]))
+        #expect(a?.canAllow == false && a?.approvalId == "ap2")
     }
 
-    @Test func stepsThatDoNotFitHaveNoAllowInTheNotification() {
+    @Test(arguments: [("computer", ["tool": "computer_act", "server": "acorn"]), ("execute", [:]), ("edit", [:]), ("mcp", ["tool": "create_page", "server": "notion"])] as [(String, [String: String])])
+    func whatDoesNotFitHasNoAllowInTheNotification(kind: String, more: [String: String]) {
+        var more = more as [String: Any]
+        more["shownInFull"] = true
         for (count, offers) in [(2, true), (20, false)] {
-            var p = NotificationPolicy()
-            let steps = (1...count).map { "\($0). press “Send” in Mail" }.joined(separator: "\n")
-            let a = approval("steps", kind: "computer", preview: steps, ["tool": "computer_act", "server": "acorn"])
-            #expect((posts(p.handle(.approvalRequested(a), ctx())).first?.approvalId != nil) == offers)
+            let a = approval("long", kind: kind, preview: (1...count).map { "\($0). press “Send” in Mail" }.joined(separator: "\n"), more)
+            #expect(alert(a)?.canAllow == offers && alert(a)?.approvalId == "long")
+            #expect(alert(a)?.body.contains("\(count). press") == offers)
         }
+    }
+
+    @Test(arguments: [("execute", nil, true), ("execute", false, false), ("edit", nil, false), ("edit", true, true), ("mcp", nil, false), ("mcp", false, false), ("mcp", true, true)] as [(String, Bool?, Bool)])
+    func whatTheServerCallsPartlyShownHasNoAllow(kind: String, isShown: Bool?, offers: Bool) {
+        #expect(alert(approval("part", kind: kind, isShown.map { ["shownInFull": $0] } ?? [:]))?.canAllow == offers)
+    }
+
+    @Test func highRiskLastingAndOwnSettingsHaveNoAllow() {
+        for more in [["risk": "high"], ["server": "acorn", "tool": "routine_watch_command"], ["server": "acorn", "tool": "routine_event", "kind": "fetch"],
+                     ["server": "acorn", "tool": "group_create", "kind": "acorn"], ["server": "acorn", "tool": "skill_create", "kind": "acorn"]] {
+            #expect(alert(approval("no", (more as [String: Any]).merging(["shownInFull": true]) { $1 }))?.canAllow == false, "\(more)")
+        }
+    }
+
+    @Test(arguments: [(3, 70, true), (3, 71, false), (10, 200, true)]) func aLongLineCountsAsSeveral(rows: Int, length: Int, offers: Bool) {
+        #expect(alert(approval("row", preview: String(repeating: "x", count: length)), rows: rows)?.canAllow == offers)
+    }
+
+    @Test(arguments: [("x", 256, true), ("x", 257, false), ("ü", 200, false)]) func whatIOSWouldCutHasNoAllow(letter: String, length: Int, offers: Bool) {
+        let start = "Run a command\n"
+        let a = alert(approval("edge", preview: String(repeating: letter, count: length - start.count)))
+        #expect(a?.canAllow == offers)
+        #expect((a?.body.count ?? 0) <= 256)
+    }
+
+    @Test(arguments: [(9, true), (10, false)]) func moreLinesThanIOSShowsHaveNoAllow(lines: Int, offers: Bool) {
+        #expect(alert(approval("lines", preview: (1...lines).map { "echo \($0)" }.joined(separator: "\n")))?.canAllow == offers)
+    }
+
+    @Test func textThatEndsWithDotsIsNotTakenForCutText() {
+        #expect(alert(approval("dots", preview: "echo wait…"))?.canAllow == true)
+    }
+
+    @Test func changesAreReadInTheApp() {
+        let a = approval("ch", kind: "acorn", preview: nil, ["changes": [["label": "Prompt", "before": "Read the mail", "after": "Delete the mail"]]])
+        #expect(alert(a)?.canAllow == false && alert(a)?.approvalId == "ch")
+    }
+
+    @Test func everyWarningIsInTheNotificationThatCanAllow() {
+        let warnings = [["kind": "leaves", "text": "Goes to example.com"], ["kind": "irreversible", "text": "Can't be undone"]]
+        let short = alert(approval("w", ["warnings": warnings]))
+        #expect(short?.body == "Can't be undone. Run a command\nls -la\nGoes to example.com" && short?.canAllow == true)
+        let long = alert(approval("w", preview: String(repeating: "x", count: 250), ["warnings": warnings]))
+        #expect(long?.canAllow == false)
     }
 
     @Test func approvalRequestNotifiesWithActions() {
@@ -53,7 +103,7 @@ struct NotificationPolicyTests {
         #expect(a.kind == .approval)
         #expect(a.title == "Pip needs your OK")
         #expect(a.body == "Run a command\nls -la")
-        #expect(a.approvalId == "ap1")
+        #expect(a.approvalId == "ap1" && a.canAllow)
         #expect(a.botId == "b1")
         #expect(a.id == "approval.ap1")
         #expect(a.link == .approval("ap1"))
@@ -63,7 +113,7 @@ struct NotificationPolicyTests {
         var p = NotificationPolicy()
         let a = approval("ap3", preview: String(repeating: "rm -rf x; ", count: 100), ["warnings": [["kind": "irreversible", "text": "Can't be undone"]]])
         let alert = posts(p.handle(.approvalRequested(a), ctx())).first
-        #expect(alert?.approvalId == "ap3")
+        #expect(alert?.approvalId == "ap3" && alert?.canAllow == false)
         #expect(alert?.body.hasPrefix("Can't be undone. Run a command") == true && alert?.body.hasSuffix("…") == true)
     }
 
@@ -247,6 +297,75 @@ struct NotificationPolicyTests {
         var p = NotificationPolicy()
         #expect(posts(p.handle(.approvalRequested(approval("ap1")), ctx(prefs: prefs))).isEmpty)
         #expect(posts(p.handle(.notification(note("n1")), ctx(prefs: prefs))).isEmpty)
+    }
+
+    private func reminder(_ requests: [ApprovalRequest], device: String = "here") -> ServerEvent {
+        .approvalReminder(ApprovalReminder(deviceId: device, requests: requests))
+    }
+
+    private func here(focused: String? = nil, replayed: Bool = false, prefs: NotificationPrefs = NotificationPrefs()) -> NotificationPolicy.Context {
+        var c = ctx(focused: focused, replayed: replayed, prefs: prefs)
+        c.deviceId = "here"
+        c.now = testNow.addingTimeInterval(15 * 60)
+        return c
+    }
+
+    @Test func aReminderIsTheFirstAlertAgain() {
+        var p = NotificationPolicy()
+        let first = posts(p.handle(.approvalRequested(approval("ap1")), ctx())).first
+        let again = posts(p.handle(reminder([approval("ap1")]), here())).first
+        #expect(again?.subtitle == "Still waiting")
+        #expect(again?.id == first?.id && again?.approvalId == first?.approvalId && again?.body == first?.body && again?.link == first?.link)
+    }
+
+    @Test func aReminderOffersAllowAndLeadsToTheSamePlaceLikeTheFirstAlert() {
+        let cut = approval("cut", thread: "task", preview: String(repeating: "rm -rf x; ", count: 100)), whole = approval("whole", thread: "task")
+        for (request, offers) in [(cut, false), (whole, true)] {
+            var p = NotificationPolicy(), now = ctx(), later = here()
+            p.rowsShown = 10
+            now.taskForThread = { $0 == "task" ? "Create issues" : nil }
+            later.taskForThread = now.taskForThread
+            let first = posts(p.handle(.approvalRequested(request), now)).first, again = posts(p.handle(reminder([request]), later)).first
+            #expect(first?.canAllow == offers && again?.canAllow == offers)
+            #expect(again?.link == .approval(request.id) && again?.link == first?.link && again?.reply == nil)
+            #expect(again?.subtitle == "Still waiting · Create issues")
+        }
+        var p = NotificationPolicy()
+        #expect(posts(p.handle(reminder([cut, whole]), here())).first?.canAllow == false)
+    }
+
+    @Test func severalRequestsShareOneReminderUntilAllHaveTheirAnswer() {
+        var p = NotificationPolicy()
+        let alerts = posts(p.handle(reminder([approval("a"), approval("b"), approval("q", bot: "b2", kind: "question")]), here()))
+        #expect(alerts.count == 1)
+        #expect(alerts.first?.title == "3 requests still wait for you")
+        #expect(alerts.first?.body == "Pip needs your OK\nScout asks you")
+        #expect(alerts.first?.approvalId == nil && alerts.first?.reply == nil && alerts.first?.link == .inbox)
+        #expect(p.handle(.approvalResolved(approval("a", state: "allowed")), ctx()) == [.remove(["approval.a"])])
+        #expect(p.handle(.approvalResolved(approval("b", state: "denied")), ctx()) == [.remove(["approval.b"])])
+        #expect(p.handle(.approvalResolved(approval("q", kind: "question", state: "expired")), ctx()) == [.remove(["approval.q", "reminder"])])
+    }
+
+    @Test func aReminderComesOnlyWhereTheFirstAlertWould() {
+        var off = NotificationPrefs()
+        off.approvals = false
+        var muted = here()
+        muted.isMuted = { $0 == "b1" }
+        for c in [here(focused: "b1"), here(replayed: true), here(prefs: off), muted] {
+            var p = NotificationPolicy()
+            #expect(p.handle(reminder([approval("a")]), c).isEmpty)
+        }
+        var p = NotificationPolicy()
+        #expect(p.handle(reminder([approval("a")], device: "another"), here()).isEmpty)
+    }
+
+    @Test func questionsAndAnswersTakeAReplyAndNothingElseDoes() {
+        var p = NotificationPolicy()
+        #expect(posts(p.handle(.approvalRequested(approval("q", kind: "question")), ctx())).first?.reply == AlertReply(threadId: "t1", questionId: "q"))
+        #expect(userTurn(&p, answer: "Done.").first?.reply == AlertReply(threadId: "t1"))
+        #expect(posts(p.handle(.approvalRequested(approval("a")), ctx())).first?.reply == nil)
+        #expect(posts(p.handle(.approvalRequested(approval("s", kind: "secret_request")), ctx())).first?.reply == nil)
+        #expect(posts(p.handle(.notification(note("n")), ctx())).first?.reply == nil)
     }
 
     @Test func sameNewsIsPostedOnce() {

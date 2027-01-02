@@ -12,6 +12,8 @@ import (
 var (
 	antigravityFailure = regexp.MustCompile(`(?s)^\n⚠ (.+)\n$`)
 	antigravityReset   = regexp.MustCompile(`(?i)\bresets in ((?:\d+(?:\.\d+)?[hms])+)`)
+	antigravityOut     = regexp.MustCompile(`(?i)unauthenticated|authentication required`)
+	antigravityNoModel = regexp.MustCompile(`(?i)error 404\b.*status: not_found`)
 	antigravityDown    = regexp.MustCompile(`(?i)resource_exhausted|status: (unavailable|internal)|error (429|50[0234])\b`)
 )
 
@@ -39,8 +41,10 @@ func antigravityError(chunk string, now time.Time) error {
 				f.resetsAt = now.Add(d).UTC()
 			}
 		}
-	case strings.Contains(low, "unauthenticated"):
+	case antigravityOut.MatchString(msg):
 		f.cause = runtime.CauseSignedOut
+	case antigravityNoModel.MatchString(msg):
+		f.cause = runtime.CauseModel
 	case antigravityDown.MatchString(msg):
 		f.cause = runtime.CauseDown
 	}

@@ -86,6 +86,7 @@ func (s *Service) describe(ctx context.Context, ar *domain.ApprovalRequest, req 
 	if req.Kind == KindQuestion || req.Kind == KindSecretRequest {
 		return
 	}
+	ar.ShownInFull = domain.Ptr(ShownInFull(req))
 	ar.Summary, ar.Warnings = Summary(req), append(Warnings(req), req.Notes...)
 	if !offers(*ar, domain.DecisionAllowAlways) {
 		return

@@ -70,7 +70,9 @@ in real time in one call.
 T3 threads") and marks what it would say: does it announce its steps, does it
 start the work, is it short and natural. `--kind moment --no-judge` runs the
 moments with work in the background and counts good and bad for each;
-`LAB_AGENT=DIR` takes the worker of an older checkout, to compare. `called_bench.py` measures the
+`--kind silence`
+runs the moments in which the bot must say nothing (`s_`), and the ones in which it must answer (`a_`); keep the
+ones with `h_` out of the wording of the prompt. `LAB_AGENT=DIR` takes the worker of an older checkout, to compare. `called_bench.py` measures the
 decision model on 99 lines with the bot's name (`called_cases.py`): called, or
 only talked about. `--model none` measures the rule that is used without a
 model. `open_bench.py` does the same for an open conversation (`open_cases.py`):

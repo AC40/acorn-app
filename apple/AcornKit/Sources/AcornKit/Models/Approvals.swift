@@ -68,6 +68,7 @@ public struct ApprovalRequest: Codable, Hashable, Identifiable, Sendable {
     public var because: ApprovalBecause?
     @Lenient public var warnings: [ApprovalWarning]
     @Lenient public var changes: [ApprovalChange]
+    public var shownInFull: Bool?
     @Lenient public var ruleChoices: [RuleChoice]
     @Lenient public var endChoices: [RuleEndChoice]
     public var ruleEnd: String?
@@ -309,6 +310,15 @@ extension ApprovalRequest: BotAction {
 
     public var sendsText: Bool { editable == .email || (kind == .apple && tool?.hasSuffix("_send") == true) }
 
+    public var showsEverything: Bool { shownInFull ?? isCommand }
+
+    private var changesAcorn: Bool { server == "acorn" && kind == .other && tool?.hasPrefix("computer_") != true }
+
+    public var canBeAllowedOutsideTheApp: Bool {
+        isPermission && state == .pending && risk != .high && !lasts && !sendsText && changes.isEmpty && !changesAcorn && showsEverything
+            && review?.decision != .deny && !options.contains { $0.kind == .answer || $0.kind == .other }
+    }
+
     public var canStack: Bool { isPermission && state == .pending && !sendsText }
 
     public var canAskAgain: Bool { (state == .expired || state == .cancelled) && askedAgainAt == nil }
@@ -394,12 +404,12 @@ public enum ApprovalGroup: Hashable, Identifiable, Sendable {
         }
     }
 
-    public static func groups(_ list: [ApprovalRequest]) -> [ApprovalGroup] {
+    public static func groups(_ list: [ApprovalRequest], apart: Set<String> = []) -> [ApprovalGroup] {
         var byKey: [String: [ApprovalRequest]] = [:]
-        for a in list where a.canStack { byKey[key(a), default: []].append(a) }
+        for a in list where a.canStack && !apart.contains(a.id) { byKey[key(a), default: []].append(a) }
         var done: Set<String> = []
         return list.compactMap { a in
-            guard a.canStack, let same = byKey[key(a)], same.count > 1 else { return .one(a) }
+            guard a.canStack, !apart.contains(a.id), let same = byKey[key(a)], same.count > 1 else { return .one(a) }
             guard done.insert(key(a)).inserted else { return nil }
             return .stack(same.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) })
         }

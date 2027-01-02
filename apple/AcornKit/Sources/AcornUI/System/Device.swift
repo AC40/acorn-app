@@ -11,6 +11,11 @@ enum Haptics {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #endif
     }
+    static func press() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
+    }
     static func soft() {
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7)

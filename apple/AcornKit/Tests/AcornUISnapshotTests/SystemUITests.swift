@@ -389,16 +389,25 @@ struct SystemPictures {
     }
 
     @Test func activity() async {
-        let g = await Self.glance(), a = g.chats.first?.avatars.first
         let start = Date() - 95
-        let states: [(WorkState, Bool)] = [
-            (WorkState(phase: .working, chatId: "1", name: "Juniper", avatar: a, detail: "Reads 3 files", startedAt: start, others: 1), false),
-            (WorkState(phase: .working, chatId: "1", name: "Juniper", avatar: a, detail: "Reads 3 files", startedAt: start), true),
-            (WorkState(phase: .waiting, chatId: "1", name: "Juniper", avatar: a, detail: "send an email to the landlord", approvalId: "x", startedAt: start), false),
-            (WorkState(phase: .done, chatId: "1", name: "Juniper", avatar: a, detail: nil, startedAt: start), false),
-            (WorkState(phase: .working, chatId: nil, name: nil, avatar: nil, detail: nil, startedAt: start), false)]
-        await Snapshot.record("activity", size: CGSize(width: 380, height: 520)) {
+        let names = ["Juniper", "Otto", "Maximiliane", "Wren"]
+        func bot(_ i: Int, _ phase: WorkState.Phase) -> WorkBot {
+            WorkBot(phase: phase, chatId: "\(i)", name: names[i], avatar: Avatar(colors: AcornColor.blobPalettes[i], seed: 11 * i + 5), startedAt: start)
+        }
+        let nameless = [WorkState.Phase.waiting, .working, .done].map { WorkBot(phase: $0, chatId: nil, name: nil, avatar: nil, startedAt: start) }
+        let mixed = [bot(0, .waiting), bot(1, .working), bot(2, .working), bot(3, .done)]
+        let one: [(WorkState, Bool)] = [
+            (WorkState(bots: [bot(0, .working)], detail: "Reads 3 files"), false), (WorkState(bots: [bot(0, .working)], detail: "Reads 3 files"), true),
+            (WorkState(bots: [bot(0, .waiting)], detail: "send an email to the landlord"), false), (WorkState(bots: [bot(0, .done)]), false),
+            (WorkState(bots: [nameless[1]]), false)]
+        let several: [(WorkState, Bool)] = [
+            (WorkState(bots: Array(mixed.prefix(2))), false), (WorkState(bots: mixed), false), (WorkState(bots: mixed), true),
+            (WorkState(bots: Array(mixed.prefix(3)), count: 7), false), (WorkState(bots: nameless), false)]
+        func list(_ states: [(WorkState, Bool)]) -> some View {
             VStack(spacing: 12) { ForEach(states.indices, id: \.self) { WorkActivityView(state: states[$0].0, isStale: states[$0].1).background(AcornColor.surface, in: RoundedRectangle(cornerRadius: 24)) } }.padding(12)
         }
+        await Snapshot.record("activity", size: CGSize(width: 380, height: 520)) { list(one) }
+        await Snapshot.record("activity-columns", size: CGSize(width: 380, height: 620)) { list(several) }
+        await Snapshot.record("activity-columns-large-text", size: CGSize(width: 380, height: 780), schemes: .light) { list(several).dynamicTypeSize(.accessibility3) }
     }
 }

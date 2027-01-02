@@ -63,6 +63,7 @@ public final class ComputerSafety {
     private(set) var isActive = false
     private(set) var activeBot: ComputerBotAppearance?
     private var activeBotId: String?
+    public var nameOfActiveBot: String? { isActive && !isStopped ? activeBot?.name : nil }
     private(set) var lastEntry: ComputerLogEntry?
     public private(set) var log: [ComputerLogEntry] = []
     private var stoppedUntil: Date?

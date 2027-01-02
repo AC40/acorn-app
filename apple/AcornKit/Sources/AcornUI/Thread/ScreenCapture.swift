@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+@preconcurrency import ScreenCaptureKit
 import SwiftUI
 
 @MainActor
@@ -11,6 +12,7 @@ public enum ScreenGrab {
     }
 
     public static var previewAllowed: Bool?
+    public static var previewPicture: CGImage?
 
     static var isAllowed: Bool { previewAllowed ?? CGPreflightScreenCaptureAccess() }
 
@@ -41,9 +43,98 @@ public enum ScreenGrab {
         return try? Data(contentsOf: url)
     }
 
+    static func takeDisplay(under point: NSPoint, without panels: [CGWindowID]) async throws -> Data {
+        guard let screen = NSScreen.containing(point), let id = screen.displayID else { throw failed }
+        let image = try await picture(of: id, scale: screen.backingScaleFactor, without: panels)
+        guard let data = await Task.detached(operation: { ImageMarkup.encode(image, jpeg: false) }).value else { throw failed }
+        return data
+    }
+
+    static func picture(of display: CGDirectDisplayID, scale: CGFloat, without panels: [CGWindowID]) async throws -> CGImage {
+        if let previewPicture { return previewPicture }
+        let content: SCShareableContent, image: CGImage
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let shown = content.displays.first(where: { $0.displayID == display }) else { throw failed }
+            let own = content.windows.filter { $0.owningApplication?.processID == getpid() }
+                .map { CoveringWindow(id: $0.windowID, layer: $0.windowLayer, frame: $0.frame) }
+            let left = CoveringWindow.belonging(to: panels, in: own)
+            let config = SCStreamConfiguration(), size = pixels(of: CGDisplayBounds(display).size, scale: scale)
+            config.width = size.width
+            config.height = size.height
+            config.showsCursor = false
+            config.captureResolution = .best
+            image = try await SCScreenshotManager.captureImage(
+                contentFilter: SCContentFilter(display: shown, excludingWindows: content.windows.filter { left.contains($0.windowID) }), configuration: config)
+        } catch { throw failed }
+        guard image.width > 1, image.height > 1 else { throw failed }
+        return image
+    }
+
+    nonisolated static func pixels(of size: CGSize, scale: CGFloat) -> (width: Int, height: Int) {
+        (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
+    }
+
+    static var failed: AcornError {
+        AcornError(code: "capture", message: String(localized: "macOS gave no picture of the screen."),
+                   hint: String(localized: "Check in System Settings › Privacy & Security › Screen & System Audio Recording that Acorn is on, then try again."))
+    }
+
     static func name(at date: Date = Date()) -> String {
         "Screenshot " + date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
                                                  timeZone: .current, calendar: .current)) + ".png"
+    }
+}
+
+nonisolated struct CoveringWindow: Equatable, Sendable {
+    var id: CGWindowID
+    var layer: Int
+    var frame: CGRect
+
+    static func belonging(to panels: [CGWindowID], in own: [CoveringWindow]) -> Set<CGWindowID> {
+        let covering = own.filter { panels.contains($0.id) }
+        return Set(own.filter { w in covering.contains { w.layer >= $0.layer && w.frame.intersects($0.frame) } }.map(\.id))
+    }
+}
+
+extension NSScreen {
+    static func containing(_ point: NSPoint) -> NSScreen? {
+        index(of: point, in: screens.map(\.frame)).map { screens[$0] } ?? main
+    }
+
+    nonisolated static func index(of point: NSPoint, in frames: [NSRect]) -> Int? {
+        frames.firstIndex { NSMouseInRect(point, $0, false) }
+    }
+
+    var displayID: CGDirectDisplayID? { deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID }
+}
+
+struct ScreenAccessNote: View {
+    var close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lock.fill").font(.acornBody).foregroundStyle(AcornColor.accent).padding(.top, 1).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Let Acorn take screenshots").font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
+                Text("macOS asks for your permission first. Turn on Acorn in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen Acorn. A picture goes nowhere until you send it.")
+                    .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                Button("Open System Settings") {
+                    ScreenGrab.request()
+                    ScreenGrab.openSettings()
+                }
+                .buttonStyle(.acornSecondary(small: true)).padding(.top, 6)
+                .accessibilityIdentifier("quick.screenSettings")
+            }
+            Spacer(minLength: 0)
+            Button(action: close) { Image(systemName: "xmark") }
+                .buttonStyle(.acornIcon(size: 22))
+                .help("Close").accessibilityLabel("Close the message")
+        }
+        .padding(12)
+        .acornSurface(AcornColor.control, radius: Radius.m)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("quick.screenAccess")
     }
 }
 

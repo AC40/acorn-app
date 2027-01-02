@@ -1,6 +1,7 @@
 import SwiftUI
 
-struct MessageChrome: ViewModifier {
+struct MessageChrome<Message: View>: ViewModifier {
+    var message: Message
     var item: Item
     var bot: Bot
     var trailing: Bool
@@ -20,7 +21,7 @@ struct MessageChrome: ViewModifier {
     @State private var selectsText = false
 
     func body(content: Content) -> some View {
-        message(content)
+        chrome(content)
         #if os(macOS)
         .modifier(ActionsBelow(item: item, bot: bot, inset: inset, trailing: trailing, isOn: hasLineBelow, shows: showsActions, gapBelow: gapBelow))
         .background { Color.clear.contentShape(Rectangle()) }
@@ -45,7 +46,7 @@ struct MessageChrome: ViewModifier {
         if item.unsentId != nil { unsentMenu } else if item.isMessage { menu } else { copyOnly }
     }
 
-    private func message(_ content: Content) -> some View {
+    private func chrome(_ content: Content) -> some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 5) {
             content
                 .environment(\.searchMarks, focus?.find.marks)
@@ -64,11 +65,11 @@ struct MessageChrome: ViewModifier {
         #endif
         .animation(Motion.standard, value: item.reactions)
         .background {
-            if focus?.flashItemId == item.id {
+            if focus?.markedItemId == item.id {
                 RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
                     .fill(AcornColor.amber.opacity(0.14))
                     .padding(-6)
-                    .transition(.opacity.animation(.easeOut(duration: 0.9)))
+                    .transition(.opacity.animation(Motion.fade))
             }
         }
         #if os(iOS)
@@ -88,7 +89,7 @@ struct MessageChrome: ViewModifier {
         .acornLiftGround(!trailing)
         #endif
         #if os(iOS)
-        .steadyMenu { fittingMenu }
+        .readableMenu(of: message, trailing: trailing) { fittingMenu }
         .popover(isPresented: $showsPicker) { picker }
         .sheet(isPresented: $selectsText) {
             SelectTextSheet(text: item.text ?? "") { focus?.draft.quote(MessageQuote(ReplyRef(item: item, quote: $0))) }
@@ -115,7 +116,7 @@ struct MessageChrome: ViewModifier {
                 Button(e) { toggle(e) }
             }
         }
-        .controlGroupStyle(.palette)
+        .menuPalette()
         Button("More Reactions…", systemImage: "face.smiling") { showsPicker = true }
         #endif
         Divider()
@@ -176,7 +177,7 @@ struct MessageChrome: ViewModifier {
     #endif
 
     #if os(iOS)
-    static let swipeDistance: CGFloat = 56
+    static var swipeDistance: CGFloat { 56 }
 
     private var swipeGesture: ReplySwipe {
         ReplySwipe(isEnabled: item.isMessage && item.unsentId == nil) { x in
@@ -301,7 +302,8 @@ private struct ReplySwipe: UIGestureRecognizerRepresentable {
 }
 #endif
 
-private struct ThreadChrome: ViewModifier {
+private struct ThreadChrome<Message: View>: ViewModifier {
+    var message: Message
     var item: Item
     var bot: Bot
     var trailing: Bool
@@ -315,13 +317,13 @@ private struct ThreadChrome: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if kind.takesReplies {
-                content.modifier(MessageChrome(item: item, bot: bot, trailing: trailing, inset: inset, continues: continues, gapBelow: gapBelow))
+                content.modifier(MessageChrome(message: message, item: item, bot: bot, trailing: trailing, inset: inset, continues: continues, gapBelow: gapBelow))
             } else {
                 content
                 #if os(iOS)
                 .acornLiftGround(!trailing)
                 #endif
-                .steadyMenu {
+                .readableMenu(of: message, trailing: trailing) {
                     if item.text?.isEmpty == false {
                         #if os(iOS)
                         Button("Select Text…", systemImage: "selection.pin.in.out") { selectsText = true }
@@ -343,6 +345,6 @@ private struct ThreadChrome: ViewModifier {
 
 extension View {
     func messageChrome(_ item: Item, bot: Bot, trailing: Bool = false, inset: CGFloat = 0, continues: Bool = false, gapBelow: CGFloat = 0) -> some View {
-        modifier(ThreadChrome(item: item, bot: bot, trailing: trailing, inset: inset, continues: continues, gapBelow: gapBelow))
+        modifier(ThreadChrome(message: self, item: item, bot: bot, trailing: trailing, inset: inset, continues: continues, gapBelow: gapBelow))
     }
 }

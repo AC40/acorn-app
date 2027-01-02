@@ -25,7 +25,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - name: The sandbox of the bots
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap zsh
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc --tmpfs /tmp true
       - run: tools/check.sh go scripts

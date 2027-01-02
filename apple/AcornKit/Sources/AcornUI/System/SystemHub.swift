@@ -251,6 +251,7 @@ public final class SystemHub {
         await app?.realStore?.outbox.flush()
         if case .ready(let g, true) = await GlanceLoader(space: space, credentials: app?.credentials ?? shared).load() {
             activity.update(g, hides: lock.hidesOutside, isLast: true)
+            await activity.changesArrived()
         }
         reloadWidgets()
     }

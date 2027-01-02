@@ -171,7 +171,7 @@ public final class AcornStore {
         resyncing?.task.cancel()
         onRefreshed = nil
         meetings.saveAndStopWriting()
-        for t in threads.values { t.saveCacheSoon() }
+        for t in threads.values { t.stop() }
         threadCacheDirectory = nil
         ThreadCacheWriter.finish()
         if let zoneObserver { NotificationCenter.default.removeObserver(zoneObserver) }

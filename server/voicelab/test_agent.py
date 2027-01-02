@@ -9,13 +9,14 @@ import sys
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "internal", "voice", "agent"))
 
 import aiohttp  # noqa: E402
 from aiohttp import web  # noqa: E402
-from livekit.agents import AgentSession, APIStatusError, StopResponse, llm, room_io  # noqa: E402
+from livekit.agents import Agent, AgentSession, APIStatusError, StopResponse, llm, room_io  # noqa: E402
 
 import acorn_voice as worker  # noqa: E402
 import asks as asks_mod  # noqa: E402
@@ -26,6 +27,7 @@ from asks import Asks  # noqa: E402
 from brain import AcornBrain, VoiceAgent  # noqa: E402
 from called import Called, Names  # noqa: E402
 from listen import HANDS_FREE, PUSH_TO_TALK, Conversation  # noqa: E402
+from nods import hesitates, nods  # noqa: E402
 from notes import Notes  # noqa: E402
 from talk import LONG, SORRY, Talker, Task  # noqa: E402
 from used import Used  # noqa: E402
@@ -583,6 +585,51 @@ class TypedTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((acorn.sent, agent.asks.got), (["Yes, go ahead."], []))
 
 
+class NodsTest(unittest.IsolatedAsyncioTestCase):
+    def test_which_sounds_are_no_turn(self):
+        for text in ("Um", "Uh, um.", "Ähm..."):
+            self.assertTrue(hesitates(text), text)
+        for text in ("Mm-hm.", "Right.", "Yeah, okay.", "I see.", "Ah, got it.", "Genau.", "Ach so, ja."):
+            self.assertTrue(nods(text) and not hesitates(text), text)
+        for text in ("", "Stop.", "No.", "Okay, stop.", "Right, but why?", "Okay?", "Yeah do that", "Hm, wait", "Ja, aber", "I see a problem"):
+            self.assertFalse(nods(text), text)
+
+    async def heard(self, text, talking=True, asks=False, request=False, mode=HANDS_FREE):
+        agent = an_agent(Talker)
+        agent.mode, agent.asks.open, agent.talk.bot_asks = mode, request, asks
+        if talking:
+            agent.talk.bot_began()
+        agent.talk.user_began()
+
+        async def events(*_):
+            yield SimpleNamespace(alternatives=[SimpleNamespace(text=text)])
+
+        with mock.patch.object(Agent.default, "stt_node", events):
+            return [ev async for ev in agent.stt_node(None, None)] != []
+
+    async def test_a_nod_lets_the_bot_go_on(self):
+        self.assertFalse(await self.heard("Right."))
+        self.assertTrue(await self.heard("Right.", talking=False))
+        self.assertTrue(await self.heard("Stop."))
+
+    async def test_a_yes_to_a_question_or_a_request_counts(self):
+        self.assertTrue(await self.heard("Yeah.", asks=True))
+        self.assertTrue(await self.heard("Okay.", request=True))
+
+    async def test_um_alone_is_no_turn(self):
+        self.assertFalse(await self.heard("Um.", talking=False))
+        self.assertTrue(await self.heard("Um, so.", talking=False))
+        self.assertTrue(await self.heard("Um.", talking=False, mode=PUSH_TO_TALK))
+
+    async def test_the_bot_remembers_that_it_asked(self):
+        for words, asks in (("Which one?", True), ("On it.", False)):
+            agent, ctx = an_agent(Talker, models=[FakeModel(words)] * 2), llm.ChatContext.empty()
+            ctx.add_message(role="user", content="Delete the page")
+            async for _ in agent.llm_node(ctx, [], None):
+                pass
+            self.assertEqual(agent.talk.bot_asks, asks)
+
+
 class NotesTest(unittest.TestCase):
     def setUp(self):
         self.notes, self.ctx = Notes(), llm.ChatContext.empty()
@@ -671,13 +718,18 @@ class TalkTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.says(FakeModel(error=APIStatusError("no", status_code=500)), FakeModel("quick")), "quick")
         self.assertNotIn("error", self.t.status)
 
+    async def test_a_tool_call_written_as_text_is_never_spoken(self):
+        self.addCleanup(setattr, talk_mod, "HEDGE", talk_mod.HEDGE)
+        talk_mod.HEDGE = 0.02
+        self.assertEqual(await self.says(FakeModel('{"say":', '"Which one?"}'), FakeModel("Which one?")), "Which one?")
+
     async def test_a_line_said_twice_is_heard_once(self):
         self.assertEqual(await self.says(FakeModel("Sure, one sec.", "Sure, one", " sec.")), "Sure, one sec.")
         self.assertEqual(await self.says(FakeModel("No,", " no,", " never.")), "No, no, never.")
 
     async def test_nothing_to_tell_is_silence(self):
         self.assertEqual(await self.says(FakeModel("[noth", "ing]", ".")), "")
-        for marker in ("[nothing]", "[Nothing].", "[NOTHING]"):
+        for marker in ("[nothing]", "[Nothing].", "[NOTHING]", "[ nothing ]", "[nothing].\n[nothing]", "[inaudible]", "(no text)"):
             self.assertEqual(await self.says(FakeModel(marker)), "")
             self.assertEqual(await self.says(FakeModel(marker[:4], marker[4:])), "")
             self.assertEqual(await self.says(FakeModel("At three.", " " + marker)), "At three.")
@@ -752,6 +804,11 @@ class WorkTest(unittest.IsolatedAsyncioTestCase):
 
     def told(self):
         return [m.text_content for m in self.t.chat_ctx.items]
+
+    async def test_a_question_waits_for_the_answer_and_starts_nothing(self):
+        t = an_agent(Talker, FakeAcorn([]))
+        await t.start_task(None, "Which one?", "Delete the page")
+        self.assertEqual((t.session.said, t.tasks, t.talk.bot_asks), (["Which one?"], [], True))
 
     async def test_stopped_is_said_when_the_server_stopped_it(self):
         await self.work(True, {"type": "started", "text": "t1"}, self.go, {"type": "done"})

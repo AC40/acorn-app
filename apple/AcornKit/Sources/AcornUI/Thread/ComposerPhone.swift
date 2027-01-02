@@ -13,40 +13,38 @@ struct ComposerPhoneBar: View {
     @State private var hasOpened = false
 
     var body: some View {
-        FloatingGroup(spacing: 10) {
-            box
-                .padding(.horizontal, isOpen ? 0 : ComposerPhoneMetrics.roomBesideBar)
-                .overlay(alignment: .bottomLeading) {
-                    Group { if dictates { cancelButton.transition(.pop) } else { attachMenu.transition(.pop) } }
-                        .padding(isOpen ? ComposerPhoneMetrics.touchInset : 0)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    Group { if dictates { doneButton.transition(.pop) } else { ComposerMainButton(model: model).transition(.pop) } }
-                        .padding(isOpen ? ComposerPhoneMetrics.touchInset : 0)
-                }
-                .environment(\.composerButtonsStandInBox, isOpen)
-        }
-        .animation(Motion.quick, value: model.mainAction)
-        .animation(Motion.quick, value: model.canSend)
-        .animation(Motion.quick, value: hasFiles)
-        .animation(Motion.standard, value: dictates)
-        .onChange(of: wantsToBeOpen, initial: true) { before, now in
-            if before == now { hasOpened = now } else { withAnimation(Motion.standard) { hasOpened = now } }
-        }
-        .photosPicker(isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
-        .onChange(of: photoItems) { _, items in
-            for item in items { addPhoto(item) }
-            photoItems = []
-        }
-        .fullScreenCover(isPresented: $showsCamera) {
-            CameraPicker { image in
-                model.attached.add(store: model.store) {
-                    guard let jpeg = await Self.jpeg(image) else { throw AcornError(code: "photo", message: String(localized: "Couldn't keep that photo."), hint: String(localized: "Take it again.")) }
-                    return (Self.photoName(), "image/jpeg", jpeg)
-                }
+        box
+            .padding(.horizontal, isOpen ? 0 : ComposerPhoneMetrics.roomBesideBar)
+            .overlay(alignment: .bottomLeading) {
+                Group { if dictates { cancelButton.transition(.pop) } else { attachMenu.transition(.pop) } }
+                    .padding(isOpen ? ComposerPhoneMetrics.touchInset : 0)
             }
-            .ignoresSafeArea()
-        }
+            .overlay(alignment: .bottomTrailing) {
+                Group { if dictates { doneButton.transition(.pop) } else { ComposerMainButton(model: model).transition(.pop) } }
+                    .padding(isOpen ? ComposerPhoneMetrics.touchInset : 0)
+            }
+            .environment(\.composerButtonsStandInBox, isOpen)
+            .animation(Motion.quick, value: model.mainAction)
+            .animation(Motion.quick, value: model.canSend)
+            .animation(Motion.quick, value: hasFiles)
+            .animation(Motion.standard, value: dictates)
+            .onChange(of: wantsToBeOpen, initial: true) { before, now in
+                if before == now { hasOpened = now } else { withAnimation(Motion.standard) { hasOpened = now } }
+            }
+            .photosPicker(isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
+            .onChange(of: photoItems) { _, items in
+                for item in items { addPhoto(item) }
+                photoItems = []
+            }
+            .fullScreenCover(isPresented: $showsCamera) {
+                CameraPicker { image in
+                    model.attached.add(store: model.store) {
+                        guard let jpeg = await Self.jpeg(image) else { throw AcornError(code: "photo", message: String(localized: "Couldn't keep that photo."), hint: String(localized: "Take it again.")) }
+                        return (Self.photoName(), "image/jpeg", jpeg)
+                    }
+                }
+                .ignoresSafeArea()
+            }
     }
 
     private var wantsToBeOpen: Bool { focused.wrappedValue || model.holdsTheFieldOpen }

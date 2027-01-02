@@ -131,7 +131,6 @@ final class ComposerModel {
 
     var placeholder: String {
         if edit != nil { return String(localized: "Change the queued message…") }
-        if escapeArmed != nil { return String(localized: "Esc again to stop \(bot.name)") }
         if case .task = kind { return busy ? String(localized: "Change what the task does…") : String(localized: "Ask for more…") }
         if let suggestion { return suggestion }
         if case .side = kind { return busy ? String(localized: "Ask more. It is read next…") : String(localized: "Ask \(bot.name) on the side…") }
@@ -644,6 +643,11 @@ final class ComposerModel {
         }
     }
 
+    var stillWorking: String { String(localized: "\(workerName) is still working.") }
+    static var escapeAgain: String { String(localized: "Press Esc again to stop.") }
+
+    private var workerName: String { kind.group.flatMap { store.bot($0.status.botId)?.name } ?? bot.name }
+
     func escape() -> Bool {
         if dictation.isOn {
             Task { await dictation.stop(.shared) }
@@ -656,7 +660,10 @@ final class ComposerModel {
         } else if focus.draft.replyTo != nil {
             withAnimation(Motion.exit) { focus.draft.cancelReply() }
         } else if busy {
-            if escapeArmed == nil { escapeArmed = Date() } else {
+            if escapeArmed == nil {
+                escapeArmed = Date()
+                Speak.now(stillWorking + " " + Self.escapeAgain, urgent: true)
+            } else {
                 escapeArmed = nil
                 stop()
             }
@@ -769,7 +776,7 @@ final class ComposerModel {
         panel = nil
         attempt {
             for _ in 0..<30 where AppRestart.isBlocked { try await Task.sleep(for: .milliseconds(100)) }
-            try AppRestart.now()
+            do { try AppRestart.now() } catch is CancellationError {}
         }
     }
     #endif

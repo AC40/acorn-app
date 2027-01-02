@@ -26,6 +26,7 @@ const (
 	TypeTurnCompleted    = "turn.completed"
 	TypeApprovalRequest  = "approval.requested"
 	TypeApprovalResolved = "approval.resolved"
+	TypeApprovalReminder = "approval.reminder"
 	TypeRoutineUpdated   = "routine.updated"
 	TypeRoutineDeleted   = "routine.deleted"
 	TypeRoutineRun       = "routine.run"

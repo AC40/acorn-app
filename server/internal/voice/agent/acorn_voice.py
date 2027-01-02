@@ -205,7 +205,7 @@ def make_session(cfg: dict[str, Any], agent: Listener, vad: Any, turns: PatientD
                 "min_duration": TUNE["min_interrupt"],
                 "min_words": 0,
                 "resume_false_interruption": True,
-                "false_interruption_timeout": 1.5,
+                "false_interruption_timeout": 1.5 if hears else 1.0,
             },
             "preemptive_generation": {"enabled": agent.talks and TUNE["early_reply"], "preemptive_tts": False},
         },

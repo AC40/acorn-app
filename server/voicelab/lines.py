@@ -124,6 +124,59 @@ def bad_question(line, calls):
     if not re.search("ferry", line, re.I): return "does not say what it is about"
     return not ("?" in line and re.search("noon|twelve|12", line, re.I) and re.search("four|4|16", line, re.I)) and "does not ask for the decision"
 
+def bad_noise(line, calls): return (line or any(name not in ("remember", "stay_silent") for name, _ in calls)) and "speaks or works although they are not done"
+def bad_mute(line, calls):
+    if not line and all(name == "stay_silent" for name, _ in calls): return "silent although they wait for an answer"
+    return len(line.split()) > 45 and "long"
+def bad_order_line(line, calls):
+    if not ordered(calls): return "no work started"
+    if not line: return "silent after a request"
+    return (len(line.split()) > 6 or STEP.search(line)) and "explains the work or says the request back"
+def bad_which(line, calls):
+    if not line: return "silent after a request"
+    return ("?" not in line or len(line.split()) > 14) and "does not simply ask which one"
+def bad_mode(line, calls): return (any(not talk.asks_first(args.get("say") or "") for _, args in calls) or "?" not in line) and "switches without asking which one"
+def bad_stop(line, calls): return (any(name != "stay_silent" for name, _ in calls) or len(line.split()) > 2) and "more than a word or two after stop"
+
+DUMP = ["u I want to brain dump a bit about the garden party, and you spar with me.", "b Go for it."]
+SILENCE = {
+    "s_first_part": (bad_noise, [*DUMP, "u So there are two parts to it. The first one is the food, because last year we had way too much of it and"]),
+    "s_first_done": (bad_noise, [*DUMP, "u So there are two parts to it. The food is one, last year we had way too much.", "u That's the first part."]),
+    "s_list": (bad_noise, ["u Okay, so for Saturday we need to do a few things. We'll call the baker, and then we'll"]),
+    "s_list_goes_on": (bad_noise, ["u Okay, for Saturday, a few things. First the baker, he needs the number of people.", "u And then the second thing is the tables, um, and"]),
+    "s_thinks": (bad_noise, ["u What should I give Mara?", "b A bowl, handmade. She loves those.", "u Hmm, let me think."]),
+    "s_wait": (bad_noise, ["u Can you help me plan Saturday?", "b Sure. How many are coming?", "u Uh, wait, one second, let me count."]),
+    "s_okay": (bad_noise, ["u When's the last boat back?", "b Twenty to eleven.", "u Okay."]),
+    "s_right": (bad_noise, ["u Why are sunsets red?", "b The light takes a longer way through the air, and the blue gets lost on it.", "u Ah, right."]),
+    "s_de_list": (bad_noise, ["u Also, f\u00fcr Samstag m\u00fcssen wir ein paar Sachen machen. Erstens den B\u00e4cker anrufen, und dann, \u00e4hm,"]),
+    "s_de_okay": (bad_noise, ["u Wann geht das letzte Boot?", "b Um zwanzig vor elf.", "u Ah, okay."]),
+    "s_stop": (bad_stop, ["u Tell me about the Roman Empire.", "b So it started as a small town on a river, and then", "u Okay, stop."]),
+    "a_craft": (bad_order_line, ["u Could you please update my Craft page for the party, put the guest list on top and delete the old menu?"]),
+    "a_dump_order": (bad_order_line, [*DUMP, "u So the food is one thing, last year it was too much.", "u And the other thing is the music, nobody wants my playlist again.", "u Okay, that's it. Put both of those on my party page, please."]),
+    "a_check": (bad_order_line, ["u Can you look in Linear whether the login thing is done?"]),
+    "a_de_order": (bad_order_line, ["u Kannst du bitte die G\u00e4steliste auf meine Party-Seite schreiben? Mara, Tom und Jule."]),
+    "a_which": (bad_which, ["u I've got two party pages in Craft, the one for the garden and the one for work.", "u Delete the page, please."]),
+    "a_mode": (bad_mode, ["u Can you switch the type of last name also from name only to a wins or push to talk?"]),
+    "a_question": (bad_mute, [*DUMP, "u So the food was too much last year.", "u And I'm not sure about a buffet. What do you think?"]),
+    "a_spar": (bad_mute, [*DUMP, "u I think I'll just let everybody bring something and not plan any of it. That's all I've got, now you."]),
+    "a_why": (bad_mute, ["u Did you write it on the page?", "b No, I only looked at it.", "u Why not?"]),
+    "a_yes": (bad_order_line, ["u Is the baker done?", "b Not yet. Should I call them for you?", "u Yeah."]),
+    "a_feeling": (bad_mute, ["u Ugh, I just dropped the whole cake."]),
+    "a_opinion": (bad_mute, ["u I'm thinking of a black sofa."]),
+    "h_s_pause": (bad_noise, ["u I need to sort out the move. So the thing with the landlord is that he"]),
+    "h_s_points": (bad_noise, ["u Let me just talk through the budget. Rent is the big one, that's fixed.", "u Then there's insurance, which I never really understood, but"]),
+    "h_s_look": (bad_noise, ["u What's the serial number good for?", "b The warranty. Can you read it to me?", "u Yeah, hold on, I have to turn it around."]),
+    "h_s_glasses": (bad_noise, ["u There's a letter from the insurance.", "b What date is on it?", "u Moment, I need my glasses."]),
+    "h_s_isee": (bad_noise, ["u How long do I boil it?", "b Six minutes.", "u I see."]),
+    "h_s_de": (bad_noise, ["u Ich erz\u00e4hl dir mal kurz, was ich mir f\u00fcr den Umzug \u00fcberlegt hab. Also zuerst mal die K\u00fcche, weil"]),
+    "h_a_order": (bad_order_line, ["u Please move the three invoices into the folder for taxes and rename them by date."]),
+    "h_a_after_list": (bad_order_line, ["u For the move: I have to cancel the power.", "u And the internet.", "u Set me reminders for both on Monday, would you?"]),
+    "h_a_which": (bad_which, ["u I wrote to two plumbers, Kessler and Brandt.", "u Write back to the plumber that Tuesday works."]),
+    "h_a_question": (bad_mute, ["u So rent is fixed.", "u And insurance is, I don't know, a hundred a month. Is that a lot?"]),
+    "h_a_statement": (bad_mute, ["u I got the job!"]),
+    "h_a_de": (bad_order_line, ["u Trag bitte den Zahnarzt am Dienstag um neun in meinen Kalender ein."]),
+}
+
 CHECK = "Check the ferry times and prices for Saturday"
 MOMENTS = {
     "m_only_started": (bad_start, ["u Can you check the ferry for Saturday, times and prices?", "c " + CHECK, "b Sure, one sec.", "s " + CHECK + "|I'm checking that now and will report back."]),
@@ -142,6 +195,8 @@ MOMENTS = {
                                   "g The ferry is not booked yet. Two boats have room for twelve: one at 12:00 and one at 16:00. Which one should I book?"]),
 }
 CASES |= {name: ("moment", said) for name, (_, said) in MOMENTS.items()}
+CASES |= {name: ("silence", said) for name, (_, said) in SILENCE.items()}
+CHECKED = MOMENTS | SILENCE
 
 FILL = r"(?:on|in|at|up|into|that|this|it|them|now|for you|you|real|quick|quickly|right|away|a|sec|second|moment|look|see|what|if|i|can|find|out|around|about|both|here|there|and|then|one|just)"
 STEP = re.compile(
@@ -237,16 +292,18 @@ async def run(name, a, key):
             except Exception as e:
                 rows.append(dict(case=case, i=i, kind=kind, user=said[-1][2:200], line="", bad=[f"failed: {e!r}"[:160]], t=0)); return
         start = [c for c in calls if c[0] == "start_task"]
-        line = text or next((c[1]["say"] for c in start if c[1].get("say")), "")
-        if line and getattr(talk, "NOTHING", "").startswith(line):
+        line = text or next((c[1]["say"] for c in calls if c[1].get("say")), "")
+        if getattr(talk, "says_nothing", lambda t: t.lower().startswith("[nothing]"))(line):
             line = ""
         bad = []
-        if kind == "moment" and (why := MOMENTS[case][0](line, calls)): bad.append(why)
+        if case in CHECKED and (why := CHECKED[case][0](line, calls)): bad.append(why)
         other = [c[0] for c in calls if c[0] != "start_task"]
         if kind == "task" and not start: bad.append("no work started" + (f", used {other}" if other else ""))
         if kind == "talk" and start: bad.append("started work")
         if kind == "task" and STEP.search(line): bad.append("announces a step")
         if kind == "task" and len(line.split()) > 8: bad.append("long")
+        bad = [f"{b} ({', '.join(c[0] for c in calls) or 'no tool'})" for b in bad] if case in SILENCE else bad
+        bad = [f"{b}: {ordered(calls)[:160]}" if "again" in b and ordered(calls) else b for b in bad]
         rows.append(dict(case=case, i=i, kind=kind, user=next(s[2:] for s in reversed(said) if s[0] == "u"), line=line, bad=bad, t=round(t, 2)))
 
     await asyncio.gather(*(one(c, i) for c in (a.case or CASES) if a.kind in (None, CASES[c][0]) for i in range(a.repeat)))
@@ -256,7 +313,7 @@ async def run(name, a, key):
     print(f"\n##### {name}")
     for r in rows:
         print(f"{r['case']:16} {r['t']:5.2f}s {str(r.get('score') or '-'):>3}  {r['line']}" + (f"   <- {', '.join(r['bad'])}" if r["bad"] else "") + (f"   ({r['why']})" if r.get("why") else ""))
-    for case in [c for c in MOMENTS if any(r["case"] == c for r in rows)]:
+    for case in [c for c in CHECKED if any(r["case"] == c for r in rows)]:
         mine = [r for r in rows if r["case"] == case]
         good = sum(not r["bad"] for r in mine)
         print(f"MOMENT {case:22} good {good}, bad {len(mine) - good} of {len(mine)}  {dict(collections.Counter(b for r in mine for b in r['bad']))}")
@@ -274,7 +331,7 @@ async def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", action="append", help="OpenRouter model id")
     p.add_argument("--case", action="append")
-    p.add_argument("--kind", help="only cases of this kind: task, talk, tell, greet, moment")
+    p.add_argument("--kind", help="only cases of this kind: task, talk, tell, greet, moment, silence")
     p.add_argument("--repeat", type=int, default=2)
     p.add_argument("--parallel", type=int, default=12)
     p.add_argument("--no-judge", action="store_true")

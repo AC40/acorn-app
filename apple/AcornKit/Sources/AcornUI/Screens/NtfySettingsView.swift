@@ -28,7 +28,7 @@ struct NtfySettingsView: View {
     }
 
     @ViewBuilder private func page(_ s: NtfySettings) -> some View {
-        SettingsGroup(footer: String(localized: "Suppressed while Acorn is active on any device. Tapping opens Acorn to respond.")) {
+        SettingsGroup(footer: String(localized: "Held back while you use Acorn on any device, and sent when you leave. Tapping opens Acorn to respond.")) {
             SettingsRow(title: String(localized: "Enable ntfy"), subtitle: String(localized: "Delivers push notifications via ntfy when iOS push isn’t available (e.g., sideloaded with a free Apple account).")) {
                 toggle(String(localized: "Enable ntfy"), s.enabled, id: "enabled") { NtfyInput(enabled: $0) }
             }

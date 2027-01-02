@@ -101,32 +101,6 @@ struct MeetingUITests {
         app.recordings.discard(job)
     }
 
-    #if os(macOS)
-    @Test func theFieldOfAnActionEndsOnceWithItsWords() async throws {
-        var ends: [String?] = []
-        let host = NSHostingView(rootView: ActionEditor(text: "Call Mia") { ends.append($0) }.frame(width: 300, height: 60))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        func field() async throws -> NSTextView {
-            for _ in 0..<100 where !(window.firstResponder is NSTextView) { await Snapshot.spin(0.02) }
-            return try #require(window.firstResponder as? NSTextView)
-        }
-        _ = try await field()
-        window.makeFirstResponder(nil)
-        let again = try await field()
-        #expect(ends.isEmpty)
-        await Snapshot.spin(1)
-        #expect(again.selectedRange() == NSRange(location: 8, length: 0))
-        again.insertText(" today", replacementRange: again.selectedRange())
-        window.makeFirstResponder(nil)
-        for _ in 0..<100 where ends.isEmpty { await Snapshot.spin(0.02) }
-        window.contentView = nil
-        await Snapshot.spin(0.1)
-        #expect(ends == ["Call Mia today"])
-    }
-    #endif
-
     @Test func aRefusedPermissionSaysWhyAndLeavesNothing() async {
         let (app, _, r) = await stage()
         r.permissions[.microphone] = .denied

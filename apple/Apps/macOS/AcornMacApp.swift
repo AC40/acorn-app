@@ -14,6 +14,7 @@ struct AcornMacApp: App {
         let app = AppModel()
         MacAppDelegate.app = app
         app.makeComputerExecutor = { store in MacComputer.shared.attach(store) }
+        app.botUsingThisMac = { MacComputer.shared.safety.nameOfActiveBot }
         let appleData = AppleDataController.system()
         app.appleData = appleData
         let inUse = MacInUse(appleData)
@@ -102,6 +103,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated { Self.open(urls) }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { QuitQuestion.reply(Self.app) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

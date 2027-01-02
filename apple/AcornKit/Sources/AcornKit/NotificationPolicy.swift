@@ -68,9 +68,11 @@ public struct LocalAlert: Hashable, Sendable {
     public var body: String
     public var link: DeepLink
     public var approvalId: String?
-    public var isHighRisk = false
+    public var canAllow = false
+    public var reply: AlertReply?
 
-    public init(id: String, kind: Kind, botId: String, title: String, subtitle: String? = nil, body: String, link: DeepLink, approvalId: String? = nil) {
+    public init(id: String, kind: Kind, botId: String, title: String, subtitle: String? = nil, body: String, link: DeepLink, approvalId: String? = nil, reply: AlertReply? = nil) {
+        self.reply = reply
         self.id = id
         self.kind = kind
         self.botId = botId
@@ -99,6 +101,7 @@ public struct NotificationPolicy: Sendable {
         public var now: Date
         public var replayed: Bool
         public var focusedBotId: String?
+        public var deviceId: String?
         public var prefs: NotificationPrefs
         public var isMuted: (String) -> Bool = { _ in false }
         public var botName: (String) -> String?
@@ -144,6 +147,8 @@ public struct NotificationPolicy: Sendable {
     private var answerItems: [String: String] = [:]
     private var posted: Set<String> = []
     private var postedOrder: [String] = []
+    var inSharedReminder: Set<String> = []
+    var rowsShown = Self.rowsShownHere
 
     public init() {}
 
@@ -176,16 +181,18 @@ public struct NotificationPolicy: Sendable {
             if let group = ctx.groupForThread(t.threadId.isEmpty ? turn.threadId ?? "" : t.threadId) {
                 let alert = LocalAlert(id: "answer." + t.turnId, kind: .answer, botId: group.id,
                                        title: Self.name(ctx.botName(botId), in: group.name), body: Self.clip(text),
-                                       link: .group(group.id, item: turn.answerItemId))
+                                       link: .group(group.id, item: turn.answerItemId),
+                                       reply: AlertReply(threadId: t.threadId.isEmpty ? turn.threadId ?? "" : t.threadId, groupItemId: turn.answerItemId))
                 return post(alert, createdAt: nil, ctx)
             }
             let alert = LocalAlert(id: "answer." + t.turnId, kind: .answer, botId: botId,
                                    title: ctx.botName(botId) ?? String(localized: "Your bot"), body: Self.clip(text),
-                                   link: .bot(botId, item: turn.answerItemId))
+                                   link: .bot(botId, item: turn.answerItemId),
+                                   reply: AlertReply(threadId: t.threadId.isEmpty ? turn.threadId ?? "" : t.threadId))
             return post(alert, createdAt: nil, ctx)
 
         case .approvalRequested(let a), .approvalResolved(let a):
-            guard a.state == .pending else { return [.remove([LocalAlert.approvalId(a.id)])] }
+            guard a.state == .pending else { return [.remove([LocalAlert.approvalId(a.id)] + sharedReminder(endedBy: a.id))] }
             let group = ctx.groupForThread(a.threadId)
             let name = Self.name(ctx.botName(a.botId), in: group?.name)
             let task = ctx.taskForThread(a.threadId)
@@ -193,20 +200,21 @@ public struct NotificationPolicy: Sendable {
             var alert: LocalAlert
             if a.isQuestion {
                 alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: String(localized: "\(name) asks you"), subtitle: task,
-                                   body: Self.clip(a.title), link: .approval(a.id))
+                                   body: Self.clip(a.title), link: .approval(a.id), reply: AlertReply(threadId: a.threadId, questionId: a.id))
             } else if a.isSecretRequest {
                 let what = a.secretRequest?.name ?? String(localized: "a secret")
                 alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: String(localized: "\(name) needs a secret"),
                                    body: Self.clip([what, a.reason].compactMap { $0 }.joined(separator: "\n")), link: .approval(a.id))
             } else {
-                let body = Self.clip(Self.bodyWithSeriousWarningFirst(a))
-                let hidesSteps = a.tool == "computer_act" && body.hasSuffix("…")
+                let whole = Self.bodyWithSeriousWarningFirst(a), body = Self.clip(whole)
                 alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .approval, botId: chat, title: String(localized: "\(name) needs your OK"), subtitle: task,
-                                   body: body, link: .approval(a.id),
-                                   approvalId: a.sendsText || a.site != nil || hidesSteps ? nil : a.id)
-                alert.isHighRisk = a.isHighRisk
+                                   body: body, link: .approval(a.id), approvalId: a.id)
+                alert.canAllow = a.canBeAllowedOutsideTheApp && body == whole && whole.utf8.count <= Self.bytesShownByIOS && Self.rows(whole) <= rowsShown
             }
             return post(alert, createdAt: a.createdAt, ctx)
+
+        case .approvalReminder(let r):
+            return remind(r, ctx)
 
         case .notificationDeleted(let id):
             return [.remove([LocalAlert.noteId(id)])]
@@ -313,11 +321,24 @@ public struct NotificationPolicy: Sendable {
         if let preview = a.preview?.trimmingCharacters(in: .whitespacesAndNewlines), !preview.isEmpty, !body.contains(preview) {
             body += "\n" + preview
         }
-        guard let warning = a.warnings.first(where: { $0.kind.isSerious }) else { return body }
-        return warning.text + ". " + body
+        let first = a.warnings.firstIndex { $0.kind.isSerious }
+        if let first { body = a.warnings[first].text + ". " + body }
+        let others = a.warnings.indices.filter { $0 != first }.map { a.warnings[$0].text }
+        return ([body] + others).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func clip(_ text: String, limit: Int = 280) -> String {
+    private static let bytesShownByIOS = 256, lettersInARow = 35
+    #if os(macOS)
+    static let rowsShownHere = 3
+    #else
+    static let rowsShownHere = 10
+    #endif
+
+    static func rows(_ text: String) -> Int {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).reduce(0) { $0 + max(1, ($1.count + lettersInARow - 1) / lettersInARow) }
+    }
+
+    static func clip(_ text: String, limit: Int = 256) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard t.count > limit else { return t }
         return String(t.prefix(limit - 1)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"

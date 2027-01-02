@@ -176,6 +176,10 @@ public struct ChatLayout: Equatable, Sendable {
 
     public var visible: [ChatEntry] { parts.flatMap(\.visible) }
 
+    public func others(than id: String) -> [ChatEntry] {
+        parts.filter { $0.kind != .hidden }.flatMap(\.entries).filter { $0.id != id }
+    }
+
     public init() {}
 
     public init(chats: [ChatEntry], list: ChatList, needsUser: Set<String> = [], unreadOnly: Bool = false,
@@ -217,7 +221,7 @@ public struct ChatLayout: Equatable, Sendable {
     public func ordered(like other: ChatLayout) -> ChatLayout {
         let position = Dictionary(other.parts.flatMap(\.entries).enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out = self
-        for i in out.parts.indices {
+        for i in out.parts.indices where out.parts[i].kind != .pinned {
             out.parts[i].entries = out.parts[i].entries.enumerated().sorted { a, b in
                 (position[a.element.id] ?? .max, a.offset) < (position[b.element.id] ?? .max, b.offset)
             }.map(\.element)

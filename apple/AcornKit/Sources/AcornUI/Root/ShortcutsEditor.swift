@@ -222,11 +222,16 @@ struct ShortcutsEditor: View {
 @MainActor
 final class KeyRecorder {
     enum Press { case combo(KeyCombo), remove, cancel }
+    private static weak var running: KeyRecorder?
     private var monitor: Any?
+    private var handler: (@MainActor (Press) -> Void)?
     private(set) var keyCode: UInt16 = 0
 
     func start(_ handler: @escaping @MainActor (Press) -> Void) {
+        if let other = Self.running, other !== self { other.handler?(.cancel) }
         stop()
+        Self.running = self
+        self.handler = handler
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated {
                 self?.keyCode = event.keyCode
@@ -239,6 +244,8 @@ final class KeyRecorder {
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        handler = nil
+        if Self.running === self { Self.running = nil }
     }
 
     static func press(_ event: NSEvent) -> Press {

@@ -1,20 +1,20 @@
 import AcornKit
 import SwiftUI
 
-struct FoldableMarkdown: View {
+struct Foldable<Content: View>: View {
     var text: String
     var item: Item
-    var limit: FoldedText.Limit
-    var size = MarkdownText.message
-    var fills = true
+    var isMarkdown = true
+    @ViewBuilder var content: (String) -> Content
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @Environment(\.searchMarks) private var marks
+    @Environment(\.isHeldOpen) private var isHeldOpen
 
     var body: some View {
-        if text.utf8.count > 700, let focus, folds(focus), let head = FoldedText.head(text, limit) {
-            let open = focus.unfolded.contains(item.id) || marks.map { !$0.isEmpty && !$0.matches(in: text).isEmpty } == true
+        if !isHeldOpen, let focus, let head = FoldedText.head(text, .message, isMarkdown: isMarkdown) {
+            let open = focus.showsWholeText(of: item) || marks.map { !$0.isEmpty && !$0.matches(in: text).isEmpty } == true
             VStack(alignment: .leading, spacing: 8) {
-                MarkdownView(open ? text : head, size: size, fills: fills)
+                content(open ? text : head)
                     .mask {
                         if open { Rectangle() } else {
                             VStack(spacing: 0) {
@@ -23,30 +23,16 @@ struct FoldableMarkdown: View {
                             }
                         }
                     }
-                Button {
-                    if open {
-                        focus.fold(item)
-                    } else { focus.unfold(item.id) }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(open ? "Show Less" : "Show All · \(words) words")
-                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                    .font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.accent)
-                    .frame(minHeight: 24).contentShape(Rectangle())
+                Button(open ? "Show Less" : "Show All") {
+                    if open { focus.fold(item) } else { focus.showWholeText(of: item) }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.acornLink)
                 .accessibilityLabel(open ? "Show less of this message" : "Show the whole message, \(words) words")
             }
         } else {
-            MarkdownView(text, size: size, fills: fills)
+            content(text)
         }
     }
 
     private var words: String { text.split(whereSeparator: \.isWhitespace).count.formatted() }
-
-    private func folds(_ focus: ThreadFocus) -> Bool {
-        guard item.kind == .assistantMessage else { return true }
-        return item.status != .streaming && item.seq < focus.foldsBefore
-    }
 }

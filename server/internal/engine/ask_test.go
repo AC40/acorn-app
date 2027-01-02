@@ -139,13 +139,32 @@ func TestLateAnswerReachesTheTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.waitFor("the task went on and the bot read it", func() bool {
-		return te.states(b) == "done" && domain.Deref(te.all(b)[0].Result) == "did it after the late yes" && len(te.woken()) == 2
+		return te.states(b) == "done" && domain.Deref(te.all(b)[0].Result) == "did it after the late yes: allow" && len(te.woken()) == 2
 	})
 	for _, p := range te.crew.mains() {
 		if strings.Contains(p, "has now allowed it") {
 			t.Fatalf("the chat got the answer of the task: %q", p)
 		}
 	}
+}
+
+func TestAYesReachesTheCallThatATaskRepeatsAfterTheFirstExpired(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a INSIST")}}, nil)
+	te.appr.DefaultTimeout = 100 * time.Millisecond
+	b := te.bot("ada", taskPerms)
+	te.say(b, "split")
+	cards := func(state domain.ApprovalState) int {
+		list, _ := te.store.ApprovalRequests(te.ctx, state, 10)
+		return len(list)
+	}
+	te.waitFor("the repeated call waits", func() bool {
+		return te.states(b) == "waiting" && cards(domain.ApprovalExpired) == 1 && cards(domain.ApprovalPending) == 1
+	})
+	te.allowTheCard()
+	te.waitFor("the task went on", func() bool {
+		return te.states(b) == "done" && domain.Deref(te.all(b)[0].Result) == "the repeated call: allow"
+	})
 }
 
 func TestAskAgainInATask(t *testing.T) {

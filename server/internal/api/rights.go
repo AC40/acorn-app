@@ -112,7 +112,7 @@ var eventRights = map[string]domain.Rights{
 	events.TypeBotContext: domain.RightsChat, events.TypeBotCommands: domain.RightsChat, events.TypeSideUpdated: domain.RightsChat,
 	events.TypeItemCreated: domain.RightsChat, events.TypeItemUpdated: domain.RightsChat, events.TypeItemDelta: domain.RightsChat,
 	events.TypeTurnStarted: domain.RightsChat, events.TypeTurnCompleted: domain.RightsChat,
-	events.TypeApprovalRequest: domain.RightsChat, events.TypeApprovalResolved: domain.RightsChat,
+	events.TypeApprovalRequest: domain.RightsChat, events.TypeApprovalResolved: domain.RightsChat, events.TypeApprovalReminder: domain.RightsChat,
 	events.TypeNotification: domain.RightsChat, events.TypeNotificationUpdated: domain.RightsChat, events.TypeNotificationDeleted: domain.RightsChat,
 	events.TypePageUpdated: domain.RightsChat, events.TypePageDeleted: domain.RightsChat, events.TypePageAction: domain.RightsChat,
 	events.TypeGroupUpdated: domain.RightsChat, events.TypeGroupDeleted: domain.RightsChat, events.TypeGroupStatus: domain.RightsChat,

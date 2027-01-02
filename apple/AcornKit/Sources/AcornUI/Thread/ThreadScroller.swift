@@ -34,12 +34,22 @@ final class ThreadScroller {
         }
     }
 
+    private enum Start: Equatable {
+        case end
+        case row(String, into: CGFloat)
+    }
+
     private(set) var mode = Mode.opening(atEnd: true)
     private(set) var isFarUp = false
     private(set) var viewport: CGFloat = 0
     private(set) var toolbarHeight: CGFloat = 0
     private(set) var olderError: AcornError?
 
+    private var startOfJump: Start?
+    @ObservationIgnored private var startOfTrip: Start?
+    var canGoBack: Bool { if case .row = startOfJump { !isTraveling } else { false } }
+
+    @ObservationIgnored private var hasReadOn = false
     @ObservationIgnored let room = RowRoom()
     @ObservationIgnored let handle = ScrollHandle()
     @ObservationIgnored var anchorToEnd: () -> Void = {}
@@ -48,6 +58,7 @@ final class ThreadScroller {
 
     @ObservationIgnored private var thread: ThreadStore?
     @ObservationIgnored private var display = ThreadDisplay()
+    @ObservationIgnored private var readAlone: Set<String> = []
     @ObservationIgnored private var isTouched = false
     @ObservationIgnored private var nearTop = false
     @ObservationIgnored private var page: Task<Void, Never>?
@@ -58,12 +69,18 @@ final class ThreadScroller {
     @ObservationIgnored private var lastOffset: CGFloat = 0
     @ObservationIgnored private var lastResize = Date.distantPast
     @ObservationIgnored private var lastReflow = Date.distantPast
+    @ObservationIgnored private var cover: Task<Void, Never>?
     @ObservationIgnored private let presence = AppPresence.shared
 
     init() {
         let handle = handle
-        room.port = .init(offset: { handle.offset ?? 0 }, range: { handle.range }, move: { handle.move(by: $0) })
-        room.onBuilt = { [weak self] in self?.landed() }
+        room.port = .init(offset: { handle.offset ?? 0 }, range: { handle.range }, move: { handle.move(by: $0) },
+                          screen: { handle.onScreen.map { (RowRoom.top(offset: $0.offset, inset: $0.inset), $0.height) } })
+        room.onBuilt = { [weak self] in
+            self?.landed()
+            self?.coverScreenSoon()
+        }
+        handle.onMove = { [weak self] in self?.coverScreenSoon() }
         handle.onReader = { [weak self] in self?.readerMoved() }
     }
 
@@ -72,22 +89,26 @@ final class ThreadScroller {
     var marksRowsSeen: Bool { !followsEnd && !isOpening && presence.isActive }
     private var isTraveling: Bool { if case .traveling = mode { true } else { false } }
 
-    private func enter(_ new: Mode) {
+    private func enter(_ new: Mode, keepsWayBack: Bool = false) {
         room.travels = false
         if mode != new { mode = new }
-        if followsEnd { room.release() }
+        if followsEnd {
+            room.release()
+            if startOfJump != nil, !keepsWayBack { startOfJump = nil }
+        }
         let handle = handle
         room.shift = followsEnd ? nil : { handle.move(by: $0) }
     }
 
-    func rows(of thread: ThreadStore, display: ThreadDisplay) -> [ThreadRow] {
+    func rows(of thread: ThreadStore, display: ThreadDisplay, apart: Set<String> = []) -> [ThreadRow] {
         self.display = display
-        let rows = ThreadLayout.rows(for: thread.items, display: display, newAfter: thread.newAfter, isWhole: thread.loaded && !thread.hasMoreBefore)
+        readAlone = apart
+        let rows = ThreadLayout.rows(for: thread.items, display: display, newAfter: thread.newAfter, isWhole: thread.loaded && !thread.hasMoreBefore, apart: apart)
         room.use(rows, thread: thread.threadId)
         return rows
     }
 
-    var rows: [ThreadRow] { thread.map { rows(of: $0, display: display) } ?? [] }
+    var rows: [ThreadRow] { thread.map { rows(of: $0, display: display, apart: readAlone) } ?? [] }
 
     func isAsLeft(_ thread: ThreadStore) -> Bool {
         mode == .following && self.thread === thread && thread.loaded && thread.newAfter == nil && room.isBuiltToEnd
@@ -102,6 +123,7 @@ final class ThreadScroller {
         if !asLeft {
             jumpedTo = 0
             room.span = nil
+            startOfJump = nil
             enter(.opening(atEnd: true))
         }
         if !thread.items.isEmpty, thread.newAfter != nil { showUnseen() }
@@ -117,6 +139,7 @@ final class ThreadScroller {
         if case .opening(let atEnd) = mode { enter(atEnd ? .following : .reading) }
         if followsEnd { markEndSeen() }
         landed()
+        coverScreenSoon()
         loadOlder()
     }
 
@@ -140,7 +163,7 @@ final class ThreadScroller {
             if isTouched {
                 if followsEnd ? moved > 0.5 : isOpening && abs(moved) > 0.5 { enter(.reading) }
             } else if d < 40 {
-                if mode == .reading, moved <= 0.5 || d <= 1 { enter(.following) }
+                if mode == .reading, moved <= 0.5 || d <= 1 { enter(.following, keepsWayBack: isWhereJumpLed) }
             } else if mode == .following, moved > 0.5, d >= 80, time.timeIntervalSince(lastResize) > 0.3 {
                 enter(.reading)
             }
@@ -162,16 +185,18 @@ final class ThreadScroller {
         lastOffset = handle.offset ?? new.offset
         room.width = new.container.width
         room.isTallerThanScreen = new.content > new.container.height + 1
-        room.screen = (room.top(offset: lastOffset, inset: new.topInset), new.container.height)
+        room.screen = (RowRoom.top(offset: lastOffset, inset: new.topInset), new.container.height)
         if !new.resized(from: old) { room.reported() }
         room.build()
         landed()
         loadOlder()
+        forgetStartWhenInSight()
     }
 
     func touched(_ on: Bool) {
         guard on != isTouched else { return }
         isTouched = on
+        if on { hasReadOn = true }
         if on { handle.stopSliding() }
         if on, isTraveling { enter(.reading) }
     }
@@ -181,6 +206,7 @@ final class ThreadScroller {
             if let offset = handle.offset, offset < lastOffset - 0.5 { back = .reading }
             return
         }
+        hasReadOn = true
         handle.stopSliding()
         room.release()
         lastReflow = .distantPast
@@ -200,6 +226,7 @@ final class ThreadScroller {
 
     func changed() {
         guard let thread, isOn() else { return }
+        coverScreenSoon()
         let last = thread.items.last, isNew = Self.key(last) != lastItem
         lastItem = Self.key(last)
         if isNew, !isOpening, followsEnd || last?.author.type == .user {
@@ -221,13 +248,18 @@ final class ThreadScroller {
         }
     }
 
-    func typingChanged() {
-        if mode == .following { handle.slideToNextPlace() }
+    func textGrows() {
+        if mode == .following, !isTouched { handle.slideWithGrowth() }
+    }
+
+    func statusLineChanged(closes: Bool) {
+        if mode == .following { handle.slideToNextPlace(time: closes ? Motion.closeTime : Motion.slideTime) }
     }
 
     private static func key(_ item: Item?) -> String? { item?.idKeptWhenSent }
 
     func returned() {
+        coverScreenSoon()
         guard mode == .following, isOn(), let thread else { return }
         if thread.unseenCount > 0 {
             thread.returned()
@@ -235,6 +267,10 @@ final class ThreadScroller {
         } else {
             markEndSeen()
         }
+    }
+
+    func keepsPlaceWhileTextGrows() {
+        if mode == .following { enter(.reading) }
     }
 
     func folded(_ itemId: String) {
@@ -254,6 +290,29 @@ final class ThreadScroller {
         if let offset = handle.offset, handle.range.upperBound - offset > 1 { handle.move(by: handle.range.upperBound - offset) }
     }
 
+    static let coverTries = 40
+
+    private func coverScreenSoon(tries: Int = coverTries) {
+        guard cover == nil, tries > 0 else { return }
+        cover = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(30))
+            guard let self else { return }
+            let isCovered = coverScreen()
+            cover = nil
+            if !isCovered { coverScreenSoon(tries: tries - 1) }
+        }
+    }
+
+    private func coverScreen() -> Bool {
+        guard !room.travels else { return true }
+        room.lookAtTheRealPlace()
+        guard !room.coversScreen else { return true }
+        room.letGoOfARowThatIsGone()
+        if followsEnd, !isTouched { stayAtEnd() }
+        room.build()
+        return false
+    }
+
     private func showUnseen() {
         let all = rows, opening = isOpening
         guard let index = all.firstIndex(of: .newMessages) else {
@@ -261,7 +320,7 @@ final class ThreadScroller {
             stayAtEnd()
             return
         }
-        room.span = room.span(max(0, index - 4)..<min(all.count, index + 10))
+        room.span = room.span(RowRoom.around(index, in: all, screen: room.screen.height))
         enter(opening ? .opening(atEnd: false) : .reading)
         jumpedTo = all[(index + 1)...].first?.lastSeq ?? 0
         room.go(to: ThreadRow.newMessagesId, .start(0.1))
@@ -269,8 +328,13 @@ final class ThreadScroller {
 
     private func landed() {
         guard mode == .reading, room.isAtEnd else { return }
-        enter(.following)
+        enter(.following, keepsWayBack: isWhereJumpLed)
         markEndSeen()
+    }
+
+    private var isWhereJumpLed: Bool {
+        guard case .row(let id, _) = startOfJump, !hasReadOn else { return false }
+        return !room.isOnScreen(id)
     }
 
     func jump() async throws {
@@ -285,7 +349,9 @@ final class ThreadScroller {
     }
 
     @discardableResult
-    func travel(glides: Bool = true, to find: () async throws -> Goal?) async throws -> Bool {
+    func travel(glides: Bool = true, remembersStart: Bool = false, to find: () async throws -> Goal?) async throws -> Bool {
+        let start = remembersStart ? placeToComeBackTo : isTraveling ? startOfTrip : startOfJump
+        startOfTrip = start
         if !isTraveling { back = followsEnd ? .following : .reading }
         trips += 1
         let trip = Mode.traveling(trips)
@@ -307,9 +373,10 @@ final class ThreadScroller {
         switch goal {
         case .row(let index, let all, let spot):
             back = .reading
+            (startOfJump, hasReadOn) = (start, false)
             let built = room.range()
             if !built.contains(index) {
-                room.span = room.span(max(0, index - 5)..<min(all.count, index + 6))
+                room.span = room.span(RowRoom.around(index, in: all, screen: room.screen.height))
                 room.go(to: all[index].id, spot, short: glides && !Motion.reduced ? (index < built.lowerBound ? 0.5 : -0.5) : 0)
             }
             await room.rest()
@@ -325,7 +392,7 @@ final class ThreadScroller {
             back = .following
             let all = rows
             if room.range().upperBound < all.count {
-                room.span = room.span(max(0, all.count - 9)..<all.count)
+                room.span = room.span(RowRoom.firstBuilt(all, screen: room.screen.height)..<all.count)
                 room.go(to: all[all.count - 1].id, .start(0), short: -1.4)
             }
             await room.rest()
@@ -340,6 +407,26 @@ final class ThreadScroller {
         }
         loadOlder()
         return true
+    }
+
+    private var placeToComeBackTo: Start? {
+        if let startOfJump, !hasReadOn { return startOfJump }
+        if isTraveling { return startOfTrip }
+        return followsEnd ? .end : room.spot.map { .row($0.row, into: $0.into) }
+    }
+
+    func goToStartOfJump() async throws {
+        guard case .row(let id, let into) = startOfJump else { return }
+        startOfJump = nil
+        try await travel {
+            let all = self.rows
+            return all.firstIndex { $0.id == id }.map { .row($0, in: all, .part(into)) }
+        }
+    }
+
+    private func forgetStartWhenInSight() {
+        guard case .row(let id, _) = startOfJump, mode == .reading, hasReadOn, room.isOnScreen(id) else { return }
+        startOfJump = nil
     }
 
     private func goBack() {

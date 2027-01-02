@@ -73,6 +73,8 @@ type Request struct {
 	SecretRequest *domain.SecretAsk
 	Review        *domain.ApprovalReview
 	Outside       []string
+	HidesPart     bool
+	Home          string
 	noCard        bool
 }
 
@@ -216,6 +218,9 @@ func (s *Service) newRequest(ctx context.Context, req Request, now time.Time) do
 		if t != nil {
 			*t = Visible(*t)
 		}
+	}
+	if len(ar.Changes) > 0 {
+		ar.Changes = visibleChanges(ar.Changes)
 	}
 	if req.ScriptsKey != "" {
 		s.mu.Lock()

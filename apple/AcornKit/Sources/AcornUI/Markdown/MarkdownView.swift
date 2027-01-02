@@ -261,19 +261,22 @@ struct InlineText: View {
     @Environment(\.textLinks) private var links
     @Environment(\.searchMarks) private var marks
     @Environment(\.searchMarkCurrent) private var markCurrent
+    @Environment(\.fadesNewWords) private var fadesNewWords
 
     var body: some View {
         let parsed = links.apply(to: MarkdownCache.shared.attributed(text))
         let marked = tokens.map { $0.highlight(parsed, font: font) } ?? parsed
         let base = marks.map { SearchMarks.apply($0, to: marked, current: markCurrent) } ?? marked
         if MathText.mayContain(text), case let found = base.formulas, !found.isEmpty {
-            WithFormulas(formulas: found, size: points, color: color) { styled(base.text(with: $0)) }
+            WithFormulas(formulas: found, size: points, color: color) { styled(base.text(with: $0), letters: letters(base)) }
         } else {
-            styled(Text(base))
+            styled(Text(base), letters: letters(base))
         }
     }
 
-    private func styled(_ text: Text) -> some View {
+    private func letters(_ shown: AttributedString) -> Int? { fadesNewWords ? shown.characters.count : nil }
+
+    private func styled(_ text: Text, letters: Int?) -> some View {
         text
             .font(font)
             .foregroundStyle(color)
@@ -281,6 +284,9 @@ struct InlineText: View {
             .tint(AcornColor.accent)
             .fixedSize(horizontal: false, vertical: true)
             .selectableText()
+            #if os(iOS)
+            .modifier(NewWordsFade(letters: letters))
+            #endif
             .modifier(hit)
     }
 

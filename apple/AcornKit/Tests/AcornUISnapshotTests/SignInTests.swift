@@ -163,7 +163,7 @@ struct NotificationAnswerTests {
     @Test func allowOnceReachesTheServerThatAsked() async {
         let server = Box(), (app, notifier, one, two) = start(server)
         defer { finish(app) }
-        await notifier.respond(to: .init(link: nil, approvalId: "a1", account: two.id), action: LocalNotifier.allowAction)
+        await notifier.respond(to: .init(link: nil, approvalId: "a1", canAllow: true, account: two.id), action: LocalNotifier.allowAction)
         #expect(server.decided == [two.serverURL.host()! + " Bearer two"])
         #expect(app.store?.account == one)
     }
@@ -180,7 +180,7 @@ struct NotificationAnswerTests {
             hub.start(app: app, covers: false)
             var opened: [URL] = []
             notifier.openLink = { opened.append($0) }
-            await notifier.respond(to: .init(link: DeepLink.inbox.url, approvalId: "not-loaded", account: one.id), action: LocalNotifier.allowAction)
+            await notifier.respond(to: .init(link: DeepLink.inbox.url, approvalId: "not-loaded", canAllow: true, account: one.id), action: LocalNotifier.allowAction)
             #expect(server.decided.isEmpty && opened == [DeepLink.inbox.url])
             withExtendedLifetime(hub) {}
         }
@@ -188,15 +188,13 @@ struct NotificationAnswerTests {
 
     @Test func withTheLockOnANotificationHasNoAnswerButtons() {
         var alert = LocalAlert(id: "n", kind: .approval, botId: "b", title: "Pip", body: "x", link: .inbox, approvalId: "a1")
+        alert.canAllow = true
         for hides in [true, false] {
             #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(isOn: true, hidesContent: hides), mayApprove: true) == nil)
         }
         #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(), mayApprove: true) == LocalNotifier.approvalCategory)
         #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(), mayApprove: false) == nil)
-        var risky = AppLockSettings()
-        risky.confirmsRisky = true
-        alert.isHighRisk = true
-        #expect(LocalNotifier.answerButtons(for: alert, lock: risky, mayApprove: true) == LocalNotifier.riskyCategory)
+        #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(), mayApprove: true, isTextHuge: true) == LocalNotifier.openToAllowCategory)
     }
 
     @Test func anAnswerThatFailedShowsWhereAndWhy() async {
@@ -232,13 +230,92 @@ struct NotificationAnswerTests {
         let server = Box(), (app, notifier, one, _) = start(server)
         defer { finish(app) }
         app.selection = .library(.files)
-        await notifier.respond(to: .init(link: DeepLink.bot("b").url, approvalId: "a1", account: "http://gone#d"), action: LocalNotifier.allowAction)
+        await notifier.respond(to: .init(link: DeepLink.bot("b").url, approvalId: "a1", canAllow: true, account: "http://gone#d"), action: LocalNotifier.allowAction)
         #expect(server.decided.isEmpty && app.store?.account == one && app.selection == .inbox && app.notice != nil)
     }
 
+    nonisolated final class Mailbox: HTTPTransport, @unchecked Sendable {
+        let status: Int
+        private let lock = NSLock()
+        private var sent: [(path: String, body: [String: Any])] = []
+        init(status: Int = 200) { self.status = status }
+        var posts: [(path: String, body: [String: Any])] { lock.withLock { sent } }
+
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard r.httpMethod == "POST", r.url!.path.hasPrefix("/api/approvals/") || r.url!.path.hasSuffix("/messages") else { return try await FixtureTransport().send(r) }
+            let body = try r.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            lock.withLock { sent.append((r.url!.path, body)) }
+            let item = #"{"id":"i","threadId":"t","seq":1,"kind":"user_message","author":{"type":"user"},"createdAt":"2026-12-18T12:00:00Z","updatedAt":"2026-12-18T12:00:00Z","status":"done","text":"x"}"#
+            return (Data((status == 200 ? item : #"{"error":{"code":"already_decided","message":"Too late."}}"#).utf8),
+                    HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private func replying(_ server: Mailbox) -> (AppModel, LocalNotifier, two: ServerAccount) {
+        let one = account("one"), two = account("two")
+        let app = AppModel(credentials: InMemoryCredentialStore([one, two]), transport: server)
+        app.activate(one)
+        return (app, LocalNotifier(app: app), two)
+    }
+
+    @Test func aReplyAnswersTheQuestionOrWritesToTheChat() async {
+        let server = Mailbox(), (app, notifier, two) = replying(server)
+        defer { finish(app) }
+        await notifier.respond(to: .init(link: nil, account: two.id, reply: AlertReply(threadId: "t", questionId: "q")), action: LocalNotifier.replyAction, text: " The blue one ")
+        await notifier.respond(to: .init(link: nil, account: two.id, reply: AlertReply(threadId: "t", groupItemId: "i9")), action: LocalNotifier.replyAction, text: "Thanks")
+        #expect(server.posts.map(\.path) == ["/api/approvals/q", "/api/threads/t/messages"])
+        #expect(server.posts.first?.body["note"] as? String == "The blue one" && server.posts.first?.body["decision"] as? String == "allow_once")
+        #expect(server.posts.last?.body["text"] as? String == "Thanks" && (server.posts.last?.body["replyTo"] as? [String: Any])?["itemId"] as? String == "i9")
+    }
+
+    @Test func aReplyNeverDecidesAnApproval() async {
+        let server = Mailbox(), (app, notifier, two) = replying(server)
+        defer { finish(app) }
+        for note in [NotificationNote(link: nil, approvalId: "a1", account: two.id),
+                     NotificationNote(link: nil, approvalId: "a1", account: two.id, reply: AlertReply(threadId: "t", questionId: "a1"))] {
+            await notifier.respond(to: note, action: LocalNotifier.replyAction, text: "yes, allow it")
+        }
+        await notifier.respond(to: .init(link: nil, account: two.id, reply: AlertReply(threadId: "t", questionId: "q")), action: LocalNotifier.replyAction, text: "  ")
+        #expect(server.posts.isEmpty)
+        var alert = LocalAlert(id: "n", kind: .approval, botId: "b", title: "Pip", body: "x", link: .inbox, approvalId: "a1", reply: AlertReply(threadId: "t"))
+        #expect(LocalNotifier.replyField(for: alert, lock: nil, mayApprove: true) == nil)
+        alert.approvalId = nil
+        #expect(LocalNotifier.replyField(for: alert, lock: nil, mayApprove: false) == LocalNotifier.replyCategoryId)
+        #expect(LocalNotifier.replyField(for: alert, lock: AppLockSettings(isOn: true), mayApprove: true) == nil)
+        alert.reply?.questionId = "q"
+        #expect(LocalNotifier.replyField(for: alert, lock: nil, mayApprove: false) == nil)
+    }
+
+    @Test func aReplyThatCameTooLateIsNotLostInSilence() async {
+        let server = Mailbox(status: 409), (app, notifier, two) = replying(server)
+        defer { finish(app) }
+        var told: [String] = []
+        notifier.deliver = { told.append($0.content.title + "|" + $0.content.body) }
+        await notifier.respond(to: .init(link: nil, account: two.id, reply: AlertReply(threadId: "t", questionId: "q")), action: LocalNotifier.replyAction, text: "Blue")
+        #expect(told == ["Your reply was not sent|Too late.\n“Blue”"])
+    }
+
     @Test func aNoteSurvivesTheSystem() {
-        let note = NotificationNote(link: DeepLink.inbox.url, approvalId: nil, account: "a")
-        #expect(NotificationNote(note.userInfo) == note)
+        let full = NotificationNote(link: nil, account: "a", reply: AlertReply(threadId: "t", questionId: "q", groupItemId: "i"))
+        #expect(NotificationNote(full.userInfo) == full)
+        for canAllow in [true, false] {
+            let note = NotificationNote(link: DeepLink.inbox.url, approvalId: "a1", canAllow: canAllow, account: "a")
+            #expect(NotificationNote(note.userInfo) == note)
+        }
+    }
+
+    @Test func aRequestThatIsNotShownInFullIsOpenedAndNotAllowed() async {
+        let server = Box(), (app, notifier, one, _) = start(server)
+        defer { finish(app) }
+        let alert = LocalAlert(id: "n", kind: .approval, botId: "b", title: "Pip", body: "x…", link: .inbox, approvalId: "a1")
+        #expect(LocalNotifier.answerButtons(for: alert, lock: AppLockSettings(), mayApprove: true) == LocalNotifier.openToAllowCategory)
+        var opened: [URL] = []
+        notifier.openLink = { opened.append($0) }
+        let note = NotificationNote(link: DeepLink.inbox.url, approvalId: "a1", account: one.id)
+        await notifier.respond(to: note, action: LocalNotifier.allowAction)
+        #expect(server.decided.isEmpty && opened == [DeepLink.inbox.url])
+        await notifier.respond(to: note, action: LocalNotifier.denyAction)
+        #expect(server.decided.count == 1)
     }
 }
 

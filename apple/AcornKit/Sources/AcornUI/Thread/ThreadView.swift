@@ -18,6 +18,8 @@ public struct ThreadView: View {
     @State private var focus = ThreadFocus()
     @State private var place = ThreadPlace()
     @State private var work = ThreadWork()
+    @State private var pageHeight: CGFloat = 0
+    @State private var statusLine = StatusLine()
 
     public init(bot: Bot) {
         self.bot = bot
@@ -53,7 +55,8 @@ public struct ThreadView: View {
         guard status.state.isBusy else { return .init() }
         return .init(turn: status.currentTurnId ?? thread.items.last { $0.turnId != nil }?.turnId, mood: BlobMood(status),
                      answers: Dictionary(status.answers.map { ($0.turnId, BlobMood($0.status)) }, uniquingKeysWith: { a, _ in a }),
-                     typing: BlobMood(typingStatus(thread) ?? status))
+                     typing: BlobMood(typingStatus(thread) ?? status),
+                     step: thread.items.last.flatMap { $0.kind == .toolCall || $0.kind == .thinking ? $0.id : nil })
     }
 
     private func typingStatus(_ thread: ThreadStore) -> BotStatus? {
@@ -72,12 +75,14 @@ public struct ThreadView: View {
         return b
     }
 
-    public var body: some View { WhileOnShow { page } }
+    public var body: some View {
+        WhileOnShow { page }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+    }
 
     @ViewBuilder private var page: some View {
         @Bindable var previews = focus.previews
         let thread = store.thread(for: bot)
-        let allRows = scroller.rows(of: thread, display: shownDisplay)
+        let allRows = scroller.rows(of: thread, display: shownDisplay, apart: app.approvalKeys.readAlone)
         let room = scroller.room
         let seen = scroller.marksRowsSeen ? thread.seenSeq : nil
         let rowBot = bot.forRows
@@ -89,27 +94,8 @@ public struct ThreadView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.header = $0 }
                 ThreadRows(rows: allRows, bot: rowBot, authors: authors, isCommand: task?.kind == .command, seen: seen, thread: thread,
                            place: place, room: room)
-                if showsTyping(thread) {
-                    let typing = typingBot
-                    let opens = !Self.endsWithBot(allRows, id: typing.id, inGroup: group != nil)
-                    BotRowFrame(bot: typing, showsAvatar: opens, isTyping: true) {
-                        HStack(spacing: 8) {
-                            TypingDots()
-                            if group != nil {
-                                if let detail = bot.status.detail {
-                                    Text(opens ? detail : "\(typing.name.isolated) · \(detail)")
-                                        .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                                } else if !opens {
-                                    WrappingName(typing.name).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                                }
-                            } else if let detail = typingStatus(thread)?.detail {
-                                Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .threadWidth().frame(maxWidth: .infinity)
-                    .transition(.swap)
+                if statusLine.takesRoom {
+                    statusRow(thread, below: allRows)
                 }
                 Color.clear.frame(height: 4)
             }
@@ -123,7 +109,7 @@ public struct ThreadView: View {
             .frame(minHeight: scroller.viewport, alignment: .top)
             .background(ScrollProbe(handle: scroller.handle))
             .animation(scroller.isOpening ? nil : Motion.standard, value: thread.items.last?.idKeptWhenSent)
-            .animation(scroller.isOpening ? nil : Motion.standard, value: showsTyping(thread))
+            .animation(scroller.isOpening ? nil : Motion.standard, value: statusLine.takesRoom)
         }
         .accessibilityIdentifier("thread")
         .scrollPosition($position)
@@ -139,32 +125,18 @@ public struct ThreadView: View {
         .takesRoom()
         .onChange(of: focus.refolded) { _, fold in if let fold { scroller.folded(fold.itemId) } }
         .onChange(of: thread.revision) { scroller.changed() }
-        .onChange(of: showsTyping(thread)) { scroller.typingChanged() }
+        .modifier(StatusLineKeeper(line: statusLine, scroller: scroller, thread: thread, isWanted: showsTyping(thread)))
         .onChange(of: presence.isActive) { _, active in
             if active { scroller.returned() }
         }
         .scrollDismissesKeyboard(.interactively)
         #if os(iOS)
-        .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss() })
+        .simultaneousGesture(TapGesture().onEnded { Keyboard.dismiss(); focus.clicked() })
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollEdgeEffectHidden(true, for: .bottom)
         #else
-        // No bar: the name capsule and the details switch float over the
-        // thread. (A hard edge drew a black band across the window.) The
-        // system's soft edge hardly fades without a toolbar background, so
-        // the text fades out into the thread's own colour under the items:
-        // no band, and nothing to read behind the name.
         .scrollEdgeEffectHidden(true, for: .top)
-        .overlay(alignment: .top) {
-            let fade: CGFloat = 28
-            let total = max(scroller.toolbarHeight + fade, 1)
-            CanvasFade(stops: [.init(color: AcornColor.canvas, location: 0),
-                               .init(color: AcornColor.canvas, location: scroller.toolbarHeight * 0.75 / total),
-                               .init(color: AcornColor.canvas.opacity(0), location: 1)])
-                .frame(height: total)
-                .offset(y: -scroller.toolbarHeight)
-                .allowsHitTesting(false)
-        }
+        .blursUnderToolbar(height: scroller.toolbarHeight)
         #endif
         .modifier(ThreadGround())
         .overlay(alignment: .bottom) {
@@ -179,26 +151,12 @@ public struct ThreadView: View {
             bottomBar(thread)
                 .opacity(app.botListOnScreen ? 0 : 1)
                 .animation(.easeOut(duration: 0.15), value: app.botListOnScreen)
-                .background(alignment: .top) {
-                    VStack(spacing: 0) {
-                        CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.88), location: 1)])
-                            .frame(height: 34)
-                        CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0.88), location: 0), .init(color: AcornColor.canvas, location: 1)])
-                    }
-                        .padding(.top, -8)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
+                .blursBehindField()
         }
         #else
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar(thread)
-                .background(alignment: .top) {
-                    CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.9), location: 0.3), .init(color: AcornColor.canvas, location: 0.5)])
-                        .padding(.top, -8)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
+                .blursBehindField()
         }
         #endif
         .onDisappear { if isOn { left(thread) } }
@@ -252,18 +210,42 @@ public struct ThreadView: View {
         .environment(\.threadKind, kind.forRows)
         .environment(\.threadLastUserSeq, thread.items.last { $0.kind == .userMessage && $0.status != .queued }?.seq ?? 0)
         .environment(\.threadTakesCommands, takesCommands)
-        .approvalKeys(for: approvalsWithKeys)
+        .approvalKeys(for: ownApprovals, tasks: taskApprovals, in: app.approvalKeys, besideChat: !takesCommands, isFarUp: scroller.isFarUp)
     }
 
-    private var mainChatOwnsApprovalKeys: Bool {
-        guard !takesCommands, let chat = store.group(task?.groupId)?.threadId ?? store.bot(task?.botId ?? kind.side?.botId)?.threadId else { return false }
-        return store.pendingApprovals(thread: chat).contains(where: \.isPermission)
+    private func statusRow(_ thread: ThreadStore, below rows: [ThreadRow]) -> some View {
+        let typing = typingBot
+        let opens = !Self.endsWithBot(rows, id: typing.id, inGroup: group != nil)
+        return BotRowFrame(bot: typing, showsAvatar: opens, isTyping: true) {
+            HStack(spacing: 8) {
+                TypingDots()
+                if group != nil {
+                    if let detail = bot.status.detail {
+                        Text(opens ? detail : "\(typing.name.isolated) · \(detail)")
+                            .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                    } else if !opens {
+                        WrappingName(typing.name).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                    }
+                } else if let detail = typingStatus(thread)?.detail {
+                    Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if statusLine.phase == .shown { statusLine.height = $0 } }
+        .frame(minHeight: statusLine.phase == .emptyRoom ? statusLine.height : nil, alignment: .top)
+        .opacity(statusLine.phase == .shown ? 1 : 0)
+        .animation(Motion.fade, value: statusLine.phase)
+        .accessibilityHidden(statusLine.phase != .shown)
+        .threadWidth().frame(maxWidth: .infinity)
+        .transition(.swap)
     }
 
-    private var approvalsWithKeys: [ApprovalRequest] {
-        if mainChatOwnsApprovalKeys { return [] }
-        return store.pendingApprovals(thread: bot.threadId).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    private var ownApprovals: [ApprovalRequest] {
+        store.pendingApprovals(thread: bot.threadId).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
+
+    private var taskApprovals: [ApprovalRequest] { kind.takesReplies ? store.pendingApprovals(tasksOf: bot.id) : [] }
 
     private var canFind: Bool { task == nil && takesCommands && isOn }
 
@@ -295,19 +277,20 @@ public struct ThreadView: View {
         guard jump.seq > 0 || thread.item(jump.itemId) != nil else { return }
         let focus = focus, scroller = scroller, under = focus.find.isOpen ? findBar : 0
         var shown: String?
-        try await scroller.travel {
+        try await scroller.travel(remembersStart: true) {
             var found: String? = thread.item(jump.itemId)?.id
             if found == nil { found = try await thread.loadUntil(seq: jump.seq) }
             guard let found else { return nil }
             shown = found
             focus.unfold(found)
+            focus.unfold(ThreadFocus.wholeText(found))
             let all = scroller.rows
             let row = all.firstIndex { $0.contains(itemId: found) }
             if let row, case .events(let events) = all[row], events.count > 1 { focus.unfold(EventsRow.groupKey(events)) }
             return row.map { .row($0, in: all, .middle(under: under, point: { focus.find.hitPlace.y })) }
         }
         if let shown {
-            await focus.flash(shown)
+            focus.markUntilNextClick(shown)
         } else {
             app.notice = .init(text: String(localized: "That message is no longer in the chat"), symbol: "questionmark.circle")
         }
@@ -315,7 +298,7 @@ public struct ThreadView: View {
 
     private func goToQuestion(_ by: Int, _ thread: ThreadStore) async throws {
         let scroller = scroller, place = place
-        let found = try await scroller.travel {
+        let found = try await scroller.travel(remembersStart: true) {
             var all = scroller.rows
             var target = place.next(by, in: all)
             while by < 0, target == nil, thread.hasMoreBefore {
@@ -344,6 +327,7 @@ public struct ThreadView: View {
         focus.closeFind()
         focus.find.query = ""
         scroller.leave()
+        statusLine.leave()
         #if os(macOS)
         ReadingPlace.leave(scroller.room)
         #endif
@@ -358,15 +342,13 @@ public struct ThreadView: View {
         let room = scroller.room
         focus.thread = thread
         focus.scroller = scroller
-        if !scroller.isAsLeft(thread) { focus.foldsBefore = 0 }
         focus.find.hitPlace.onChange = { room.place() }
         let visit = visit
         scroller.anchorToEnd = Self.endAnchor(for: $position)
         scroller.isOn = { visit?.isOn ?? true }
+        showStatusAgain(thread)
         await scroller.open(thread)
         guard !Task.isCancelled else { return }
-        let folds = thread.items.last { $0.kind == .assistantMessage }?.seq ?? 0
-        if focus.foldsBefore != folds { focus.foldsBefore = folds }
         await scroller.settle()
         guard !Task.isCancelled else { return }
         takeJumpTarget()
@@ -383,6 +365,10 @@ public struct ThreadView: View {
         #endif
     }
 
+    private func showStatusAgain(_ thread: ThreadStore) {
+        statusLine.want(showsTyping(thread), atOnce: true, answerStarts: thread.items.last?.status == .streaming)
+    }
+
     #if os(iOS)
     private var findBar: CGFloat { 0 }
     #else
@@ -392,7 +378,11 @@ public struct ThreadView: View {
     private func bottomBar(_ thread: ThreadStore) -> some View {
         VStack(spacing: 8) {
             ApprovalList(approvals: orphanApprovals(thread)).threadWidth()
-            if kind.takesReplies { TaskStrip(chatId: bot.id) }
+            if kind.takesReplies {
+                let waiting = taskApprovals
+                if !waiting.isEmpty { TaskApprovals(approvals: waiting, maxHeight: max(220, pageHeight * 0.6)).threadWidth() }
+                TaskStrip(chatId: bot.id)
+            }
             ReadingSlot()
             if let task, task.kind == .command {
                 TaskCommandBar(task: task)
@@ -406,6 +396,7 @@ public struct ThreadView: View {
         .padding(.top, 6)
         #if os(iOS)
         .padding(.bottom, 6)
+        .simultaneousGesture(TapGesture().onEnded { focus.clicked() })
         #else
         .padding(.bottom, 12)
         #endif
@@ -422,13 +413,11 @@ public struct ThreadView: View {
 
     @ViewBuilder
     private func header(_ thread: ThreadStore) -> some View {
-        if !thread.loaded && thread.items.isEmpty {
-            if let error = thread.loadError {
-                ErrorMessageView(error, reload: { await thread.loadInitial(force: true) })
-                    .threadWidth().frame(maxWidth: .infinity)
-            } else {
-                ThreadSkeleton().threadWidth().frame(maxWidth: .infinity)
-            }
+        if !thread.loaded, let error = thread.loadError {
+            ErrorMessageView(error, reload: { await thread.loadInitial(force: true) })
+                .threadWidth().frame(maxWidth: .infinity)
+        } else if !thread.loaded && thread.items.isEmpty {
+            ThreadSkeleton().threadWidth().frame(maxWidth: .infinity)
         } else if thread.hasMoreBefore, let error = scroller.olderError {
             ErrorMessageView(error, reload: { scroller.retryOlder() })
                 .threadWidth().frame(maxWidth: .infinity)
@@ -469,18 +458,11 @@ public struct ThreadView: View {
     private func jumpButton(_ thread: ThreadStore) -> some View {
         let new = scroller.followsEnd ? 0 : thread.unseenCount
         let shows = scroller.isFarUp || new > 0
-        return JumpButton(shows: shows, new: new) { move(scroller.jump) } onQuestion: { by in
+        return JumpButton(shows: shows, showsBack: scroller.canGoBack, new: new) { move(scroller.jump) } onQuestion: { by in
             move { try await goToQuestion(by, thread) }
+        } onBack: {
+            focus.clicked()
+            move(scroller.goToStartOfJump)
         }
-        #if os(iOS)
-        .background(alignment: .bottom) {
-            CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.94), location: 0.4), .init(color: AcornColor.canvas.opacity(0.94), location: 1)])
-                .padding(.top, -26)
-                .padding(.bottom, -28)
-                .opacity(shows ? 1 : 0)
-                .animation(Motion.quick, value: shows)
-                .allowsHitTesting(false)
-        }
-        #endif
     }
 }

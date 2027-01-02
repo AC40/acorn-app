@@ -11,7 +11,9 @@ nonisolated final class QuickServer: HTTPTransport, @unchecked Sendable {
     private let picture: Data
     private let lock = NSLock()
     private var _messages: [SendMessageRequest] = []
+    private var _uploads = 0
     var messages: [SendMessageRequest] { lock.withLock { _messages } }
+    var uploads: Int { lock.withLock { _uploads } }
 
     init(picture: Data = Data()) { self.picture = picture }
 
@@ -23,6 +25,7 @@ nonisolated final class QuickServer: HTTPTransport, @unchecked Sendable {
         let url = request.url!, body = request.httpBody ?? Data()
         if url.path.hasPrefix("/api/uploads/") { return answer(request, picture) }
         if request.httpMethod == "POST", url.path == "/api/uploads" {
+            lock.withLock { _uploads += 1 }
             let head = String(decoding: body.prefix(600), as: UTF8.self)
             let name = head.firstMatch(of: /filename="([^"]*)"/).map { String($0.1) } ?? "file"
             let mime = head.firstMatch(of: /Content-Type: ([^\r\n]+)/).map { String($0.1) } ?? "application/octet-stream"
@@ -89,7 +92,7 @@ private final class FakeDrop: NSObject, NSDraggingInfo {
     func resetSpringLoading() {}
 }
 
-@Suite("Files in the quick message")
+@Suite("Files in the quick message", .serialized)
 @MainActor
 struct QuickMessageFilesTests {
     private struct Desk {
@@ -238,6 +241,69 @@ struct QuickMessageFilesTests {
         #expect(q.item(in: store)?.id == "mine" && q.sentFiles(in: store).first?.url.hasPrefix("/api/uploads/") == true)
     }
 
+    @Test func aPictureOfTheScreenStaysHereUntilReturn() async throws {
+        ScreenGrab.previewAllowed = true
+        defer { ScreenGrab.previewAllowed = nil }
+        let server = QuickServer(), store = await QuickStage.store(server), q = QuickStage.message(), png = try QuickStage.picture()
+        q.attachDisplay(in: store) { png }
+        #expect(q.attached.reading == 1 && !q.canSend(in: store))
+        try await until("the picture is there") { q.attached.reading == 0 }
+        let file = try #require(q.attached.list.first)
+        #expect(file.name.hasPrefix("Screenshot ") && file.isImage && q.attached.uploading.isEmpty)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(server.uploads == 0 && store.outbox.ref(of: file) == nil)
+        q.attached.remove(file, store: store)
+        #expect(store.outbox.data(of: file) == nil && !q.canSend(in: store))
+        q.attachDisplay(in: store) { png }
+        try await until("the picture is there again") { !q.attached.isEmpty }
+        q.send(store)
+        try await until("the picture is sent") { !server.messages.isEmpty }
+        #expect(server.uploads == 1)
+        #expect(server.messages.first?.attachments?.count == 1)
+    }
+
+    @Test func aMissingPermissionIsExplained() async throws {
+        defer { ScreenGrab.previewAllowed = nil }
+        let store = await QuickStage.store(QuickServer()), q = QuickStage.message()
+        var taken = 0
+        ScreenGrab.previewAllowed = false
+        q.attachDisplay(in: store) { taken += 1; return Data() }
+        #expect(q.needsScreenAccess && taken == 0 && !q.attached.isInUse)
+        q.open()
+        #expect(q.needsScreenAccess)
+        ScreenGrab.previewAllowed = true
+        q.open()
+        #expect(!q.needsScreenAccess)
+        q.attachDisplay(in: store) { throw AcornError(code: "capture", message: "No picture") }
+        try await until("the error is there") { q.error != nil }
+        #expect(q.error?.message == "No picture" && q.attached.isEmpty)
+    }
+
+    @Test func theKeyForTheScreenIsFree() {
+        #expect(AppAction.allCases.allSatisfy { $0.defaultCombo != QuickMessageBody.displayKey })
+        #expect(!CustomShortcuts.reserved.contains(QuickMessageBody.displayKey))
+    }
+
+    @Test func thePictureLeavesOutTheWindowAndWhatHangsOnIt() {
+        let panel = CoveringWindow(id: 1, layer: 3, frame: CGRect(x: 400, y: 200, width: 680, height: 620))
+        let tooltip = CoveringWindow(id: 2, layer: 25, frame: CGRect(x: 900, y: 260, width: 120, height: 20))
+        let main = CoveringWindow(id: 3, layer: 0, frame: CGRect(x: 300, y: 100, width: 1000, height: 800))
+        let menuBarItem = CoveringWindow(id: 4, layer: 25, frame: CGRect(x: 1200, y: 0, width: 30, height: 24))
+        #expect(CoveringWindow.belonging(to: [1], in: [panel, tooltip, main, menuBarItem]) == [1, 2])
+        #expect(CoveringWindow.belonging(to: [], in: [panel]).isEmpty && CoveringWindow.belonging(to: [9], in: [panel]).isEmpty)
+    }
+
+    @Test func theDisplayUnderThePointerIsChosen() {
+        let screens = [NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: 1512, y: -98, width: 1920, height: 1080), NSRect(x: -1080, y: 0, width: 1080, height: 1920)]
+        #expect(NSScreen.index(of: NSPoint(x: 700, y: 400), in: screens) == 0)
+        #expect(NSScreen.index(of: NSPoint(x: 1512, y: 400), in: screens) == 1)
+        #expect(NSScreen.index(of: NSPoint(x: -5, y: 1900), in: screens) == 2)
+        #expect(NSScreen.index(of: NSPoint(x: 700, y: 982), in: screens) == 0, "the top edge of a display belongs to it")
+        #expect(NSScreen.index(of: NSPoint(x: 9000, y: 0), in: screens) == nil)
+        let pixels = ScreenGrab.pixels(of: CGSize(width: 1512, height: 982), scale: 2)
+        #expect(pixels.width == 3024 && pixels.height == 1964)
+    }
+
     @Test func aFileThatIsStillReadHoldsTheMessage() async throws {
         let store = await QuickStage.store(QuickServer()), q = QuickStage.message(), offer = try file("Offer.txt")
         defer { remove(offer) }
@@ -346,7 +412,7 @@ struct QuickMessageFilesTests {
         let d = try await desk(), scroll = try #require(d.field.enclosingScrollView)
         func frame() -> NSRect { scroll.convert(scroll.bounds, to: nil) }
         #expect(d.window.contentView?.bounds.width == 680)
-        #expect(abs(frame().minX - 93) < 8 && abs(frame().maxX - 626) < 8, "the field runs from \(frame().minX) to \(frame().maxX)")
+        #expect(abs(frame().minX - 93) < 8 && abs(frame().maxX - 586) < 8, "the field runs from \(frame().minX) to \(frame().maxX)")
     }
 
     nonisolated enum Away: CaseIterable { case click, press, dragPast, drop }

@@ -122,3 +122,24 @@ func TestAnAppCountsAsSeenOnlyWhenItsReportSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestOneDeviceShowsReminders(t *testing.T) {
+	const here, gone = `{"kinds":{}}`, `{"away":true,"awake":false,"kinds":{}}`
+	for _, c := range []struct {
+		mac, phone string
+		want       string
+		inUse      bool
+	}{{here, here, "phone", true}, {here, gone, "mac", true}, {gone, gone, "phone", false}, {here, "", "mac", true}, {"", "", "", false}} {
+		w := newWorld(t, "Europe/Berlin")
+		for id, report := range map[string]string{"mac": c.mac, "phone": c.phone} {
+			if w.b.online[id] = report != ""; report != "" {
+				if err := w.st.SetAppleReport(w.ctx, id, json.RawMessage(report), domain.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if got, inUse := w.s.AppThatShowsReminders(w.ctx); got != c.want || inUse != c.inUse {
+			t.Errorf("%+v: %q %v", c, got, inUse)
+		}
+	}
+}

@@ -1,5 +1,16 @@
 import SwiftUI
 
+enum QueueReason {
+    static func text(_ status: BotStatus, name: String) -> String? {
+        switch status.state {
+        case .thinking, .working: String(localized: "\(name) is still working")
+        case .waitingApproval where status.detail == BotStatus.asksDetail: String(localized: "\(name) needs your answer")
+        case .waitingApproval: String(localized: "\(name) needs your approval")
+        case .idle, .offline, .error: nil
+        }
+    }
+}
+
 struct QueuedList: View {
     var thread: ThreadStore
     var bot: Bot
@@ -15,7 +26,12 @@ struct QueuedList: View {
     var body: some View {
         let queued = thread.queued
         VStack(alignment: .leading, spacing: 4) {
-            Text("Queued").acornSectionLabel().padding(.leading, 6)
+            HStack(spacing: 6) {
+                Text("Queued").acornSectionLabel()
+                if let reason { Text(reason).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1) }
+            }
+            .padding(.leading, 6)
+            .accessibilityElement(children: .combine)
             ForEach(Array(queued.enumerated()), id: \.element.idKeptWhenSent) { index, item in
                 row(item, index: index, count: queued.count)
                     .overlay {
@@ -40,6 +56,8 @@ struct QueuedList: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Queued messages")
     }
+
+    private var reason: String? { QueueReason.text(bot.status, name: kind.group.map { store.bot($0.status.botId)?.name ?? $0.name } ?? bot.name) }
 
     private func row(_ item: Item, index: Int, count: Int) -> some View {
         let editing = item.id == editingId

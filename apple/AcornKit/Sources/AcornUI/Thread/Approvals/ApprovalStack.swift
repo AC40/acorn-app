@@ -4,9 +4,10 @@ struct ApprovalList: View {
     var approvals: [ApprovalRequest]
     var showsBot = false
     var openThread: ((ApprovalRequest) -> Void)?
+    @Environment(\.approvalKeys) private var keys
 
     var body: some View {
-        ForEach(ApprovalGroup.groups(approvals)) { group in
+        ForEach(ApprovalGroup.groups(approvals, apart: keys.readAlone)) { group in
             Group {
                 switch group {
                 case .one(let a): ApprovalCard(request: a, showsBot: showsBot)
@@ -54,13 +55,12 @@ struct ApprovalStackCard: View {
             foot(left)
         }
         .acornRequest()
+        .ignoresLateClicks(after: [left.map(\.id).joined(separator: " "), model.open ?? "", model.confirming ? "confirming" : "", "\(model.failures)"])
+        .tellsIfInSight(left.map(\.id))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(left.count) requests from \(name)")
-        .onChange(of: model.open) { was, now in
-            if now != nil || keys.reading.wrappedValue == was { keys.reading.wrappedValue = now }
-        }
-        .onDisappear {
-            if let open = model.open, keys.reading.wrappedValue == open { keys.reading.wrappedValue = nil }
+        .onChange(of: model.open) { _, now in
+            if let now { keys.read(now) }
         }
     }
 
@@ -178,6 +178,7 @@ struct ApprovalStackCard: View {
     }
 
     private func decide(_ list: [ApprovalRequest], _ decision: ApprovalDecision) {
+        guard !ApprovalKeys.isHeldDown else { return }
         Task {
             await model.decide(list, decision, confirm: { try await store.confirmOwner(for: $0) }) { try await store.decide($0, $1, confirmed: true) }
         }

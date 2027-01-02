@@ -30,6 +30,7 @@ type news struct {
 	who         string
 	title, body string
 	link        string
+	ref         string
 }
 
 func (n news) private() string {
@@ -101,7 +102,7 @@ func (p *policy) news(ctx context.Context, st *store.Store, ev events.Event) (ne
 		}
 	case events.TypeApprovalRequest:
 		var a domain.ApprovalRequest
-		if json.Unmarshal(ev.Data, &a) == nil && a.State == domain.ApprovalPending && p.first("approval."+a.ID, a.CreatedAt) {
+		if json.Unmarshal(ev.Data, &a) == nil && a.State == domain.ApprovalPending && p.first(refRequest+a.ID, a.CreatedAt) {
 			return approval(ctx, st, a), true
 		}
 	case events.TypeNotification, events.TypeNotificationUpdated:
@@ -109,7 +110,7 @@ func (p *policy) news(ctx context.Context, st *store.Store, ev events.Event) (ne
 		if json.Unmarshal(ev.Data, &n) != nil || n.Read || n.SnoozedUntil != nil {
 			break
 		}
-		key, at := "note."+n.ID, n.CreatedAt
+		key, at := refNote+n.ID, n.CreatedAt
 		if n.ReturnedAt != nil {
 			key, at = key+n.ReturnedAt.String(), *n.ReturnedAt
 		} else if ev.Type == events.TypeNotificationUpdated {
@@ -173,7 +174,7 @@ func answer(ctx context.Context, st *store.Store, t turnEvent) (news, bool) {
 	if err != nil {
 		return news{}, false
 	}
-	text, link := "", ""
+	text, link, ref := "", "", ""
 	chat, who, home := place(ctx, st, t.ThreadID, t.BotID)
 	for _, it := range items {
 		if it.Kind == domain.KindError {
@@ -184,15 +185,15 @@ func answer(ctx context.Context, st *store.Store, t turnEvent) (news, bool) {
 		}
 		_ = json.Unmarshal(it.Data, &d)
 		if v := strings.TrimSpace(domain.Deref(it.Text)); it.Kind == domain.KindAssistantMessage && v != "" && !d.Quiet {
-			text, link = v, home+"?item="+it.ID
+			text, link, ref = v, home+"?item="+it.ID, refItem+it.ID
 		}
 	}
-	return news{kind: kindAnswer, chat: chat, who: who, title: who, body: text, link: link}, text != ""
+	return news{kind: kindAnswer, chat: chat, who: who, title: who, body: text, link: link, ref: ref}, text != ""
 }
 
 func approval(ctx context.Context, st *store.Store, a domain.ApprovalRequest) news {
 	chat, who, _ := place(ctx, st, a.ThreadID, a.BotID)
-	n := news{kind: kindApproval, chat: chat, who: who, title: who + " needs your OK", body: a.Title, link: "acorn://approval/" + a.ID}
+	n := news{kind: kindApproval, chat: chat, who: who, title: who + " needs your OK", body: a.Title, link: "acorn://approval/" + a.ID, ref: refRequest + a.ID}
 	switch a.Kind {
 	case approvals.KindQuestion:
 		n.kind, n.title = kindQuestion, who+" asks you"
@@ -211,7 +212,7 @@ func approval(ctx context.Context, st *store.Store, a domain.ApprovalRequest) ne
 
 func note(ctx context.Context, st *store.Store, n domain.Notification) news {
 	if n.BotID == "" {
-		return news{kind: kindNote, who: "Acorn", title: n.Title, body: n.Body, link: "acorn://inbox"}
+		return news{kind: kindNote, who: "Acorn", title: n.Title, body: n.Body, link: inboxLink, ref: refNote + n.ID}
 	}
 	_, who, link := place(ctx, st, "", n.BotID)
 	if n.ItemID != nil {
@@ -224,7 +225,7 @@ func note(ctx context.Context, st *store.Store, n domain.Notification) news {
 	if n.Title != "" {
 		title = n.Title + " · " + who
 	}
-	return news{kind: kindNote, chat: n.BotID, who: who, title: title, body: n.Body, link: link}
+	return news{kind: kindNote, chat: n.BotID, who: who, title: title, body: n.Body, link: link, ref: refNote + n.ID}
 }
 
 func failure(ctx context.Context, st *store.Store, it domain.Item) (news, bool) {
@@ -238,5 +239,5 @@ func failure(ctx context.Context, st *store.Store, it domain.Item) (news, bool) 
 		return news{}, false
 	}
 	chat, who, link := place(ctx, st, it.ThreadID, bot)
-	return news{kind: kindError, chat: chat, who: who, title: who + " stopped with an error", body: domain.Deref(it.Text), link: link + "?item=" + it.ID}, true
+	return news{kind: kindError, chat: chat, who: who, title: who + " stopped with an error", body: domain.Deref(it.Text), link: link + "?item=" + it.ID, ref: refItem + it.ID}, true
 }

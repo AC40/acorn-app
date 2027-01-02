@@ -5,7 +5,7 @@ import Testing
 @testable import AcornUI
 
 @MainActor
-@Suite("New bot", .serialized)
+@Suite("New bot", .serialized, .alone)
 struct NewBotSheetTests {
     @Test func aPastedRoleKeepsTheCursorInItsField() async throws {
         let app = await Stage.app()

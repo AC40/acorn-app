@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 @MainActor
 @Observable
@@ -17,21 +20,28 @@ final class ThreadFocus {
 
     private(set) var unfolded: Set<String> = []
     private(set) var refolded: Jump?
-    var foldsBefore = 0
 
     func unfold(_ itemId: String) {
         if !unfolded.contains(itemId) { unfolded.insert(itemId) }
     }
 
+    static func wholeText(_ itemId: String) -> String { "text-" + itemId }
+    func showsWholeText(of item: Item) -> Bool { unfolded.contains(Self.wholeText(item.id)) }
+
+    func showWholeText(of item: Item) {
+        scroller?.keepsPlaceWhileTextGrows()
+        unfold(Self.wholeText(item.id))
+    }
+
     func close(_ id: String) { unfolded.remove(id) }
 
     func fold(_ item: Item) {
-        unfolded.remove(item.id)
+        unfolded.remove(Self.wholeText(item.id))
         refolded = Jump(itemId: item.id, seq: item.seq)
     }
 
     private(set) var jump: Jump?
-    private(set) var flashItemId: String?
+    private(set) var markedItemId: String?
 
     struct Jump: Equatable {
         var itemId: String
@@ -43,15 +53,33 @@ final class ThreadFocus {
         jump = Jump(itemId: itemId, seq: seq)
     }
 
-    func flash(_ itemId: String) async {
-        flashItemId = itemId
-        try? await Task.sleep(for: .seconds(1.6))
-        if flashItemId == itemId { withAnimation(.easeOut(duration: 0.9)) { flashItemId = nil } }
+    func markUntilNextClick(_ itemId: String) {
+        markedItemId = itemId
+        #if os(macOS)
+        guard nextClick == nil else { return }
+        nextClick = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.clicked() }
+            return event
+        }
+        #endif
     }
+
+    func clicked() {
+        #if os(macOS)
+        if let nextClick { NSEvent.removeMonitor(nextClick) }
+        nextClick = nil
+        #endif
+        if markedItemId != nil { markedItemId = nil }
+    }
+
+    #if os(macOS)
+    @ObservationIgnored private var nextClick: Any?
+    isolated deinit { if let nextClick { NSEvent.removeMonitor(nextClick) } }
+    #endif
 
     func closeFind() {
         find.close()
-        flashItemId = nil
+        clicked()
     }
 
     func toggleReaction(_ emoji: String, on item: Item) async throws {

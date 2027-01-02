@@ -113,7 +113,7 @@ public enum ThreadLayout {
     static let pause: TimeInterval = 3600
     static let runGap: TimeInterval = 300
 
-    public static func rows(for items: [Item], display: ThreadDisplay = ThreadDisplay(), newAfter: Int? = nil, isWhole: Bool = false, calendar: Calendar = .current) -> [ThreadRow] {
+    public static func rows(for items: [Item], display: ThreadDisplay = ThreadDisplay(), newAfter: Int? = nil, isWhole: Bool = false, apart: Set<String> = [], calendar: Calendar = .current) -> [ThreadRow] {
         let beside = besideTurns(in: items)
         let empty = emptyRuns(in: items)
         let hidden = beside.union(empty)
@@ -122,7 +122,7 @@ public enum ThreadLayout {
         let items = items.filter {
             shows($0, display) && !isBesideStep($0, hidden) && !asked.contains($0.id) && !($0.saysNothingNew && $0.turnId.map(empty.contains) == true)
         }
-        let stacks = ApprovalStacks(items)
+        let stacks = ApprovalStacks(items, apart: apart)
         var rows: [ThreadRow] = []
         var work: [Item] = []
         var lastDay: Date?
@@ -246,10 +246,10 @@ private struct ApprovalStacks {
     private var byLast: [String: [Item]] = [:]
     private var hidden: Set<String> = []
 
-    init(_ items: [Item]) {
+    init(_ items: [Item], apart: Set<String>) {
         var byBot: [String: [Item]] = [:]
         for item in items {
-            if let a = item.pendingPermission { byBot[a.botId, default: []].append(item) }
+            if let a = item.pendingPermission, !apart.contains(a.id) { byBot[a.botId, default: []].append(item) }
         }
         for list in byBot.values where list.count > 1 {
             byLast[list[list.count - 1].id] = list

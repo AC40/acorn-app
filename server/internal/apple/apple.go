@@ -206,14 +206,47 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 }
 
 func (s *Service) AppOnline(ctx context.Context) bool {
+	return slices.ContainsFunc(s.connectedApps(ctx), func(a connectedApp) bool { return a.inUse })
+}
+
+type connectedApp struct {
+	domain.Device
+	inUse bool
+}
+
+func (s *Service) AppThatShowsReminders(ctx context.Context) (deviceID string, inUse bool) {
+	apps := s.connectedApps(ctx)
+	if len(apps) == 0 {
+		return "", false
+	}
+	best := slices.MaxFunc(apps, func(a, b connectedApp) int {
+		for _, better := range []func(connectedApp) bool{
+			func(a connectedApp) bool { return a.inUse },
+			func(a connectedApp) bool { return a.Rights.Cover(domain.RightsApprove) },
+			func(a connectedApp) bool { return a.Platform == domain.PlatformIOS },
+		} {
+			if better(a) != better(b) {
+				if better(a) {
+					return 1
+				}
+				return -1
+			}
+		}
+		return 0
+	})
+	return best.ID, best.inUse
+}
+
+func (s *Service) connectedApps(ctx context.Context) []connectedApp {
 	devs, err := s.Store.Devices(ctx)
 	if err != nil {
-		return false
+		return nil
 	}
 	reports, err := s.Store.AppleReports(ctx)
 	if err != nil {
-		return false
+		return nil
 	}
+	var apps []connectedApp
 	for _, d := range devs {
 		if d.Platform == domain.PlatformCLI || !s.Presence.Online(d.ID) {
 			continue
@@ -222,11 +255,9 @@ func (s *Service) AppOnline(ctx context.Context) bool {
 		if i := slices.IndexFunc(reports, func(r store.AppleReport) bool { return r.DeviceID == d.ID }); i >= 0 && json.Unmarshal(reports[i].Report, &rep) != nil {
 			continue
 		}
-		if rep.awake() && !rep.Away {
-			return true
-		}
+		apps = append(apps, connectedApp{d, rep.awake() && !rep.Away})
 	}
-	return false
+	return apps
 }
 
 func (s *Service) grants(ctx context.Context, botID string) ([]string, error) {

@@ -197,33 +197,44 @@ extension ListPageRow where Detail == EmptyView {
     }
 }
 
-struct ThreadTitle<Picture: View, Status: View>: View {
+struct ThreadTitle<Picture: View, Others: View, Status: View>: View {
     var name: String
     var onPicture: (() -> Void)?
     var onWords: (() -> Void)?
+    var hasOthers = false
     @ViewBuilder var picture: Picture
+    @ViewBuilder var others: Others
     @ViewBuilder var status: Status
 
     var body: some View {
         if let onPicture, let onWords {
             HStack(spacing: 0) {
-                Button(action: onPicture) { face.padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle()) }
+                opener(onPicture) { face.padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle()) }
                     .accessibilityLabel(name)
                     .accessibilityHint("Shows the details")
                     .accessibilityIdentifier("thread.title")
-                Button(action: onWords) { words.frame(minHeight: 44).contentShape(Rectangle()) }
+                opener(onWords) { words.frame(minHeight: 44).contentShape(Rectangle()) }
                     .accessibilityHint("Goes to what waits for you")
                     .accessibilityIdentifier("thread.waiting")
             }
             .buttonStyle(.plain)
             .frame(maxWidth: 250)
-            .acornFloating(in: Capsule(), holdsButtons: true)
+            .acornFloating(in: Capsule(), holdsButtons: true, besideBarButtons: true)
         } else if let onPicture {
-            Button(action: onPicture) { whole }
-                .buttonStyle(.acornFloating(in: Capsule()))
+            opener(onPicture) { whole }
+                .buttonStyle(.acornFloating(in: Capsule(), besideBarButtons: true))
                 .accessibilityHint("Shows the details")
                 .accessibilityIdentifier("thread.title")
-        } else { whole.acornFloating(in: Capsule()) }
+        } else { whole.acornFloating(in: Capsule(), besideBarButtons: true) }
+    }
+
+    @ViewBuilder private func opener(_ tap: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        if hasOthers {
+            Menu { others } label: { label() } primaryAction: { tap() }
+                .menuStyle(.button).menuIndicator(.hidden).menuOrder(.fixed)
+        } else {
+            Button(action: tap, label: label)
+        }
     }
 
     private var whole: some View {
@@ -241,6 +252,12 @@ struct ThreadTitle<Picture: View, Status: View>: View {
         }
         .lineLimit(1)
         .padding(.trailing, 16)
+    }
+}
+
+extension ThreadTitle where Others == EmptyView {
+    init(name: String, @ViewBuilder picture: () -> Picture, @ViewBuilder status: () -> Status) {
+        self.init(name: name, picture: picture, others: { EmptyView() }, status: status)
     }
 }
 

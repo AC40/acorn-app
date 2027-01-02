@@ -336,10 +336,15 @@ private struct PhoneChatTitle: View {
 
     var body: some View {
         let waiting = store.waitingApproval(in: chat)
-        ThreadTitle(name: chat.name, onPicture: { app.performFromMenu(.details) }, onWords: waiting.map { a in { app.open(approval: a) } }) {
+        let others = ChatLayout(chats: store.chats, list: store.chatList).others(than: chat.id)
+        ThreadTitle(name: chat.name, onPicture: { app.performFromMenu(.details) }, onWords: waiting.map { a in { app.open(approval: a) } }, hasOthers: !others.isEmpty) {
             switch chat {
             case .bot(let bot): BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
             case .group(let group): GroupAvatar(group: group, size: 32)
+            }
+        } others: {
+            ForEach(others) { other in
+                Button { app.open(chat: other.id) } label: { ChatMenuLabel(chat: other) }
             }
         } status: {
             if chat.state != .idle { StatusDot(state: chat.state, size: 6) }

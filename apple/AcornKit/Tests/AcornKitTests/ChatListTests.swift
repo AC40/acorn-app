@@ -27,6 +27,15 @@ struct ChatListTests {
         #expect(ChatLayout(chats: chats, list: list, showsHidden: true).visible.map(\.id) == ["c", "a", "e", "f", "d"])
     }
 
+    @Test func theSwitcherHasFoldedChatsButNoHiddenOnesAndNotTheOpenOne() throws {
+        let chats = [try bot("a"), try bot("b"), try bot("c"), try bot("d")]
+        let list = ChatList(pins: ["c"], sections: [ChatSection(id: "s", name: "Work", folded: true)],
+                            chats: ["b": ChatPlace(sectionId: "s"), "d": ChatPlace(hidden: true)])
+        let l = ChatLayout(chats: chats, list: list)
+        #expect(l.others(than: "a").map(\.id) == ["c", "b"])
+        #expect(l.others(than: "c").map(\.id) == ["b", "a"])
+    }
+
     @Test func unreadOnly() throws {
         let chats = [try bot("a"), try bot("b", unread: 2), try bot("c"), try bot("d"), try bot("e", unread: 1)]
         let list = ChatList(sections: [ChatSection(id: "s", name: "Work", folded: true), ChatSection(id: "empty", name: "Empty")],
@@ -41,6 +50,8 @@ struct ChatListTests {
         let held = ChatLayout(chats: [a, b], list: ChatList())
         let now = ChatLayout(chats: [c, b, a], list: ChatList()).ordered(like: held)
         #expect(now.visible.map(\.id) == ["a", "b", "c"])
+        let moved = ChatLayout(chats: [a, b], list: ChatList(pins: ["b", "a"])).ordered(like: ChatLayout(chats: [a, b], list: ChatList(pins: ["a", "b"])))
+        #expect(moved.visible.map(\.id) == ["b", "a"])
     }
 
     @Test func patchSaysNullOnlyWhenAsked() throws {

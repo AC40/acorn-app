@@ -314,6 +314,7 @@ struct ComposerModelTests {
         #expect(m.escapeArmed == nil)
         #expect(m.escape())
         #expect(m.escapeArmed != nil)
+        #expect(m.stillWorking == "\(m.bot.name) is still working.")
         #expect(!server.writes.contains { $0.hasSuffix("/cancel") })
         #expect(m.escape())
         #expect(m.escapeArmed == nil)

@@ -979,6 +979,7 @@ func (h *turnHost) permit(ctx context.Context, d domain.ToolCallData, options []
 		BotID: h.bot.ID, ThreadID: h.bot.ThreadID, TurnID: h.turnID,
 		Kind: d.Kind, Server: server, Tool: domain.Deref(d.Tool), Title: d.Title,
 		Input: d.Input, Preview: d.Subject(), Reason: approvals.ReasonFrom(d.Input),
+		Home: h.a.e.Files.HomeDir(h.bot.Handle),
 	}
 	if areq.Kind == "" {
 		areq.Kind = "other"

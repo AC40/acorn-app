@@ -29,7 +29,7 @@ import Observation
 final class SwitchTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var _mode = Mode.up
-    enum Mode: String, CaseIterable { case up, offline, refuse, hang, slow, slowSend, slowAnswerToSend }
+    enum Mode: String, CaseIterable { case up, offline, refuse, hang, slow, slowSend, slowAnswerToSend, breakOff }
     var mode: Mode {
         get { lock.withLock { _mode } }
         set { lock.withLock { _mode = newValue } }
@@ -41,6 +41,9 @@ final class SwitchTransport: HTTPTransport, @unchecked Sendable {
         case .hang where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
             try await Task.sleep(for: .seconds(600))
             throw URLError(.timedOut)
+        case .breakOff where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
+            mode = .offline
+            throw URLError(.networkConnectionLost)
         case .slow where request.url?.path == "/api/uploads":
             try await Task.sleep(for: .seconds(4))
             return try await real.send(request)

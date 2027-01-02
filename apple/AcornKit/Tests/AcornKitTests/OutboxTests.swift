@@ -214,6 +214,29 @@ struct OutboxTests {
         #expect(thread.items.filter { $0.clientId == m.id }.count == 1)
     }
 
+    @Test func aLostAnswerIsNotConfirmedAndARefusedConnectionJustWaits() async throws {
+        let (store, thread) = try await open()
+        store.outbox.backoff.base = 60
+        server.mode = .away
+        let never = try thread.post(MessageDraft(text: "never left"))
+        try await until("it waits") { stage(thread, never.id) == .waiting }
+        #expect(store.outbox.messages.first?.send.unconfirmed == nil)
+        server.mode = .up
+        store.outbox.wake()
+        try await until("sent") { store.outbox.messages.isEmpty }
+
+        server.mode = .loseAnswer
+        let lost = try thread.post(MessageDraft(text: "answer lost"))
+        try await until("it waits") { stage(thread, lost.id) == .waiting }
+        #expect(store.outbox.messages.first?.send.unconfirmed == true)
+        let again = AcornStore(account: Fixtures.account, transport: server)
+        again.outboxDirectory = folder
+        #expect(again.outbox.messages.first?.send.unconfirmed == true)
+        store.outbox.wake()
+        try await until("sent") { store.outbox.messages.isEmpty }
+        #expect(server.texts == ["never left", "answer lost"])
+    }
+
     @Test func refusedLosesNothing() async throws {
         let (store, thread) = try await open()
         let quoted = try #require(thread.items.first { $0.kind == .assistantMessage })
@@ -333,6 +356,16 @@ struct OutboxTests {
         server.mode = .up
         await store.resync()
         #expect(thread.loaded && thread.loadError == nil && !thread.items.isEmpty)
+    }
+
+    @Test func aHalfUploadedBodyIsGoneAtTheNextStart() async throws {
+        let (store, _) = try await open(), fm = FileManager.default
+        let body = store.outbox.bodiesDirectory.appendingPathComponent("body-1"), foreign = fm.temporaryDirectory.appendingPathComponent("body-\(UUID().uuidString)")
+        try fm.createDirectory(at: store.outbox.bodiesDirectory, withIntermediateDirectories: true)
+        for url in [body, foreign] { try Data("left".utf8).write(to: url) }
+        defer { try? fm.removeItem(at: foreign) }
+        store.outbox.removeLeftovers(keep: [])
+        #expect(!fm.fileExists(atPath: body.path) && fm.fileExists(atPath: foreign.path))
     }
 
     @Test func openDraftSurvivesARestart() async throws {

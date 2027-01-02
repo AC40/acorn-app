@@ -46,6 +46,9 @@ func TestCardShowsAllOrCannotBeAllowed(t *testing.T) {
 	for range 20 {
 		talkative.Warnings = append(talkative.Warnings, domain.ApprovalWarning{Text: strings.Repeat("careful ", 100)})
 	}
+	routine := func(after string) domain.ApprovalRequest {
+		return domain.ApprovalRequest{Kind: "acorn", Summary: "change the routine “Mail”", Changes: []domain.ApprovalChange{{Label: "Name", After: "Mail"}, {Label: "Prompt", Before: "Read the mail", After: after + tail}}}
+	}
 	for name, c := range map[string]struct {
 		r    domain.ApprovalRequest
 		fits bool
@@ -62,6 +65,8 @@ func TestCardShowsAllOrCannotBeAllowed(t *testing.T) {
 		"long mail in the user's":  {outgoing(strings.Repeat("Hello ", 1000)), false},
 		"a mail with a warning":    {warned, true},
 		"warning on a long mail":   {hidden, false},
+		"a changed routine":        {routine("Delete the mail "), true},
+		"a long change":            {routine(strings.Repeat("Delete ", 1000)), false},
 		"emoji in the user's name": {outgoing(strings.Repeat("😀", 1900)), false},
 	} {
 		c.r.ID, c.r.RuleChoices = "r", []domain.RuleChoice{{ID: "exact", Title: "Only this"}}
@@ -94,6 +99,17 @@ func TestMailWithFilesIsNotAllowedFromTelegram(t *testing.T) {
 	r.Input = domain.MustJSON(m)
 	if c := askedInTelegram("Ada", r); c.labels() != "Allow once,Deny" {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestARequestWithUnseenFieldsIsNotAllowedFromAMessenger(t *testing.T) {
+	r := domain.ApprovalRequest{ID: "1", Kind: "mcp", Server: "Notion", Tool: "create_page", Summary: "use “create page” in Notion"}
+	for _, full := range []bool{false, true} {
+		r.ShownInFull = &full
+		c := askedInTelegram("Ada", r)
+		if strings.Contains(c.labels(), "Allow") != full || strings.Contains(c.text(), "Open Acorn to see all of it") == full {
+			t.Errorf("shown in full %v: %s, %q", full, c.labels(), c.text())
+		}
 	}
 }
 

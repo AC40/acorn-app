@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +80,12 @@ type Service struct {
 	mu      sync.Mutex
 	changes int
 	problem string
+
+	keptMu    sync.Mutex
+	kept      []kept
+	toldLate  map[string]time.Time
+	started   time.Time
+	goneSince time.Time
 }
 
 type target struct {
@@ -92,6 +99,9 @@ type letter struct {
 	to target
 	at time.Time
 	message
+	news     []news
+	wasKept  bool
+	reminder bool
 }
 
 const maxQueue = 100
@@ -101,7 +111,7 @@ func New(d Deps) *Service {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{Deps: d, http: ownserver.Client(20 * time.Second), queue: make(chan letter, maxQueue)}
+	return &Service{Deps: d, http: ownserver.Client(20 * time.Second), queue: make(chan letter, maxQueue), toldLate: map[string]time.Time{}}
 }
 
 func (s *Service) settings(ctx context.Context) (Settings, error) {
@@ -246,6 +256,7 @@ func (s *Service) changed(t target) bool {
 }
 
 func (s *Service) Run(ctx context.Context) {
+	s.loadKept(ctx)
 	var sender sync.WaitGroup
 	defer sender.Wait()
 	sender.Go(func() { s.send(ctx) })
@@ -261,10 +272,14 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) follow(ctx context.Context) {
 	sub, _, _, _ := s.Bus.Subscribe(0, 4096)
 	defer sub.Close()
+	look := time.NewTicker(lookEvery)
+	defer look.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-look.C:
+			s.sendKeptWhenGone(ctx)
 		case ev, ok := <-sub.C:
 			if !ok {
 				return
@@ -289,7 +304,7 @@ func (s *Service) handle(ctx context.Context, ev events.Event) {
 		s.Log.Error("ntfy: message not sent", "err", err)
 		return
 	}
-	if !t.Enabled || t.Topic == "" || !t.wants(n.kind) || n.chat != "" && s.Muted(ctx, n.chat) || s.AppOnline(ctx) {
+	if !s.mayTell(ctx, t, n) || s.keepIfInUse(ctx, n) {
 		return
 	}
 	select {
@@ -319,10 +334,15 @@ func (s *Service) message(ctx context.Context, c Settings, n news) message {
 			m.Message = n.private()
 		}
 	}
-	if n.kind != kindAnswer && n.kind != kindNote {
-		m.Priority = 4
-	}
+	m.Priority = priority(n.kind)
 	return m
+}
+
+func priority(k kind) int {
+	if k == kindAnswer || k == kindNote {
+		return 0
+	}
+	return 4
 }
 
 func (s *Service) send(ctx context.Context) {
@@ -340,7 +360,10 @@ var tries = []time.Duration{0, 5 * time.Second, time.Minute}
 
 func (s *Service) deliver(ctx context.Context, l letter) {
 	if time.Since(l.at) > maxAge {
-		s.Log.Warn("ntfy: message not sent, because it is old")
+		s.markKept(ctx, l, keptWaits)
+		if !l.wasKept {
+			s.Log.Warn("ntfy: message not sent, because it is old")
+		}
 		return
 	}
 	var err error
@@ -351,17 +374,31 @@ func (s *Service) deliver(ctx context.Context, l letter) {
 		case <-time.After(wait):
 		}
 		if s.changed(l.to) {
+			s.markKept(ctx, l, keptWaits)
 			return
 		}
+		if l.news != nil {
+			left := slices.DeleteFunc(slices.Clone(l.news), func(n news) bool { return !s.stillWaits(ctx, n.ref) })
+			if len(left) == 0 {
+				s.dropKept(ctx, l, false)
+				return
+			}
+			l.message = s.messageAbout(ctx, l.to.Settings, left, l.reminder)
+		}
+		s.markKept(ctx, l, keptPosting)
 		err = s.post(ctx, l.to, l.message)
 		var again *errAgain
 		if !errors.As(err, &again) {
 			break
 		}
+		if ctx.Err() == nil {
+			s.markKept(ctx, l, keptQueued)
+		}
 	}
 	if ctx.Err() != nil {
 		return
 	}
+	s.dropKept(ctx, l, err == nil)
 	if err != nil {
 		s.Log.Warn("ntfy: message not sent", "err", err)
 	}

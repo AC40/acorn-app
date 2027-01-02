@@ -75,7 +75,11 @@ public struct AcornRootView: View {
         }
         .followsChatsAcrossServers(store, app: app)
         .task(id: ObjectIdentifier(store)) {
-            UpdateNotice.shared.isBusyHere = { [weak app] in app?.recordings.isRecording == true || app?.hasLiveCall == true }
+            #if os(macOS)
+            UpdateNotice.shared.isBusyHere = { [weak app] in app?.workInThisApp.isEmpty == false }
+            #else
+            UpdateNotice.shared.isBusyHere = { [weak app] in app?.recordings.isRecording == true }
+            #endif
             await UpdateNotice.shared.watch(store)
         }
         .onChange(of: store.streamState) { old, new in ConnectionBanner.announcement(from: old, to: new).map(Speak.now) }
@@ -456,6 +460,7 @@ struct Sidebar: View {
             libraryList
             footer
         }
+        .background { SidebarPointer(app: app).accessibilityHidden(true) }
     }
 
     private var topItems: [SidebarItem] { [.inbox] + app.visibleChats.map(\.sidebarItem) }

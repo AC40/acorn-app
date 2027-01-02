@@ -150,7 +150,7 @@ func (r *rig) said(code Code) (Event, bool) {
 func (r *rig) until(what string, ok func() bool) {
 	r.t.Helper()
 	end := time.Now().Add(time.Minute)
-	if d, set := r.t.Deadline(); set {
+	if d, set := r.t.Deadline(); set && d.Add(-10*time.Second).Before(end) {
 		end = d.Add(-10 * time.Second)
 	}
 	for ; time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
@@ -215,6 +215,201 @@ func TestForkBomb(t *testing.T) {
 		}
 		r.until("few are left", func() bool { return r.state().Usage[r.list()[0].id].Processes <= 64 })
 	})
+}
+
+func (r *rig) times(code Code, botID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, e := range r.events {
+		if e.Code == code && e.BotID == botID {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTheProcessLimitIsSaidOncePerEventAndOnlyToItsBot(t *testing.T) {
+	const manyAtOnce = `i=0; while [ $i -lt 100 ]; do sleep 2 & i=$((i+1)); done 2>/dev/null; wait`
+	for name, script := range map[string]string{
+		"in the scope": manyAtOnce,
+		"in a cgroup inside the scope": `inner=/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/inner
+mkdir "$inner" && echo $$ >"$inner/cgroup.procs" && echo +pids >"${inner%/inner}/cgroup.subtree_control" || exit
+` + manyAtOnce,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, domain.BotLimits{Processes: domain.Ptr(int64(16))})
+			if r.Kind() != KindSystemd {
+				t.Skip("no systemd of the user here")
+			}
+			ada, bob := r.bot("Ada"), r.bot("Bob")
+			other := r.start(bob, `cat`)
+			for event := 1; event <= 2; event++ {
+				r.start(ada, script)
+				r.until("the note", func() bool { return r.times(TooManyProcesses, r.id("ada")) == event })
+				r.until("all have ended", func() bool { return r.state().Usage[r.id("ada")].Processes == 0 })
+				if len(r.events) != event {
+					t.Fatalf("after event %d: %+v", event, r.events)
+				}
+				r.group(t.Context(), ada).told = map[Code]time.Time{}
+			}
+			if !other.lives() {
+				t.Error("the other bot was stopped")
+			}
+		})
+	}
+}
+
+func TestAProcessLimitReachedBetweenTwoLooksIsSaid(t *testing.T) {
+	r := newRig(t, domain.BotLimits{Processes: domain.Ptr(int64(16))})
+	if r.Kind() != KindSystemd {
+		t.Skip("no systemd of the user here")
+	}
+	ada := r.bot("Ada")
+	<-r.start(ada, `i=0; while [ $i -lt 100 ]; do sleep 0.3 & i=$((i+1)); done 2>/dev/null`).ended
+	for end := time.Now().Add(20 * time.Second); r.state().Usage[r.id("ada")].Processes > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the programs do not end")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.cg.dir(r.id("ada")), "pids.peak")); err != nil {
+		t.Skip("this kernel keeps nothing of a scope that is gone")
+	}
+	r.tick(t.Context())
+	if n := r.times(TooManyProcesses, r.id("ada")); n != 1 {
+		t.Fatalf("said %d times", n)
+	}
+}
+
+func TestWhichRefusedForksAreTheLimitOfTheBot(t *testing.T) {
+	const slice, scope, inner = "", "run-1.scope", "run-1.scope/inner"
+	type files map[string]map[string]string
+	for _, c := range []struct {
+		name         string
+		countsAtFork bool
+		was, now     files
+		want         bool
+	}{
+		{"6.11: its limit, from any depth", false,
+			files{slice: {"pids.events.local": "max 0", "pids.events": "max 0"}},
+			files{slice: {"pids.events.local": "max 3", "pids.events": "max 3"}, inner: {"pids.events": "max 0"}}, true},
+		{"6.11: a smaller limit that a program set for itself", false,
+			files{slice: {"pids.events.local": "max 0", "pids.events": "max 0"}},
+			files{slice: {"pids.events.local": "max 0", "pids.events": "max 3"}, scope: {"pids.events": "max 3"}}, false},
+		{"7.0: a new bot, first looked at before it has a slice", false,
+			files{},
+			files{slice: {"pids.events.local": "max 0", "pids.events": "max 0", "pids.max": "64", "pids.peak": "1"}}, false},
+		{"7.0: a new bot that reaches its limit at once", false,
+			files{},
+			files{slice: {"pids.events.local": "max 3", "pids.events": "max 3", "pids.max": "64", "pids.peak": "64"}}, true},
+		{"6.8: a new bot, first looked at before it has a slice", false,
+			files{},
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "1"}, scope: {"pids.events": "max 0"}}, false},
+		{"6.11 with pids_localevents: its limit", true,
+			files{slice: {"pids.events.local": "max 0", "pids.events": "max 0", "pids.max": "64", "pids.peak": "3"}},
+			files{slice: {"pids.events.local": "max 0", "pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}, scope: {"pids.events": "max 3"}}, true},
+		{"6.8: its limit, in a scope", false,
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}, scope: {"pids.events": "max 0"}},
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}, scope: {"pids.events": "max 1"}}, true},
+		{"6.8: its limit, deeper", false,
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}},
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}, inner: {"pids.events": "max 1"}}, true},
+		{"6.8: the scope is gone before the server looks", false,
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "3"}},
+			files{slice: {"pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}}, true},
+		{"6.8: another scope with fewer refusals", false,
+			files{slice: {"pids.max": "64", "pids.peak": "64"}, scope: {"pids.events": "max 5"}},
+			files{slice: {"pids.max": "64", "pids.peak": "64"}, "run-2.scope": {"pids.events": "max 2"}}, true},
+		{"6.8: nothing new", false,
+			files{slice: {"pids.max": "64", "pids.peak": "64"}, scope: {"pids.events": "max 5"}},
+			files{slice: {"pids.max": "64", "pids.peak": "64"}, scope: {"pids.events": "max 5"}}, false},
+		{"6.8: a limit above or below that of the bot", false,
+			files{slice: {"pids.max": "64", "pids.peak": "3"}},
+			files{slice: {"pids.max": "64", "pids.peak": "20"}, scope: {"pids.events": "max 5"}}, false},
+		{"6.8: a bot without a limit", false,
+			files{slice: {"pids.max": "max", "pids.peak": "3"}},
+			files{slice: {"pids.max": "max", "pids.peak": "900"}, scope: {"pids.events": "max 5"}}, false},
+		{"6.8: a limit that is now under the old peak", false,
+			files{slice: {"pids.max": "64", "pids.peak": "50"}},
+			files{slice: {"pids.max": "32", "pids.peak": "50"}}, false},
+		{"5.15 has no peak", false,
+			files{slice: {"pids.events": "max 0", "pids.max": "64"}},
+			files{slice: {"pids.events": "max 0", "pids.max": "64"}, scope: {"pids.events": "max 1"}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			read := func(tree files) processCounters {
+				root := t.TempDir()
+				for dir, list := range tree {
+					if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					for name, text := range list {
+						if err := os.WriteFile(filepath.Join(root, dir, name), []byte(text+"\n"), 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				p := (&cgroups{countsAtFork: c.countsAtFork}).processCounters(root)
+				for dir, n := range p.atFork {
+					delete(p.atFork, dir)
+					p.atFork[strings.TrimPrefix(dir, root)] = n
+				}
+				return p
+			}
+			if got := read(c.now).reachedLimitSince(read(c.was)); got != c.want {
+				t.Errorf("reached: %v", got)
+			}
+		})
+	}
+}
+
+func TestANewBotHearsOfTheProcessLimitOnlyWhenItReachesIt(t *testing.T) {
+	type files map[string]string
+	for name, looks := range map[string]struct{ below, reached files }{
+		"Linux 7.0": {
+			files{"pids.events.local": "max 0", "pids.events": "max 0", "pids.max": "64", "pids.peak": "1"},
+			files{"pids.events.local": "max 237", "pids.events": "max 237", "pids.max": "64", "pids.peak": "64"}},
+		"Linux 6.8": {
+			files{"pids.events": "max 0", "pids.max": "64", "pids.peak": "1"},
+			files{"pids.events": "max 0", "pids.max": "64", "pids.peak": "64"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := rigWith(t, false, domain.BotLimits{Processes: domain.Ptr(int64(64))})
+			r.cg = &cgroups{root: t.TempDir()}
+			t.Cleanup(func() { r.cg = nil })
+			g := r.group(t.Context(), r.bot("Ada"))
+			slice := r.cg.dir(g.id)
+			if err := os.Mkdir(slice, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, look := range []struct {
+				files files
+				said  int
+			}{{looks.below, 0}, {looks.below, 0}, {looks.reached, 1}, {looks.reached, 1}} {
+				for name, text := range look.files {
+					if err := os.WriteFile(filepath.Join(slice, name), []byte(text+"\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.tick(t.Context())
+				if n := r.times(TooManyProcesses, g.id); n != look.said {
+					t.Fatalf("with %v said %d times, not %d", look.files, n, look.said)
+				}
+			}
+		})
+	}
+}
+
+func TestHowTheMountCountsRefusedForks(t *testing.T) {
+	for mounts, want := range map[string]bool{
+		"cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nsdelegate,memory_recursiveprot 0 0\n":                     false,
+		"proc /proc proc rw 0 0\ncgroup2 /sys/fs/cgroup cgroup2 rw,nsdelegate,pids_localevents 0 0\n":        true,
+		"x /pids_localevents ext4 rw,pids_localevents 0 0\ncgroup2 /sys/fs/cgroup cgroup2 rw,relatime 0 0\n": false,
+	} {
+		if got := refusalsCountAtFork(mounts); got != want {
+			t.Errorf("%q: %v", mounts, got)
+		}
+	}
 }
 
 func (r *rig) id(handle string) string {

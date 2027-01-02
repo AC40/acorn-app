@@ -57,7 +57,11 @@ public final class AppModel {
     }
     var history = NavHistory()
     public var chatPrefs = ChatListPrefs.load() {
-        didSet { if chatPrefs != oldValue, !isDemo { chatPrefs.save() } }
+        didSet {
+            guard chatPrefs != oldValue else { return }
+            if !isDemo { chatPrefs.save() }
+            if layoutUnderPointer != nil { pointerOverSidebar(false); pointerOverSidebar(true) }
+        }
     }
     public var libraryPrefs = LibraryPrefs.load() {
         didSet { if libraryPrefs != oldValue, !isDemo { libraryPrefs.save() } }
@@ -68,6 +72,7 @@ public final class AppModel {
         return p
     }
     var heldLayout: ChatLayout?
+    var layoutUnderPointer: ChatLayout?
     public var showsChatNumbers = false
     public var renamingChat: String?
     public var snoozing: SnoozeTarget?
@@ -89,6 +94,7 @@ public final class AppModel {
     public var floatsDetails = false
     public var floatsSidebar = false
     public var panel: PanelContent?
+    let approvalKeys = ApprovalKeyring()
     public var openTask: String? { if case .task(let id)? = panel { id } else { nil } }
     public var showsSidePanel: Bool {
         get { showsInspector || panel != nil }
@@ -115,6 +121,7 @@ public final class AppModel {
     public var composerCaptureToken = 0
     var composerCaptureKind: ScreenGrab.Kind = .window
     @ObservationIgnored var composerEscape: (() -> Bool)?
+    @ObservationIgnored public var botUsingThisMac: (() -> String?)?
     @ObservationIgnored var composerSendFromComment: (() -> Bool)?
     #endif
     public var composerDictateToken = 0

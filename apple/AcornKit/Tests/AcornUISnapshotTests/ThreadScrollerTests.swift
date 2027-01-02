@@ -198,6 +198,81 @@ struct ThreadScrollerTests {
         #expect(scroller.mode == .following && offset == end)
     }
 
+    @Test func aJumpLeadsBackToWhereItBegan() async throws {
+        let thread = thread()
+        await open(thread)
+        wheel(by: -2_500)
+        let rows = scroller.rows, there = try #require(scroller.room.spot)
+        #expect(!scroller.canGoBack)
+        #expect(try await scroller.travel(remembersStart: true) { .row(5, in: rows, .start(0.1)) })
+        #expect(try await scroller.travel(remembersStart: true) { .row(8, in: rows, .start(0.1)) })
+        #expect(scroller.canGoBack)
+        layOut()
+        try await scroller.goToStartOfJump()
+        let back = try #require(scroller.room.spot)
+        #expect(back.row == there.row && abs(back.into - there.into) < 0.03 && scroller.mode == .reading && !scroller.canGoBack)
+    }
+
+    @Test func fromTheEndTheButtonToTheEndLeadsBack() async throws {
+        let thread = thread()
+        await open(thread)
+        let rows = scroller.rows
+        #expect(!scroller.isFarUp)
+        #expect(try await scroller.travel(remembersStart: true) { .row(8, in: rows, .start(0.1)) })
+        report()
+        #expect(scroller.isFarUp && !scroller.canGoBack)
+        #expect(try await scroller.travel { .end })
+        #expect(!scroller.canGoBack)
+    }
+
+    @Test func aJumpFromFarUpToTheLastScreenLeadsBackToo() async throws {
+        let thread = thread()
+        await open(thread)
+        wheel(by: -2_500)
+        let rows = scroller.rows, there = try #require(scroller.room.spot)
+        #expect(try await scroller.travel(remembersStart: true) { .row(rows.count - 2, in: rows, .start(0.1)) })
+        report()
+        #expect(scroller.mode == .following && offset == end && scroller.canGoBack)
+        layOut()
+        try await scroller.goToStartOfJump()
+        let back = try #require(scroller.room.spot)
+        #expect(back.row == there.row && abs(back.into - there.into) < 0.03 && scroller.mode == .reading && !scroller.canGoBack)
+    }
+
+    @Test func aSecondJumpWhileTheFirstStillLooksKeepsTheStart() async throws {
+        let thread = thread()
+        await open(thread)
+        wheel(by: -2_500)
+        let rows = scroller.rows, there = try #require(scroller.room.spot)
+        let (gate, open) = AsyncStream<Void>.makeStream(), scroller = scroller
+        var looks = false
+        let first = Task {
+            try await scroller.travel(remembersStart: true) {
+                looks = true
+                for await _ in gate {}
+                return .row(20, in: rows, .start(0.1))
+            }
+        }
+        try await until("the first jump looks for its goal") { looks }
+        #expect(try await scroller.travel(remembersStart: true) { .row(5, in: rows, .start(0.1)) })
+        open.finish()
+        _ = try await first.value
+        #expect(scroller.canGoBack)
+        layOut()
+        try await scroller.goToStartOfJump()
+        let back = try #require(scroller.room.spot)
+        #expect(back.row == there.row && abs(back.into - there.into) < 0.03)
+    }
+
+    @Test func aMessageThatOpensKeepsItsPlace() async throws {
+        let thread = thread()
+        await open(thread)
+        let there = offset
+        scroller.keepsPlaceWhileTextGrows()
+        layOut(extra: 900)
+        #expect(offset == there && scroller.mode == .reading)
+    }
+
     @Test func aJumpToNothingChangesNothing() async throws {
         struct Broken: Error {}
         let thread = thread()
@@ -314,21 +389,130 @@ struct ThreadScrollerTests {
         #expect(scroller.rows.contains { $0.contains(itemId: "t-300") })
     }
 
+    private var screenIsCovered: Bool {
+        let room = scroller.room, built = room.range()
+        let from = built.lowerBound == 0 ? 0 : room.space(0..<built.lowerBound)
+        let to = built.upperBound == room.ids.count ? CGFloat.infinity : room.space(0..<built.upperBound)
+        return from <= offset + 40 && to >= offset + 760
+    }
+
+    private func soon(_ holds: () -> Bool) async throws -> Bool {
+        let end = ContinuousClock.now + .milliseconds(1_500)
+        while !holds(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        return holds()
+    }
+
+    @Test func aChatMovedOffItsEndRightAfterAResizeIsNotBlank() async throws {
+        let thread = thread()
+        await open(thread)
+        layOut(extra: 200)
+        scroller.handle.move(by: -3_500)
+        report()
+        #expect(try await soon { screenIsCovered && offset == end })
+        #expect(scroller.mode == .following)
+    }
+
+    @Test func aChatMovedWithoutAWordFromTheScrollViewIsNotBlank() async throws {
+        let thread = thread()
+        await open(thread)
+        scroller.handle.move(by: -3_500)
+        #expect(try await soon { screenIsCovered })
+    }
+
+    @Test func aReturnToManyNewMessagesShowsNoBlankPage() async throws {
+        await store.refreshAll()
+        var bot = try #require(store.bot("fern"))
+        (bot.lastReadSeq, bot.unreadCount) = (300, 0)
+        store.apply(.botUpdated(bot))
+        let thread = store.thread(for: bot)
+        thread.opened()
+        await open(thread)
+        #expect(scroller.mode == .following)
+        AppPresence.shared.force(false)
+        defer { AppPresence.shared.force(true) }
+        for seq in 301...360 { try write(thread, seq: seq) }
+        scroller.changed()
+        page.setFrameSize(NSSize(width: 700, height: scroller.room.space(0..<scroller.rows.count) + 46))
+        report()
+        #expect(screenIsCovered)
+        AppPresence.shared.force(true)
+        scroller.returned()
+        #expect(scroller.mode == .reading && scroller.room.ids[scroller.room.range()].contains(ThreadRow.newMessagesId))
+        #expect(screenIsCovered)
+    }
+
+    @Test func aRowThatNeverComesDoesNotKeepTheChatBlank() async throws {
+        let thread = thread()
+        await open(thread)
+        wheel(by: -300)
+        scroller.room.go(to: "gone", .start(0.1))
+        scroller.handle.move(by: -3_500)
+        report()
+        #expect(try await soon { screenIsCovered })
+    }
+
+    private func show(_ page: some View) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 760, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: page.environment(store).environment(AppModel(store: store)))
+        window.orderUnseen()
+        return window
+    }
+
+    private func find(_ view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        if let s = view as? NSScrollView, (s.documentView?.frame.height ?? 0) > 1_000 { return s }
+        for v in view.subviews { if let s = find(v) { return s } }
+        return nil
+    }
+
+    private final class Turn: ObservableObject { @Published var page = "chat" }
+
+    private struct Pages: View {
+        var bot: Bot
+        @ObservedObject var turn: Turn
+        @State private var keeper = PageKeeper(forgetsWhenMemoryIsLow: false)
+
+        var body: some View {
+            ZStack {
+                if turn.page == "chat" { KeptPage(id: "chat") { ChatPage(id: bot.id) } } else { KeptPage(id: "other") { Text("Other") } }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { PageStage(keeper: keeper) }
+            .environment(\.pageKeeper, keeper)
+        }
+    }
+
+    @Test func theStatusIsThereAgainWhenTheChatComesBack() async throws {
+        await store.refreshAll()
+        let bot = try #require(store.bot("fern")), turn = Turn()
+        store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: BotStatus(state: .thinking))))
+        let window = show(Pages(bot: bot, turn: turn))
+        defer { window.orderOut(nil) }
+        func height() -> CGFloat { find(window.contentView)?.documentView?.frame.height ?? 0 }
+        try await until("the thread") { store.thread(for: bot).loaded && height() > 1_000 }
+        try await Task.sleep(for: .milliseconds(1_500))
+        let there = height()
+        store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: BotStatus(state: .idle))))
+        try await Task.sleep(for: .milliseconds(3_000))
+        let without = height()
+        #expect(there > without + 10)
+        store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: BotStatus(state: .thinking))))
+        try await until("the status") { height() > without + 10 }
+        turn.page = "other"
+        try await until("the other page") { find(window.contentView) == nil }
+        try await Task.sleep(for: .milliseconds(300))
+        turn.page = "chat"
+        try await until("the chat") { find(window.contentView) != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(height() > without + 10)
+    }
+
     @Test func theThreadOnScreenFollowsItsEnd() async throws {
         await store.refreshAll()
         let bot = try #require(store.bot("fern"))
-        let app = AppModel(store: store)
-        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 760, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: ThreadView(bot: bot).environment(store).environment(app))
-        window.orderUnseen()
+        let window = show(ThreadView(bot: bot))
         defer { window.orderOut(nil) }
-        func find(_ view: NSView?) -> NSScrollView? {
-            guard let view else { return nil }
-            if let s = view as? NSScrollView, (s.documentView?.frame.height ?? 0) > 1_000 { return s }
-            for v in view.subviews { if let s = find(v) { return s } }
-            return nil
-        }
         let thread = store.thread(for: bot)
         try await until("the thread") { thread.loaded && find(window.contentView) != nil }
         let shown = try #require(find(window.contentView))
@@ -349,6 +533,25 @@ struct ThreadScrollerTests {
         try await until("the longer thread") { shown.documentView!.frame.height > height + 200 }
         try await until("the end again") { abs(missing()) < 2 }
         #expect(abs(missing()) < 2)
+        window.setContentSize(NSSize(width: 760, height: 560))
+        try await Task.sleep(for: .milliseconds(50))
+        shown.contentView.setBoundsOrigin(CGPoint(x: 0, y: shown.contentView.bounds.origin.y - 6_000))
+        #expect(try await soon { abs(missing()) < 2 })
+    }
+}
+
+@MainActor
+@Suite("The mark of a jump")
+struct JumpMarkTests {
+    @Test func itStaysUntilTheNextClick() throws {
+        let focus = ThreadFocus()
+        focus.markUntilNextClick("a")
+        focus.markUntilNextClick("b")
+        #expect(focus.markedItemId == "b")
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        NSApplication.shared.sendEvent(click)
+        #expect(focus.markedItemId == nil)
     }
 }
 #endif

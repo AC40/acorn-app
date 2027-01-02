@@ -60,29 +60,38 @@ public final class NotificationAccess {
 struct NotificationNote: Equatable, Sendable {
     var link: URL?
     var approvalId: String?
+    var canAllow: Bool
     var account: String?
+    var reply: AlertReply?
 
-    init(link: URL?, approvalId: String? = nil, account: String? = nil) {
+    init(link: URL?, approvalId: String? = nil, canAllow: Bool = false, account: String? = nil, reply: AlertReply? = nil) {
+        self.reply = reply
         self.link = link
         self.approvalId = approvalId
+        self.canAllow = canAllow
         self.account = account
     }
 
     nonisolated init(_ info: [AnyHashable: Any]) {
         link = (info["link"] as? String).flatMap(URL.init(string:))
         approvalId = info["approvalId"] as? String
+        canAllow = info["canAllow"] as? String == "yes"
         account = info["account"] as? String
+        reply = (info["replyThread"] as? String).map {
+            AlertReply(threadId: $0, questionId: info["replyQuestion"] as? String, groupItemId: info["replyItem"] as? String)
+        }
     }
 
     var userInfo: [String: String] {
-        ["link": link?.absoluteString, "approvalId": approvalId, "account": account].compactMapValues(\.self)
+        ["link": link?.absoluteString, "approvalId": approvalId, "canAllow": canAllow ? "yes" : nil, "account": account,
+         "replyThread": reply?.threadId, "replyQuestion": reply?.questionId, "replyItem": reply?.groupItemId].compactMapValues(\.self)
     }
 }
 
 @MainActor
 public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     public static let approvalCategory = "acorn.approval"
-    static let riskyCategory = "acorn.approval-risky"
+    static let openToAllowCategory = "acorn.approval-risky"
     static let allowAction = "acorn.allow-once"
     static let reviewAction = "acorn.review"
     static let denyAction = "acorn.deny"
@@ -91,6 +100,7 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     public let access = NotificationAccess()
     public var focusedBotId: () -> String? = { nil }
     public var openLink: ((URL) -> Void)?
+    var deliver: (UNNotificationRequest) -> Void = { UNUserNotificationCenter.current().add($0) }
 
     weak var app: AppModel?
     private weak var store: AcornStore?
@@ -122,7 +132,7 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         let deny = UNNotificationAction(identifier: Self.denyAction, title: String(localized: "Deny"), options: [.destructive])
         let review = UNNotificationAction(identifier: Self.reviewAction, title: String(localized: "Open to Allow…"), options: [.foreground])
         center.setNotificationCategories([UNNotificationCategory(identifier: Self.approvalCategory, actions: [allow, deny], intentIdentifiers: [], options: []),
-                                          UNNotificationCategory(identifier: Self.riskyCategory, actions: [review, deny], intentIdentifiers: [], options: []), Self.callCategory])
+                                          UNNotificationCategory(identifier: Self.openToAllowCategory, actions: [review, deny], intentIdentifiers: [], options: []), Self.callCategory, Self.replyCategory])
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -183,6 +193,7 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
             botIdForThread: { [weak store] thread in store?.bots.first { $0.threadId == thread }?.id },
             groupForThread: { [weak store] thread in store?.group(threadId: thread).map { .init(id: $0.id, name: $0.name) } },
             taskForThread: { [weak store] thread in store?.task(threadId: thread)?.title })
+        ctx.deviceId = store.deviceId
         ctx.isMuted = { [weak store, weak app] id in store?.isMuted(id) == true || app?.showsCall(with: id) == true }
         for a in announcements.handle(event, ctx, appIsActive: isActive) { Speak.now(a) }
         for action in policy.handle(event, ctx) {
@@ -215,15 +226,24 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
         content.threadIdentifier = alert.botId
         content.targetContentIdentifier = alert.botId
-        content.userInfo = NotificationNote(link: alert.link.url, approvalId: alert.approvalId, account: account).userInfo
+        content.userInfo = NotificationNote(link: alert.link.url, approvalId: alert.approvalId, canAllow: alert.canAllow, account: account, reply: alert.reply).userInfo
         if let category = Self.answerButtons(for: alert, lock: lock?.settings, mayApprove: app?.store?.mayApprove != false) { content.categoryIdentifier = category }
+        if let category = Self.replyField(for: alert, lock: lock?.settings, mayApprove: app?.store?.mayApprove != false) { content.categoryIdentifier = category }
         if prefs.sound { content.sound = .default }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
+        deliver(UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
     }
 
-    static func answerButtons(for alert: LocalAlert, lock: AppLockSettings?, mayApprove: Bool) -> String? {
+    private static var isTextHuge: Bool {
+        #if os(iOS)
+        UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
+        #else
+        false
+        #endif
+    }
+
+    static func answerButtons(for alert: LocalAlert, lock: AppLockSettings?, mayApprove: Bool, isTextHuge: Bool = LocalNotifier.isTextHuge) -> String? {
         guard alert.approvalId != nil, lock?.isOn != true, mayApprove else { return nil }
-        return alert.isHighRisk && lock?.confirmsRisky == true ? riskyCategory : approvalCategory
+        return alert.canAllow && !isTextHuge ? approvalCategory : openToAllowCategory
     }
 
     public func hideContent() { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
@@ -285,24 +305,26 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                                    withCompletionHandler completionHandler: @escaping () -> Void) {
-        take(NotificationNote(response.notification.request.content.userInfo), action: response.actionIdentifier, done: completionHandler)
+        take(NotificationNote(response.notification.request.content.userInfo), action: response.actionIdentifier,
+             text: (response as? UNTextInputNotificationResponse)?.userText, done: completionHandler)
     }
 
-    nonisolated func take(_ note: NotificationNote, action: String, done: @escaping () -> Void) {
+    nonisolated func take(_ note: NotificationNote, action: String, text: String? = nil, done: @escaping () -> Void) {
         // The system's handler is not marked Sendable. It is only called, once, on the main actor.
         nonisolated(unsafe) let done = done
         Task { @MainActor in
-            await respond(to: note, action: action)
+            await respond(to: note, action: action, text: text)
             done()
         }
     }
 
-    func respond(to note: NotificationNote, action: String) async {
+    func respond(to note: NotificationNote, action: String, text: String? = nil) async {
         switch action {
+        case Self.replyAction: await reply(text ?? "", to: note)
         case Self.allowAction, Self.denyAction:
             let settings = app?.system?.lock.settings
             let mayBeRisky = action == Self.allowAction && settings?.confirmsRisky == true && app?.store?.approvals.first { $0.id == note.approvalId }?.isHighRisk != false
-            if settings?.isOn == true || mayBeRisky { open(note) } else { await decide(note, action == Self.allowAction ? .allowOnce : .deny) }
+            if settings?.isOn == true || mayBeRisky || action == Self.allowAction && !note.canAllow { open(note) } else { await decide(note, action == Self.allowAction ? .allowOnce : .deny) }
         case Self.takeNotesAction, Self.notNowAction: answerCall(take: action == Self.takeNotesAction)
         case UNNotificationDefaultActionIdentifier, Self.reviewAction: open(note)
         default: break
@@ -333,7 +355,7 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func account(of note: NotificationNote) -> ServerAccount? {
+    func account(of note: NotificationNote) -> ServerAccount? {
         guard let id = note.account else { return app?.store?.account }
         return app?.accounts.first { id.hasPrefix($0.serverURL.absoluteString + "#") }
     }

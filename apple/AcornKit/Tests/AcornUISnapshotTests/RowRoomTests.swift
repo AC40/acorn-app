@@ -19,14 +19,22 @@ struct RowRoomTests {
         return rounds
     }
 
+    @Test func shortRowsFillTheScreenToo() {
+        let all = rows(0..<100), least = all[0].leastHeight + RowRoom.spacing
+        #expect(CGFloat(100 - RowRoom.firstBuilt(all, screen: 800)) * least >= 800)
+        let around = RowRoom.around(50, in: all, screen: 800)
+        #expect(CGFloat(around.upperBound - 50) * least >= 800 && CGFloat(50 - around.lowerBound) * least >= 400)
+        #expect(RowRoom.around(0, in: rows(0..<2), screen: 800) == 0..<2)
+    }
+
     @Test func startsAtTheEndOrBeforeNewMessages() {
         let room = RowRoom()
         room.use(rows(0..<100), thread: "t")
-        #expect(room.range() == 91..<100)
+        #expect(room.range() == 73..<100)
         room.use(rows(0..<3), thread: "t")
         #expect(room.range() == 0..<3)
         room.use(rows(0..<80) + [.newMessages] + rows(80..<100), thread: "t")
-        #expect(room.range() == 75..<101)
+        #expect(room.range() == 74..<101)
         room.use([], thread: "t")
         #expect(room.range().isEmpty && room.fit(top: 0, bottom: 800) == nil)
     }
@@ -40,7 +48,7 @@ struct RowRoomTests {
         #expect(RowRoom.firstBuilt(long, screen: 800) == 56)
         #expect(RowRoom.firstBuilt(long, screen: 300) == 57)
         #expect(RowRoom.firstBuilt(Array(long.prefix(2)), screen: 800) == 0)
-        #expect(RowRoom.firstBuilt(long + rows(0..<30), screen: 800) == 81)
+        #expect(RowRoom.firstBuilt(long + rows(0..<30), screen: 800) == 66)
     }
 
     @Test func veryTallRowsComeToRest() {
@@ -145,7 +153,7 @@ struct RowRoomTests {
         room.use(rows(0..<101), thread: "t")
         #expect(room.range() == 30..<40)
         room.use(rows(0..<101), thread: "other")
-        #expect(room.range() == 92..<101)
+        #expect(room.range() == 74..<101)
     }
 
     private final class View {

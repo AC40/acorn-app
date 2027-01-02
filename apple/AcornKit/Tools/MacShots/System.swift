@@ -4,6 +4,7 @@ import AcornKit
 import AcornUI
 import AppKit
 import AppleFixtures
+import OffscreenWindow
 
 @MainActor extension Command {
     private enum Lock: String, CaseIterable { case on, locked, open, off }
@@ -58,7 +59,9 @@ import AppleFixtures
     static var system: [Command] {
         [
             toggle("reduceMotion", "this process sees Reduce Motion as on; the Mac's own setting stays") { ReduceMotion.isOn = $0 },
-            Command("net", "the server for our requests only: \"offline\" cannot be reached, \"refuse\" refuses messages,\n\"hang\" lets them hang, \"slow\" takes 4 s for a file,\n\"slowSend\": a message reaches the server 0.7 s late, \"slowAnswerToSend\": the answer to it comes 0.7 s after its event, \"up\"") { f in
+            toggle("reduceTransparency", "this process sees Reduce Transparency as on; the Mac's own setting stays") { SystemLook.pretend(#selector(getter: NSWorkspace.accessibilityDisplayShouldReduceTransparency), $0) },
+            toggle("moreContrast", "this process sees Increase Contrast as on; the Mac's own setting stays") { SystemLook.pretend(#selector(getter: NSWorkspace.accessibilityDisplayShouldIncreaseContrast), $0) },
+            Command("net", "the server for our requests only: \"offline\" cannot be reached, \"refuse\" refuses messages,\n\"hang\" lets them hang, \"slow\" takes 4 s for a file,\n\"slowSend\": a message reaches the server 0.7 s late, \"slowAnswerToSend\": the answer to it comes 0.7 s after its event,\n\"breakOff\": the connection breaks while a message goes out, then offline, \"up\"") { f in
                 let mode: SwitchTransport.Mode = try f.one()
                 return {
                     Shots.net.mode = mode
@@ -107,6 +110,14 @@ import AppleFixtures
                 }
             },
             toggle("screenAccess", "what macOS says about Screen Recording") { ScreenGrab.previewAllowed = $0 },
+            Command("screenPicture", "the picture file (next to the script) that stands in for a capture of the display") { f in
+                let name = try f.text()
+                return {
+                    guard let source = CGImageSourceCreateWithURL(Shots.folder.appendingPathComponent(name) as CFURL, nil),
+                          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Problem("no picture \(name)") }
+                    ScreenGrab.previewPicture = image
+                }
+            },
             Command("default", "set a text in UserDefaults (\"\" removes it): [\"key\",\"text\"]") { f in
                 let d = try f.texts()
                 guard d.count == 2 else { throw Problem("\"default\" needs a key and a text") }
@@ -119,6 +130,24 @@ import AppleFixtures
             Command("switch", options: ["on"], "turn one of our own settings on, or off with \"on\":false") { f in
                 let key = try f.text(), on = try f.flag("on") ?? true
                 return { UserDefaults.standard.set(on, forKey: key) }
+            },
+            Command("quit", options: ["mac"], "what ⌘Q asks, without quitting (window \"quit\"); \"mac\": a bot with this name uses the Mac") { f in
+                _ = try f.flag()
+                let name = try f.text("mac")
+                return {
+                    Shots.app.botUsingThisMac = { name }
+                    let reply = QuitQuestion.reply(Shots.app) { alert in
+                        alert.layout()
+                        print("quit asks", alert.messageText, alert.informativeText)
+                        Shots.quitAlert = alert
+                        alert.window.animationBehavior = .none
+                        (alert.window as? NSPanel)?.hidesOnDeactivate = false
+                        alert.window.setFrameOrigin(OffscreenWindow.origin)
+                        alert.window.orderBack(nil)
+                        return false
+                    }
+                    print("quit", reply == .terminateNow ? "at once" : "stays open")
+                }
             },
             plain("visible", "print the first words of the texts on screen, from the top") { printVisible() },
             Command("readable", "print whether VoiceOver and other readers find these words in Acorn's windows,\nand all they find in the title bars (\"lock\" hides them all)") { f in

@@ -2,7 +2,7 @@ import SwiftUI
 
 extension View {
     @ViewBuilder
-    func acornFloating(in shape: some InsettableShape, tint: Color? = nil, holdsButtons: Bool = false, unlessInside anotherGlass: Bool = false) -> some View {
+    func acornFloating(in shape: some InsettableShape, tint: Color? = nil, holdsButtons: Bool = false, unlessInside anotherGlass: Bool = false, besideBarButtons: Bool = false) -> some View {
         #if os(macOS)
         background {
             if !anotherGlass {
@@ -12,7 +12,7 @@ extension View {
         }
         .overlay(shape.strokeBorder(anotherGlass ? .clear : AcornColor.hairlineStrong).allowsHitTesting(false))
         #else
-        modifier(FloatingGlass(shape: shape, tint: tint, interactive: holdsButtons, isOn: !anotherGlass))
+        modifier(FloatingGlass(shape: shape, tint: tint, interactive: holdsButtons, isOn: !anotherGlass, isPlain: besideBarButtons))
         #endif
     }
 
@@ -206,21 +206,6 @@ extension View {
     }
 }
 
-/// Floating things that stand together, as one piece of glass. The glass tells
-/// what is in it whether it is light or dark itself. A message field with more
-/// than one line stayed light when the system turned dark (one line did not),
-/// with the buttons beside it and the keyboard. So the app's own scheme is
-/// taken from outside the glass.
-struct FloatingGroup<Content: View>: View {
-    var spacing: CGFloat
-    @ViewBuilder var content: Content
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        GlassEffectContainer(spacing: spacing) { content.environment(\.colorScheme, scheme) }
-    }
-}
-
 /// Glass over a picture or a dark block turns dark by itself, in a light
 /// theme too, and flips the colours of what is on it: the message field was
 /// grey with white, or black, text. So the content keeps the app's own scheme
@@ -230,13 +215,33 @@ private struct FloatingGlass<S: InsettableShape>: ViewModifier {
     var tint: Color?
     var interactive: Bool
     var isOn: Bool
+    var isPlain: Bool
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        if isPlain {
+            content.glassEffect(.regular.interactive(interactive), in: shape)
+        } else if interactive {
+            inThemeColor(content)
+        } else {
+            content.background { inThemeColor(Color.clear).id(scheme) }
+        }
+    }
+
+    private func inThemeColor(_ content: some View) -> some View {
         content
             .background { if tint == nil, isOn { shape.fill(AcornColor.floatingTint).allowsHitTesting(false) } }
             .environment(\.colorScheme, scheme)
             .glassEffect(isOn ? .regular.tint(tint).interactive(interactive) : .identity, in: shape)
+    }
+}
+struct HeldGround: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Rectangle().fill(.ultraThinMaterial)
+            .overlay(Color.black.opacity(scheme == .dark ? 0.35 : 0.12))
+            .ignoresSafeArea()
     }
 }
 #endif

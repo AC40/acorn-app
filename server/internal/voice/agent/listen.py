@@ -20,6 +20,7 @@ from livekit.agents import Agent, StopResponse, llm
 from acorn import Acorn, Status
 from asks import Asks
 from called import AWAY, STILL, TO_IT, TO_OTHERS, Called
+from nods import hesitates, nods
 from notes import ASIDE
 from who import Turn, Who
 from words import Replacer
@@ -49,6 +50,8 @@ class Conversation:
         self._began = self._ended = 0.0
         self.bot_spoke_at = 0.0
         self._bot_ended = 0.0
+        self.bot_asks = True
+        self._over_bot = False
         self._only_name = False
         self._called_at = 0.0
         self._with_it = 0.0
@@ -63,6 +66,12 @@ class Conversation:
 
     def user_began(self) -> None:
         self._began = self._now()
+        self._over_bot = self.bot_spoke_at > self._bot_ended
+
+    def no_turn(self, text: str) -> bool:
+        """A sound that wants no answer and must not stop the bot. After a
+        question of the bot, "yeah" is an answer."""
+        return hesitates(text) or self._over_bot and not self.bot_asks and nods(text)
 
     def user_ended(self) -> None:
         self._ended = self._now()
@@ -270,6 +279,8 @@ class Listener(Agent):
         async for ev in Agent.default.stt_node(self, self._listened(audio) if self.who else audio, model_settings):  # type: ignore[arg-type]
             for a in ev.alternatives:
                 a.text = self._write_like(a.text)
+            if ev.alternatives and not self.asks.open and self.mode != PUSH_TO_TALK and self.talk.no_turn(ev.alternatives[0].text):
+                continue
             yield ev
 
     async def _listened(self, audio: AsyncIterable[Any]) -> AsyncIterable[Any]:

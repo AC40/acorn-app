@@ -277,6 +277,48 @@ struct FaultTests {
         #expect(server.calls.count == 3)
     }
 
+    nonisolated final class LateFailure: HTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _asked = 0, _fails = false
+        var asked: Int { lock.withLock { _asked } }
+        func fail() { lock.withLock { _fails = true } }
+
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard r.url!.path == "/api/threads/thr_pip/items" else { return try await FixtureTransport().send(r) }
+            guard lock.withLock({ _asked += 1; return _asked }) == 1 else { return try await FixtureTransport().send(r) }
+            while !lock.withLock({ _fails }) { try? await Task.sleep(for: .milliseconds(5)) }
+            throw URLError(.networkConnectionLost)
+        }
+    }
+
+    @Test func aFirstPageThatFailsAfterTheConnectionIsBackIsReadAgain() async throws {
+        let server = LateFailure()
+        let store = AcornStore(account: Fixtures.account, transport: server)
+        let t = ThreadStore(threadId: "thr_pip", botId: "bot_pip", store: store)
+        let loading = Task { await t.loadInitial() }
+        try await until("the first page is asked for") { server.asked == 1 }
+        t.upsert(try item("new", 99_999))
+        let back = Task { await t.catchUp() }
+        try await Task.sleep(for: .milliseconds(30))
+        server.fail()
+        await loading.value
+        await back.value
+        #expect(t.loaded && t.loadError == nil && t.items.count > 1)
+    }
+
+    @Test func aFirstPageThatFailsWhileConnectedIsReadAgainByItself() async throws {
+        let server = LateFailure()
+        let store = AcornStore(account: Fixtures.account, transport: server)
+        await store.startDemo()
+        let t = ThreadStore(threadId: "thr_pip", botId: "bot_pip", store: store)
+        server.fail()
+        await t.loadInitial()
+        #expect(!t.loaded && t.loadError != nil)
+        let end = ContinuousClock.now + .seconds(8)
+        while !t.loaded, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(t.loaded && t.loadError == nil && !t.items.isEmpty)
+    }
+
     private func item(_ id: String, _ seq: Int, status: String = "done") throws -> Item {
         try AcornJSON.decoder.decode(Item.self, from: Data(Self.item(id, seq, status: status).utf8))
     }

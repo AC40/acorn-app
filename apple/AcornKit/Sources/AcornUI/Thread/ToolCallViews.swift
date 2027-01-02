@@ -39,14 +39,30 @@ struct WorkGroupView: View {
     @State private var collapsed: Bool?
     @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
     @Environment(\.threadKind) private var kind
+    @Environment(ThreadWork.self) private var work: ThreadWork?
+    @State private var staysOpen = false
+
+    static let staysOpenFor = Duration.milliseconds(1500)
 
     private var tools: [Item] { items.filter { $0.kind == .toolCall } }
     private var isRunning: Bool { tools.contains { if case .toolCall(let t) = $0.payload { return t.isRunning } ; return false } }
     private var asLine: Bool { display.toolCalls == .line }
-    private var defaultCollapsed: Bool { asLine || (tools.count > 4 && !isRunning) }
+    private var isUnderWay: Bool { isRunning || (work?.step != nil && work?.step == items.last?.id) }
+    private var defaultCollapsed: Bool { asLine || (tools.count > 4 && !isUnderWay && !staysOpen) }
     private var hasHeader: Bool { asLine || tools.count > 1 }
 
     var body: some View {
+        steps
+            .onChange(of: isUnderWay, initial: true) { _, now in if now { staysOpen = true } }
+            .task(id: isUnderWay) {
+                guard !isUnderWay, staysOpen else { return }
+                try? await Task.sleep(for: Self.staysOpenFor)
+                guard !Task.isCancelled else { return }
+                withAnimation(Motion.close) { staysOpen = false }
+            }
+    }
+
+    @ViewBuilder private var steps: some View {
         let isCollapsed = hasHeader && (collapsed ?? defaultCollapsed)
         if asLine && isCollapsed {
             Button { Motion.toggle(opening: true) { collapsed = false } } label: {

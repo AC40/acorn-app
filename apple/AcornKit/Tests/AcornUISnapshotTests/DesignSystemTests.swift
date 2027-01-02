@@ -8,6 +8,7 @@ struct DesignSystemTests {
         "Thread/BrainPicker.swift": (3, "the knob of the slider with its shadow, and the ring of a badge"),
         "Settings/AppearanceSettings.swift": (1, "the picture of a theme"),
         "Onboarding/QRScanner.swift": (1, "the frame of the camera"),
+        "System/WorkActivityViews.swift": (1, "the mark of a bot at work in the Live Activity, not a menu"),
     ]
 
     static let banned: [(pattern: String, use: String)] = [
@@ -115,6 +116,15 @@ struct DesignSystemTests {
         let files = try Self.appSources.flatMap { folder in try SourceFiles.swift(in: folder).map { (name: "\(folder)/\($0.name)", text: $0.text) } }
         for place in GlassInLabels(files: files).found {
             Issue.record("\(place) use .buttonStyle(.acornFloating(in: …)): the glass in a label loses its blur under the finger")
+        }
+    }
+
+    @Test func theTitlePillHasTheGlassOfTheBarButtons() throws {
+        let text = try #require(try SourceFiles.swift().first { $0.name == "Design/PhoneNative.swift" }).text
+        let floating = text.components(separatedBy: "\n").filter { $0.contains(".acornFloating(") }
+        #expect(!floating.isEmpty)
+        for line in floating {
+            #expect(line.contains("besideBarButtons: true"), "iOS lightens a colour that lies on glass in a bar: \(line)")
         }
     }
 

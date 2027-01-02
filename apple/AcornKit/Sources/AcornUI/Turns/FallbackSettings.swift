@@ -155,6 +155,7 @@ struct StandInNote: View {
         case .signedOut: String(localized: "\(source) is signed out.")
         case .key: String(localized: "\(source) has no working key.")
         case .notInstalled: String(localized: "\(source) is not installed.")
+        case .model: String(localized: "\(source) no longer offers this model.")
         default: String(localized: "\(source) is not answering.")
         }
         if let until = now.until, until > Date() { return String(localized: "Using \(brain) \(LimitTime.until(until)): \(why)") }

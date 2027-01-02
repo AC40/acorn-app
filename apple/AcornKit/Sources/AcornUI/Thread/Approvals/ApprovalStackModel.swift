@@ -4,6 +4,7 @@ import SwiftUI
     private(set) var open: String?
     private(set) var working: Set<String> = []
     private(set) var error: AcornError?
+    private(set) var failures = 0
     var confirming = false
     var hiddenLines: [String: Int] = [:]
     private var gone: Set<String> = []
@@ -59,6 +60,7 @@ import SwiftUI
             working.remove(a.id)
         }
         error = failed
+        if failed != nil { failures += 1 }
         if failed != nil { Haptics.error() } else if decision == .deny { Haptics.warning() } else { Haptics.success() }
     }
 }

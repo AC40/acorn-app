@@ -99,6 +99,7 @@ type ApprovalDetails struct {
 	Because       *ApprovalBecause  `json:"because,omitempty"`
 	Warnings      []ApprovalWarning `json:"warnings,omitempty"`
 	Changes       []ApprovalChange  `json:"changes,omitempty"`
+	ShownInFull   *bool             `json:"shownInFull,omitempty"`
 	RuleChoices   []RuleChoice      `json:"ruleChoices,omitempty"`
 	EndChoices    []RuleEndChoice   `json:"endChoices,omitempty"`
 	RuleEnd       RuleEnd           `json:"ruleEnd,omitempty"`

@@ -340,10 +340,12 @@ func mails(n int) string {
 	return fmt.Sprintf("%d mails", n)
 }
 
+const mostNamedMails = 30
+
 func about(ms []storedMail) string {
 	var b strings.Builder
 	for i, m := range ms {
-		if i == 30 {
+		if i == mostNamedMails {
 			fmt.Fprintf(&b, "… and %d more\n", len(ms)-i)
 			break
 		}
@@ -377,7 +379,7 @@ func (s *Service) toolMove(ctx context.Context, call tools.Call, a struct {
 		return tools.Result{}, err
 	}
 	what, r := "", s.request(ctx, call)
-	r.Preview, r.Class.Effect = about(ms), domain.Moves
+	r.Preview, r.HidesPart, r.Class.Effect = about(ms), len(ms) > mostNamedMails, domain.Moves
 	switch dst.Role {
 	case mailbox.RoleTrash:
 		what, r.Class.Effect = "to the bin", domain.Hides
@@ -443,6 +445,7 @@ func (s *Service) toolMark(ctx context.Context, call tools.Call, a struct {
 	as := strings.Join(words, " and ")
 	r := s.request(ctx, call)
 	r.Title, r.Preview = fmt.Sprintf("Mark %s of %s as %s", mails(len(ms)), acc.Address, as), about(ms)
+	r.HidesPart = len(ms) > mostNamedMails
 	if err := s.allow(ctx, call, r, acc); err != nil {
 		return tools.Result{}, err
 	}

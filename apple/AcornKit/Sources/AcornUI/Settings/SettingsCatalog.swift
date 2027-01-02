@@ -147,6 +147,8 @@ public enum SettingsCatalog {
             row(.general, nil, "Show in menu bar", "status item icon top hide menubar")
             row(.general, "Quick message", "Global shortcut", "global hotkey shortcut spotlight launcher panel anywhere system wide keyboard")
             row(.general, "Quick message", "Shortcut", "global hotkey shortcut change record conflict", shown: "Quick Message shortcut")
+            row(.general, "Ask about the screen", "Global shortcut", "global hotkey freeze screenshot capture area window ask anywhere system wide", shown: "Ask about the screen")
+            row(.general, "Ask about the screen", "Shortcut", "global hotkey shortcut change record conflict", shown: "Shortcut for asking about the screen")
             row(.general, "Message field", "Send with", "enter return key command new line shortcut composer")
         }
         row(.general, "Message field", "Suggested replies", "suggestion proposal autocomplete next prompt ghost text model")

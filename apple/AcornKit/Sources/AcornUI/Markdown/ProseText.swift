@@ -124,10 +124,11 @@ struct ProseText: View {
     @Environment(\.quoteSource) private var source
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @Environment(\.workBotId) private var filesOwner
+    @Environment(\.fadesNewWords) private var fadesNewWords
     @State private var origin = CGPoint.zero
 
     var body: some View {
-        ProseRepresentable(content: content, fills: fills, source: source) { view, pick in
+        ProseRepresentable(content: content, fills: fills, source: source, fadesNewWords: fadesNewWords) { view, pick in
             guard let focus, let source else { return }
             if let pick {
                 focus.pick(TextPick(source: source, text: pick.text, rect: pick.rect.offsetBy(dx: origin.x, dy: origin.y), x: pick.x + origin.x), in: view)
@@ -165,6 +166,7 @@ private struct ProseRepresentable: NSViewRepresentable {
     var content: ProseContent
     var fills: Bool
     var source: QuoteSource?
+    var fadesNewWords: Bool
     var onPick: (ProseTextView, ProseTextView.Pick?) -> Void
     var onQuote: () -> Void
     var onLink: (URL) -> Bool
@@ -178,6 +180,7 @@ private struct ProseRepresentable: NSViewRepresentable {
         view.onQuote = onQuote
         view.onLink = onLink
         view.keeps = keeps
+        view.fadesNewWords = fadesNewWords
         view.show(content)
     }
 
@@ -218,6 +221,9 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
     private var made: ProseMade?
     private var clickMonitor: Any?
     private var hasPick = false
+    var fadesNewWords = false
+    private var newWords: NSRange?
+    private var newWordsMask: NewWordsMask?
 
     init() {
         let layout = NSLayoutManager()
@@ -250,12 +256,48 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         shown = content
         let kept = selectedRange()
         let before = (string as NSString)
+        if fadesNewWords { noteNewWords(before: before, after: text.string as NSString) } else { newWords = nil }
+        if newWords == nil { removeNewWordsMask() }
         self.made = made
         let keep = kept.length > 0 && NSMaxRange(kept) <= text.length
             && before.substring(with: kept) == (text.string as NSString).substring(with: kept)
         storage.setAttributedString(text)
         if keep { super.setSelectedRanges([NSValue(range: kept)], affinity: .downstream, stillSelecting: true) } else if kept.length > 0 { clearSelection() }
         needsDisplay = true
+    }
+
+    private func noteNewWords(before: NSString, after: NSString) {
+        let start = newWords?.location ?? before.length
+        let kept = (before.length <= after.length && after.hasPrefix(before as String)) ? start : nil
+        newWords = kept.flatMap { $0 < after.length ? NSRange(location: $0, length: after.length - $0) : nil }
+    }
+
+    override func viewWillDraw() {
+        fadeNewWords()
+        super.viewWillDraw()
+    }
+
+    private func fadeNewWords() {
+        guard let range = newWords, let layoutManager, let textContainer, let layer, NSMaxRange(range) <= storage.length else { return }
+        newWords = nil
+        var places: [CGRect] = []
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, line, _ in
+            places.append(layoutManager.boundingRect(forGlyphRange: NSIntersectionRange(line, glyphs), in: textContainer))
+        }
+        let mask = newWordsMask ?? NewWordsMask()
+        newWordsMask = mask
+        mask.show(places, in: bounds.size)
+        layer.mask = mask.layer
+        DispatchQueue.main.asyncAfter(deadline: .now() + NewWordsMask.fadeTime + 0.05) { [weak self, weak mask] in
+            if let self, let mask, mask === self.newWordsMask, mask.isDone { self.removeNewWordsMask() }
+        }
+    }
+
+    private func removeNewWordsMask() {
+        guard newWordsMask != nil else { return }
+        layer?.mask = nil
+        newWordsMask = nil
     }
 
     func size(width: CGFloat) -> CGSize {

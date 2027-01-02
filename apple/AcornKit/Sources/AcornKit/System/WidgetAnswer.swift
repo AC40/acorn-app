@@ -1,11 +1,6 @@
 import Foundation
 
 extension ApprovalRequest {
-    public var canAnswerInWidget: Bool {
-        isPermission && !lasts && state == .pending && risk != .high && !sendsText && changes.isEmpty && review?.decision != .deny
-            && !options.contains { $0.kind == .answer || $0.kind == .other }
-    }
-
     var widgetTarget: String? {
         guard let p = extraPreview else { return nil }
         let line = p.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -79,7 +74,7 @@ public struct WidgetAnswerer: Sendable {
         let api = APIClient(account: account, transport: transport)
         do {
             guard let request = try await api.approvals(state: "pending").first(where: { $0.id == id }) else { return (.already, await Self.ending(id, api)) }
-            guard request.canAnswerInWidget else { return (.failed, String(localized: "This one needs a closer look. Open Acorn.")) }
+            guard request.canBeAllowedOutsideTheApp else { return (.failed, String(localized: "This one needs a closer look. Open Acorn.")) }
             try await api.decide(approval: id, ApprovalDecisionRequest(allow ? .allowOnce : .deny))
             return allow ? (.allowed, String(localized: "Allowed once")) : (.denied, String(localized: "Denied"))
         } catch {

@@ -20,6 +20,7 @@ enum AppRestart {
         do { try opener.run() } catch { throw failed }
         NSApp.terminate(nil)
         cancelPendingReopen(opener)
+        if QuitQuestion.wasDeclined { throw CancellationError() }
         log.error("macOS did not let the app quit for its restart") // stays English
         throw failed
     }

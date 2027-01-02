@@ -114,9 +114,11 @@ extension AppModel {
         var keep: Set<String> = []
         if let id = isWide ? currentChat?.id : phonePath.last?.id { keep.insert(id) }
         if let recordingBotId { keep.insert(recordingBotId) }
+        let held = heldLayout ?? layoutUnderPointer
+        if let held { keep.formUnion(held.visible.map(\.id)) }
         let layout = ChatLayout(chats: store.chats, list: store.chatList, needsUser: store.chatsWithApprovals, unreadOnly: chatPrefs.unreadOnly, keep: keep,
                                 showsHidden: chatPrefs.showsHidden)
-        return heldLayout.map(layout.ordered(like:)) ?? layout
+        return held.map(layout.ordered(like:)) ?? layout
     }
 
     public var visibleChats: [ChatEntry] { chatLayout.visible }
@@ -135,6 +137,10 @@ extension AppModel {
             heldLayout = nil
             showsChatNumbers = false
         }
+    }
+
+    func pointerOverSidebar(_ inside: Bool) {
+        if !inside { layoutUnderPointer = nil } else if layoutUnderPointer == nil { layoutUnderPointer = chatLayout }
     }
 
     func pageExists(_ item: SidebarItem) -> Bool {

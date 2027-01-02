@@ -22,7 +22,7 @@ func (e *Engine) overLimit(ctx context.Context, botID string, b domain.Brain) er
 }
 
 func (e *Engine) brainOut(ctx context.Context, bot domain.Bot, b domain.Brain) (brainOut, bool) {
-	if o, out := e.outNow(ctx, b); out {
+	if o, out := e.outNow(ctx, bot.ID, b); out {
 		return o, true
 	}
 	if !e.Spending.UsesFallback(ctx, bot.ID) {

@@ -260,6 +260,7 @@
     "url": "https://example.com/"
    },
    "server": "Some text",
+   "shownInFull": true,
    "state": "pending",
    "suggestion": {
     "botId": "ID12",
@@ -2258,6 +2259,7 @@
     "url": "https://example.com/"
    },
    "server": "Some text",
+   "shownInFull": true,
    "state": "denied",
    "suggestion": {
     "botId": "ID13",

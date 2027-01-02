@@ -5,6 +5,7 @@ public struct ApprovalCard: View {
     public var compactWhenDone: Bool
     public var showsBot: Bool
     var embedded = false
+    var task: BotTask?
     var onDecided: () -> Void = {}
 
     #if os(iOS)
@@ -21,6 +22,7 @@ public struct ApprovalCard: View {
     @State private var panel = Panel.none
     @State private var busy = false
     @State private var error: AcornError?
+    @State private var failures = 0
     @State private var note = ""
     @State private var email: EmailEdit?
     @State private var showsInput = false
@@ -31,6 +33,11 @@ public struct ApprovalCard: View {
         self.request = request
         self.compactWhenDone = compactWhenDone
         self.showsBot = showsBot
+    }
+
+    init(request: ApprovalRequest, from task: BotTask) {
+        self.init(request: request)
+        self.task = task
     }
 
     init(embedded request: ApprovalRequest, onDecided: @escaping () -> Void) {
@@ -57,21 +64,26 @@ public struct ApprovalCard: View {
 
     @ViewBuilder private func card(_ req: ApprovalRequest) -> some View {
         if req.isBlockedByCheck {
-            BlockedApprovalCard(request: req, bot: botName(req))
+            BlockedApprovalCard(request: req, bot: botName(req)).ignoresLateClicks(after: req.id)
         } else if req.state != .pending && compactWhenDone {
             ResolvedApprovalRow(request: req)
         } else if embedded {
-            content(req)
+            content(req).ignoresLateClicks(after: moment(req))
         } else {
             VStack(alignment: .leading, spacing: 10) {
+                if let task { ApprovalTaskLine(task: task, request: req) }
                 headline(req)
                 content(req)
             }
             .acornRequest()
+            .ignoresLateClicks(after: moment(req))
+            .tellsIfInSight([req.id])
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Request from \(botName(req))")
         }
     }
+
+    private func moment(_ req: ApprovalRequest) -> [String] { [req.id, "\(panel)", "\(failures)"] }
 
     private func botName(_ req: ApprovalRequest) -> String { store.bot(req.botId)?.name ?? String(localized: "A bot") }
 
@@ -109,7 +121,7 @@ public struct ApprovalCard: View {
                 if let mail = req.editableEmail {
                     ApprovalEmailView(original: mail, from: req.emailFrom, replyTo: req.emailReplyTo, files: req.emailFiles,
                                       edited: $email, canEdit: Self.canEditEmail(req, busy: busy, panel: panel))
-                        .onChange(of: email) { keys.reading.wrappedValue = request.id }
+                        .onChange(of: email) { read() }
                 } else if !req.changes.isEmpty {
                     ApprovalChangesView(changes: req.changes)
                 } else if req.kind == .apple || req.kind == .mail {
@@ -238,8 +250,13 @@ public struct ApprovalCard: View {
         send(req, .init(.deny, answer: text.isEmpty ? nil : text))
     }
 
+    private func read() {
+        keys.read(request.id)
+        if !embedded { keys.keepAlone(request.id) }
+    }
+
     private func open(_ p: Panel) {
-        keys.reading.wrappedValue = request.id
+        read()
         Motion.toggle(opening: true) { panel = p }
     }
     private func close() { Motion.toggle(opening: false) { panel = .none } }
@@ -253,7 +270,7 @@ public struct ApprovalCard: View {
     }
 
     private func run(_ state: ApprovalState, _ work: @escaping () async throws -> Void) {
-        guard !busy else { return }
+        guard !busy, !ApprovalKeys.isHeldDown else { return }
         busy = true
         error = nil
         Task {
@@ -266,6 +283,7 @@ public struct ApprovalCard: View {
                 let e = AcornError.from(error)
                 if e.code != "cancelled" {
                     self.error = e
+                    failures += 1
                     Haptics.error()
                 }
             }

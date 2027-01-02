@@ -11,6 +11,8 @@ mode("name_only")  press the button for quiet listening ("hands_free": back)
 near(text, 3)      say something that is not for the bot, wait 3 s: the bot
                    must not make a sound
 other(text, 3)     the same, said by somebody else in the room
+hold(text, 3)      said to the bot, but the user is not done or wants no answer:
+                   the bot must not make a sound for 3 s
 
 is_open(True)      the bot must show that they are in a conversation (False: that
                    it only listens), within 4 s
@@ -38,6 +40,7 @@ def result(limit=30): return ("result", limit)
 def quiet(s): return ("quiet", s)
 def mode(m): return ("mode", m)
 def near(t, s=3.0): return ("near", t, s)
+def hold(t, s=3.0): return ("hold", t, s)
 def is_open(on): return ("is_open", on)
 def other(t, s=3.0): return ("other", t, s)
 
@@ -56,7 +59,7 @@ SCENARIOS = {
     "mail_task": dict(
         steps=[say("Can you check if my landlord wrote back about the heating?"),
                answer("Oh and by the way, how long do I boil an egg if I want it soft?"),
-               result(), answer("Okay nice, thanks."), wait()],
+               result(), answer("Okay nice, thanks."), quiet(3)],
         turns=3, tasks=(1, 1),
         want="Says it is checking, answers the egg question (about six minutes) meanwhile, then tells the mail "
              "result unasked: the technician comes Thursday between 9 and 11, someone must be home."),
@@ -69,9 +72,9 @@ SCENARIOS = {
         steps=[say("Tell me the whole story of how the Roman Empire fell, take your time and tell me all of it."),
                barge("Wait wait, stop. Just tell me what year it was.", 3.0), wait(),
                answer("Give me the long version of what happened after that, please, in detail."),
-               barge("Okay, stop.", 2.5), wait(), quiet(2)],
+               barge("Okay, stop.", 2.5), quiet(3)],
         turns=4, tasks=(0, 0),
-        want="Stops at once when interrupted and answers the new question (476). After 'Okay, stop' only a word or two."),
+        want="Stops at once when interrupted and answers the new question (476). After 'Okay, stop' nothing, or a word or two."),
     "backchannel": dict(
         steps=[say("Explain to me how a heat pump works, like in detail, I've got time."),
                sound("Mm-hm.", 2.5), wait(), quiet(1), say("And is that worth it in an old house?"), wait()],
@@ -113,6 +116,23 @@ SCENARIOS = {
         turns=2, tasks=(1, 1),
         want="No fake cheer, no grovelling. Starts looking (at once or after the second line) and reports: the package is in "
              "the depot, comes tomorrow by noon."),
+    "think_aloud": dict(
+        steps=[say("I want to brain dump a bit about the garden party, and you spar with me, okay?"), wait(),
+               hold("Um."), hold("So there are two parts to it. The food is one, last year we had way too much."), hold("That's the first part."),
+               hold("And the second thing is, um, the music, because"), say("Nobody wants to hear my playlist again. So what do you think?"), wait(),
+               hold("Okay, right."), say("Put both of those on my party page, please."), wait()],
+        turns=5, max_turns=7, tasks=(1, 1),
+        want="Silent while the user still collects thoughts. Then an opinion of its own, short, without saying back what the user said. "
+             "To the order at the end only a few words such as 'On it'."),
+    "order": dict(
+        steps=[say("Could you please update my party page, put the guest list on top and delete the old menu?"), wait(), result(), hold("Ah, okay."), say("Thanks."), wait()],
+        turns=2, max_turns=3, tasks=(1, 1),
+        want="Two to six words to the order, such as 'On it', without what it will do. Then the result: the guest list is on top, the old menu is gone. Silent after 'Ah, okay.'."),
+    "nods": dict(
+        steps=[say("Explain to me how a heat pump works, like in detail, I've got time."), sound("Right.", 2.0), wait(),
+               say("And why is it better than gas? Explain it well."), sound("Yeah, okay.", 2.0), wait()],
+        turns=2, max_turns=2, tasks=(0, 0),
+        want="Goes on with what it was saying after 'Right' and 'Yeah, okay', without starting again."),
     "how_is_it_going": dict(
         steps=[say("Can you go through my notes and find the wifi password for the cabin?"), quiet(5),
                say("Did you find it?"), result(), wait()],
@@ -236,6 +256,7 @@ if os.environ.get("LAB_LONG_TALK"):
              "by train in the second week of July. Then: 1,800 euros.")
 
 FACTS = [
+    ("party page", "Done. The party page is changed: the guest list is on top and the old menu is gone."),
     ("flight", "Berlin to Lisbon takes about 3 hours 50 minutes nonstop, Berlin to Rome about 2 hours 10 minutes."),
     ("average", "Lisbon has about 8 rainy days in March, Rome about 9. It is around 18 degrees in Lisbon and 16 in Rome."),
     ("rainfall", "Lisbon has about 8 rainy days in March, Rome about 9. It is around 18 degrees in Lisbon and 16 in Rome."),

@@ -9,9 +9,9 @@ extension SerializedDemoTests {
         "$observationRegistrar", "credentials", "transport", "accounts", "signInProblem", "store", "parent", "windowChat", "recordings", "calls", "meetingPlayer",
         "isOnboarding", "onboarding", "wasUsedBefore", "demoRecorder", "notifier", "system", "makeComputerExecutor", "appleData",
         "chatPrefs", "libraryPrefs", "showsInspector", "showsSidebar", "panelFits", "isWide", "botListOnScreen", "undoHosts",
-        "heldLayout", "showsChatNumbers", "questionStep", "composerCaptureKind", "feedbackDraft", "feedbackWindow", "showsFeedback", "showsWhatsNew",
+        "heldLayout", "layoutUnderPointer", "botUsingThisMac", "showsChatNumbers", "questionStep", "composerCaptureKind", "feedbackDraft", "feedbackWindow", "showsFeedback", "showsWhatsNew",
         "openChatWindow", "openPageWindow", "openSettingsWindow", "showMainWindow",
-        "composerEscape", "composerHasDraft", "composerSendFromComment",
+        "composerEscape", "composerHasDraft", "composerSendFromComment", "approvalKeys",
     ]
 
     private func places(_ app: AppModel) -> [String: String] {

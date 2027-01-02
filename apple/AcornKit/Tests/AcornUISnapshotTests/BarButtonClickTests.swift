@@ -49,7 +49,7 @@ private struct NoBarButton: Error {
     var viewsOfTheBar: [String]
 }
 
-private final class BarWindow: FarWindow {
+final class BarWindow: FarWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override func noResponder(for event: Selector) {}

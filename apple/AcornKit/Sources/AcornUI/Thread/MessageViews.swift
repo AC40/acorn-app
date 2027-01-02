@@ -171,15 +171,18 @@ final class ThreadWork {
         var mood = BlobMood.idle
         var answers: [String: BlobMood] = [:]
         var typing = BlobMood.idle
+        var step: String?
     }
 
     private(set) var answers: [String: BlobMood] = [:]
     private(set) var typing = BlobMood.idle
     private(set) var turn: String?
+    private(set) var step: String?
     private(set) var mood = BlobMood.idle
 
     func set(_ now: Now) {
         if turn != now.turn { turn = now.turn }
+        if step != now.step { step = now.step }
         if mood != now.mood { mood = now.mood }
         if answers != now.answers { answers = now.answers }
         if typing != now.typing { typing = now.typing }
@@ -343,7 +346,7 @@ struct UserMessageView: View {
                 AttachmentStrip(attachments: data.attachments)
             }
             if let text = item.text, !text.isEmpty {
-                FoldableMarkdown(text: text, item: item, limit: .message, fills: false)
+                Foldable(text: text, item: item) { MarkdownView($0, fills: false) }
                     .environment(\.textLinks, TextLinks(bots: focus?.handles ?? [:]))
                     .linkPreviews(for: bot, finished: !item.isLocal)
                     .environment(\.messageTokens, MessageTokens(text: text, mentions: data.mentions, skills: store.skills))
@@ -398,9 +401,6 @@ struct EmailMessageView: View {
     var item: Item
     var data: UserMessageData
     var source: MessageSource
-    @State private var expanded = false
-
-    static let foldLines = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -420,17 +420,10 @@ struct EmailMessageView: View {
                 .padding(12)
                 if let text = item.text, !text.isEmpty {
                     RowDivider(inset: 0)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(text).font(.acornMessage).foregroundStyle(AcornColor.ink)
+                    Foldable(text: text, item: item, isMarkdown: false) {
+                        Text($0).font(.acornMessage).foregroundStyle(AcornColor.ink)
                             .selectableText()
-                            .lineLimit(expanded ? nil : Self.foldLines)
                             .fixedSize(horizontal: false, vertical: true)
-                        if isLong {
-                            Button(expanded ? "Show Less" : "Show All") {
-                                Motion.toggle(opening: !expanded) { expanded.toggle() }
-                            }
-                            .buttonStyle(.acornLink)
-                        }
                     }
                     .padding(12)
                 }
@@ -461,10 +454,6 @@ struct EmailMessageView: View {
         if let to = source.to, !to.isEmpty { parts.append(String(localized: "To \(to)")) }
         if let cc = source.cc, !cc.isEmpty { parts.append(String(localized: "Cc \(cc)")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-    var isLong: Bool {
-        guard let text = item.text else { return false }
-        return text.count > 900 || text.split(separator: "\n", omittingEmptySubsequences: false).count > Self.foldLines
     }
 }
 
@@ -503,10 +492,8 @@ struct AssistantMessageView: View {
                 if let routine = item.besideRoutineName { BesideAnswerLabel(name: routine) }
                 if item.saysNothingNew {
                     Label("Nothing new", systemImage: "checkmark").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
-                } else if let text = item.text, !text.isEmpty {
-                    FoldableMarkdown(text: text, item: item, limit: .answer)
-                } else if item.status == .streaming {
-                    TypingDots().padding(.vertical, 6)
+                } else {
+                    StreamedText(item: item)
                 }
                 if item.status == .cancelled {
                     Label("Stopped", systemImage: "stop.circle").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)

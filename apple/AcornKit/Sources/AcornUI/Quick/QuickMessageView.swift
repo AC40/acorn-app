@@ -8,6 +8,7 @@ struct QuickMessageView: View {
     var takeKeys: () -> Void
     var close: () -> Void
     var reshaped: () -> Void
+    var takeDisplay: () async throws -> Data = { try await ScreenGrab.takeDisplay(under: NSEvent.mouseLocation, without: []) }
     @Environment(AppModel.self) private var app
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
 
@@ -17,7 +18,7 @@ struct QuickMessageView: View {
                 if let lock = app.system?.lock, lock.isLocked {
                     AppLockScreen(lock: lock, isSmall: true).frame(height: 180)
                 } else if let store = app.store, !app.isOnboarding {
-                    QuickMessageBody(message: message, isVisible: isVisible, close: close).environment(store)
+                    QuickMessageBody(message: message, isVisible: isVisible, close: close, takeDisplay: takeDisplay).environment(store)
                 } else {
                     HStack(spacing: 10) {
                         AcornMark().frame(width: 22, height: 22)
@@ -44,9 +45,12 @@ struct QuickMessageBody: View {
     @Bindable var message: QuickMessage
     var isVisible: () -> Bool
     var close: () -> Void
+    var takeDisplay: () async throws -> Data
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var answerHeight: CGFloat = 0
+
+    static let displayKey = KeyCombo("3", [.command, .option])
 
     private var phase: QuickMessage.Phase { message.phase(in: store) }
 
@@ -56,6 +60,10 @@ struct QuickMessageBody: View {
             if let error = message.error {
                 RowDivider(inset: 0)
                 ErrorMessageView(error).closable { message.error = nil }.padding(14)
+            }
+            if message.needsScreenAccess {
+                RowDivider(inset: 0)
+                ScreenAccessNote { message.needsScreenAccess = false }.padding(14)
             }
             if phase != .writing {
                 RowDivider(inset: 0)
@@ -70,9 +78,6 @@ struct QuickMessageBody: View {
         .onAppear {
             message.editor.focus()
             if isVisible() { message.markSeen(in: store) }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if note.object is QuickPanel { message.editor.focus(); message.markSeen(in: store) }
         }
         .onChange(of: phase) { _, now in
             if now == .answered, isVisible() { message.markSeen(in: store) }
@@ -115,6 +120,12 @@ struct QuickMessageBody: View {
         return HStack(alignment: .top, spacing: 12) {
             botMenu
             textView.frame(maxWidth: .infinity).padding(.top, textScaled(5))
+            Button { message.attachDisplay(in: store, take: takeDisplay) } label: { Image(systemName: "camera.viewfinder") }
+                .buttonStyle(.acornIcon(size: 28))
+                .keyboardShortcut(Self.displayKey.keyboardShortcut)
+                .help("Attach a picture of this screen (\(Self.displayKey.display))")
+                .accessibilityLabel("Attach a picture of this screen")
+                .accessibilityIdentifier("quick.display")
             Button { message.send(store) } label: {
                 Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
                     .foregroundStyle(AcornColor.onAccent)
@@ -289,26 +300,39 @@ struct QuickSentFiles: View {
 }
 
 struct QuickMessageSettings: View {
-    private var key: QuickKey { QuickMessageCenter.shared.key }
+    var body: some View {
+        GlobalKeySettings(key: QuickMessageCenter.shared.key, title: String(localized: "Quick message"),
+                          use: String(localized: "Opens a message field over any app."), id: "quick")
+        GlobalKeySettings(key: QuickMessageCenter.shared.ask.key, title: String(localized: "Ask about the screen"),
+                          use: String(localized: "Freezes the screen. Click a window or a button, or drag an area, and ask a bot about it. Acorn can find buttons and fields only when it may use Accessibility."),
+                          id: "ask")
+    }
+}
+
+struct GlobalKeySettings: View {
+    var key: QuickKey
+    var title: String
+    var use: String
+    var id: String
     @State private var recording = false
     @State private var note: String?
     @State private var recorder = KeyRecorder()
 
     var body: some View {
-        SettingsGroup(String(localized: "Quick message")) {
-            SettingsRow(title: String(localized: "Global shortcut"), subtitle: String(localized: "Opens a message field over any app.")) {
+        SettingsGroup(title) {
+            SettingsRow(title: String(localized: "Global shortcut"), subtitle: use) {
                 Toggle("Global shortcut", isOn: Binding(get: { key.setting.isOn }, set: { stop(); note = nil; key.turn(on: $0) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                    .accessibilityIdentifier("quick.on")
+                    .accessibilityIdentifier("\(id).on")
             }
             if key.setting.isOn {
                 RowDivider()
                 SettingsRow(title: String(localized: "Shortcut"), subtitle: recording ? String(localized: "Press new shortcut, or Esc to cancel") : nil) {
                     HStack(spacing: 8) {
-                        if key.setting.combo != QuickKeySetting.standard.combo, !recording {
+                        if key.setting.combo != key.slot.standard.combo, !recording {
                             Button { note = nil; key.reset() } label: { Image(systemName: "arrow.uturn.backward") }
                                 .buttonStyle(.acornIcon(size: 24))
-                                .help("Reset to \(QuickKeySetting.standard.combo.display)").accessibilityLabel("Reset to default")
+                                .help("Reset to \(key.slot.standard.combo.display)").accessibilityLabel("Reset to default")
                         }
                         Button { recording ? stop() : record() } label: {
                             KeyCap(recording ? String(localized: "Press keys…") : key.setting.combo.display, prominent: true)
@@ -316,7 +340,7 @@ struct QuickMessageSettings: View {
                             .buttonStyle(.plain)
                             .help(recording ? "Press new shortcut" : "Change shortcut")
                             .accessibilityLabel(recording ? "Press new shortcut" : "Key \(key.setting.combo.display). Change")
-                            .accessibilityIdentifier("quick.key")
+                            .accessibilityIdentifier("\(id).key")
                     }
                 }
                 if let text = note ?? key.problem?.text(key.setting.combo) {
@@ -335,7 +359,6 @@ struct QuickMessageSettings: View {
     private func record() {
         recording = true
         note = nil
-        key.pause()
         recorder.start { event in
             switch event {
             case .cancel: stop()
@@ -348,13 +371,14 @@ struct QuickMessageSettings: View {
                 }
             }
         }
+        for k in QuickMessageCenter.shared.keys { k.pause() }
     }
 
     private func stop() {
         guard recording else { return }
         recorder.stop()
         recording = false
-        key.resume()
+        for k in QuickMessageCenter.shared.keys { k.resume() }
     }
 }
 #endif

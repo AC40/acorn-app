@@ -113,6 +113,7 @@ struct GroupAvatar: View {
     var group: BotGroup
     var size: CGFloat = 32
     var showsStatus: Bool = false
+    var animated = true
     @Environment(AcornStore.self) private var store
 
     private var faces: [Bot] {
@@ -131,7 +132,7 @@ struct GroupAvatar: View {
         ZStack {
             ForEach(Array(faces.enumerated().reversed()), id: \.element.id) { i, bot in
                 let busy = group.status.botId == bot.id && group.status.state.isBusy
-                BlobView(avatar: bot.avatar, mood: busy ? BlobMood(group.status.botStatus) : .idle)
+                BlobView(avatar: bot.avatar, mood: busy ? BlobMood(group.status.botStatus) : .idle, animated: animated)
                     .frame(width: blob, height: blob)
                     .position(x: spots[min(i, spots.count - 1)].x * size, y: spots[min(i, spots.count - 1)].y * size)
             }

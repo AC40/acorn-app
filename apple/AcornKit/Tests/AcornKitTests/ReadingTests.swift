@@ -149,9 +149,86 @@ struct FoldedTextTests {
         #expect(head.components(separatedBy: "```").count == 3)
     }
 
+    @Test func aMessageFoldsAboveTwentyLinesAndShowsFourteen() throws {
+        func text(_ lines: Int) -> String { (1...lines).map { "line \($0)" }.joined(separator: "\n") }
+        #expect(FoldedText.head(text(20), .message) == nil)
+        #expect(try #require(FoldedText.head(text(21), .message)) == text(14))
+    }
+
+    @Test func aLongParagraphCountsAsTheLinesItFills() throws {
+        let length = try #require(FoldedText.Limit.message.lineLength), word = "word "
+        #expect(FoldedText.head(String(repeating: word, count: 19 * length / 5), .message) == nil)
+        let head = try #require(FoldedText.head(String(repeating: word, count: 30 * length / 5), .message))
+        #expect(head.hasSuffix("word…") && head.count <= 14 * length + 1 && head.count > 13 * length)
+    }
+
+    @Test func aCutNeverShowsHalfALink() throws {
+        let length = try #require(FoldedText.Limit.message.lineLength)
+        let text = String(repeating: "word ", count: (14 * length - 20) / 5) + "[a long name of a link](https://example.com/page) " + String(repeating: "word ", count: 20 * length / 5)
+        #expect(try #require(FoldedText.head(text, .message)).contains("[") == false)
+    }
+
+    @Test func aListMarkerWaitsForItsWords() {
+        #expect(MarkdownEdge.whole("Text\n\n- ") == "Text\n\n")
+        #expect(MarkdownEdge.whole("Text\n\n12. ") == "Text\n\n")
+        #expect(MarkdownEdge.whole("Text\n- a") == "Text\n- a")
+        #expect(MarkdownEdge.whole("In 2027") == "In 2027")
+        #expect(MarkdownEdge.whole("list[3] = 4") == "list[3] = 4")
+        #expect(MarkdownEdge.whole("`a[3` and more") == "`a[3` and more")
+    }
+
     @Test func oneEndlessLine() throws {
         let head = try #require(FoldedText.head(String(repeating: "word ", count: 200), limit))
         #expect(head.hasSuffix("word…") && head.count <= 201)
+    }
+
+    @Test func aTextWithFewSpacesIsCutWhereTheRoomEnds() throws {
+        let length = try #require(FoldedText.Limit.message.lineLength)
+        let head = try #require(FoldedText.head("你好 " + String(repeating: "港の古い壁", count: 30 * length / 5), .message))
+        #expect(head.count == 3 + (14 * length - 5) / 2 + 1)
+    }
+
+    @Test func wideCharactersFillALineTwiceAsFast() throws {
+        let length = try #require(FoldedText.Limit.message.lineLength)
+        #expect(FoldedText.head(String(repeating: "港", count: 20 * length / 2), .message) == nil)
+        #expect(FoldedText.head(String(repeating: "港", count: 21 * length / 2), .message) != nil)
+    }
+
+    @Test func aLineOfCodeTakesOneLineHoweverLongItIs() throws {
+        let code = "```\n" + String(repeating: "x", count: 5000) + "\n```"
+        #expect(FoldedText.head("Look:\n" + code, .message) == nil)
+        #expect(FoldedText.head("Look:\n" + code, .note) == nil)
+        let more = (1...30).map { "line \($0)" }.joined(separator: "\n")
+        #expect(try #require(FoldedText.head("Look:\n" + code + "\n" + more, .message)).contains(code))
+    }
+
+    @Test func aFoldNeverEndsWithAnEmptyCodeBlock() throws {
+        let length = try #require(FoldedText.Limit.message.lineLength)
+        let intro = String(repeating: "word ", count: 13 * length / 5)
+        let head = try #require(FoldedText.head(intro + "\n```\n" + String(repeating: "code\n", count: 30) + "```", .message))
+        #expect(!head.contains("```") && head.contains("word"))
+    }
+
+    @Test func aCutInsideTheNameOfALinkLeavesTheLinkOut() throws {
+        let length = try #require(FoldedText.Limit.message.lineLength), link = "[the old archive](https://example.com/a)"
+        let text = String(repeating: "x", count: 14 * length - link.count - 1) + " " + link + String(repeating: "y", count: 20 * length)
+        #expect(try #require(FoldedText.head(text, .message)).hasSuffix("x…"))
+        let spaced = String(repeating: "x", count: 14 * length - link.count - 1) + " " + link + " " + String(repeating: "word ", count: 4 * length)
+        #expect(try #require(FoldedText.head(spaced, .message)).hasSuffix(link + "…"))
+    }
+
+    @Test func aPlainTextGetsNoMarkdown() throws {
+        let mail = "Hello\n```\n" + (1...40).map { "line \($0)" }.joined(separator: "\n")
+        #expect(try #require(FoldedText.head(mail, .message, isMarkdown: false)).hasSuffix("line 12"))
+        #expect(try #require(FoldedText.head(mail, .message)).hasSuffix("\n```"))
+    }
+
+    @Test func aBracketThatNeverClosesHoldsBackLittle() {
+        let start = "The interval [0, 1) "
+        #expect(MarkdownEdge.whole(Substring(start)) == "The interval ")
+        let more = start + String(repeating: "holds ", count: 12)
+        #expect(MarkdownEdge.whole(Substring(more)) == more)
+        #expect(MarkdownEdge.whole(Substring(more + "and [a name](https://exa")) == more + "and ")
     }
 }
 

@@ -94,7 +94,7 @@ func TestSlackPressBehindALongMessageCounts(t *testing.T) {
 	c := h.linkedSlack(bot, map[string]any{"sendApprovals": true})
 	done := make(chan approvals.Decision, 1)
 	go func() {
-		done <- h.app.Approvals.Ask(context.Background(), approvals.Request{BotID: bot.ID, Kind: "execute", Title: "Run", Preview: "make"})
+		done <- h.app.Approvals.Ask(context.Background(), approvals.Request{BotID: bot.ID, Kind: "execute", Title: "Run", Preview: "make", Input: domain.MustJSON(map[string]string{"command": "make"})})
 	}()
 	card := h.slackCard()
 	h.cardKept(card)
@@ -266,7 +266,7 @@ func TestSlackSlowCardHoldsNobodyElse(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go h.app.Approvals.Ask(ctx, approvals.Request{BotID: slow.ID, Kind: "execute", Title: "Run", Preview: "make"})
+	go h.app.Approvals.Ask(ctx, approvals.Request{BotID: slow.ID, Kind: "execute", Title: "Run", Preview: "make", Input: domain.MustJSON(map[string]string{"command": "make"})})
 	<-begun
 	defer close(release)
 	h.slack.message("U1", "Tea", map[string]any{"thread_ts": card.TS})

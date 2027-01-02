@@ -18,16 +18,17 @@ final class QuickMessage {
 
     var text = ""
     var selection = NSRange(location: 0, length: 0)
-    private(set) var attached = DraftFiles()
+    private(set) var attached = DraftFiles(staysHereUntilSent: true)
     private(set) var botId: String?
     private(set) var sent: OutgoingMessage?
     var error: AcornError?
     private(set) var wasSeen = false
+    var needsScreenAccess = false
     private(set) var dropOnField = false
     @ObservationIgnored private(set) var dragsOver = 0
     @ObservationIgnored private(set) var arrivals = 0
     @ObservationIgnored let editor = ComposerEditor()
-    @ObservationIgnored private weak var filesStore: AcornStore?
+    @ObservationIgnored private var filesOutbox: Outbox?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -46,11 +47,25 @@ final class QuickMessage {
     }
 
     func use(_ store: AcornStore) {
-        guard filesStore !== store else { return }
-        attached.close(discardingIn: filesStore)
-        attached = DraftFiles()
-        filesStore = store
+        guard filesOutbox !== store.outbox else { return }
+        dropFiles()
+        filesOutbox = store.outbox
+    }
+
+    private func dropFiles() {
+        attached.close(discardingIn: filesOutbox)
+        attached = DraftFiles(staysHereUntilSent: true)
         hearErrors()
+    }
+
+    var hasSomethingToKeep: Bool { !text.isEmpty || attached.isInUse || sent != nil && !wasSeen }
+
+    func discard() {
+        dropFiles()
+        text = ""
+        selection = NSRange(location: 0, length: 0)
+        needsScreenAccess = false
+        clear()
     }
 
     private func filesForNew(in store: AcornStore) -> DraftFiles {
@@ -63,6 +78,21 @@ final class QuickMessage {
     func attach(_ urls: [URL], in store: AcornStore) { filesForNew(in: store).add(urls, store: store) }
     func attach(picture: Data, in store: AcornStore) { filesForNew(in: store).add(picture: picture, store: store) }
     func attach(longText: String, in store: AcornStore) { filesForNew(in: store).add(longText: longText, store: store) }
+
+    func attachDisplay(in store: AcornStore, take: @escaping () async throws -> Data) {
+        needsScreenAccess = !ScreenGrab.isAllowed
+        guard !needsScreenAccess else { return }
+        filesForNew(in: store).add(store: store) { (ScreenGrab.name(), "image/png", try await take()) }
+        editor.focus()
+    }
+
+    func attachOnly(in store: AcornStore, take: @escaping () async -> Data?) {
+        dropFiles()
+        filesForNew(in: store).add(store: store) {
+            guard let data = await take() else { throw ScreenGrab.failed }
+            return (ScreenGrab.name(), "image/png", data)
+        }
+    }
 
     func attach(dropped: [NSItemProvider], in store: AcornStore) {
         filesForNew(in: store).add(dropped: dropped, store: store)
@@ -192,8 +222,11 @@ final class QuickMessage {
         store.thread(for: bot).markRead()
     }
 
-    func open() {
+    func open(asBefore: Bool = false) {
         dropOnField = false
+        if ScreenGrab.isAllowed { needsScreenAccess = false }
+        if asBefore { return }
+        botId = defaults.string(forKey: Self.botKey) ?? botId
         if wasSeen { clear() }
     }
 
@@ -232,42 +265,63 @@ final class QuickLeave {
     }
 }
 
+enum QuickPlace: Equatable {
+    case underPointer
+    case asBefore
+    case beside(NSRect, in: NSRect)
+}
+
 @MainActor
-public final class QuickMessageCenter {
-    public static let shared = QuickMessageCenter()
-    let key = QuickKey()
+final class QuickWindow: QuestionWindow {
     let message = QuickMessage()
+    var onLeave: () -> Void = {}
+    var onEnd: () -> Void = {}
+    private(set) var isShown = false
     private var panel: QuickPanel?
     private let leave = QuickLeave()
     private weak var app: AppModel?
 
-    public func start(app: AppModel) {
-        self.app = app
-        key.start(system: CarbonHotKeys()) { [weak self] in self?.toggle() }
-    }
+    var windowNumber: CGWindowID? { panel.flatMap { CGWindowID(exactly: $0.windowNumber) } }
+    var visibleBotId: String? { isShown && app?.isLocked != true ? message.sent?.ownerId : nil }
 
-    public var visibleBotId: String? { panel?.isVisible == true && app?.isLocked != true ? message.sent?.ownerId : nil }
-
-    public func toggle() {
-        if let panel, panel.isVisible { close() } else if let app { open(app) }
-    }
-
-    public func open(_ app: AppModel) {
-        guard Self.isAllowed else { return }
+    func show(_ app: AppModel, place: QuickPlace) {
+        guard QuickMessageCenter.isAllowed else { return }
         self.app = app
         leave.cancel()
-        message.open()
+        message.open(asBefore: place == .asBefore)
         let panel = panel ?? makePanel(app)
         self.panel = panel
-        panel.place()
+        panel.place(place)
+        isShown = true
         panel.makeKeyAndOrderFront(nil)
     }
 
-    private func takeKeys() { if let panel, panel.isVisible { panel.makeKeyAndOrderFront(nil) } }
-
-    public func close() {
+    func hide() {
         leave.cancel()
+        isShown = false
         panel?.orderOut(nil)
+    }
+
+    func end() {
+        hide()
+        onEnd()
+    }
+
+    private func takeKeys() { if isShown { panel?.makeKeyAndOrderFront(nil) } }
+
+    private func cameToFront() {
+        leave.cancel()
+        message.editor.focus()
+        if visibleBotId != nil, let store = app?.store { message.markSeen(in: store) }
+    }
+
+    private func takeDisplay() async throws -> Data {
+        try await ScreenGrab.takeDisplay(under: NSEvent.mouseLocation, without: windowNumber.map { [$0] } ?? [])
+    }
+
+    private func wasLeft() {
+        hide()
+        onLeave()
     }
 
     private func makePanel(_ app: AppModel) -> QuickPanel {
@@ -275,13 +329,56 @@ public final class QuickMessageCenter {
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.contentView = NSHostingView(rootView: QuickMessageView(
             message: message, isVisible: { [weak self] in self?.visibleBotId != nil }, takeKeys: { [weak self] in self?.takeKeys() },
-            close: { [weak self] in self?.close() }, reshaped: { [weak panel] in panel?.invalidateShadow() }).environment(app))
+            close: { [weak self] in self?.end() }, reshaped: { [weak panel] in panel?.invalidateShadow() },
+            takeDisplay: { [weak self] in try await self?.takeDisplay() ?? Data() }).environment(app))
         panel.onResign = { [weak self] in
-            guard let self, self.app?.system?.lock.isAsking != true else { return }
-            leave.decide(about: message, close: { [weak self] in self?.close() }, stay: { [weak self] in self?.takeKeys() })
+            guard let self, isShown, self.app?.system?.lock.isAsking != true else { return }
+            leave.decide(about: message, close: { [weak self] in self?.wasLeft() }, stay: { [weak self] in self?.takeKeys() })
         }
-        panel.onBecomeKey = { [weak self] in self?.leave.cancel() }
+        panel.onBecomeKey = { [weak self] in self?.cameToFront() }
         return panel
+    }
+}
+
+@MainActor
+public final class QuickMessageCenter {
+    public static let shared = QuickMessageCenter()
+    let key = QuickKey()
+    let quick = QuickWindow()
+    let ask = ScreenAsk()
+    var keys: [QuickKey] { [key, ask.key] }
+    private weak var app: AppModel?
+
+    public func start(app: AppModel) {
+        self.app = app
+        let system = CarbonHotKeys()
+        key.goesBefore(ask.key)
+        key.start(system: system) { [weak self] in self?.toggle() }
+        ask.key.start(system: system) { [weak self] in self?.askAboutScreen() }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.ask.end()
+                self?.quick.message.discard()
+            }
+        }
+    }
+
+    public var visibleBotId: String? { quick.visibleBotId ?? ask.window.visibleBotId }
+
+    public func toggle() {
+        if quick.isShown { close() } else if let app { open(app) }
+    }
+
+    public func open(_ app: AppModel) {
+        self.app = app
+        quick.show(app, place: .underPointer)
+    }
+
+    public func close() { quick.end() }
+
+    private func askAboutScreen() {
+        guard Self.isAllowed, let app else { return }
+        ask.pressed(app, hiding: [quick])
     }
 }
 
@@ -289,12 +386,18 @@ public final class QuickMessageCenter {
 extension QuickMessageCenter {
     public static var isAllowed = true
 
+    public func askContent(_ app: AppModel) -> some View {
+        QuickMessageView(message: ask.window.message, isVisible: { false }, takeKeys: {}, close: {}, reshaped: {})
+            .environment(app).frame(width: QuickPanel.size.width, height: QuickPanel.size.height)
+    }
+
     public func content(_ app: AppModel) -> some View {
-        QuickMessageView(message: message, isVisible: { false }, takeKeys: {}, close: {}, reshaped: {})
+        QuickMessageView(message: quick.message, isVisible: { false }, takeKeys: {}, close: {}, reshaped: {})
             .environment(app).frame(width: QuickPanel.size.width, height: QuickPanel.size.height)
     }
 
     public func fill(_ text: String, bot: String?, files: [URL] = [], in store: AcornStore, sends: Bool) async {
+        let message = quick.message
         if let bot { message.choose(bot) }
         message.use(store)
         for file in message.attached.list { message.attached.remove(file, store: store) }
@@ -338,10 +441,32 @@ final class QuickPanel: NSPanel {
         if attachedSheet == nil { onResign() }
     }
 
-    func place() {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
-        setFrame(Self.frame(in: screen.visibleFrame), display: false)
+    func place(_ place: QuickPlace) {
+        switch place {
+        case .beside(let area, let visible): setFrame(Self.frame(beside: area, in: visible), display: false)
+        case .asBefore where NSScreen.screens.contains(where: { $0.frame.contains(frame) }): break
+        case .asBefore, .underPointer:
+            guard let screen = NSScreen.containing(NSEvent.mouseLocation) else { return }
+            setFrame(Self.frame(in: screen.visibleFrame), display: false)
+        }
+    }
+
+    static let gap: CGFloat = 12
+    static let heightWhileWriting: CGFloat = 180
+
+    static func frame(beside area: NSRect, in visible: NSRect) -> NSRect {
+        let usual = frame(in: visible), w = usual.width, h = usual.height, written = min(heightWhileWriting, h)
+        let topLefts = [NSPoint(x: area.maxX + gap, y: area.maxY), NSPoint(x: area.minX - gap - w, y: area.maxY),
+                        NSPoint(x: area.minX, y: area.minY - gap), NSPoint(x: area.minX, y: area.maxY + gap + written)]
+        let places = topLefts.map { p in
+            NSRect(x: max(visible.minX, min(p.x, visible.maxX - w)), y: max(visible.minY, min(p.y, visible.maxY) - h), width: w, height: h)
+        }
+        func covered(_ place: NSRect) -> CGFloat {
+            let shared = NSRect(x: place.minX, y: place.maxY - written, width: w, height: written).intersection(area)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        guard let best = places.min(by: { covered($0) < covered($1) }), covered(best) < w * written else { return usual }
+        return NSRect(x: best.minX.rounded(), y: best.minY.rounded(), width: w, height: h)
     }
 
     static func frame(in area: NSRect) -> NSRect {

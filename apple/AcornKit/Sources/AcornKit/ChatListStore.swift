@@ -20,6 +20,13 @@ extension AcornStore {
         return Set(bots.filter { threads.contains($0.threadId) }.map(\.id) + groups.filter { threads.contains($0.threadId) }.map(\.id))
     }
 
+    public func pendingApprovals(tasksOf chat: String) -> [ApprovalRequest] {
+        let waiting = pendingApprovals
+        guard !waiting.isEmpty else { return [] }
+        let threads = Set(openTasks(chat: chat).map(\.threadId))
+        return waiting.filter { threads.contains($0.threadId) }
+    }
+
     public func waitingApproval(in chat: ChatEntry) -> ApprovalRequest? {
         let state = switch chat {
         case .bot(let b): b.status.state
@@ -27,8 +34,7 @@ extension AcornStore {
         }
         guard state == .waitingApproval else { return nil }
         let own = pendingApprovals(thread: chat.threadId)
-        let threads = own.isEmpty ? Set(openTasks(chat: chat.id).map(\.threadId)) : []
-        let all = own.isEmpty ? pendingApprovals.filter { threads.contains($0.threadId) } : own
+        let all = own.isEmpty ? pendingApprovals(tasksOf: chat.id) : own
         return all.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 

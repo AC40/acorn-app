@@ -168,6 +168,9 @@ func actionCard(bot string, r domain.ApprovalRequest) *card {
 		if !strings.Contains(what, preview) {
 			c.add(block, "", preview, "")
 		}
+		for _, ch := range r.Changes {
+			c.add(quote, "", changeText(ch), "")
+		}
 		if body := emailPreview(r); body != "" {
 			c.add(longQuote, "", body, "")
 		}
@@ -181,6 +184,11 @@ func actionCard(bot string, r domain.ApprovalRequest) *card {
 	}
 	if files {
 		c.write(plain, "\n\nOpen Acorn to look at the files and to allow it.")
+		c.buttons = []button{deny}
+		return c
+	}
+	if r.ShownInFull != nil && !*r.ShownInFull {
+		c.write(plain, "\n\nOpen Acorn to see all of it and to allow it.")
 		c.buttons = []button{deny}
 		return c
 	}
@@ -199,6 +207,13 @@ func actionCard(bot string, r domain.ApprovalRequest) *card {
 	}
 	c.buttons = append(c.buttons, deny)
 	return c
+}
+
+func changeText(c domain.ApprovalChange) string {
+	if c.Before == "" {
+		return c.Label + ": " + c.After
+	}
+	return c.Label + "\nBefore: " + c.Before + "\nAfter: " + c.After
 }
 
 func emailPreview(r domain.ApprovalRequest) string {

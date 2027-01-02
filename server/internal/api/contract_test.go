@@ -44,6 +44,7 @@ import (
 	"acorn/internal/memory"
 	"acorn/internal/ntfy"
 	"acorn/internal/pages"
+	"acorn/internal/reminders"
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
 	"acorn/internal/selfupdate"
@@ -939,7 +940,8 @@ func TestContractEvents(t *testing.T) {
 	for typ, v := range map[string]any{
 		"bot.updated": filled(domain.Bot{}), "group.updated": filled(domain.Group{}), "item.created": filled(domain.Item{Kind: domain.KindUserMessage, Data: domain.MustJSON(filled(domain.UserMessageData{}))}),
 		"item.updated": filled(domain.Item{Kind: domain.KindToolCall, Data: domain.MustJSON(filled(domain.ToolCallData{}))}), "approval.requested": filled(domain.ApprovalRequest{State: domain.ApprovalPending}), "approval.resolved": filled(domain.ApprovalRequest{}),
-		"routine.updated": filled(domain.Routine{RoutineInput: domain.RoutineInput{Triggers: sampleTriggers()}}), "routine.run": filled(domain.RoutineRun{}), "task.updated": filled(domain.Task{}),
+		"approval.reminder": filled(reminders.Reminder{Requests: []domain.ApprovalRequest{filled(domain.ApprovalRequest{State: domain.ApprovalPending})}}),
+		"routine.updated":   filled(domain.Routine{RoutineInput: domain.RoutineInput{Triggers: sampleTriggers()}}), "routine.run": filled(domain.RoutineRun{}), "task.updated": filled(domain.Task{}),
 		"notification": filled(domain.Notification{}), "notification.updated": filled(domain.Notification{}), "agent.updated": filled(domain.AgentInfo{}), "login.updated": filled(domain.LoginFlow{}),
 		"connection.updated": filled(domain.Connection{}), "channel.updated": filled(channels.Channel{Kind: "telegram"}), "channel.deleted": map[string]string{"id": domain.NewID()},
 		"usage.limits": map[string]any{"providers": []usage.Limits{filled(usage.Limits{})}}, "page.updated": filled(domain.Page{}),

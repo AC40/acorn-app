@@ -173,7 +173,7 @@ extension Glance {
                                      avatar: byId[a.botId]?.avatar, text: Self.line(a.isPermission ? a.wish : a.title) ?? "",
                                      isQuestion: !a.isPermission, isSerious: a.isSerious,
                                      target: Self.line(a.widgetTarget), note: Self.line(a.widgetNote),
-                                     canAnswer: a.canAnswerInWidget && [a.wish, a.widgetTarget, a.widgetNote].allSatisfy { ($0?.count ?? 0) <= Self.lineLength },
+                                     canAnswer: a.canBeAllowedOutsideTheApp && [a.wish, a.widgetTarget, a.widgetNote].allSatisfy { ($0?.count ?? 0) <= Self.lineLength },
                                      createdAt: a.createdAt, expiresAt: a.expiresAt)
                   },
                   routines: routines.map { r in

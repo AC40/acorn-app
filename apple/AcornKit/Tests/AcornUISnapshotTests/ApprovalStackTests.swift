@@ -47,15 +47,75 @@ struct ApprovalStackTests {
         #expect(model.error?.code == "http_500" && model.working.isEmpty)
     }
 
-    @Test func theKeysGoToTheOpenRequestElseToTheFirst() throws {
-        let list = try [Self.req("q0", ["kind": "question"]), Self.req("r1"), Self.req("r2"), Self.req("r3")]
-        #expect(ApprovalKeys.holder(of: list, reading: nil) == "r1")
-        #expect(ApprovalKeys.holder(of: list, reading: "r3") == "r3")
-        #expect(ApprovalKeys.holder(of: list, reading: "r9") == "r1")
-        #expect(ApprovalKeys.holder(of: [list[0]], reading: nil) == nil)
+    @Test func onlyOpenPermissionsTakeTheKeys() throws {
+        let list = try [Self.req("q0", ["kind": "question"]), Self.req("r1"), Self.req("r2", ["state": "allowed"]), Self.req("r3")]
+        #expect(ApprovalKeys.candidates(list) == ["r1", "r3"])
         let keys = ApprovalKeys(holder: "r1")
         #expect(keys.shortcut(.approve, for: "r1") != nil && keys.shortcut(.approve, for: "r2") == nil)
         #expect(keys.hint("Deny", .deny, for: "r1") != "Deny" && keys.hint("Deny", .deny, for: "r2") == "Deny")
+    }
+
+    @Test func theRequestWithTheKeysKeepsThemUntilItIsGone() {
+        let ring = ApprovalKeyring(), chat = UUID()
+        ring.show(.init(id: chat, own: ["a"]))
+        ring.show(.init(id: chat, own: ["new", "a"], fromTasks: "t"))
+        #expect(ring.holder?.request == "a")
+        ring.show(.init(id: chat, own: [], fromTasks: "t"))
+        #expect(ring.holder?.request == "t")
+        ring.show(.init(id: chat, own: ["later"], fromTasks: "t"))
+        #expect(ring.holder?.request == "t")
+        ring.read("later", on: chat)
+        #expect(ring.holder?.request == "later")
+        ring.leave(chat)
+        #expect(ring.holder == nil)
+    }
+
+    @Test func twoPagesOfAWindowShareOneHolder() {
+        let ring = ApprovalKeyring(), chat = UUID(), side = UUID()
+        ring.show(.init(id: chat, fromTasks: "t"))
+        ring.show(.init(id: side, isBesideChat: true))
+        ring.show(.init(id: side, isBesideChat: true, own: ["s"]))
+        #expect(ring.holder == .init(page: chat, request: "t"))
+        ring.leave(side)
+        ring.show(.init(id: side, isBesideChat: true, own: ["s"]))
+        #expect(ring.holder == .init(page: side, request: "s"), "the page that the user opens beside the chat")
+        ring.show(.init(id: chat, own: ["c"], fromTasks: "t"))
+        #expect(ring.holder == .init(page: side, request: "s"))
+        ring.read("c", on: chat)
+        ring.leave(side)
+        ring.show(.init(id: side, isBesideChat: true, own: ["s"]))
+        #expect(ring.holder == .init(page: chat, request: "c"))
+    }
+
+    @Test func aPageThatIsNotOnHoldsNoKeys() {
+        final class Visit { var isOn = true }
+        let ring = ApprovalKeyring(), visit = Visit()
+        ring.show(.init(id: UUID(), own: ["left"], isOn: { visit.isOn }))
+        visit.isOn = false
+        ring.show(.init(id: UUID(), own: ["here"]))
+        #expect(ring.holder?.request == "here")
+    }
+
+    @Test func theRequestOfATaskThatIsShownStaysAndTheNextIsTheNewest() throws {
+        let list = try [Self.req("t3"), Self.req("t2"), Self.req("t1")]
+        #expect(TaskApprovals.shown(list, last: nil)?.id == "t3")
+        #expect(TaskApprovals.shown(list, last: "t1")?.id == "t1")
+        #expect(TaskApprovals.shown(list, last: "gone")?.id == "t3")
+        #expect(TaskApprovals.shown([], last: nil) == nil)
+    }
+
+    @Test func aRequestWithANoteInItDoesNotMoveIntoAStack() throws {
+        let list = try [Self.req("r1"), Self.req("r2"), Self.req("r3")]
+        #expect(ApprovalGroup.groups(list).map(\.requests.count) == [3])
+        #expect(ApprovalGroup.groups(list, apart: ["r1"]).map { $0.requests.map(\.id) } == [["r1"], ["r2", "r3"]])
+        let items = try list.enumerated().map { i, a in
+            Item(id: "i\(i)", threadId: "t1", seq: i, turnId: nil, kind: .approval, author: Author(type: .system), createdAt: a.createdAt, status: .streaming, text: nil,
+                 data: try AcornJSON.decoder.decode(JSONValue.self, from: AcornJSON.encoder.encode(a)))
+        }
+        func stacked(_ apart: Set<String>) -> [Int] {
+            ThreadLayout.rows(for: items, apart: apart).compactMap { if case .approvals(let list) = $0 { list.count } else { nil } }
+        }
+        #expect(stacked([]) == [3] && stacked(["i1", "r1"]) == [2])
     }
 
     #if os(macOS)
@@ -80,6 +140,38 @@ struct ApprovalStackTests {
     private func press(_ modifiers: NSEvent.ModifierFlags, in window: NSWindow) throws -> Bool {
         window.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)))
+    }
+
+    @Test func aClickMeantForWhatWasThereBeforeIsIgnored() async throws {
+        final class Count { var n = 0 }
+        let count = Count()
+        func page(_ request: String, _ others: [ApprovalRequest]) -> some View {
+            Button { count.n += 1 } label: { Color.red.frame(width: 520, height: 700) }
+                .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+                .ignoresLateClicks(after: request)
+                .approvalKeys(for: others)
+                .environment(\.lateClickPause, .seconds(3))
+        }
+        let host = NSHostingView(rootView: page("r1", [])), size = CGSize(width: 520, height: 700), middle = CGPoint(x: 260, y: 350)
+        let window = BarWindow(size: size, styleMask: [.borderless])
+        window.contentView = host
+        window.setContentSize(size)
+        window.orderUnseen()
+        defer { window.orderOut(nil) }
+        await Snapshot.spin(0.1)
+        await window.click(middle)
+        #expect(count.n == 0)
+        try await until("the key counts at once") { count.n > 0 || (try? press([], in: window)) == true }
+        #expect(count.n == 1)
+        try await until("the click counts again") { await window.click(middle); return count.n == 2 }
+        for next in [page("r2", []), page("r2", [try Self.req("r1")])] {
+            let before = count.n
+            host.rootView = next
+            await Snapshot.spin(0.1)
+            await window.click(middle)
+            #expect(count.n == before)
+            try await until("the click counts again") { await window.click(middle); return count.n > before }
+        }
     }
 
     @Test func theKeysStayWithTheCardTheUserIsAt() async throws {

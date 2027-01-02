@@ -31,16 +31,26 @@ struct SeenEnd: ViewModifier {
 
 struct JumpButton: View {
     var shows: Bool
+    var showsBack = false
     var new: Int
     var action: () -> Void
     var onQuestion: (Int) -> Void = { _ in }
+    var onBack: () -> Void = {}
 
     var body: some View {
-        ZStack {
+        HStack(spacing: 8) {
+            if showsBack {
+                Button(action: onBack) { symbol("arrow.uturn.backward").frame(minWidth: textScaled(34), minHeight: textScaled(34)) }
+                    .buttonStyle(.acornFloating(in: Capsule()))
+                    .foregroundStyle(AcornColor.ink)
+                    .transition(.pop)
+                    .help("Back to where you were")
+                    .accessibilityLabel("Back to where you were")
+            }
             if shows {
                 Button(action: action) {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.down").font(.system(size: 13, weight: .bold))
+                        symbol("arrow.down")
                         if new > 0 {
                             Text(ThreadMetrics.contentInset > 0 ? String(localized: "\(new > 99 ? "99+" : String(new)) new") : new > 99 ? "99+" : String(new)).font(.acornCallout.weight(.semibold)).monospacedDigit()
                                 .contentTransition(.numericText(value: Double(new)))
@@ -56,18 +66,21 @@ struct JumpButton: View {
                     Button("Next Question", systemImage: "arrow.down.message") { onQuestion(1) }
                     Button("Latest Message", systemImage: "arrow.down.to.line", action: action)
                 }
-                .padding(.bottom, 12)
                 .transition(.pop)
                 .help(label)
                 .accessibilityLabel(label)
             }
         }
+        .padding(.bottom, 12)
         .animation(Motion.quick, value: shows)
+        .animation(Motion.quick, value: showsBack)
         .animation(Motion.quick, value: new)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .threadWidth(beyond: ThreadMetrics.contentInset > 0 ? 112 : 0)
         .padding(.horizontal, 16)
     }
+
+    private func symbol(_ name: String) -> some View { Image(systemName: name).font(.system(size: 13, weight: .bold)) }
 
     private var label: String {
         switch new {

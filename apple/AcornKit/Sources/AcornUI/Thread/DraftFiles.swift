@@ -17,6 +17,9 @@ final class DraftFiles {
     private(set) var reading = 0
     @ObservationIgnored private var isClosed = false
     @ObservationIgnored var onError: (AcornError) -> Void = { _ in }
+    @ObservationIgnored private let staysHereUntilSent: Bool
+
+    init(staysHereUntilSent: Bool = false) { self.staysHereUntilSent = staysHereUntilSent }
 
     var isEmpty: Bool { list.isEmpty }
     var isInUse: Bool { !isEmpty || reading > 0 }
@@ -32,10 +35,10 @@ final class DraftFiles {
         problems = [:]
     }
 
-    func close(discardingIn store: AcornStore?) {
+    func close(discardingIn outbox: Outbox?) {
         isClosed = true
         onError = { _ in }
-        store?.outbox.discard(list)
+        outbox?.discard(list)
         releaseWithoutDeleting()
     }
 
@@ -113,7 +116,7 @@ final class DraftFiles {
     }
 
     private func upload(_ file: DraftFile, store: AcornStore) {
-        guard store.outbox.ref(of: file) == nil, !uploading.contains(file.id) else { return }
+        guard !staysHereUntilSent, store.outbox.ref(of: file) == nil, !uploading.contains(file.id) else { return }
         uploading.insert(file.id)
         Task {
             do { _ = try await store.outbox.upload(file) } catch {
